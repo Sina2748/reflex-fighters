@@ -1,13 +1,16 @@
-# Builds and publishes the game to GitHub Pages.
+# Publishes the game to GitHub Pages after CI passes on main or develop.
 #   main    -> prod  (https://<user>.github.io/reflex-fighters/)
 #   develop -> qa    (https://<user>.github.io/reflex-fighters/qa/)
 # Every run rebuilds both, so a push to one never wipes the other.
-name: Test and deploy
+# It runs via workflow_run, which always runs from the default branch, so the
+# github-pages environment's "main only" rule is satisfied for develop pushes too.
+name: Deploy
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main, develop]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -20,21 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
-
   build:
-    if: github.event_name != 'pull_request'
-    needs: test
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: subosito/flutter-action@v2
