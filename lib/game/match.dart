@@ -1,0 +1,128 @@
+import 'fighter.dart';
+
+/// The stages of a match.
+enum MatchPhase { countdown, fighting, roundOver, matchOver }
+
+/// Keeps score and decides what happens when: countdown, fight, round end,
+/// match end. It has no drawing code, so it is easy to test.
+class MatchController {
+  MatchController(this.p1, this.p2);
+
+  static const int roundsToWin = 2; // best of 3
+  static const double countdownTime = 2.0;
+  static const double roundTime = 30.0;
+  static const double roundOverTime = 1.6;
+
+  final Fighter p1;
+  final Fighter p2;
+
+  MatchPhase phase = MatchPhase.countdown;
+  double phaseTimer = countdownTime;
+  double roundTimeLeft = roundTime;
+  int p1Wins = 0;
+  int p2Wins = 0;
+  int round = 1;
+
+  /// 1 or 2 for the winner of the last round, 0 for a draw (time ran out).
+  int lastRoundWinner = 0;
+
+  /// 1 or 2 once the match is over.
+  int matchWinner = 0;
+
+  /// What to show in the middle of the screen right now ('' for nothing).
+  String get banner {
+    switch (phase) {
+      case MatchPhase.countdown:
+        return phaseTimer > countdownTime / 2 ? 'ROUND $round' : 'FIGHT!';
+      case MatchPhase.fighting:
+        return '';
+      case MatchPhase.roundOver:
+        return lastRoundWinner == 0 ? 'TIME! DRAW' : 'PLAYER $lastRoundWinner WINS THE ROUND';
+      case MatchPhase.matchOver:
+        return 'PLAYER $matchWinner WINS!';
+    }
+  }
+
+  void update(double dt) {
+    switch (phase) {
+      case MatchPhase.countdown:
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) phase = MatchPhase.fighting;
+      case MatchPhase.fighting:
+        _fight(dt);
+      case MatchPhase.roundOver:
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) _nextRoundOrEnd();
+      case MatchPhase.matchOver:
+        break; // waits for restart()
+    }
+  }
+
+  void _fight(double dt) {
+    p1.step(dt, p2);
+    p2.step(dt, p1);
+    _resolveAttack(p1, p2);
+    _resolveAttack(p2, p1);
+
+    final p1Down = p1.state == FighterState.defeated;
+    final p2Down = p2.state == FighterState.defeated;
+    if (p1Down || p2Down) {
+      // If both land on the same frame it's a draw.
+      _endRound(p1Down && p2Down ? 0 : (p2Down ? 1 : 2));
+      return;
+    }
+
+    roundTimeLeft -= dt;
+    if (roundTimeLeft <= 0) {
+      roundTimeLeft = 0;
+      _endRound(0);
+    }
+  }
+
+  void _resolveAttack(Fighter attacker, Fighter defender) {
+    if (!attacker.isAttackActive || attacker.attackResolved) return;
+    if (!attacker.attackBox.overlaps(defender.body)) return;
+    attacker.attackResolved = true;
+    final defenderFacesAttacker = defender.facingRight == (attacker.position.x > defender.position.x);
+    if (defender.isBlocking && defenderFacesAttacker) {
+      attacker.getBlocked();
+    } else {
+      defender.takeHit();
+    }
+  }
+
+  void _endRound(int winner) {
+    lastRoundWinner = winner;
+    if (winner == 1) p1Wins++;
+    if (winner == 2) p2Wins++;
+    phase = MatchPhase.roundOver;
+    phaseTimer = roundOverTime;
+  }
+
+  void _nextRoundOrEnd() {
+    if (p1Wins >= roundsToWin || p2Wins >= roundsToWin) {
+      matchWinner = p1Wins > p2Wins ? 1 : 2;
+      phase = MatchPhase.matchOver;
+      return;
+    }
+    round++;
+    _startRound();
+  }
+
+  void _startRound() {
+    p1.reset();
+    p2.reset();
+    roundTimeLeft = roundTime;
+    phase = MatchPhase.countdown;
+    phaseTimer = countdownTime;
+  }
+
+  /// Start a fresh match (used after the winner screen).
+  void restart() {
+    p1Wins = p2Wins = 0;
+    round = 1;
+    matchWinner = 0;
+    lastRoundWinner = 0;
+    _startRound();
+  }
+}
