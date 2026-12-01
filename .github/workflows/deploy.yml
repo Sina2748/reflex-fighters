@@ -1,0 +1,87 @@
+# Builds and publishes the game to GitHub Pages.
+#   main    -> prod  (https://<user>.github.io/reflex-fighters/)
+#   develop -> qa    (https://<user>.github.io/reflex-fighters/qa/)
+# Every run rebuilds both, so a push to one never wipes the other.
+name: Test and deploy
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build prod (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: prod-src
+      - run: |
+          flutter pub get
+          flutter build web --release --no-web-resources-cdn \
+            --dart-define=ENV=prod \
+            --base-href "/${{ github.event.repository.name }}/"
+        working-directory: prod-src
+
+      - name: Build qa (develop)
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: qa-src
+      - run: |
+          flutter pub get
+          flutter build web --release --no-web-resources-cdn \
+            --dart-define=ENV=qa \
+            --base-href "/${{ github.event.repository.name }}/qa/"
+        working-directory: qa-src
+
+      - name: Combine into one site
+        run: |
+          mkdir site
+          cp -r prod-src/build/web/. site/
+          mkdir site/qa
+          cp -r qa-src/build/web/. site/qa/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
