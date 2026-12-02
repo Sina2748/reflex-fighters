@@ -47,6 +47,12 @@ class MatchController {
   /// Called when an attack is blocked, with the point where fist meets shield.
   void Function(Offset contact)? onBlock;
 
+  /// Called when "FIGHT!" appears at the end of each countdown.
+  void Function()? onFight;
+
+  /// Called once when the match is won and the winner screen appears.
+  void Function()? onMatchWon;
+
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
   String get score => '$p1Wins - $p2Wins';
 
@@ -75,7 +81,9 @@ class MatchController {
       case MatchPhase.title:
         break; // waits for start()
       case MatchPhase.countdown:
+        final wasRoundText = phaseTimer > countdownTime / 2;
         phaseTimer -= dt;
+        if (wasRoundText && phaseTimer <= countdownTime / 2) onFight?.call(); // "ROUND n" -> "FIGHT!"
         if (phaseTimer <= 0) phase = MatchPhase.fighting;
       case MatchPhase.fighting:
         _fight(dt);
@@ -141,6 +149,7 @@ class MatchController {
       matchWinner = p1Wins > p2Wins ? 1 : 2;
       phase = MatchPhase.matchOver;
       phaseTimer = idleReturnTime;
+      onMatchWon?.call();
       return;
     }
     round++;

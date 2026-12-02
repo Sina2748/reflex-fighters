@@ -119,6 +119,46 @@ void main() {
     expect(s.m.hitStopLeft, 0);
   });
 
+  test('onFight fires once per round when FIGHT! appears, onMatchWon once at the end', () {
+    final s = setup();
+    var fights = 0, wins = 0;
+    s.m.onFight = () => fights++;
+    s.m.onMatchWon = () => wins++;
+
+    run(s.m, MatchController.countdownTime / 2 - 0.1);
+    expect(s.m.banner, 'ROUND 1');
+    expect(fights, 0);
+    run(s.m, 0.2);
+    expect(s.m.banner, 'FIGHT!');
+    expect(fights, 1);
+
+    // Finish the countdown we're in, then win two rounds.
+    run(s.m, MatchController.countdownTime / 2);
+    s.m.p1.input.attackPressed = true;
+    run(s.m, 0.3);
+    run(s.m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
+    expect(wins, 0);
+    skipCountdown(s.m);
+    s.m.p1.input.attackPressed = true;
+    run(s.m, 0.3);
+    run(s.m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
+    expect(s.m.phase, MatchPhase.matchOver);
+    expect(fights, 2);
+    expect(wins, 1);
+  });
+
+  test('onDash fires when a dash starts, not during its cooldown', () {
+    final s = setup(gap: 600);
+    var dashes = 0;
+    s.p1.onDash = () => dashes++;
+    skipCountdown(s.m);
+    s.p1.input.dashPressed = true;
+    run(s.m, 0.2);
+    s.p1.input.dashPressed = true; // still cooling down
+    run(s.m, 0.2);
+    expect(dashes, 1);
+  });
+
   test('an attack out of range misses', () {
     final s = setup(gap: 400);
     skipCountdown(s.m);

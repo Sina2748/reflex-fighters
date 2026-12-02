@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flame/components.dart';
@@ -12,11 +13,13 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'match.dart';
+import 'sounds.dart';
 
 /// The whole game: arena, two fighters, the match rules and the on-screen text.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame()
-      : super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
+  FighterGame({Sounds? sounds})
+      : sounds = sounds ?? Sounds(),
+        super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280;
   static const double arenaHeight = 720;
@@ -33,6 +36,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double blockShakeTime = 0.1;
   static const double sparkTime = 0.12;
 
+  final Sounds sounds;
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
   late final Fighter p1;
@@ -43,6 +47,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _timer;
   late final TextComponent _p1Corner;
   late final TextComponent _p2Corner;
+  late final TextComponent _soundLabel;
 
   // Title screen text.
   late final TextComponent _title;
@@ -76,6 +81,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
+    unawaited(sounds.preload()); // loads in the background; the game doesn't wait
 
     world.add(RectangleComponent(
       position: Vector2(0, floorY),
@@ -95,16 +101,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
       facingRight: false,
       startPosition: Vector2(900, floorY),
     );
+    p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
     world.addAll([p1, p2]);
     match = MatchController(p1, p2)
       ..onHit = (defender) {
+        sounds.play(Sounds.hit);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
       }
       ..onBlock = (contact) {
+        sounds.play(Sounds.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         _shake(blockShakeStrength, blockShakeTime);
-      };
+      }
+      ..onFight = (() => sounds.play(Sounds.start))
+      ..onMatchWon = (() => sounds.play(Sounds.win));
 
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
@@ -120,6 +131,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
+
+    // Bottom-left, above the QA/DEV label when there is one.
+    _soundLabel = _text(Vector2(16, arenaHeight - (isProd ? 16 : 44)), 18, anchor: Anchor.bottomLeft, color: grey);
 
     if (!isProd) {
       _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
@@ -178,6 +192,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
     _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
+    _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
     _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
     _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
 
@@ -211,10 +226,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     player2Keys.apply(event, keysPressed, p2Input);
 
     if (event is KeyDownEvent) match.noteInput(); // keeps the winner screen up
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute();
 
     final startKey = event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter);
-    if (startKey && match.phase == MatchPhase.title) match.start();
+    if (startKey && match.phase == MatchPhase.title) {
+      sounds.unlock(); // the browser now allows sound
+      match.start();
+    }
     if (startKey && match.phase == MatchPhase.matchOver) match.restart();
     return KeyEventResult.handled;
   }

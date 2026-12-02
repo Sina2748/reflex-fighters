@@ -54,6 +54,9 @@ class Fighter extends PositionComponent {
   /// one attack can only connect once.
   bool attackResolved = false;
 
+  /// Called when this fighter starts a dash (the game plays a sound).
+  void Function()? onDash;
+
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
   bool get canAct => state == FighterState.idle || state == FighterState.walking || state == FighterState.blocking;
@@ -148,6 +151,7 @@ class Fighter extends PositionComponent {
       state = FighterState.dashing;
       _stateTimer = dashTime;
       _dashCooldownLeft = dashCooldown;
+      onDash?.call();
       return;
     }
     if (input.block) {
