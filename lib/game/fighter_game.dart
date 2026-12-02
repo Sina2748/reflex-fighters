@@ -1,60 +1,170 @@
+import 'dart:math';
+
 import 'package:flame/components.dart';
+import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show KeyEventResult;
 
+import 'controls.dart';
 import 'env.dart';
+import 'fighter.dart';
+import 'match.dart';
 
-/// The whole game. For now (Phase 0) it only draws the arena and two
-/// placeholder fighters, so we can check that building and hosting work.
-class FighterGame extends FlameGame {
-  FighterGame() : super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
+/// The whole game: arena, two fighters, the match rules and the on-screen text.
+class FighterGame extends FlameGame with KeyboardEvents {
+  FighterGame()
+      : super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280;
   static const double arenaHeight = 720;
   static const double floorY = 600;
+
+  static const Color blue = Color(0xFF29B6F6);
+  static const Color orange = Color(0xFFFF7043);
+  static const Color grey = Color(0xFFB0BEC5);
+
+  final p1Input = PlayerInput();
+  final p2Input = PlayerInput();
+  late final Fighter p1;
+  late final Fighter p2;
+  late final MatchController match;
+
+  late final TextComponent _banner;
+  late final TextComponent _timer;
+  late final TextComponent _hint;
+  late final TextComponent _p1Corner;
+  late final TextComponent _p2Corner;
+
+  // Title screen text.
+  late final TextComponent _title;
+  late final TextComponent _p1Controls;
+  late final TextComponent _p2Controls;
+  late final TextComponent _startPrompt;
+
+  /// Counts up while the game runs; drives the blinking start prompt.
+  double _clock = 0;
 
   @override
   Color backgroundColor() => const Color(0xFF0E1A2B);
 
   @override
   Future<void> onLoad() async {
-    final world = this.world;
     camera.viewfinder.anchor = Anchor.topLeft;
 
-    // Floor.
     world.add(RectangleComponent(
       position: Vector2(0, floorY),
       size: Vector2(arenaWidth, arenaHeight - floorY),
       paint: Paint()..color = const Color(0xFF1F3A5F),
     ));
 
-    // Two placeholder fighters (plain boxes until Phase 2 adds art).
-    world.add(_box(Vector2(320, floorY), const Color(0xFF29B6F6)));
-    world.add(_box(Vector2(960, floorY), const Color(0xFFFF7043)));
+    p1 = Fighter(
+      color: blue,
+      input: p1Input,
+      facingRight: true,
+      startPosition: Vector2(380, floorY),
+    );
+    p2 = Fighter(
+      color: orange,
+      input: p2Input,
+      facingRight: false,
+      startPosition: Vector2(900, floorY),
+    );
+    world.addAll([p1, p2]);
+    match = MatchController(p1, p2);
 
-    world.add(TextComponent(
-      text: 'REFLEX FIGHTERS',
-      position: Vector2(arenaWidth / 2, 120),
-      anchor: Anchor.center,
-      textRenderer: TextPaint(
-        style: const TextStyle(fontSize: 64, color: Color(0xFFFFFFFF), fontWeight: FontWeight.bold),
-      ),
-    ));
+    _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
+    _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
+    world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    _hint = _text(Vector2(arenaWidth / 2, arenaHeight - 24), 20, anchor: Anchor.bottomCenter, color: grey);
+    _p1Corner = _text(Vector2(40, 40), 22, color: blue);
+    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
 
-    // Show the environment name on test builds so we never mix them up.
+    _title = _text(Vector2(arenaWidth / 2, 200), 96, anchor: Anchor.center);
+    _p1Controls = _text(Vector2(arenaWidth / 2, 310), 26, anchor: Anchor.center, color: blue);
+    _p2Controls = _text(Vector2(arenaWidth / 2, 355), 26, anchor: Anchor.center, color: orange);
+    _startPrompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
+
     if (!isProd) {
-      world.add(TextComponent(
-        text: appEnv.toUpperCase(),
-        position: Vector2(16, 16),
-        textRenderer: TextPaint(style: const TextStyle(fontSize: 24, color: Color(0xFFFFEB3B))),
-      ));
+      _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
+          appEnv.toUpperCase();
     }
   }
 
-  RectangleComponent _box(Vector2 feet, Color color) => RectangleComponent(
-        position: feet,
-        size: Vector2(80, 160),
-        anchor: Anchor.bottomCenter,
-        paint: Paint()..color = color,
+  TextComponent _text(Vector2 pos, double fontSize,
+      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF)}) {
+    final t = TextComponent(
+      text: '',
+      position: pos,
+      anchor: anchor,
+      textRenderer: TextPaint(style: TextStyle(fontSize: fontSize, color: color, fontWeight: FontWeight.bold)),
+    );
+    world.add(t);
+    return t;
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    match.update(dt);
+    _clock += dt;
+
+    final onTitle = match.phase == MatchPhase.title;
+    _banner.text = match.banner;
+    _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
+    _hint.text = match.phase == MatchPhase.matchOver ? 'Press SPACE or ENTER to play again' : '';
+
+    // Small control hints in the corners during play; big ones on the title screen.
+    _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
+    _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
+    _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
+    _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
+    _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
+    _startPrompt.text = onTitle ? 'Press SPACE or ENTER to start' : '';
+
+    if (onTitle) {
+      // Gentle blink: fade between 25% and 100% about once a second.
+      final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
+      _startPrompt.textRenderer = TextPaint(
+        style: TextStyle(fontSize: 30, color: grey.withValues(alpha: alpha), fontWeight: FontWeight.bold),
       );
+    }
+  }
+
+  @override
+  KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
+    player1Keys.apply(event, keysPressed, p1Input);
+    player2Keys.apply(event, keysPressed, p2Input);
+
+    final startKey = event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter);
+    if (startKey && match.phase == MatchPhase.title) match.start();
+    if (startKey && match.phase == MatchPhase.matchOver) match.restart();
+    return KeyEventResult.handled;
+  }
+}
+
+/// Round-win markers under the timer: filled circle = round won.
+class _ScorePips extends PositionComponent {
+  _ScorePips(this.game);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (game.match.phase == MatchPhase.title) return; // hidden on the title screen
+
+    void pip(double x, bool won, Color c) {
+      final paint = Paint()
+        ..color = c
+        ..style = won ? PaintingStyle.fill : PaintingStyle.stroke
+        ..strokeWidth = 3;
+      canvas.drawCircle(Offset(x, 0), 10, paint);
+    }
+
+    for (var i = 0; i < MatchController.roundsToWin; i++) {
+      pip(-40 - i * 30, game.match.p1Wins > i, FighterGame.blue);
+      pip(40 + i * 30, game.match.p2Wins > i, FighterGame.orange);
+    }
+  }
 }
