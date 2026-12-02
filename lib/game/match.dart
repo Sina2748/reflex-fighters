@@ -13,6 +13,9 @@ class MatchController {
   static const double roundTime = 30.0;
   static const double roundOverTime = 1.6;
 
+  /// How long the winner screen waits for a key before going back to the title.
+  static const double idleReturnTime = 8.0;
+
   final Fighter p1;
   final Fighter p2;
 
@@ -28,6 +31,9 @@ class MatchController {
 
   /// 1 or 2 once the match is over.
   int matchWinner = 0;
+
+  /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
+  String get score => '$p1Wins - $p2Wins';
 
   /// What to show in the middle of the screen right now ('' for nothing).
   String get banner {
@@ -58,7 +64,9 @@ class MatchController {
         phaseTimer -= dt;
         if (phaseTimer <= 0) _nextRoundOrEnd();
       case MatchPhase.matchOver:
-        break; // waits for restart()
+        // Nobody pressed anything for a while: back to the title screen.
+        phaseTimer -= dt;
+        if (phaseTimer <= 0) _backToTitle();
     }
   }
 
@@ -107,6 +115,7 @@ class MatchController {
     if (p1Wins >= roundsToWin || p2Wins >= roundsToWin) {
       matchWinner = p1Wins > p2Wins ? 1 : 2;
       phase = MatchPhase.matchOver;
+      phaseTimer = idleReturnTime;
       return;
     }
     round++;
@@ -121,6 +130,12 @@ class MatchController {
     phaseTimer = countdownTime;
   }
 
+  /// Call on any key press. On the winner screen it restarts the 8 second
+  /// wait, so the screen stays up while someone is still playing.
+  void noteInput() {
+    if (phase == MatchPhase.matchOver) phaseTimer = idleReturnTime;
+  }
+
   /// Leave the title screen and begin the round 1 countdown.
   void start() {
     if (phase != MatchPhase.title) return;
@@ -129,10 +144,22 @@ class MatchController {
 
   /// Start a fresh match (used after the winner screen).
   void restart() {
+    _clearScores();
+    _startRound();
+  }
+
+  void _backToTitle() {
+    _clearScores();
+    p1.reset();
+    p2.reset();
+    roundTimeLeft = roundTime;
+    phase = MatchPhase.title;
+  }
+
+  void _clearScores() {
     p1Wins = p2Wins = 0;
     round = 1;
     matchWinner = 0;
     lastRoundWinner = 0;
-    _startRound();
   }
 }

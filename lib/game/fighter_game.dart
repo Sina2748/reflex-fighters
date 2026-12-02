@@ -34,7 +34,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   late final TextComponent _banner;
   late final TextComponent _timer;
-  late final TextComponent _hint;
   late final TextComponent _p1Corner;
   late final TextComponent _p2Corner;
 
@@ -42,9 +41,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _title;
   late final TextComponent _p1Controls;
   late final TextComponent _p2Controls;
-  late final TextComponent _startPrompt;
 
-  /// Counts up while the game runs; drives the blinking start prompt.
+  // Winner screen text.
+  late final TextComponent _winner;
+  late final TextComponent _finalScore;
+  int _winnerColorFor = 0; // which player's colour _winner is drawn in
+
+  /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
+  late final TextComponent _prompt;
+
+  /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
@@ -82,14 +88,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
-    _hint = _text(Vector2(arenaWidth / 2, arenaHeight - 24), 20, anchor: Anchor.bottomCenter, color: grey);
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
 
     _title = _text(Vector2(arenaWidth / 2, 200), 96, anchor: Anchor.center);
     _p1Controls = _text(Vector2(arenaWidth / 2, 310), 26, anchor: Anchor.center, color: blue);
     _p2Controls = _text(Vector2(arenaWidth / 2, 355), 26, anchor: Anchor.center, color: orange);
-    _startPrompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
+
+    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center);
+    _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
+
+    _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
     if (!isProd) {
       _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
@@ -120,9 +129,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _clock += dt;
 
     final onTitle = match.phase == MatchPhase.title;
-    _banner.text = match.banner;
+    final onWinner = match.phase == MatchPhase.matchOver;
+    _banner.text = onWinner ? '' : match.banner; // the winner screen has its own big text
     _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
-    _hint.text = match.phase == MatchPhase.matchOver ? 'Press SPACE or ENTER to play again' : '';
 
     // Small control hints in the corners during play; big ones on the title screen.
     _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
@@ -130,12 +139,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
     _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
     _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
-    _startPrompt.text = onTitle ? 'Press SPACE or ENTER to start' : '';
 
-    if (onTitle) {
+    _winner.text = onWinner ? match.banner : '';
+    _finalScore.text = onWinner ? match.score : '';
+    if (onWinner && _winnerColorFor != match.matchWinner) {
+      // Draw "PLAYER N WINS!" in the winner's colour.
+      _winnerColorFor = match.matchWinner;
+      _winner.textRenderer = TextPaint(
+        style: TextStyle(fontSize: 88, color: _winnerColorFor == 1 ? blue : orange, fontWeight: FontWeight.bold),
+      );
+    }
+
+    _prompt.text = onTitle
+        ? 'Press SPACE or ENTER to start'
+        : onWinner
+            ? 'Press SPACE or ENTER to play again'
+            : '';
+    if (_prompt.text.isNotEmpty) {
       // Gentle blink: fade between 25% and 100% about once a second.
       final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
-      _startPrompt.textRenderer = TextPaint(
+      _prompt.textRenderer = TextPaint(
         style: TextStyle(fontSize: 30, color: grey.withValues(alpha: alpha), fontWeight: FontWeight.bold),
       );
     }
@@ -145,6 +168,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     player1Keys.apply(event, keysPressed, p1Input);
     player2Keys.apply(event, keysPressed, p2Input);
+
+    if (event is KeyDownEvent) match.noteInput(); // keeps the winner screen up
 
     final startKey = event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter);
