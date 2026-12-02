@@ -41,6 +41,7 @@ jobs:
           flutter pub get
           flutter build web --release --no-web-resources-cdn \
             --dart-define=ENV=prod \
+            --dart-define=GIT_SHA=$(git rev-parse --short HEAD) \
             --base-href "/${{ github.event.repository.name }}/"
         working-directory: prod-src
 
@@ -53,6 +54,7 @@ jobs:
           flutter pub get
           flutter build web --release --no-web-resources-cdn \
             --dart-define=ENV=qa \
+            --dart-define=GIT_SHA=$(git rev-parse --short HEAD) \
             --base-href "/${{ github.event.repository.name }}/qa/"
         working-directory: qa-src
 

@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'controls.dart';
 import 'env.dart';
+import 'version.dart';
 import 'fighter.dart';
 import 'match.dart';
 
@@ -45,6 +46,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// Counts up while the game runs; drives the blinking start prompt.
   double _clock = 0;
+
+  /// Text for the version label: just the number on prod, plus the commit on test builds.
+  static String get versionLabel =>
+      isProd || buildCommit.isEmpty ? 'v$appVersion' : 'v$appVersion · $buildCommit';
 
   @override
   Color backgroundColor() => const Color(0xFF0E1A2B);
@@ -90,6 +95,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
           appEnv.toUpperCase();
     }
+
+    // Version in the bottom-right corner, e.g. "v0.2.0" (prod) or "v0.2.0 · 1a2b3c4" (QA/dev).
+    _text(Vector2(arenaWidth - 16, arenaHeight - 16), 18, anchor: Anchor.bottomRight, color: grey).text =
+        versionLabel;
   }
 
   TextComponent _text(Vector2 pos, double fontSize,
