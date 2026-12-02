@@ -22,6 +22,16 @@ void run(MatchController m, double seconds) {
 
 void skipCountdown(MatchController m) => run(m, MatchController.countdownTime + dt);
 
+/// Player 1 wins two rounds in a row, ending on the winner screen.
+void winMatchForP1(MatchController m, Fighter p1) {
+  for (var i = 0; i < 2; i++) {
+    skipCountdown(m);
+    p1.input.attackPressed = true;
+    run(m, 0.3);
+    run(m, MatchController.roundOverTime + dt);
+  }
+}
+
 void main() {
   test('starts on the title screen, and start() begins the countdown', () {
     final p1 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600));
@@ -117,12 +127,7 @@ void main() {
 
   test('first to two round wins takes the match, and restart resets everything', () {
     final s = setup();
-    for (var i = 0; i < 2; i++) {
-      skipCountdown(s.m);
-      s.p1.input.attackPressed = true;
-      run(s.m, 0.3);
-      run(s.m, MatchController.roundOverTime + dt);
-    }
+    winMatchForP1(s.m, s.p1);
     expect(s.m.phase, MatchPhase.matchOver);
     expect(s.m.matchWinner, 1);
     expect(s.m.banner, 'PLAYER 1 WINS!');
@@ -130,6 +135,28 @@ void main() {
     s.m.restart();
     expect(s.m.phase, MatchPhase.countdown);
     expect(s.m.p1Wins, 0);
+    expect(s.p2.state, FighterState.idle);
+    expect(s.p1.position.x, 600);
+  });
+
+  test('the winner screen goes back to the title after 8 seconds with no input', () {
+    final s = setup();
+    winMatchForP1(s.m, s.p1);
+    expect(s.m.phase, MatchPhase.matchOver);
+    expect(s.m.score, '2 - 0');
+
+    // A key press restarts the wait, so the screen stays up a bit longer.
+    run(s.m, 6);
+    s.m.noteInput();
+    run(s.m, 6);
+    expect(s.m.phase, MatchPhase.matchOver);
+
+    run(s.m, MatchController.idleReturnTime);
+    expect(s.m.phase, MatchPhase.title);
+    expect(s.m.p1Wins, 0);
+    expect(s.m.p2Wins, 0);
+    expect(s.m.matchWinner, 0);
+    expect(s.m.round, 1);
     expect(s.p2.state, FighterState.idle);
     expect(s.p1.position.x, 600);
   });
