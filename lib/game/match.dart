@@ -1,10 +1,10 @@
 import 'fighter.dart';
 
 /// The stages of a match.
-enum MatchPhase { countdown, fighting, roundOver, matchOver }
+enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 
-/// Keeps score and decides what happens when: countdown, fight, round end,
-/// match end. It has no drawing code, so it is easy to test.
+/// Keeps score and decides what happens when: title screen, countdown, fight,
+/// round end, match end. It has no drawing code, so it is easy to test.
 class MatchController {
   MatchController(this.p1, this.p2);
 
@@ -16,7 +16,7 @@ class MatchController {
   final Fighter p1;
   final Fighter p2;
 
-  MatchPhase phase = MatchPhase.countdown;
+  MatchPhase phase = MatchPhase.title;
   double phaseTimer = countdownTime;
   double roundTimeLeft = roundTime;
   int p1Wins = 0;
@@ -32,6 +32,8 @@ class MatchController {
   /// What to show in the middle of the screen right now ('' for nothing).
   String get banner {
     switch (phase) {
+      case MatchPhase.title:
+        return ''; // the game draws its own title screen
       case MatchPhase.countdown:
         return phaseTimer > countdownTime / 2 ? 'ROUND $round' : 'FIGHT!';
       case MatchPhase.fighting:
@@ -45,6 +47,8 @@ class MatchController {
 
   void update(double dt) {
     switch (phase) {
+      case MatchPhase.title:
+        break; // waits for start()
       case MatchPhase.countdown:
         phaseTimer -= dt;
         if (phaseTimer <= 0) phase = MatchPhase.fighting;
@@ -115,6 +119,12 @@ class MatchController {
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
+  }
+
+  /// Leave the title screen and begin the round 1 countdown.
+  void start() {
+    if (phase != MatchPhase.title) return;
+    _startRound();
   }
 
   /// Start a fresh match (used after the winner screen).

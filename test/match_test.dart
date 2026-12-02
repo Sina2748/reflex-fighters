@@ -10,7 +10,7 @@ const dt = 1 / 60;
 ({Fighter p1, Fighter p2, MatchController m}) setup({double gap = 120}) {
   final p1 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600));
   final p2 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + gap, 600));
-  final m = MatchController(p1, p2);
+  final m = MatchController(p1, p2)..start(); // skip the title screen
   return (p1: p1, p2: p2, m: m);
 }
 
@@ -23,6 +23,25 @@ void run(MatchController m, double seconds) {
 void skipCountdown(MatchController m) => run(m, MatchController.countdownTime + dt);
 
 void main() {
+  test('starts on the title screen, and start() begins the countdown', () {
+    final p1 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600));
+    final p2 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(720, 600));
+    final m = MatchController(p1, p2);
+    expect(m.phase, MatchPhase.title);
+    expect(m.banner, '');
+
+    // Nothing happens on the title screen, however long you wait.
+    p1.input.right = true;
+    run(m, 5);
+    expect(m.phase, MatchPhase.title);
+    expect(p1.position.x, 600);
+
+    m.start();
+    expect(m.phase, MatchPhase.countdown);
+    expect(m.round, 1);
+    expect(m.banner, 'ROUND 1');
+  });
+
   test('starts with a countdown, then fighting', () {
     final s = setup();
     expect(s.m.phase, MatchPhase.countdown);

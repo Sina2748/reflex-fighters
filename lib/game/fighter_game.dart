@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
@@ -19,6 +21,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double arenaHeight = 720;
   static const double floorY = 600;
 
+  static const Color blue = Color(0xFF29B6F6);
+  static const Color orange = Color(0xFFFF7043);
+  static const Color grey = Color(0xFFB0BEC5);
+
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
   late final Fighter p1;
@@ -28,6 +34,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _banner;
   late final TextComponent _timer;
   late final TextComponent _hint;
+  late final TextComponent _p1Corner;
+  late final TextComponent _p2Corner;
+
+  // Title screen text.
+  late final TextComponent _title;
+  late final TextComponent _p1Controls;
+  late final TextComponent _p2Controls;
+  late final TextComponent _startPrompt;
+
+  /// Counts up while the game runs; drives the blinking start prompt.
+  double _clock = 0;
 
   @override
   Color backgroundColor() => const Color(0xFF0E1A2B);
@@ -43,13 +60,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     ));
 
     p1 = Fighter(
-      color: const Color(0xFF29B6F6),
+      color: blue,
       input: p1Input,
       facingRight: true,
       startPosition: Vector2(380, floorY),
     );
     p2 = Fighter(
-      color: const Color(0xFFFF7043),
+      color: orange,
       input: p2Input,
       facingRight: false,
       startPosition: Vector2(900, floorY),
@@ -60,11 +77,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
-    _hint = _text(Vector2(arenaWidth / 2, arenaHeight - 24), 20,
-        anchor: Anchor.bottomCenter, color: const Color(0xFFB0BEC5));
-    _text(Vector2(40, 40), 22, color: const Color(0xFF29B6F6)).text = 'P1  ${player1Keys.label}';
-    _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: const Color(0xFFFF7043)).text =
-        'P2  ${player2Keys.label}';
+    _hint = _text(Vector2(arenaWidth / 2, arenaHeight - 24), 20, anchor: Anchor.bottomCenter, color: grey);
+    _p1Corner = _text(Vector2(40, 40), 22, color: blue);
+    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
+
+    _title = _text(Vector2(arenaWidth / 2, 200), 96, anchor: Anchor.center);
+    _p1Controls = _text(Vector2(arenaWidth / 2, 310), 26, anchor: Anchor.center, color: blue);
+    _p2Controls = _text(Vector2(arenaWidth / 2, 355), 26, anchor: Anchor.center, color: orange);
+    _startPrompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
     if (!isProd) {
       _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
@@ -88,9 +108,28 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void update(double dt) {
     super.update(dt);
     match.update(dt);
+    _clock += dt;
+
+    final onTitle = match.phase == MatchPhase.title;
     _banner.text = match.banner;
-    _timer.text = match.roundTimeLeft.ceil().toString();
+    _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
     _hint.text = match.phase == MatchPhase.matchOver ? 'Press SPACE or ENTER to play again' : '';
+
+    // Small control hints in the corners during play; big ones on the title screen.
+    _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
+    _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
+    _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
+    _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
+    _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
+    _startPrompt.text = onTitle ? 'Press SPACE or ENTER to start' : '';
+
+    if (onTitle) {
+      // Gentle blink: fade between 25% and 100% about once a second.
+      final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
+      _startPrompt.textRenderer = TextPaint(
+        style: TextStyle(fontSize: 30, color: grey.withValues(alpha: alpha), fontWeight: FontWeight.bold),
+      );
+    }
   }
 
   @override
@@ -98,11 +137,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     player1Keys.apply(event, keysPressed, p1Input);
     player2Keys.apply(event, keysPressed, p2Input);
 
-    if (event is KeyDownEvent &&
-        match.phase == MatchPhase.matchOver &&
-        (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter)) {
-      match.restart();
-    }
+    final startKey = event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter);
+    if (startKey && match.phase == MatchPhase.title) match.start();
+    if (startKey && match.phase == MatchPhase.matchOver) match.restart();
     return KeyEventResult.handled;
   }
 }
@@ -114,6 +152,8 @@ class _ScorePips extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
+    if (game.match.phase == MatchPhase.title) return; // hidden on the title screen
+
     void pip(double x, bool won, Color c) {
       final paint = Paint()
         ..color = c
@@ -122,11 +162,9 @@ class _ScorePips extends PositionComponent {
       canvas.drawCircle(Offset(x, 0), 10, paint);
     }
 
-    const blue = Color(0xFF29B6F6);
-    const orange = Color(0xFFFF7043);
     for (var i = 0; i < MatchController.roundsToWin; i++) {
-      pip(-40 - i * 30, game.match.p1Wins > i, blue);
-      pip(40 + i * 30, game.match.p2Wins > i, orange);
+      pip(-40 - i * 30, game.match.p1Wins > i, FighterGame.blue);
+      pip(40 + i * 30, game.match.p2Wins > i, FighterGame.orange);
     }
   }
 }
