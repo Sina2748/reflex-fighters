@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.3.0 (2 Dec 2026)
 - Version number shown in the bottom-right corner of the screen.
 - Winner screen with the winner in their colour, the final score and a blinking "Press SPACE or ENTER to play again"; goes back to the start screen after 8 seconds with no key pressed.
 
