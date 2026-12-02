@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Hits and blocks feel stronger: a short freeze, white flash and screen shake when a hit lands, and a small shake and spark on a block.
 
 ## 0.3.0 (2 Dec 2026)
 - Version number shown in the bottom-right corner of the screen.

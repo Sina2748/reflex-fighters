@@ -36,6 +36,7 @@ class Fighter extends PositionComponent {
   static const double blockedStunTime = 0.45; // attacker is stunned when blocked
   static const double minX = 60;
   static const double maxX = 1220;
+  static const double hitFlashTime = 0.15; // body flashes white when hit
 
   final Color color;
   final PlayerInput input;
@@ -47,6 +48,7 @@ class Fighter extends PositionComponent {
   AttackPhase? attackPhase;
   double _stateTimer = 0;
   double _dashCooldownLeft = 0;
+  double _flashLeft = 0;
 
   /// Set to true by the game once this attack has hit or been blocked, so
   /// one attack can only connect once.
@@ -77,8 +79,12 @@ class Fighter extends PositionComponent {
     _stateTimer = 0;
     _dashCooldownLeft = 0;
     attackResolved = false;
+    _flashLeft = 0;
     input.clear();
   }
+
+  /// Flash the body white for a moment (only a visual effect).
+  void flash() => _flashLeft = hitFlashTime;
 
   /// Called when an attack from the other fighter lands.
   void takeHit() {
@@ -183,6 +189,13 @@ class Fighter extends PositionComponent {
 
   // --- Drawing (plain shapes for now) ---
   @override
+  void update(double dt) {
+    super.update(dt);
+    // Counts in real time, so the flash keeps going during the hit stop.
+    if (_flashLeft > 0) _flashLeft -= dt;
+  }
+
+  @override
   void render(Canvas canvas) {
     final paint = Paint()..color = _bodyColor();
     canvas.drawRect(size.toRect(), paint);
@@ -205,6 +218,7 @@ class Fighter extends PositionComponent {
   }
 
   Color _bodyColor() {
+    if (_flashLeft > 0) return const Color(0xFFFFFFFF);
     switch (state) {
       case FighterState.defeated:
         return const Color(0xFF455A64);

@@ -26,6 +26,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color orange = Color(0xFFFF7043);
   static const Color grey = Color(0xFFB0BEC5);
 
+  // --- Hit feedback tuning ("game feel") ---
+  static const double hitShakeStrength = 8; // pixels
+  static const double hitShakeTime = 0.2; // seconds
+  static const double blockShakeStrength = 3;
+  static const double blockShakeTime = 0.1;
+  static const double sparkTime = 0.12;
+
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
   late final Fighter p1;
@@ -52,6 +59,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
+
+  // Screen shake: how hard, how long it lasts in total, and how long is left.
+  final _random = Random();
+  double _shakeStrength = 0;
+  double _shakeTime = 0;
+  double _shakeLeft = 0;
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
   static String get versionLabel =>
@@ -83,7 +96,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
       startPosition: Vector2(900, floorY),
     );
     world.addAll([p1, p2]);
-    match = MatchController(p1, p2);
+    match = MatchController(p1, p2)
+      ..onHit = (defender) {
+        defender.flash();
+        _shake(hitShakeStrength, hitShakeTime);
+      }
+      ..onBlock = (contact) {
+        world.add(_Spark(Vector2(contact.dx, contact.dy)));
+        _shake(blockShakeStrength, blockShakeTime);
+      };
 
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
@@ -110,6 +131,25 @@ class FighterGame extends FlameGame with KeyboardEvents {
         versionLabel;
   }
 
+  /// Start a screen shake, unless a stronger one is already running.
+  void _shake(double strength, double time) {
+    if (_shakeLeft > 0 && _shakeStrength > strength) return;
+    _shakeStrength = strength;
+    _shakeTime = _shakeLeft = time;
+  }
+
+  void _updateShake(double dt) {
+    if (_shakeLeft <= 0) return;
+    _shakeLeft -= dt;
+    if (_shakeLeft <= 0) {
+      camera.viewfinder.position = Vector2.zero(); // back to normal
+      return;
+    }
+    // Jump to a random offset each frame, getting gentler as the shake ends.
+    final s = _shakeStrength * (_shakeLeft / _shakeTime);
+    camera.viewfinder.position = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
+  }
+
   TextComponent _text(Vector2 pos, double fontSize,
       {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF)}) {
     final t = TextComponent(
@@ -127,6 +167,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     super.update(dt);
     match.update(dt);
     _clock += dt;
+    _updateShake(dt);
 
     final onTitle = match.phase == MatchPhase.title;
     final onWinner = match.phase == MatchPhase.matchOver;
@@ -176,6 +217,34 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (startKey && match.phase == MatchPhase.title) match.start();
     if (startKey && match.phase == MatchPhase.matchOver) match.restart();
     return KeyEventResult.handled;
+  }
+}
+
+/// A quick white burst where a blocked fist meets the shield.
+class _Spark extends PositionComponent {
+  _Spark(Vector2 position) : super(position: position, priority: 10);
+
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.sparkTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.sparkTime).clamp(0.0, 1.0); // 0 at start, 1 at the end
+    final paint = Paint()
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 1 - t)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    // Eight short lines shooting outwards.
+    for (var i = 0; i < 8; i++) {
+      final a = i * pi / 4;
+      final dir = Offset(cos(a), sin(a));
+      canvas.drawLine(dir * (6 + 18 * t), dir * (16 + 26 * t), paint);
+    }
   }
 }
 

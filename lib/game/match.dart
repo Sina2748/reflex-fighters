@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'fighter.dart';
 
 /// The stages of a match.
@@ -16,6 +18,10 @@ class MatchController {
   /// How long the winner screen waits for a key before going back to the title.
   static const double idleReturnTime = 8.0;
 
+  /// "Hit stop": when an attack lands, the whole fight freezes for a moment so
+  /// the hit feels heavy. Only delays things; it never changes who wins.
+  static const double hitStopTime = 0.08;
+
   final Fighter p1;
   final Fighter p2;
 
@@ -31,6 +37,15 @@ class MatchController {
 
   /// 1 or 2 once the match is over.
   int matchWinner = 0;
+
+  /// Seconds of hit stop still to go (0 when the game is running normally).
+  double hitStopLeft = 0;
+
+  /// Called when an attack lands, so the game can flash and shake the screen.
+  void Function(Fighter defender)? onHit;
+
+  /// Called when an attack is blocked, with the point where fist meets shield.
+  void Function(Offset contact)? onBlock;
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
   String get score => '$p1Wins - $p2Wins';
@@ -52,6 +67,10 @@ class MatchController {
   }
 
   void update(double dt) {
+    if (hitStopLeft > 0) {
+      hitStopLeft -= dt; // frozen: nothing moves and no timers run
+      return;
+    }
     switch (phase) {
       case MatchPhase.title:
         break; // waits for start()
@@ -97,9 +116,15 @@ class MatchController {
     attacker.attackResolved = true;
     final defenderFacesAttacker = defender.facingRight == (attacker.position.x > defender.position.x);
     if (defender.isBlocking && defenderFacesAttacker) {
+      // The shield is on the side of the defender's body facing the attacker.
+      final box = attacker.attackBox;
+      final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, box.center.dy);
       attacker.getBlocked();
+      onBlock?.call(contact);
     } else {
       defender.takeHit();
+      hitStopLeft = hitStopTime;
+      onHit?.call(defender);
     }
   }
 
@@ -123,6 +148,7 @@ class MatchController {
   }
 
   void _startRound() {
+    hitStopLeft = 0;
     p1.reset();
     p2.reset();
     roundTimeLeft = roundTime;
@@ -149,6 +175,7 @@ class MatchController {
   }
 
   void _backToTitle() {
+    hitStopLeft = 0;
     _clearScores();
     p1.reset();
     p2.reset();
