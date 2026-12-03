@@ -74,6 +74,10 @@ class MatchController {
   /// Called once when the winner (or run-over) screen appears.
   void Function()? onMatchWon;
 
+  /// Should the winner (or run-over) screen play the win jingle? Always in
+  /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
+  bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
+
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
   String get score => '$p1Wins - $p2Wins';
 
@@ -89,6 +93,7 @@ class MatchController {
       case MatchPhase.fighting:
         return '';
       case MatchPhase.roundOver:
+        if (survival && lastRoundWinner == 1) return 'KO! NEXT OPPONENT'; // the run goes on
         return lastRoundWinner == 0 ? 'TIME! DRAW' : '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
         return survival ? 'RUN OVER' : '${fighterNames[matchWinner]} WINS!';

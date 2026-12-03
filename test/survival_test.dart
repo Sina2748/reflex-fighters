@@ -67,6 +67,7 @@ void main() {
       final r = SurvivalRun()..start()..end();
       expect(r.isNewBest, isFalse); // beating nobody is not a best
       expect(r.bestText, '');
+      expect(r.bestLine, ''); // no "Best run: 0" 
 
       r
         ..start()
@@ -95,6 +96,22 @@ void main() {
   });
 
   group('Survival match', () {
+    test('the win jingle plays only for a new best (always in 2 PLAYERS)', () {
+      final m = newMatch()..start(GameMode.survival);
+      winRound(m);
+      timeOut(m);
+      expect(m.run.isNewBest, isTrue);
+      expect(m.celebrates, isTrue);
+
+      m.restart();
+      timeOut(m); // beat nobody: not a new best
+      expect(m.phase, MatchPhase.matchOver);
+      expect(m.celebrates, isFalse);
+
+      m.mode = GameMode.twoPlayer;
+      expect(m.celebrates, isTrue);
+    });
+
     test('beating opponent 1 brings on opponent 2 with a harder level', () {
       final m = MatchController(
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
@@ -104,7 +121,13 @@ void main() {
       expect(m.banner, 'OPPONENT 1');
       expect(m.cpu.level.blockChance, CpuLevel.forOpponent(1).blockChance);
 
-      winRound(m);
+      skipCountdown(m);
+      m.p1.input.attackPressed = true;
+      run(m, 0.3);
+      expect(m.phase, MatchPhase.roundOver);
+      expect(m.banner, 'KO! NEXT OPPONENT');
+      run(m, MatchController.roundOverTime + dt);
+
       expect(m.run.beaten, 1);
       expect(m.phase, MatchPhase.countdown);
       expect(m.banner, 'OPPONENT 2');
@@ -117,7 +140,11 @@ void main() {
       final m = newMatch(levelFor: (n) => n == 1 ? passive : keen)..start(GameMode.survival);
       winRound(m); // beat opponent 1
       skipCountdown(m);
-      run(m, 2 + MatchController.roundOverTime); // opponent 2 hits the idle player
+      for (var t = 0.0; t < 2 && m.phase == MatchPhase.fighting; t += dt) {
+        m.update(dt); // opponent 2 hits the idle player
+      }
+      expect(m.banner, 'EMBER WINS THE ROUND'); // the run ends: the normal banner
+      run(m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
       expect(m.phase, MatchPhase.matchOver);
       expect(m.banner, 'RUN OVER');
       expect(m.run.beaten, 1);
@@ -129,7 +156,10 @@ void main() {
       final m = newMatch()..start(GameMode.survival);
       winRound(m);
       winRound(m);
-      timeOut(m);
+      skipCountdown(m);
+      run(m, MatchController.roundTime + dt);
+      expect(m.banner, 'TIME! DRAW');
+      run(m, MatchController.roundOverTime);
       expect(m.lastRoundWinner, 0);
       expect(m.phase, MatchPhase.matchOver);
       expect(m.run.beaten, 2);

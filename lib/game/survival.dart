@@ -31,8 +31,12 @@ class SurvivalRun {
   /// "YOU BEAT 3 OPPONENTS" for the run-over screen.
   String get resultText => beaten == 1 ? 'YOU BEAT 1 OPPONENT' : 'YOU BEAT $beaten OPPONENTS';
 
-  /// "NEW BEST!" or "Best run: 5" for the run-over screen.
-  String get bestLine => isNewBest ? 'NEW BEST!' : 'Best run: $best';
+  /// "NEW BEST!" or "Best run: 5" for the run-over screen ('' while there is no best yet).
+  String get bestLine => isNewBest
+      ? 'NEW BEST!'
+      : best == 0
+          ? ''
+          : 'Best run: $best';
 
   /// "Best survival run: 5" for the title screen ('' until someone beats an opponent).
   String get bestText => best == 0 ? '' : 'Best survival run: $best';

@@ -134,7 +134,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _shake(blockShakeStrength, blockShakeTime);
       }
       ..onFight = (() => sounds.play(Sounds.start))
-      ..onMatchWon = (() => sounds.play(Sounds.win));
+      ..onMatchWon = () {
+        if (match.celebrates) sounds.play(Sounds.win);
+      };
 
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
@@ -215,12 +217,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final onTitle = match.phase == MatchPhase.title;
     final onWinner = match.phase == MatchPhase.matchOver;
     _banner.text = onWinner ? '' : match.banner; // the winner screen has its own big text
-    _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
+    // The title, winner and run-over screens show no timer or corner labels.
+    final inPlay = !onTitle && !onWinner;
+    _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
     final survival = match.mode == GameMode.survival;
-    _beaten.text = !onTitle && !onWinner && survival ? 'BEATEN: ${match.run.beaten}' : '';
+    _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
     // Small control hints in the corners during play; big ones on the title screen.
-    if (onTitle) {
+    if (!inPlay) {
       _p1Corner.text = _p1CornerAlt.text = _p2Corner.text = '';
     } else if (survival) {
       _p1Corner.text = 'YOU  ${player1Keys.label}';
@@ -370,8 +374,9 @@ class _ScorePips extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    // Hidden on the title screen, and in Survival (one round per opponent).
-    if (game.match.phase == MatchPhase.title || game.match.mode == GameMode.survival) return;
+    // Only shown during 2 PLAYERS play (not on the title or winner screen, not in Survival).
+    final phase = game.match.phase;
+    if (phase == MatchPhase.title || phase == MatchPhase.matchOver || game.match.mode == GameMode.survival) return;
 
     void pip(double x, bool won, Color c) {
       final paint = Paint()
