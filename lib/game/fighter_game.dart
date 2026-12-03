@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flame/components.dart';
@@ -11,12 +12,15 @@ import 'controls.dart';
 import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
+import 'fighter_art.dart';
 import 'match.dart';
+import 'sounds.dart';
 
 /// The whole game: arena, two fighters, the match rules and the on-screen text.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame()
-      : super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
+  FighterGame({Sounds? sounds})
+      : sounds = sounds ?? Sounds(),
+        super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280;
   static const double arenaHeight = 720;
@@ -26,6 +30,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color orange = Color(0xFFFF7043);
   static const Color grey = Color(0xFFB0BEC5);
 
+  // --- Hit feedback tuning ("game feel") ---
+  static const double hitShakeStrength = 8; // pixels
+  static const double hitShakeTime = 0.2; // seconds
+  static const double blockShakeStrength = 3;
+  static const double blockShakeTime = 0.1;
+  static const double sparkTime = 0.12;
+
+  final Sounds sounds;
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
   late final Fighter p1;
@@ -36,6 +48,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _timer;
   late final TextComponent _p1Corner;
   late final TextComponent _p2Corner;
+  late final TextComponent _soundLabel;
 
   // Title screen text.
   late final TextComponent _title;
@@ -53,6 +66,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
+  // Screen shake: how hard, how long it lasts in total, and how long is left.
+  final _random = Random();
+  double _shakeStrength = 0;
+  double _shakeTime = 0;
+  double _shakeLeft = 0;
+
   /// Text for the version label: just the number on prod, plus the commit on test builds.
   static String get versionLabel =>
       isProd || buildCommit.isEmpty ? 'v$appVersion' : 'v$appVersion · $buildCommit';
@@ -63,6 +82,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.topLeft;
+    unawaited(sounds.preload()); // loads in the background; the game doesn't wait
 
     world.add(RectangleComponent(
       position: Vector2(0, floorY),
@@ -72,18 +92,33 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     p1 = Fighter(
       color: blue,
+      art: PrismArt(),
       input: p1Input,
       facingRight: true,
       startPosition: Vector2(380, floorY),
     );
     p2 = Fighter(
       color: orange,
+      art: EmberArt(),
       input: p2Input,
       facingRight: false,
       startPosition: Vector2(900, floorY),
     );
+    p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
     world.addAll([p1, p2]);
-    match = MatchController(p1, p2);
+    match = MatchController(p1, p2)
+      ..onHit = (defender) {
+        sounds.play(Sounds.hit);
+        defender.flash();
+        _shake(hitShakeStrength, hitShakeTime);
+      }
+      ..onBlock = (contact) {
+        sounds.play(Sounds.block);
+        world.add(_Spark(Vector2(contact.dx, contact.dy)));
+        _shake(blockShakeStrength, blockShakeTime);
+      }
+      ..onFight = (() => sounds.play(Sounds.start))
+      ..onMatchWon = (() => sounds.play(Sounds.win));
 
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
@@ -100,6 +135,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
+    // Bottom-left, above the QA/DEV label when there is one.
+    _soundLabel = _text(Vector2(16, arenaHeight - (isProd ? 16 : 44)), 18, anchor: Anchor.bottomLeft, color: grey);
+
     if (!isProd) {
       _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
           appEnv.toUpperCase();
@@ -108,6 +146,25 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Version in the bottom-right corner, e.g. "v0.2.0" (prod) or "v0.2.0 · 1a2b3c4" (QA/dev).
     _text(Vector2(arenaWidth - 16, arenaHeight - 16), 18, anchor: Anchor.bottomRight, color: grey).text =
         versionLabel;
+  }
+
+  /// Start a screen shake, unless a stronger one is already running.
+  void _shake(double strength, double time) {
+    if (_shakeLeft > 0 && _shakeStrength > strength) return;
+    _shakeStrength = strength;
+    _shakeTime = _shakeLeft = time;
+  }
+
+  void _updateShake(double dt) {
+    if (_shakeLeft <= 0) return;
+    _shakeLeft -= dt;
+    if (_shakeLeft <= 0) {
+      camera.viewfinder.position = Vector2.zero(); // back to normal
+      return;
+    }
+    // Jump to a random offset each frame, getting gentler as the shake ends.
+    final s = _shakeStrength * (_shakeLeft / _shakeTime);
+    camera.viewfinder.position = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
   }
 
   TextComponent _text(Vector2 pos, double fontSize,
@@ -127,6 +184,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     super.update(dt);
     match.update(dt);
     _clock += dt;
+    _updateShake(dt);
 
     final onTitle = match.phase == MatchPhase.title;
     final onWinner = match.phase == MatchPhase.matchOver;
@@ -137,8 +195,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
     _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
-    _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
-    _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
+    _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
+    _p1Controls.text = onTitle ? 'PRISM (P1)   ${player1Keys.label}' : '';
+    _p2Controls.text = onTitle ? 'EMBER (P2)   ${player2Keys.label}' : '';
 
     _winner.text = onWinner ? match.banner : '';
     _finalScore.text = onWinner ? match.score : '';
@@ -170,12 +229,44 @@ class FighterGame extends FlameGame with KeyboardEvents {
     player2Keys.apply(event, keysPressed, p2Input);
 
     if (event is KeyDownEvent) match.noteInput(); // keeps the winner screen up
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute();
 
     final startKey = event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.space || event.logicalKey == LogicalKeyboardKey.enter);
-    if (startKey && match.phase == MatchPhase.title) match.start();
+    if (startKey && match.phase == MatchPhase.title) {
+      sounds.unlock(); // the browser now allows sound
+      match.start();
+    }
     if (startKey && match.phase == MatchPhase.matchOver) match.restart();
     return KeyEventResult.handled;
+  }
+}
+
+/// A quick white burst where a blocked fist meets the shield.
+class _Spark extends PositionComponent {
+  _Spark(Vector2 position) : super(position: position, priority: 10);
+
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.sparkTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.sparkTime).clamp(0.0, 1.0); // 0 at start, 1 at the end
+    final paint = Paint()
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 1 - t)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    // Eight short lines shooting outwards.
+    for (var i = 0; i < 8; i++) {
+      final a = i * pi / 4;
+      final dir = Offset(cos(a), sin(a));
+      canvas.drawLine(dir * (6 + 18 * t), dir * (16 + 26 * t), paint);
+    }
   }
 }
 

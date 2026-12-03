@@ -76,6 +76,89 @@ void main() {
     expect(s.m.p1Wins, 1);
   });
 
+  test('hit stop freezes the fight briefly but the round ends the same way', () {
+    final s = setup();
+    final hits = <Fighter>[];
+    s.m.onHit = hits.add;
+    skipCountdown(s.m);
+    s.p1.input.attackPressed = true;
+    while (s.m.phase == MatchPhase.fighting) {
+      s.m.update(dt);
+    }
+
+    // The hit ends the round right away, exactly as without hit stop.
+    expect(s.m.phase, MatchPhase.roundOver);
+    expect(s.m.lastRoundWinner, 1);
+    expect(s.m.p1Wins, 1);
+    expect(s.p2.state, FighterState.defeated);
+    expect(hits, [s.p2]);
+    expect(s.m.hitStopLeft, MatchController.hitStopTime);
+
+    // The "round over" pause is only delayed by the freeze...
+    run(s.m, MatchController.roundOverTime);
+    expect(s.m.phase, MatchPhase.roundOver);
+    // ...and then round 2 starts with the score unchanged.
+    run(s.m, MatchController.hitStopTime + 2 * dt);
+    expect(s.m.phase, MatchPhase.countdown);
+    expect(s.m.round, 2);
+    expect(s.m.p1Wins, 1);
+    expect(s.m.hitStopLeft, 0);
+  });
+
+  test('a blocked attack reports where it hit the shield, with no hit stop', () {
+    final s = setup();
+    final contacts = <Offset>[];
+    s.m.onBlock = contacts.add;
+    s.m.onHit = (_) => fail('a blocked attack is not a hit');
+    skipCountdown(s.m);
+    s.p2.input.block = true;
+    s.p1.input.attackPressed = true;
+    run(s.m, 0.2);
+    expect(contacts.length, 1);
+    expect(contacts.single.dx, 720 - 40); // p2's front edge
+    expect(s.m.hitStopLeft, 0);
+  });
+
+  test('onFight fires once per round when FIGHT! appears, onMatchWon once at the end', () {
+    final s = setup();
+    var fights = 0, wins = 0;
+    s.m.onFight = () => fights++;
+    s.m.onMatchWon = () => wins++;
+
+    run(s.m, MatchController.countdownTime / 2 - 0.1);
+    expect(s.m.banner, 'ROUND 1');
+    expect(fights, 0);
+    run(s.m, 0.2);
+    expect(s.m.banner, 'FIGHT!');
+    expect(fights, 1);
+
+    // Finish the countdown we're in, then win two rounds.
+    run(s.m, MatchController.countdownTime / 2);
+    s.m.p1.input.attackPressed = true;
+    run(s.m, 0.3);
+    run(s.m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
+    expect(wins, 0);
+    skipCountdown(s.m);
+    s.m.p1.input.attackPressed = true;
+    run(s.m, 0.3);
+    run(s.m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
+    expect(s.m.phase, MatchPhase.matchOver);
+    expect(fights, 2);
+    expect(wins, 1);
+  });
+
+  test('onDash fires when a dash starts, not during its cooldown', () {
+    final s = setup(gap: 600);
+    var dashes = 0;
+    s.p1.onDash = () => dashes++;
+    skipCountdown(s.m);
+    s.p1.input.dashPressed = true;
+    run(s.m, 0.2);
+    s.p1.input.dashPressed = true; // still cooling down
+    run(s.m, 0.2);
+    expect(dashes, 1);
+  });
+
   test('an attack out of range misses', () {
     final s = setup(gap: 400);
     skipCountdown(s.m);

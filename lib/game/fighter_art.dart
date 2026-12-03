@@ -1,0 +1,342 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'fighter.dart';
+
+/// How a fighter looks. Only drawing lives here: nothing in this file changes
+/// the hitboxes or the rules in fighter.dart.
+///
+/// Drawing happens in "feet space": (0, 0) is the middle of the fighter's
+/// feet, x points the way the fighter faces and y goes up as it gets more
+/// negative. The base class works out the pose (lean, stretch, bob, where the
+/// fist is) and each character class only draws its own shapes.
+abstract class FighterArt {
+  // --- Tuning numbers for the animations ---
+  static const double breathAmount = 0.03; // idle: scale 1.0 to 1.03
+  static const double breathsPerSecond = 1.0;
+  static const double walkBobHeight = 5; // pixels
+  static const double walkBobsPerSecond = 2.5;
+  static const double windupLean = -0.10; // radians, negative = leaning back
+  static const double attackLean = 0.08;
+  static const double attackStretch = 1.12; // body stretches forward when the hit is active
+  static const double dashLean = 0.14;
+  static const double stunWobble = 0.12; // radians each way
+  static const double stunWobblesPerSecond = 6;
+  static const double defeatFadeTime = 0.5; // starts after the white hit flash
+  static const double defeatDrift = 60; // how far the pieces fly apart, in pixels
+  static const double afterimageEvery = 0.035; // seconds between dash afterimages
+  static const double afterimageLife = 0.12;
+  static const int afterimageCount = 3;
+  static const double restReach = 4; // fist sticks out this far when not attacking
+
+  static const Color eyeColor = Color(0xFF0E1A2B);
+
+  double _clock = 0;
+  double _defeatTime = 0;
+  double _sinceAfterimage = afterimageEvery;
+  final List<_Afterimage> _afterimages = [];
+
+  // --- What each character draws ---
+
+  /// Draw the body: legs, torso, head and eye (not the fist).
+  /// [drift] goes from 0 to 1 while the defeated fighter falls apart.
+  void drawBody(Canvas canvas, ArtColors colors, double drift);
+
+  /// Draw the arm and fist, with the fist's front tip at [tip].
+  void drawFist(Canvas canvas, Offset tip, ArtColors colors, double drift);
+
+  // --- Shared animation code ---
+
+  void update(double dt, Fighter f) {
+    _clock += dt;
+
+    // The pieces only start drifting once the white hit flash is over.
+    if (f.state == FighterState.defeated) {
+      if (!f.isFlashing) _defeatTime += dt;
+    } else {
+      _defeatTime = 0;
+    }
+
+    // Dash afterimages: drop a copy every few frames, each one fades out.
+    for (final a in _afterimages) {
+      a.age += dt;
+    }
+    _afterimages.removeWhere((a) => a.age >= afterimageLife);
+    if (f.state == FighterState.dashing) {
+      _sinceAfterimage += dt;
+      if (_sinceAfterimage >= afterimageEvery) {
+        _sinceAfterimage = 0;
+        _afterimages.add(_Afterimage(f.position.x));
+        if (_afterimages.length > afterimageCount) _afterimages.removeAt(0);
+      }
+    } else {
+      _sinceAfterimage = afterimageEvery; // next dash leaves one straight away
+    }
+  }
+
+  void render(Canvas canvas, Fighter f) {
+    final defeat = (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
+    if (defeat >= 1) return; // fully faded out
+    final drift = 1 - (1 - defeat) * (1 - defeat); // fast at first, then slows down
+    final pose = _pose(f);
+    final front = f.size.x / 2;
+    final fistY = -f.size.y * 0.625; // middle of Fighter.attackBox
+
+    canvas.save();
+    canvas.translate(f.size.x / 2, f.size.y); // move to the feet
+    if (!f.facingRight) canvas.scale(-1, 1); // mirror, so "forward" is always +x
+
+    // Dash afterimages, behind the fighter.
+    for (final a in _afterimages) {
+      final fade = 1 - a.age / afterimageLife;
+      final colors = _colors(f, alpha: 0.45 * fade);
+      canvas.save();
+      canvas.translate((a.x - f.position.x) * (f.facingRight ? 1 : -1), 0);
+      canvas.rotate(dashLean);
+      drawBody(canvas, colors, 0);
+      drawFist(canvas, Offset(front + restReach, fistY), colors, 0);
+      canvas.restore();
+    }
+
+    final colors = _colors(f, alpha: 1 - defeat);
+    final tip = Offset(front + pose.reach, fistY);
+
+    canvas.save();
+    canvas.translate(0, pose.bob);
+    canvas.rotate(pose.lean); // turns around the feet
+    canvas.translate((pose.stretchX - 1) * front, 0); // stretch towards the front
+    canvas.scale(pose.stretchX * pose.scale, pose.scale / sqrt(pose.stretchX));
+    drawBody(canvas, colors, drift);
+    canvas.restore();
+
+    if (pose.fistFollowsBody) {
+      canvas.save();
+      canvas.translate(0, pose.bob);
+      canvas.rotate(pose.lean);
+      canvas.scale(pose.scale);
+      drawFist(canvas, tip, colors, drift);
+      canvas.restore();
+    } else {
+      // While attacking, the fist is drawn exactly where the attack hitbox is.
+      drawFist(canvas, tip, colors, drift);
+    }
+
+    if (f.isBlocking) _drawShield(canvas, f, colors);
+    canvas.restore();
+  }
+
+  _Pose _pose(Fighter f) {
+    final pose = _Pose();
+    switch (f.state) {
+      case FighterState.idle:
+        pose.scale = 1 + breathAmount * (0.5 - 0.5 * cos(2 * pi * breathsPerSecond * _clock));
+      case FighterState.walking:
+        pose.bob = -walkBobHeight * sin(pi * walkBobsPerSecond * _clock).abs();
+      case FighterState.attacking:
+        pose.fistFollowsBody = false;
+        switch (f.attackPhase) {
+          case AttackPhase.windup:
+            final p = 1 - f.stateTimeLeft / Fighter.windupTime; // 0 -> 1
+            pose.lean = windupLean * p;
+            pose.reach = restReach - 14 * p; // pull the fist back
+          case AttackPhase.active:
+            pose.lean = attackLean;
+            pose.stretchX = attackStretch;
+            pose.reach = Fighter.attackReach; // the full reach of the hitbox
+          case AttackPhase.recovery:
+            final q = f.stateTimeLeft / Fighter.recoveryTime; // 1 -> 0
+            final e = q * q * (3 - 2 * q); // smooth ease back to rest
+            pose.lean = attackLean * e;
+            pose.stretchX = 1 + (attackStretch - 1) * e;
+            pose.reach = restReach + (Fighter.attackReach - restReach) * e;
+          case null:
+            break;
+        }
+      case FighterState.blocking:
+        pose.lean = -0.03; // brace behind the shield
+        pose.reach = restReach - 12;
+      case FighterState.dashing:
+        pose.lean = dashLean;
+      case FighterState.stunned:
+        pose.lean = stunWobble * sin(2 * pi * stunWobblesPerSecond * _clock);
+      case FighterState.defeated:
+        break;
+    }
+    return pose;
+  }
+
+  ArtColors _colors(Fighter f, {required double alpha}) {
+    var main = f.color;
+    if (f.isFlashing) {
+      main = const Color(0xFFFFFFFF);
+    } else if (f.state == FighterState.stunned) {
+      main = Color.lerp(main, const Color(0xFF000000), 0.35)!;
+    } else if (f.state == FighterState.dashing) {
+      main = Color.lerp(main, const Color(0xFFFFFFFF), 0.3)!;
+    } else if (f.state == FighterState.defeated) {
+      main = Color.lerp(main, const Color(0xFF607D8B), 0.5)!;
+    }
+    final dark = f.isFlashing ? main : Color.lerp(main, const Color(0xFF000000), 0.3)!;
+    final light = f.isFlashing ? main : Color.lerp(main, const Color(0xFFFFFFFF), 0.35)!;
+    Color a(Color c) => c.withValues(alpha: c.a * alpha);
+    return ArtColors(main: a(main), dark: a(dark), light: a(light), eye: a(eyeColor));
+  }
+
+  /// A tall glowing hexagon just in front of the body.
+  void _drawShield(Canvas canvas, Fighter f, ArtColors colors) {
+    final cx = f.size.x / 2 + 18;
+    final cy = -f.size.y / 2;
+    const rx = 16.0, ry = 66.0;
+    final hex = Path()
+      ..moveTo(cx, cy - ry)
+      ..lineTo(cx + rx, cy - ry / 2)
+      ..lineTo(cx + rx, cy + ry / 2)
+      ..lineTo(cx, cy + ry)
+      ..lineTo(cx - rx, cy + ry / 2)
+      ..lineTo(cx - rx, cy - ry / 2)
+      ..close();
+    final pulse = 0.75 + 0.25 * sin(2 * pi * 3 * _clock); // the glow shimmers a little
+    final glow = colors.light;
+    canvas.drawPath(
+        hex,
+        Paint()
+          ..color = glow.withValues(alpha: 0.6 * pulse)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 10
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+    canvas.drawPath(hex, Paint()..color = glow.withValues(alpha: 0.25));
+    canvas.drawPath(
+        hex,
+        Paint()
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.9)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeJoin = StrokeJoin.round);
+  }
+
+  /// Draw one piece of the body. When defeated ([drift] > 0) the piece moves
+  /// away from the body in direction [dir].
+  void part(Canvas canvas, double drift, Offset dir, void Function() draw) {
+    if (drift == 0) return draw();
+    canvas.save();
+    canvas.translate(dir.dx * drift * defeatDrift, dir.dy * drift * defeatDrift);
+    draw();
+    canvas.restore();
+  }
+
+  static Path triangle(Offset a, Offset b, Offset c) => Path()
+    ..moveTo(a.dx, a.dy)
+    ..lineTo(b.dx, b.dy)
+    ..lineTo(c.dx, c.dy)
+    ..close();
+}
+
+/// Player 1: angular, made of triangles, with a diamond head.
+class PrismArt extends FighterArt {
+  @override
+  void drawBody(Canvas canvas, ArtColors colors, double drift) {
+    final t = FighterArt.triangle;
+    // Legs: two tall triangles.
+    part(canvas, drift, const Offset(-0.8, 0.2), () {
+      canvas.drawPath(t(const Offset(-34, 0), const Offset(-8, 0), const Offset(-18, -64)), Paint()..color = colors.dark);
+    });
+    part(canvas, drift, const Offset(0.8, 0.2), () {
+      canvas.drawPath(t(const Offset(8, 0), const Offset(34, 0), const Offset(18, -64)), Paint()..color = colors.main);
+    });
+    // Torso: a big upside-down triangle with a light facet in it.
+    part(canvas, drift, const Offset(-0.2, -0.3), () {
+      canvas.drawPath(t(const Offset(-40, -128), const Offset(40, -128), const Offset(0, -46)), Paint()..color = colors.main);
+      canvas.drawPath(t(const Offset(4, -124), const Offset(34, -124), const Offset(8, -88)), Paint()..color = colors.light);
+    });
+    // Head: a diamond, with a triangle eye on the side it faces.
+    part(canvas, drift, const Offset(0.1, -1), () {
+      final head = Path()
+        ..moveTo(0, -160)
+        ..lineTo(15, -144)
+        ..lineTo(0, -128)
+        ..lineTo(-15, -144)
+        ..close();
+      canvas.drawPath(head, Paint()..color = colors.light);
+      canvas.drawPath(t(const Offset(3, -149), const Offset(12, -144), const Offset(3, -139)), Paint()..color = colors.eye);
+    });
+  }
+
+  @override
+  void drawFist(Canvas canvas, Offset tip, ArtColors colors, double drift) {
+    part(canvas, drift, const Offset(1, -0.4), () {
+      final base = tip.dx - 26;
+      // Arm: a thin wedge from the shoulder to the fist.
+      canvas.drawPath(
+          FighterArt.triangle(const Offset(10, -126), const Offset(22, -108), Offset(base, tip.dy)), Paint()..color = colors.dark);
+      // Fist: a sharp triangle pointing forward.
+      canvas.drawPath(
+          FighterArt.triangle(Offset(base, tip.dy - 12), tip, Offset(base, tip.dy + 12)), Paint()..color = colors.light);
+    });
+  }
+}
+
+/// Player 2: round, made of circles and rounded rectangles, with a circle head.
+class EmberArt extends FighterArt {
+  @override
+  void drawBody(Canvas canvas, ArtColors colors, double drift) {
+    // Legs: two rounded bars.
+    part(canvas, drift, const Offset(-0.8, 0.2), () {
+      canvas.drawRRect(RRect.fromLTRBR(-30, -58, -10, 0, const Radius.circular(10)), Paint()..color = colors.dark);
+    });
+    part(canvas, drift, const Offset(0.8, 0.2), () {
+      canvas.drawRRect(RRect.fromLTRBR(10, -58, 30, 0, const Radius.circular(10)), Paint()..color = colors.main);
+    });
+    // Torso: a soft rounded block with a glowing round core.
+    part(canvas, drift, const Offset(-0.2, -0.3), () {
+      canvas.drawRRect(RRect.fromLTRBR(-36, -126, 36, -50, const Radius.circular(26)), Paint()..color = colors.main);
+      canvas.drawCircle(const Offset(6, -90), 13, Paint()..color = colors.light);
+    });
+    // Head: a circle, with a round eye on the side it faces.
+    part(canvas, drift, const Offset(0.1, -1), () {
+      canvas.drawCircle(const Offset(0, -143), 17, Paint()..color = colors.light);
+      canvas.drawCircle(const Offset(8, -145), 4.5, Paint()..color = colors.eye);
+    });
+  }
+
+  @override
+  void drawFist(Canvas canvas, Offset tip, ArtColors colors, double drift) {
+    part(canvas, drift, const Offset(1, -0.4), () {
+      const r = 13.0;
+      final centre = Offset(tip.dx - r, tip.dy);
+      // Arm: a thick line with round ends.
+      canvas.drawLine(
+          const Offset(16, -112),
+          centre,
+          Paint()
+            ..color = colors.dark
+            ..strokeWidth = 10
+            ..strokeCap = StrokeCap.round);
+      // Fist: a circle whose front edge is at the tip.
+      canvas.drawCircle(centre, r, Paint()..color = colors.light);
+    });
+  }
+}
+
+/// The colours to draw one copy of a fighter with (already tinted and faded).
+class ArtColors {
+  const ArtColors({required this.main, required this.dark, required this.light, required this.eye});
+  final Color main;
+  final Color dark;
+  final Color light;
+  final Color eye;
+}
+
+class _Pose {
+  double lean = 0; // radians, positive leans forward
+  double scale = 1; // breathing
+  double stretchX = 1; // body stretch towards the front
+  double bob = 0; // pixels, negative is up
+  double reach = FighterArt.restReach; // how far the fist tip is past the body front
+  bool fistFollowsBody = true;
+}
+
+class _Afterimage {
+  _Afterimage(this.x);
+  final double x; // where the fighter was (world x)
+  double age = 0;
+}
