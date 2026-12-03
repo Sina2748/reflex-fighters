@@ -1,7 +1,10 @@
 import 'dart:ui';
 
+import 'cpu.dart';
 import 'fighter.dart';
+import 'menu.dart';
 import 'streak.dart';
+import 'survival.dart';
 
 /// The stages of a match.
 enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
@@ -9,7 +12,8 @@ enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 /// Keeps score and decides what happens when: title screen, countdown, fight,
 /// round end, match end. It has no drawing code, so it is easy to test.
 class MatchController {
-  MatchController(this.p1, this.p2);
+  MatchController(this.p1, this.p2, {CpuBrain? cpu, this.levelFor = CpuLevel.forOpponent})
+      : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1));
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -25,6 +29,19 @@ class MatchController {
 
   final Fighter p1;
   final Fighter p2;
+
+  /// Plays player 2 in Survival.
+  final CpuBrain cpu;
+
+  /// How good Survival opponent n is (tests can swap in their own levels).
+  final CpuLevel Function(int opponent) levelFor;
+
+  /// Survival: opponents beaten in this run, and the best run this session.
+  final run = SurvivalRun();
+
+  /// The mode menu on the title screen, and the mode being played.
+  final menu = ModeMenu();
+  GameMode mode = GameMode.twoPlayer;
 
   MatchPhase phase = MatchPhase.title;
   double phaseTimer = countdownTime;
@@ -54,25 +71,32 @@ class MatchController {
   /// Called when "FIGHT!" appears at the end of each countdown.
   void Function()? onFight;
 
-  /// Called once when the match is won and the winner screen appears.
+  /// Called once when the winner (or run-over) screen appears.
   void Function()? onMatchWon;
+
+  /// Should the winner (or run-over) screen play the win jingle? Always in
+  /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
+  bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
   String get score => '$p1Wins - $p2Wins';
 
   /// What to show in the middle of the screen right now ('' for nothing).
   String get banner {
+    final survival = mode == GameMode.survival;
     switch (phase) {
       case MatchPhase.title:
         return ''; // the game draws its own title screen
       case MatchPhase.countdown:
-        return phaseTimer > countdownTime / 2 ? 'ROUND $round' : 'FIGHT!';
+        if (phaseTimer <= countdownTime / 2) return 'FIGHT!';
+        return survival ? 'OPPONENT ${run.opponent}' : 'ROUND $round';
       case MatchPhase.fighting:
         return '';
       case MatchPhase.roundOver:
+        if (survival && lastRoundWinner == 1) return 'KO! NEXT OPPONENT'; // the run goes on
         return lastRoundWinner == 0 ? 'TIME! DRAW' : '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
-        return '${fighterNames[matchWinner]} WINS!';
+        return survival ? 'RUN OVER' : '${fighterNames[matchWinner]} WINS!';
     }
   }
 
@@ -102,6 +126,7 @@ class MatchController {
   }
 
   void _fight(double dt) {
+    if (mode == GameMode.survival) cpu.think(dt, p2, p1); // the CPU "presses keys" for player 2
     p1.step(dt, p2);
     p2.step(dt, p1);
     _resolveAttack(p1, p2);
@@ -142,18 +167,36 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    if (winner == 1) p1Wins++;
-    if (winner == 2) p2Wins++;
+    if (mode == GameMode.survival) {
+      if (winner == 1) run.recordWin(); // each CPU opponent is one round
+    } else {
+      if (winner == 1) p1Wins++;
+      if (winner == 2) p2Wins++;
+    }
     phase = MatchPhase.roundOver;
     phaseTimer = roundOverTime;
   }
 
   void _nextRoundOrEnd() {
+    if (mode == GameMode.survival) {
+      if (lastRoundWinner == 1) {
+        round++;
+        _startRound(); // the next, harder opponent
+      } else {
+        // Lost, or a draw / time-out (so nobody can stall at the booth): the run is over.
+        run.end();
+        matchWinner = lastRoundWinner;
+        phase = MatchPhase.matchOver;
+        phaseTimer = idleReturnTime;
+        onMatchWon?.call();
+      }
+      return;
+    }
     if (p1Wins >= roundsToWin || p2Wins >= roundsToWin) {
       matchWinner = p1Wins > p2Wins ? 1 : 2;
       phase = MatchPhase.matchOver;
       phaseTimer = idleReturnTime;
-      streak.recordWin(matchWinner);
+      if (mode == GameMode.twoPlayer) streak.recordWin(matchWinner); // streaks are a 2 player thing for now
       onMatchWon?.call();
       return;
     }
@@ -164,7 +207,9 @@ class MatchController {
   void _startRound() {
     hitStopLeft = 0;
     p1.reset();
-    p2.reset();
+    p2.reset(); // also lets go of every key, including the CPU's
+    cpu.reset();
+    if (mode == GameMode.survival) cpu.level = levelFor(run.opponent);
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
@@ -176,13 +221,16 @@ class MatchController {
     if (phase == MatchPhase.matchOver) phaseTimer = idleReturnTime;
   }
 
-  /// Leave the title screen and begin the round 1 countdown.
-  void start() {
+  /// Leave the title screen and begin the round 1 countdown in [mode]
+  /// (the highlighted menu choice if not given).
+  void start([GameMode? mode]) {
     if (phase != MatchPhase.title) return;
+    this.mode = mode ?? menu.selected;
+    _clearScores();
     _startRound();
   }
 
-  /// Start a fresh match (used after the winner screen).
+  /// Start a fresh match, or a fresh Survival run at opponent 1 (used after the winner screen).
   void restart() {
     _clearScores();
     _startRound();
@@ -191,6 +239,7 @@ class MatchController {
   void _backToTitle() {
     hitStopLeft = 0;
     streak.end(); // the players have left; the best streak stays
+    menu.reset();
     _clearScores();
     p1.reset();
     p2.reset();
@@ -203,5 +252,6 @@ class MatchController {
     round = 1;
     matchWinner = 0;
     lastRoundWinner = 0;
+    run.start(); // the best run stays
   }
 }
