@@ -9,6 +9,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - Hits and blocks feel stronger: a short freeze, white flash and screen shake when a hit lands, and a small shake and spark on a block.
 - Sound effects for hits, blocks, dashes, "FIGHT!" and the winner screen. Press M on the title screen to turn sound on or off.
 - New fighter designs: angular blue Prism and round orange Ember replace the boxes, with breathing, walking, attack, shield, dash, stun and defeat animations.
+- Release PR: #3
 
 ## 0.3.0 (2 Dec 2026)
 - Version number shown in the bottom-right corner of the screen.
