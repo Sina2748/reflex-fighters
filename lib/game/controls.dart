@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import 'menu.dart';
+
 /// What one player is pressing right now.
 ///
 /// [left], [right] and [block] are "held" buttons. [attackPressed] and
@@ -38,6 +40,16 @@ class KeyMap {
   /// Short on-screen hint, e.g. "A D move · F attack · G block · H dash".
   final String label;
 
+  /// One map with the keys of both: holding a key from either one works.
+  KeyMap merge(KeyMap other, {required String label}) => KeyMap(
+        left: {...left, ...other.left},
+        right: {...right, ...other.right},
+        attack: {...attack, ...other.attack},
+        block: {...block, ...other.block},
+        dash: {...dash, ...other.dash},
+        label: label,
+      );
+
   void apply(KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput input) {
     bool any(Set<LogicalKeyboardKey> keys) => keys.any(held.contains);
     input.left = any(left);
@@ -67,3 +79,18 @@ final player2Keys = KeyMap(
   dash: {LogicalKeyboardKey.numpad3, LogicalKeyboardKey.slash},
   label: 'Arrows move   1 or , attack   2 or . block   3 or / dash',
 );
+
+/// Survival: one player can use either key set.
+final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   F or , attack   G or . block   H or / dash');
+
+/// Send a key press to the right player's input for this mode.
+/// In Survival both key sets drive player 1, and player 2 is left to the CPU.
+void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2) {
+  switch (mode) {
+    case GameMode.twoPlayer:
+      player1Keys.apply(event, held, p1);
+      player2Keys.apply(event, held, p2);
+    case GameMode.survival:
+      soloKeys.apply(event, held, p1);
+  }
+}

@@ -14,6 +14,7 @@ import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
 import 'match.dart';
+import 'menu.dart';
 import 'sounds.dart';
 
 /// The whole game: arena, two fighters, the match rules and the on-screen text.
@@ -29,6 +30,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color blue = Color(0xFF29B6F6);
   static const Color orange = Color(0xFFFF7043);
   static const Color grey = Color(0xFFB0BEC5);
+  static const Color white = Color(0xFFFFFFFF);
+  static const double menuFontSize = 38;
+
+  /// Survival's second corner line: the other key set, short enough to stay clear of the timer.
+  static const String soloAltLabel = 'or  Arrows move  , attack  . block  / dash';
 
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
@@ -48,10 +54,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _timer;
   late final TextComponent _p1Corner;
   late final TextComponent _p2Corner;
+  late final TextComponent _p1CornerAlt; // second line of keys in Survival
   late final TextComponent _soundLabel;
 
   // Title screen text.
   late final TextComponent _title;
+  final _menuItems = <GameMode, TextComponent>{};
+  late final TextComponent _menuMarker;
+  GameMode? _menuShown; // which choice the menu was last drawn with
   late final TextComponent _p1Controls;
   late final TextComponent _p2Controls;
 
@@ -129,15 +139,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
+    _p1CornerAlt = _text(Vector2(40, 70), 22, color: blue);
 
-    _title = _text(Vector2(arenaWidth / 2, 200), 96, anchor: Anchor.center);
-    _p1Controls = _text(Vector2(arenaWidth / 2, 310), 26, anchor: Anchor.center, color: blue);
-    _p2Controls = _text(Vector2(arenaWidth / 2, 355), 26, anchor: Anchor.center, color: orange);
+    // Title screen, top to bottom: title, mode menu, controls, best streak.
+    _title = _text(Vector2(arenaWidth / 2, 130), 96, anchor: Anchor.center);
+    for (final mode in GameMode.values) {
+      _menuItems[mode] = _text(Vector2(arenaWidth / 2, 240 + mode.index * 48.0), menuFontSize, anchor: Anchor.center);
+    }
+    _menuMarker = _text(Vector2.zero(), menuFontSize, anchor: Anchor.centerRight);
+    _p1Controls = _text(Vector2(arenaWidth / 2, 355), 24, anchor: Anchor.center, color: blue);
+    _p2Controls = _text(Vector2(arenaWidth / 2, 392), 24, anchor: Anchor.center, color: orange);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
-    _bestStreak = _text(Vector2(arenaWidth / 2, 415), 22, anchor: Anchor.center, color: grey);
+    _bestStreak = _text(Vector2(arenaWidth / 2, 430), 22, anchor: Anchor.center, color: grey);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
@@ -198,9 +214,20 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
 
     // Small control hints in the corners during play; big ones on the title screen.
-    _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
-    _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
+    final survival = match.mode == GameMode.survival;
+    if (onTitle) {
+      _p1Corner.text = _p1CornerAlt.text = _p2Corner.text = '';
+    } else if (survival) {
+      _p1Corner.text = 'YOU  ${player1Keys.label}';
+      _p1CornerAlt.text = soloAltLabel;
+      _p2Corner.text = 'EMBER (CPU)';
+    } else {
+      _p1Corner.text = 'P1  ${player1Keys.label}';
+      _p1CornerAlt.text = '';
+      _p2Corner.text = 'P2  ${player2Keys.label}';
+    }
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
+    _updateMenu(onTitle);
     _bestStreak.text = onTitle ? match.streak.bestText : '';
     _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
     _p1Controls.text = onTitle ? 'PRISM (P1)   ${player1Keys.label}' : '';
@@ -208,7 +235,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _winner.text = onWinner ? match.banner : '';
     _finalScore.text = onWinner ? match.score : '';
-    _streakLine.text = onWinner ? match.streak.message : '';
+    _streakLine.text = onWinner && !survival ? match.streak.message : ''; // no streaks in Survival yet
     if (onWinner && _winnerColorFor != match.matchWinner) {
       // Draw "PRISM WINS!" and the streak line in the winner's colour.
       _winnerColorFor = match.matchWinner;
@@ -233,10 +260,41 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
   }
 
+  /// Draw the mode menu: the highlighted choice white with a ">" in front, the other grey.
+  void _updateMenu(bool onTitle) {
+    if (!onTitle) {
+      for (final item in _menuItems.values) {
+        item.text = '';
+      }
+      _menuMarker.text = '';
+      _menuShown = null;
+      return;
+    }
+    final selected = match.menu.selected;
+    if (_menuShown == selected) return; // nothing changed
+    _menuShown = selected;
+    for (final entry in _menuItems.entries) {
+      final item = entry.value;
+      item.text = ModeMenu.labels[entry.key]!;
+      item.textRenderer = TextPaint(
+        style: TextStyle(fontSize: menuFontSize, color: entry.key == selected ? white : grey, fontWeight: FontWeight.bold),
+      );
+    }
+    final chosen = _menuItems[selected]!;
+    _menuMarker.text = '>';
+    _menuMarker.position = Vector2(chosen.position.x - chosen.size.x / 2 - 16, chosen.position.y);
+  }
+
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
-    player1Keys.apply(event, keysPressed, p1Input);
-    player2Keys.apply(event, keysPressed, p2Input);
+    applyKeys(match.mode, event, keysPressed, p1Input, p2Input);
+
+    // Mode menu: W/S or Up/Down move the highlight on the title screen.
+    if (event is KeyDownEvent && match.phase == MatchPhase.title) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.keyW || key == LogicalKeyboardKey.arrowUp) match.menu.move(-1);
+      if (key == LogicalKeyboardKey.keyS || key == LogicalKeyboardKey.arrowDown) match.menu.move(1);
+    }
 
     if (event is KeyDownEvent) match.noteInput(); // keeps the winner screen up
     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute();

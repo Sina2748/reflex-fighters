@@ -1,0 +1,113 @@
+import 'dart:math';
+
+import 'package:flame/components.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/controls.dart';
+import 'package:reflex_fighters/game/cpu.dart';
+import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/menu.dart';
+
+const dt = 1 / 60;
+
+/// Player 1 (human) on the left at x 600, the CPU on the right.
+({Fighter human, Fighter cpu}) fighters({double gap = 120}) => (
+      human: Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
+      cpu: Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + gap, 600)),
+    );
+
+/// A level that always does something, so tests don't depend on dice rolls.
+const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 130, aggression: 1);
+
+/// Run the CPU and both fighters for a while, without the match.
+void run(CpuBrain brain, Fighter cpu, Fighter human, double seconds) {
+  for (var t = 0.0; t < seconds; t += dt) {
+    brain.think(dt, cpu, human);
+    human.step(dt, cpu);
+    cpu.step(dt, human);
+  }
+}
+
+/// A Survival match where the CPU never starts anything itself (aggression 0).
+MatchController survival(double blockChance, {double reactionTime = 0.05}) {
+  final f = fighters();
+  final level = CpuLevel(reactionTime: reactionTime, blockChance: blockChance, attackRange: 130, aggression: 0);
+  return MatchController(f.human, f.cpu, cpu: CpuBrain(level, random: Random(1)))..start(GameMode.survival);
+}
+
+void main() {
+  test('walks towards a far-away opponent', () {
+    final f = fighters(gap: 400);
+    final brain = CpuBrain(keen, random: Random(1));
+    brain.think(dt, f.cpu, f.human);
+    expect(f.cpu.input.left, isTrue); // the human is to the left
+    expect(f.cpu.input.right, isFalse);
+    run(brain, f.cpu, f.human, 0.5);
+    expect(f.cpu.position.x, lessThan(1000));
+  });
+
+  test('stops and attacks once in range', () {
+    final f = fighters(gap: 120);
+    final brain = CpuBrain(keen, random: Random(1));
+    brain.think(dt, f.cpu, f.human);
+    expect(f.cpu.input.attackPressed, isTrue);
+    f.cpu.step(dt, f.human);
+    expect(f.cpu.state, FighterState.attacking);
+    expect(f.cpu.position.x, 720); // didn't walk while starting the attack
+  });
+
+  test('in a Survival match it walks in and wins against a player who does nothing', () {
+    final f = fighters(gap: 400);
+    final m = MatchController(f.human, f.cpu, cpu: CpuBrain(keen, random: Random(1)))..start(GameMode.survival);
+    for (var t = 0.0; t < MatchController.countdownTime + 3 && m.phase != MatchPhase.roundOver; t += dt) {
+      m.update(dt);
+    }
+    expect(m.phase, MatchPhase.roundOver);
+    expect(m.lastRoundWinner, 2);
+  });
+
+  test('with blockChance 1 it blocks an incoming attack, but only after reactionTime', () {
+    final m = survival(1, reactionTime: 0.05);
+    for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+      m.update(dt);
+    }
+    m.p1.input.attackPressed = true;
+    m.update(dt); // human starts the attack
+    m.update(dt); // CPU sees it
+    expect(m.p2.state, isNot(FighterState.blocking)); // not yet: still reacting
+    for (var i = 0; i < 4; i++) {
+      m.update(dt);
+    }
+    expect(m.p2.state, FighterState.blocking);
+    for (var i = 0; i < 10; i++) {
+      m.update(dt);
+    }
+    expect(m.p1.state, FighterState.stunned); // the attack was blocked
+    expect(m.phase, MatchPhase.fighting);
+  });
+
+  test('with blockChance 0 it never blocks', () {
+    final m = survival(0);
+    for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+      m.update(dt);
+    }
+    m.p1.input.attackPressed = true;
+    var blocked = false;
+    for (var i = 0; i < 30 && m.phase == MatchPhase.fighting; i++) {
+      m.update(dt);
+      blocked |= m.p2.state == FighterState.blocking;
+    }
+    expect(blocked, isFalse);
+    expect(m.lastRoundWinner, 1);
+  });
+
+  test('a new round lets go of every CPU key', () {
+    final m = survival(0);
+    m.p2.input
+      ..left = true
+      ..block = true;
+    m.restart();
+    expect(m.p2.input.left || m.p2.input.block, isFalse);
+  });
+}

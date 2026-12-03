@@ -1,6 +1,8 @@
 import 'dart:ui';
 
+import 'cpu.dart';
 import 'fighter.dart';
+import 'menu.dart';
 import 'streak.dart';
 
 /// The stages of a match.
@@ -9,7 +11,7 @@ enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 /// Keeps score and decides what happens when: title screen, countdown, fight,
 /// round end, match end. It has no drawing code, so it is easy to test.
 class MatchController {
-  MatchController(this.p1, this.p2);
+  MatchController(this.p1, this.p2, {CpuBrain? cpu}) : cpu = cpu ?? CpuBrain(CpuLevel.easy);
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -25,6 +27,13 @@ class MatchController {
 
   final Fighter p1;
   final Fighter p2;
+
+  /// Plays player 2 in Survival.
+  final CpuBrain cpu;
+
+  /// The mode menu on the title screen, and the mode being played.
+  final menu = ModeMenu();
+  GameMode mode = GameMode.twoPlayer;
 
   MatchPhase phase = MatchPhase.title;
   double phaseTimer = countdownTime;
@@ -102,6 +111,7 @@ class MatchController {
   }
 
   void _fight(double dt) {
+    if (mode == GameMode.survival) cpu.think(dt, p2, p1); // the CPU "presses keys" for player 2
     p1.step(dt, p2);
     p2.step(dt, p1);
     _resolveAttack(p1, p2);
@@ -153,7 +163,7 @@ class MatchController {
       matchWinner = p1Wins > p2Wins ? 1 : 2;
       phase = MatchPhase.matchOver;
       phaseTimer = idleReturnTime;
-      streak.recordWin(matchWinner);
+      if (mode == GameMode.twoPlayer) streak.recordWin(matchWinner); // streaks are a 2 player thing for now
       onMatchWon?.call();
       return;
     }
@@ -164,7 +174,8 @@ class MatchController {
   void _startRound() {
     hitStopLeft = 0;
     p1.reset();
-    p2.reset();
+    p2.reset(); // also lets go of every key, including the CPU's
+    cpu.reset();
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
@@ -176,9 +187,11 @@ class MatchController {
     if (phase == MatchPhase.matchOver) phaseTimer = idleReturnTime;
   }
 
-  /// Leave the title screen and begin the round 1 countdown.
-  void start() {
+  /// Leave the title screen and begin the round 1 countdown in [mode]
+  /// (the highlighted menu choice if not given).
+  void start([GameMode? mode]) {
     if (phase != MatchPhase.title) return;
+    this.mode = mode ?? menu.selected;
     _startRound();
   }
 
@@ -191,6 +204,7 @@ class MatchController {
   void _backToTitle() {
     hitStopLeft = 0;
     streak.end(); // the players have left; the best streak stays
+    menu.reset();
     _clearScores();
     p1.reset();
     p2.reset();
