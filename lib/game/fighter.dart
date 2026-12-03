@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 
 import 'controls.dart';
+import 'fighter_art.dart';
 
 /// What a fighter is doing at this moment.
 enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated }
@@ -13,14 +14,17 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 /// missing one is risky.
 enum AttackPhase { windup, active, recovery }
 
-/// One fighter. In Phase 1 it is just a coloured box.
+/// One fighter: its rules (moving, attacking, blocking, getting hit).
+/// How it looks is up to its [art].
 class Fighter extends PositionComponent {
   Fighter({
     required this.color,
     required this.input,
     required this.facingRight,
     required Vector2 startPosition,
-  })  : _start = startPosition.clone(),
+    FighterArt? art,
+  })  : art = art ?? PrismArt(),
+        _start = startPosition.clone(),
         _startFacingRight = facingRight,
         super(position: startPosition, size: Vector2(80, 160), anchor: Anchor.bottomCenter);
 
@@ -39,6 +43,7 @@ class Fighter extends PositionComponent {
   static const double hitFlashTime = 0.15; // body flashes white when hit
 
   final Color color;
+  final FighterArt art;
   final PlayerInput input;
   final Vector2 _start;
   final bool _startFacingRight;
@@ -59,6 +64,10 @@ class Fighter extends PositionComponent {
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
+  bool get isFlashing => _flashLeft > 0;
+
+  /// Seconds left in the current timed state (attack phase, dash or stun).
+  double get stateTimeLeft => _stateTimer;
   bool get canAct => state == FighterState.idle || state == FighterState.walking || state == FighterState.blocking;
 
   /// Body rectangle in world coordinates.
@@ -191,47 +200,15 @@ class Fighter extends PositionComponent {
     position.x = position.x.clamp(minX, maxX);
   }
 
-  // --- Drawing (plain shapes for now) ---
+  // --- Drawing: handed to the character's art (see fighter_art.dart) ---
   @override
   void update(double dt) {
     super.update(dt);
     // Counts in real time, so the flash keeps going during the hit stop.
     if (_flashLeft > 0) _flashLeft -= dt;
+    art.update(dt, this);
   }
 
   @override
-  void render(Canvas canvas) {
-    final paint = Paint()..color = _bodyColor();
-    canvas.drawRect(size.toRect(), paint);
-
-    // A small "eye" so you can see which way the fighter faces.
-    final eyeX = facingRight ? size.x - 22 : 10.0;
-    canvas.drawRect(Rect.fromLTWH(eyeX, 24, 12, 12), Paint()..color = const Color(0xFF0E1A2B));
-
-    if (isAttackActive || attackPhase == AttackPhase.windup) {
-      final reach = attackPhase == AttackPhase.windup ? attackReach * 0.3 : attackReach;
-      final r = facingRight
-          ? Rect.fromLTWH(size.x, size.y * 0.25, reach, size.y * 0.25)
-          : Rect.fromLTWH(-reach, size.y * 0.25, reach, size.y * 0.25);
-      canvas.drawRect(r, Paint()..color = const Color(0xFFFFFFFF));
-    }
-    if (isBlocking) {
-      final x = facingRight ? size.x + 4 : -14.0;
-      canvas.drawRect(Rect.fromLTWH(x, 10, 10, size.y - 20), Paint()..color = const Color(0xFFB0BEC5));
-    }
-  }
-
-  Color _bodyColor() {
-    if (_flashLeft > 0) return const Color(0xFFFFFFFF);
-    switch (state) {
-      case FighterState.defeated:
-        return const Color(0xFF455A64);
-      case FighterState.stunned:
-        return Color.lerp(color, const Color(0xFF000000), 0.45)!;
-      case FighterState.dashing:
-        return Color.lerp(color, const Color(0xFFFFFFFF), 0.4)!;
-      default:
-        return color;
-    }
-  }
+  void render(Canvas canvas) => art.render(canvas, this);
 }

@@ -12,6 +12,7 @@ import 'controls.dart';
 import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
+import 'fighter_art.dart';
 import 'match.dart';
 import 'sounds.dart';
 
@@ -91,12 +92,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     p1 = Fighter(
       color: blue,
+      art: PrismArt(),
       input: p1Input,
       facingRight: true,
       startPosition: Vector2(380, floorY),
     );
     p2 = Fighter(
       color: orange,
+      art: EmberArt(),
       input: p2Input,
       facingRight: false,
       startPosition: Vector2(900, floorY),
@@ -193,8 +196,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
     _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
-    _p1Controls.text = onTitle ? 'P1   ${player1Keys.label}' : '';
-    _p2Controls.text = onTitle ? 'P2   ${player2Keys.label}' : '';
+    _p1Controls.text = onTitle ? 'PRISM (P1)   ${player1Keys.label}' : '';
+    _p2Controls.text = onTitle ? 'EMBER (P2)   ${player2Keys.label}' : '';
 
     _winner.text = onWinner ? match.banner : '';
     _finalScore.text = onWinner ? match.score : '';
