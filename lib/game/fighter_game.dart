@@ -58,7 +58,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   // Winner screen text.
   late final TextComponent _winner;
   late final TextComponent _finalScore;
-  int _winnerColorFor = 0; // which player's colour _winner is drawn in
+  late final TextComponent _streakLine;
+  int _winnerColorFor = 0; // which player's colour _winner and _streakLine are drawn in
+
+  /// "Best streak: EMBER 5" on the title screen.
+  late final TextComponent _bestStreak;
 
   /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
   late final TextComponent _prompt;
@@ -132,6 +136,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
+    _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
+    _bestStreak = _text(Vector2(arenaWidth / 2, 415), 22, anchor: Anchor.center, color: grey);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
@@ -195,18 +201,22 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _p1Corner.text = onTitle ? '' : 'P1  ${player1Keys.label}';
     _p2Corner.text = onTitle ? '' : 'P2  ${player2Keys.label}';
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
+    _bestStreak.text = onTitle ? match.streak.bestText : '';
     _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
     _p1Controls.text = onTitle ? 'PRISM (P1)   ${player1Keys.label}' : '';
     _p2Controls.text = onTitle ? 'EMBER (P2)   ${player2Keys.label}' : '';
 
     _winner.text = onWinner ? match.banner : '';
     _finalScore.text = onWinner ? match.score : '';
+    _streakLine.text = onWinner ? match.streak.message : '';
     if (onWinner && _winnerColorFor != match.matchWinner) {
-      // Draw "PLAYER N WINS!" in the winner's colour.
+      // Draw "PRISM WINS!" and the streak line in the winner's colour.
       _winnerColorFor = match.matchWinner;
-      _winner.textRenderer = TextPaint(
-        style: TextStyle(fontSize: 88, color: _winnerColorFor == 1 ? blue : orange, fontWeight: FontWeight.bold),
-      );
+      final colour = _winnerColorFor == 1 ? blue : orange;
+      _winner.textRenderer =
+          TextPaint(style: TextStyle(fontSize: 88, color: colour, fontWeight: FontWeight.bold));
+      _streakLine.textRenderer =
+          TextPaint(style: TextStyle(fontSize: 32, color: colour, fontWeight: FontWeight.bold));
     }
 
     _prompt.text = onTitle

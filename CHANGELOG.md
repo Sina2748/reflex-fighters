@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Win streaks: the winner screen shows how many matches in a row a fighter has won, and the title screen shows the best streak. Banners now use the fighter names ("PRISM WINS!").
 
 ## 0.4.0 (3 Dec 2026)
 - Hits and blocks feel stronger: a short freeze, white flash and screen shake when a hit lands, and a small shake and spark on a block.
