@@ -5,6 +5,10 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 
 ## Unreleased (on QA, coming in the next release)
 
+## 0.5.0 (3 Dec 2026)
+- Win streaks: the winner screen shows how many matches in a row a fighter has won, and the title screen shows the best streak. Banners now use the fighter names ("PRISM WINS!").
+- Release PR: #4
+
 ## 0.4.0 (3 Dec 2026)
 - Hits and blocks feel stronger: a short freeze, white flash and screen shake when a hit lands, and a small shake and spark on a block.
 - Sound effects for hits, blocks, dashes, "FIGHT!" and the winner screen. Press M on the title screen to turn sound on or off.

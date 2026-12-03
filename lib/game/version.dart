@@ -7,7 +7,7 @@
 ///
 /// When you change this, also change `version:` in pubspec.yaml (a test checks
 /// they match) and add a section to CHANGELOG.md.
-const String appVersion = '0.4.0';
+const String appVersion = '0.5.0';
 
 /// Short code of the exact commit this build came from. Filled in by the
 /// automatic build on GitHub; empty when you run the game on your computer.

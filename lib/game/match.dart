@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'fighter.dart';
+import 'streak.dart';
 
 /// The stages of a match.
 enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
@@ -38,6 +39,9 @@ class MatchController {
   /// 1 or 2 once the match is over.
   int matchWinner = 0;
 
+  /// Matches won in a row, and the best run this session.
+  final streak = WinStreak();
+
   /// Seconds of hit stop still to go (0 when the game is running normally).
   double hitStopLeft = 0;
 
@@ -66,9 +70,9 @@ class MatchController {
       case MatchPhase.fighting:
         return '';
       case MatchPhase.roundOver:
-        return lastRoundWinner == 0 ? 'TIME! DRAW' : 'PLAYER $lastRoundWinner WINS THE ROUND';
+        return lastRoundWinner == 0 ? 'TIME! DRAW' : '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
-        return 'PLAYER $matchWinner WINS!';
+        return '${fighterNames[matchWinner]} WINS!';
     }
   }
 
@@ -149,6 +153,7 @@ class MatchController {
       matchWinner = p1Wins > p2Wins ? 1 : 2;
       phase = MatchPhase.matchOver;
       phaseTimer = idleReturnTime;
+      streak.recordWin(matchWinner);
       onMatchWon?.call();
       return;
     }
@@ -185,6 +190,7 @@ class MatchController {
 
   void _backToTitle() {
     hitStopLeft = 0;
+    streak.end(); // the players have left; the best streak stays
     _clearScores();
     p1.reset();
     p2.reset();

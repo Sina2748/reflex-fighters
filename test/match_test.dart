@@ -74,6 +74,7 @@ void main() {
     expect(s.p2.state, FighterState.defeated);
     expect(s.m.phase, MatchPhase.roundOver);
     expect(s.m.p1Wins, 1);
+    expect(s.m.banner, 'PRISM WINS THE ROUND');
   });
 
   test('hit stop freezes the fight briefly but the round ends the same way', () {
@@ -213,7 +214,14 @@ void main() {
     winMatchForP1(s.m, s.p1);
     expect(s.m.phase, MatchPhase.matchOver);
     expect(s.m.matchWinner, 1);
-    expect(s.m.banner, 'PLAYER 1 WINS!');
+    expect(s.m.banner, 'PRISM WINS!');
+
+    expect(s.m.streak.message, 'PRISM STAYS ON! Next challenger, step up!');
+
+    s.m.restart();
+    expect(s.m.streak.count, 1); // play again keeps the streak going
+    winMatchForP1(s.m, s.p1);
+    expect(s.m.streak.message, 'PRISM: 2 WINS IN A ROW!');
 
     s.m.restart();
     expect(s.m.phase, MatchPhase.countdown);
@@ -234,8 +242,11 @@ void main() {
     run(s.m, 6);
     expect(s.m.phase, MatchPhase.matchOver);
 
+    expect(s.m.streak.count, 1);
     run(s.m, MatchController.idleReturnTime);
     expect(s.m.phase, MatchPhase.title);
+    expect(s.m.streak.count, 0); // streak ended, players have left
+    expect(s.m.streak.bestText, 'Best streak: PRISM 1'); // best is kept
     expect(s.m.p1Wins, 0);
     expect(s.m.p2Wins, 0);
     expect(s.m.matchWinner, 0);
