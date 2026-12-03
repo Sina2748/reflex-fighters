@@ -4,7 +4,9 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
-- Mode menu on the title screen (W/S or Up/Down, then Space/Enter): 2 PLAYERS or SURVIVAL. Survival is a best-of-3 match against an easy CPU-controlled EMBER, playable with either key set.
+
+## 0.6.0 (3 Dec 2026)
+- Mode menu on the title screen (W/S or Up/Down, then Space/Enter): 2 PLAYERS or SURVIVAL. In Survival you play alone against a CPU-controlled EMBER, with either key set.
 - Survival is now an endless run: each CPU opponent is one round and every new one is a bit tougher (it starts blocking from opponent 4). Lose, draw or run out of time and the run is over. "BEATEN: N" shows under the timer, the run-over screen shows your score and best run, and the title screen shows the best survival run.
 - Survival tidy-ups: "KO! NEXT OPPONENT" between opponents, the win jingle only plays for a new best run, no "Best run: 0" line, and the winner and run-over screens no longer show the timer, round dots or corner controls.
 
