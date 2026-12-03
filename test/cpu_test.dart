@@ -33,7 +33,8 @@ void run(CpuBrain brain, Fighter cpu, Fighter human, double seconds) {
 MatchController survival(double blockChance, {double reactionTime = 0.05}) {
   final f = fighters();
   final level = CpuLevel(reactionTime: reactionTime, blockChance: blockChance, attackRange: 130, aggression: 0);
-  return MatchController(f.human, f.cpu, cpu: CpuBrain(level, random: Random(1)))..start(GameMode.survival);
+  return MatchController(f.human, f.cpu, cpu: CpuBrain(level, random: Random(1)), levelFor: (_) => level)
+    ..start(GameMode.survival);
 }
 
 void main() {
@@ -59,7 +60,8 @@ void main() {
 
   test('in a Survival match it walks in and wins against a player who does nothing', () {
     final f = fighters(gap: 400);
-    final m = MatchController(f.human, f.cpu, cpu: CpuBrain(keen, random: Random(1)))..start(GameMode.survival);
+    final m = MatchController(f.human, f.cpu, cpu: CpuBrain(keen, random: Random(1)), levelFor: (_) => keen)
+      ..start(GameMode.survival);
     for (var t = 0.0; t < MatchController.countdownTime + 3 && m.phase != MatchPhase.roundOver; t += dt) {
       m.update(dt);
     }
@@ -100,6 +102,51 @@ void main() {
     }
     expect(blocked, isFalse);
     expect(m.lastRoundWinner, 1);
+  });
+
+  test('forOpponent: opponent 1 is the old easy level', () {
+    final one = CpuLevel.forOpponent(1);
+    expect(one.reactionTime, CpuLevel.easy.reactionTime);
+    expect(one.blockChance, CpuLevel.easy.blockChance);
+    expect(one.attackRange, CpuLevel.easy.attackRange);
+    expect(one.aggression, CpuLevel.easy.aggression);
+  });
+
+  test('forOpponent: harder each step up to the max, then never harder', () {
+    for (var n = 1; n < CpuLevel.maxOpponent; n++) {
+      final a = CpuLevel.forOpponent(n);
+      final b = CpuLevel.forOpponent(n + 1);
+      expect(b.reactionTime, lessThanOrEqualTo(a.reactionTime));
+      expect(b.blockChance, greaterThan(a.blockChance));
+      expect(b.attackRange, greaterThan(a.attackRange));
+      expect(b.aggression, greaterThan(a.aggression));
+    }
+    for (final n in [CpuLevel.maxOpponent, CpuLevel.maxOpponent + 1, 50]) {
+      final l = CpuLevel.forOpponent(n);
+      expect(l.reactionTime, closeTo(CpuLevel.hardest.reactionTime, 1e-9));
+      expect(l.blockChance, closeTo(CpuLevel.hardest.blockChance, 1e-9));
+      expect(l.attackRange, closeTo(CpuLevel.hardest.attackRange, 1e-9));
+      expect(l.aggression, closeTo(CpuLevel.hardest.aggression, 1e-9));
+    }
+  });
+
+  test('blocking starts at opponent 4: its reaction is fast enough, opponent 3 is not', () {
+    /// Does a CPU with this reaction time (and blockChance 1) block a point-blank attack?
+    bool blocks(double reactionTime) {
+      final m = survival(1, reactionTime: reactionTime);
+      for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+        m.update(dt);
+      }
+      m.p1.input.attackPressed = true;
+      for (var i = 0; i < 30 && m.phase == MatchPhase.fighting; i++) {
+        m.update(dt);
+      }
+      return m.phase == MatchPhase.fighting; // nobody was hit
+    }
+
+    expect(blocks(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent).reactionTime), isTrue);
+    expect(blocks(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent - 1).reactionTime), isFalse);
+    expect(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent).reactionTime, lessThan(CpuLevel.blockLimit));
   });
 
   test('a new round lets go of every CPU key', () {

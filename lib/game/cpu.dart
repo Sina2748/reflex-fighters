@@ -25,7 +25,36 @@ class CpuLevel {
   /// 0..1: each time it decides, the chance it walks in or attacks instead of waiting.
   final double aggression;
 
+  /// Opponent 1 in Survival.
   static const easy = CpuLevel(reactionTime: 0.35, blockChance: 0.3, attackRange: 130, aggression: 0.5);
+
+  /// The hardest it gets, from opponent [maxOpponent] on.
+  /// reactionTime must stay well under [blockLimit] or it can never block.
+  static const hardest = CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85);
+
+  /// An attack can land 0.10 s after it starts (as soon as the windup ends),
+  /// and the CPU sees it one frame late, so slower reactions never block in time.
+  static const double blockLimit = 0.10;
+
+  /// From this opponent on, every number is at its [hardest].
+  static const int maxOpponent = 10;
+
+  /// Reaction time gets faster quicker than the rest, so blocking starts at
+  /// this opponent (it is under [blockLimit] from here on).
+  static const int fastestReactionOpponent = 4;
+
+  /// The level of Survival opponent [n] (1, 2, 3 ...): small even steps from
+  /// [easy] to [hardest], then it stays at [hardest].
+  static CpuLevel forOpponent(int n) {
+    // Goes from [from] at opponent 1 to [to] at opponent [last], in even steps.
+    double steps(double from, double to, int last) => from + (to - from) * (n.clamp(1, last) - 1) / (last - 1);
+    return CpuLevel(
+      reactionTime: steps(easy.reactionTime, hardest.reactionTime, fastestReactionOpponent),
+      blockChance: steps(easy.blockChance, hardest.blockChance, maxOpponent),
+      attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
+      aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
+    );
+  }
 }
 
 /// What the CPU is doing between decisions.
@@ -49,7 +78,8 @@ class CpuBrain {
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
 
-  final CpuLevel level;
+  /// How good it is. The match changes this at the start of each Survival round.
+  CpuLevel level;
   final Random _random;
 
   _Plan _plan = _Plan.wait;

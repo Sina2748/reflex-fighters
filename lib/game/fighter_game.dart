@@ -52,6 +52,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   late final TextComponent _banner;
   late final TextComponent _timer;
+  late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final TextComponent _p1Corner;
   late final TextComponent _p2Corner;
   late final TextComponent _p1CornerAlt; // second line of keys in Survival
@@ -71,8 +72,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _streakLine;
   int _winnerColorFor = 0; // which player's colour _winner and _streakLine are drawn in
 
-  /// "Best streak: EMBER 5" on the title screen.
+  /// "Best streak: EMBER 5" and "Best survival run: 3" on the title screen.
   late final TextComponent _bestStreak;
+  late final TextComponent _bestRun;
 
   /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
   late final TextComponent _prompt;
@@ -137,6 +139,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
     _p1CornerAlt = _text(Vector2(40, 70), 22, color: blue);
@@ -154,6 +157,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
     _bestStreak = _text(Vector2(arenaWidth / 2, 430), 22, anchor: Anchor.center, color: grey);
+    _bestRun = _text(Vector2(arenaWidth / 2, 458), 22, anchor: Anchor.center, color: grey);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
@@ -212,9 +216,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final onWinner = match.phase == MatchPhase.matchOver;
     _banner.text = onWinner ? '' : match.banner; // the winner screen has its own big text
     _timer.text = onTitle ? '' : match.roundTimeLeft.ceil().toString();
+    final survival = match.mode == GameMode.survival;
+    _beaten.text = !onTitle && !onWinner && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
     // Small control hints in the corners during play; big ones on the title screen.
-    final survival = match.mode == GameMode.survival;
     if (onTitle) {
       _p1Corner.text = _p1CornerAlt.text = _p2Corner.text = '';
     } else if (survival) {
@@ -229,16 +234,36 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
     _updateMenu(onTitle);
     _bestStreak.text = onTitle ? match.streak.bestText : '';
+    _bestRun.text = onTitle ? match.run.bestText : '';
+    _bestRun.position.y = _bestStreak.text.isEmpty ? 430 : 458; // no gap when there is no best streak yet
     _soundLabel.text = onTitle ? 'Sound: ${sounds.muted ? 'off' : 'on'}  (M)' : '';
-    _p1Controls.text = onTitle ? 'PRISM (P1)   ${player1Keys.label}' : '';
-    _p2Controls.text = onTitle ? 'EMBER (P2)   ${player2Keys.label}' : '';
+    // Controls for the highlighted mode: one line (between the two) for Survival.
+    final soloMenu = match.menu.selected == GameMode.survival;
+    _p1Controls.text = !onTitle
+        ? ''
+        : soloMenu
+            ? 'YOU (PRISM)   ${soloKeys.label}'
+            : 'PRISM (P1)   ${player1Keys.label}';
+    _p1Controls.position.y = soloMenu ? 373 : 355;
+    _p2Controls.text = onTitle && !soloMenu ? 'EMBER (P2)   ${player2Keys.label}' : '';
 
+    // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
+    // ("RUN OVER", opponents beaten, best run).
     _winner.text = onWinner ? match.banner : '';
-    _finalScore.text = onWinner ? match.score : '';
-    _streakLine.text = onWinner && !survival ? match.streak.message : ''; // no streaks in Survival yet
-    if (onWinner && _winnerColorFor != match.matchWinner) {
-      // Draw "PRISM WINS!" and the streak line in the winner's colour.
-      _winnerColorFor = match.matchWinner;
+    _finalScore.text = !onWinner
+        ? ''
+        : survival
+            ? match.run.resultText
+            : match.score;
+    _streakLine.text = !onWinner
+        ? ''
+        : survival
+            ? match.run.bestLine
+            : match.streak.message;
+    final colourSide = survival ? 1 : match.matchWinner; // RUN OVER is in Prism blue
+    if (onWinner && _winnerColorFor != colourSide) {
+      // Draw the big line and the streak line in the winner's colour.
+      _winnerColorFor = colourSide;
       final colour = _winnerColorFor == 1 ? blue : orange;
       _winner.textRenderer =
           TextPaint(style: TextStyle(fontSize: 88, color: colour, fontWeight: FontWeight.bold));
@@ -345,7 +370,8 @@ class _ScorePips extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (game.match.phase == MatchPhase.title) return; // hidden on the title screen
+    // Hidden on the title screen, and in Survival (one round per opponent).
+    if (game.match.phase == MatchPhase.title || game.match.mode == GameMode.survival) return;
 
     void pip(double x, bool won, Color c) {
       final paint = Paint()

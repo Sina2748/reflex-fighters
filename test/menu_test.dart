@@ -10,12 +10,14 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 
 const dt = 1 / 60;
+const passive = CpuLevel(reactionTime: 1, blockChance: 0, attackRange: 130, aggression: 0);
 
 MatchController newMatch() => MatchController(
       Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
       Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(720, 600)),
       // A CPU that never attacks or blocks, so player 1 always wins.
-      cpu: CpuBrain(const CpuLevel(reactionTime: 1, blockChance: 0, attackRange: 130, aggression: 0), random: Random(1)),
+      cpu: CpuBrain(passive, random: Random(1)),
+      levelFor: (_) => passive,
     );
 
 void run(MatchController m, double seconds) {
@@ -51,13 +53,9 @@ void main() {
     final m = newMatch();
     m.menu.move(1);
     m.start();
-    // Player 1 wins two rounds.
-    for (var i = 0; i < 2; i++) {
-      run(m, MatchController.countdownTime + dt);
-      m.p1.input.attackPressed = true;
-      run(m, 0.3);
-      run(m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
-    }
+    expect(m.mode, GameMode.survival);
+    // Stand still until the round timer runs out: the run is over.
+    run(m, MatchController.countdownTime + MatchController.roundTime + MatchController.roundOverTime + 0.1);
     expect(m.phase, MatchPhase.matchOver);
     expect(m.menu.selected, GameMode.survival);
 
