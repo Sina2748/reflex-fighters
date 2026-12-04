@@ -33,8 +33,8 @@ class Fighter extends PositionComponent {
         super(position: startPosition, size: Vector2(80, 160), anchor: Anchor.bottomCenter);
 
   // --- Tuning numbers (change these to change how the game feels) ---
-  static const double walkSpeed = 260; // pixels per second
-  static const double dashSpeed = 1100;
+  static const double walkSpeed = 338; // pixels per second
+  static const double dashSpeed = 1430;
   static const double dashTime = 0.14; // seconds
   static const double dashCooldown = 0.6;
   static const double windupTime = 0.10;
@@ -45,10 +45,8 @@ class Fighter extends PositionComponent {
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
-  static const double jumpSpeed = 1700; // pixels per second upwards at take-off
-  static const double gravity = 8000; // pixels per second, per second: ~0.43 s in the air, ~180 px high
-  static const double diveBoxAbove = 40; // the air punch box reaches this far above the feet...
-  static const double diveBoxBelow = 40; // ...and this far below them (it hits downwards)
+  static const double jumpSpeed = 2040; // pixels per second upwards at take-off
+  static const double gravity = 8000; // pixels per second, per second: ~0.51 s in the air, ~260 px high
 
   final Color color;
   final FighterArt art;
@@ -98,11 +96,10 @@ class Fighter extends PositionComponent {
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
-  /// The area the attack covers while active: at chest height on the
-  /// ground, low in front of the feet in the air (a dive punch).
+  /// The area the attack covers while active.
   Rect get attackBox {
-    final top = _airborne ? position.y - diveBoxAbove : position.y - size.y * 0.75;
-    final h = _airborne ? diveBoxAbove + diveBoxBelow : size.y * 0.25;
+    final top = position.y - size.y * 0.75;
+    final h = size.y * 0.25;
     return facingRight
         ? Rect.fromLTWH(position.x + size.x / 2, top, attackReach, h)
         : Rect.fromLTWH(position.x - size.x / 2 - attackReach, top, attackReach, h);
@@ -190,18 +187,12 @@ class Fighter extends PositionComponent {
       _verticalSpeed = 0;
       _airborne = false;
       if (state == FighterState.jumping) state = FighterState.idle; // landed
-      // Landing mid air punch cuts it short, so the dive punch isn't carried along the floor.
-      if (state == FighterState.attacking && attackPhase != AttackPhase.recovery) {
-        attackPhase = AttackPhase.recovery;
-        _stateTimer = recoveryTime;
-      }
     }
   }
 
-  /// In the air: steer left/right at walking speed, or start an air punch.
-  /// No blocking, dashing or jumping again until landing.
+  /// In the air: steer left/right at walking speed. No attacking, blocking,
+  /// dashing or jumping again until landing.
   void _stepAir(double dt) {
-    if (input.attackPressed) return _startAttack();
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     position.x += dir * walkSpeed * dt;
   }
@@ -252,7 +243,7 @@ class Fighter extends PositionComponent {
         _stateTimer = recoveryTime;
       case AttackPhase.recovery:
         attackPhase = null;
-        state = _airborne ? FighterState.jumping : FighterState.idle; // an air punch can end in the air
+        state = FighterState.idle;
     }
   }
 

@@ -96,9 +96,7 @@ abstract class FighterArt {
     final drift = 1 - (1 - defeat) * (1 - defeat); // fast at first, then slows down
     final pose = _pose(f);
     final front = f.size.x / 2;
-    // While attacking the fist aims at the middle of the attack box: chest height
-    // on the ground, diagonally down in front of the feet for a dive punch.
-    final fistY = f.state == FighterState.attacking ? f.attackBox.center.dy - f.position.y : -f.size.y * 0.625;
+    final fistY = -f.size.y * 0.625; // middle of Fighter.attackBox
 
     canvas.save();
     canvas.translate(f.size.x / 2, f.size.y); // move to the feet

@@ -51,7 +51,7 @@ MatchController fight(double x1, double x2) {
 }
 
 void main() {
-  test('a jump goes up about 180 px and lands in about 0.43 s, ending in idle', () {
+  test('a jump goes up about 260 px and lands in about 0.51 s, ending in idle', () {
     final f = make(400);
     f.input.jumpPressed = true;
     run(f, dt);
@@ -66,8 +66,8 @@ void main() {
       time += dt;
       highest = max(highest, f.heightAboveFloor);
     }
-    expect(time, closeTo(0.43, 0.04));
-    expect(highest, closeTo(180, 10));
+    expect(time, closeTo(0.51, 0.04));
+    expect(highest, closeTo(260, 10));
     expect(f.position.y, floor);
     expect(f.state, FighterState.idle);
   });
@@ -113,71 +113,31 @@ void main() {
     expect(f.position.x, closeTo(x + Fighter.walkSpeed * 0.1, 6));
   });
 
-  group('dive punch', () {
-    /// p1 jumps towards a standing p2 and punches as it starts coming down.
-    MatchController jumpIn({bool p2Blocks = false}) {
-      final m = fight(600, 760);
-      m.p2.input.block = p2Blocks;
-      m.p1.input
-        ..jumpPressed = true
-        ..right = true;
-      m.update(dt);
-      while (m.p1.verticalSpeed < 0) {
-        m.update(dt);
-      }
-      m.p1.input.attackPressed = true;
-      for (var i = 0; i < 20 && m.phase == MatchPhase.fighting; i++) {
-        m.update(dt);
-      }
-      return m;
+  test('nobody can attack in the air', () {
+    final f = make(400);
+    final target = make(520, facingRight: false);
+    f.input.jumpPressed = true;
+    runBoth(f, target, dt);
+    var attacked = false;
+    while (f.isAirborne) {
+      f.input.attackPressed = true; // pressed on every frame of the jump
+      runBoth(f, target, dt);
+      attacked |= f.isAirborne && f.state == FighterState.attacking;
     }
+    expect(attacked, isFalse); // (a press on the landing frame is a normal ground punch)
+  });
 
-    test('in the air the attack box sits low in front of the feet', () {
-      final f = make(400);
-      toTop(f);
-      final box = f.attackBox;
-      expect(box.top, f.position.y - Fighter.diveBoxAbove);
-      expect(box.bottom, f.position.y + Fighter.diveBoxBelow);
-      expect(box.left, f.body.right); // same reach as the ground punch
-      expect(box.width, Fighter.attackReach);
-    });
-
-    test('a dive punch hits a standing opponent in front', () {
-      final m = jumpIn();
-      expect(m.lastRoundWinner, 1);
-      expect(m.p2.state, FighterState.defeated);
-    });
-
-    test('a dive punch can be blocked', () {
-      final m = jumpIn(p2Blocks: true);
-      expect(m.phase, MatchPhase.fighting);
-      expect(m.p1.state, FighterState.stunned);
-    });
-
-    test('landing during an air punch cuts it short', () {
-      final f = make(400);
-      f.input.jumpPressed = true;
+  test('an attack pressed in the air is not saved up for the landing', () {
+    final f = make(400);
+    f.input.jumpPressed = true;
+    run(f, 0.2);
+    f.input.attackPressed = true;
+    run(f, dt);
+    while (f.isAirborne) {
       run(f, dt);
-      while (f.heightAboveFloor > 60 || f.verticalSpeed < 0) {
-        run(f, dt); // coming down, about two frames above the floor
-      }
-      f.input.attackPressed = true;
-      run(f, dt);
-      expect(f.isAirborne, isTrue);
-      expect(f.attackPhase, AttackPhase.windup);
-      var activeOnGround = false;
-      while (f.isAirborne) {
-        run(f, dt);
-      }
-      expect(f.state, FighterState.attacking);
-      expect(f.attackPhase, AttackPhase.recovery); // straight to recovery on landing
-      for (var i = 0; i < 30; i++) {
-        run(f, dt);
-        activeOnGround |= f.isAttackActive;
-      }
-      expect(activeOnGround, isFalse); // the dive punch never reaches along the floor
-      expect(f.state, FighterState.idle);
-    });
+    }
+    run(f, dt);
+    expect(f.state, FighterState.idle);
   });
 
   test('a ground punch misses a fighter at the top of a jump, and hits one on the ground', () {
@@ -289,74 +249,24 @@ void main() {
     expect(f.state, FighterState.idle);
   });
 
-  group('CPU jump-ins', () {
-    /// The CPU on the right at [gap] from a player who does nothing (unless the test says).
-    ({Fighter human, Fighter cpu, CpuBrain brain}) setup(CpuLevel level, {double gap = 200}) {
-      final human = make(500), cpu = make(500 + gap, facingRight: false);
-      return (human: human, cpu: cpu, brain: CpuBrain(level, random: Random(1)));
-    }
-
-    void think(({Fighter human, Fighter cpu, CpuBrain brain}) s, double seconds, void Function() each) {
-      for (var t = 0.0; t < seconds; t += dt) {
-        s.brain.think(dt, s.cpu, s.human);
-        s.human.step(dt, s.cpu);
-        s.cpu.step(dt, s.human);
-        each();
-      }
-    }
-
-    test('it never jumps in reply to an attack', () {
-      // Never starts anything itself, always tries to react, and would always jump in if it approached.
-      const level = CpuLevel(reactionTime: 0.05, blockChance: 1, attackRange: 130, aggression: 0, jumpInChance: 1);
-      final s = setup(level, gap: 120);
+  test('the CPU never jumps (not to approach, not in reply to attacks)', () {
+    for (final level in [CpuLevel.forOpponent(1), CpuLevel.hardest]) {
+      final human = make(500), cpu = make(700, facingRight: false);
+      final brain = CpuBrain(level, random: Random(3));
       var jumped = false;
-      for (var i = 0; i < 5; i++) {
-        s.human.input.attackPressed = true;
-        think(s, 0.6, () => jumped |= s.cpu.isAirborne);
-      }
-      expect(jumped, isFalse);
-    });
-
-    test('with jumpInChance 1 at the right distance it jumps in and attacks on the way down', () {
-      const level = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1, jumpInChance: 1);
-      final s = setup(level, gap: 200);
-      var jumped = false, attackedRising = false, attackedFalling = false, reached = false;
-      think(s, 0.6, () {
-        jumped |= s.cpu.isAirborne;
-        reached |= s.cpu.isAttackActive && s.cpu.attackBox.overlaps(s.human.body);
-        if (s.cpu.state == FighterState.attacking && s.cpu.isAirborne) {
-          if (s.cpu.attackPhase == AttackPhase.windup && s.cpu.verticalSpeed <= 0) attackedRising = true;
-          attackedFalling = true;
+      for (var t = 0.0; t < 10; t += dt) {
+        if ((t * 60).round() % 40 == 0) human.input.attackPressed = true; // keeps attacking
+        brain.think(dt, cpu, human);
+        human.step(dt, cpu);
+        cpu.step(dt, human);
+        jumped |= cpu.isAirborne;
+        if (human.state == FighterState.defeated || cpu.state == FighterState.defeated) {
+          human.reset();
+          cpu.reset();
+          brain.reset();
         }
-      });
-      expect(jumped, isTrue);
-      expect(attackedFalling, isTrue);
-      expect(attackedRising, isFalse);
-      expect(reached, isTrue); // the dive punch reached the player (the match would count the hit)
-    });
-
-    test('it only jumps in from between attackRange and jumpInRange', () {
-      const level = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1, jumpInChance: 1);
-      final far = setup(level, gap: CpuBrain.jumpInRange + 100);
-      far.brain.think(dt, far.cpu, far.human);
-      expect(far.cpu.input.jumpPressed, isFalse); // too far: walks in
-    });
-
-    test('with jumpInChance 0 it never jumps', () {
-      const level = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1);
-      final s = setup(level, gap: 200);
-      var jumped = false;
-      think(s, 3, () => jumped |= s.cpu.isAirborne);
-      expect(jumped, isFalse);
-    });
-
-    test('jumpInChance is 0 for opponent 1 and rises evenly to 0.25 at the hardest level', () {
-      expect(CpuLevel.forOpponent(1).jumpInChance, 0);
-      for (var n = 1; n < CpuLevel.maxOpponent; n++) {
-        expect(CpuLevel.forOpponent(n + 1).jumpInChance, greaterThan(CpuLevel.forOpponent(n).jumpInChance));
       }
-      expect(CpuLevel.forOpponent(CpuLevel.maxOpponent).jumpInChance, closeTo(0.25, 1e-9));
-      expect(CpuLevel.forOpponent(40).jumpInChance, closeTo(0.25, 1e-9));
-    });
+      expect(jumped, isFalse);
+    }
   });
 }

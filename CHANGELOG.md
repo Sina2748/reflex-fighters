@@ -4,7 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
-- Jump: W (P1) or Up (P2) is a quick hop, about 180 px high and 0.43 s in the air. You can steer and punch in the air but not block or dash. A ground punch passes under a high jump, a fighter hit mid-air drops to the floor, and if the other fighter dashes underneath you, you land on the other side and both turn round. The air punch is a dive punch that hits low in front of you, so jumping in works against a standing opponent (it can be blocked), and landing cuts it short. Fighters stretch, tuck and squash as they jump and have a shadow on the floor. Harder Survival opponents sometimes jump in with a dive punch.
+- Walking and dashing are 30% faster.
+- Jump: W (P1) or Up (P2) is a quick hop, about 260 px high and 0.51 s in the air. You can steer in the air but not attack, block or dash. A ground punch passes under a high jump, a fighter hit mid-air drops to the floor, and if the other fighter dashes underneath you, you land on the other side and both turn round. Fighters stretch, tuck and squash as they jump and have a shadow on the floor.
 
 ## 0.6.0 (3 Dec 2026)
 - Mode menu on the title screen (W/S or Up/Down, then Space/Enter): 2 PLAYERS or SURVIVAL. In Survival you play alone against a CPU-controlled EMBER, with either key set.
