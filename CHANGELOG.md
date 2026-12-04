@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Rolled-paper stick: 2 to 4 seconds into each round a stick lands on the floor, and later ones follow every 6 to 10 seconds after the last is gone (it blinks before it disappears). Walk over it to pick it up; attack then swings it instead of punching: longer reach, a bit slower, and a blocked swing pushes the blocker back instead of stunning you. It lasts 3 swings (notches show what's left) and is knocked away if you're hit. The CPU goes for a stick when it's closer to it.
 - Walking and dashing are 30% faster.
 - Jump: W (P1) or Up (P2) is a quick hop, about 260 px high and 0.51 s in the air. You can steer in the air but not attack, block or dash. A ground punch passes under a high jump, a fighter hit mid-air drops to the floor, and if the other fighter dashes underneath you, you land on the other side and both turn round. Fighters stretch, tuck and squash as they jump and have a shadow on the floor.
 

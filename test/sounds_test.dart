@@ -75,4 +75,24 @@ void main() {
     expect(loaded, contains(Sounds.jump));
     expect(heard, [Sounds.jump]);
   });
+
+  test('pickup and crumple use stand-ins until pickup.wav and crumple.wav are added', () async {
+    final heard = <(String, double)>[];
+    final s = Sounds(player: (file, volume) async => heard.add((file, volume)), loader: (_) async {}, exists: (_) async => false);
+    await s.preload();
+    s
+      ..unlock()
+      ..playPickup()
+      ..playCrumple();
+    expect(heard, [(Sounds.block, Sounds.volume), (Sounds.dash, Sounds.quietVolume)]);
+
+    final withFiles = <String>[];
+    final s2 = Sounds(player: (file, volume) async => withFiles.add(file), loader: (_) async {}, exists: (_) async => true);
+    await s2.preload();
+    s2
+      ..unlock()
+      ..playPickup()
+      ..playCrumple();
+    expect(withFiles, [Sounds.pickup, Sounds.crumple]);
+  });
 }

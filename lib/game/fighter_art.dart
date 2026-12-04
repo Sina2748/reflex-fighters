@@ -3,6 +3,36 @@ import 'dart:ui';
 
 import 'fighter.dart';
 
+// --- The rolled-paper stick (on the floor and in the hand) ---
+const Color stickPaper = Color(0xFFF3E9D2); // cream paper
+const Color stickLines = Color(0xFFB3A27F); // darker diagonal folds
+const double stickLength = 90; // pixels
+const double stickThickness = 14;
+
+/// A rolled-paper tube centred on (0, 0), lying along the x axis: a cream
+/// rounded rectangle with two thin diagonal lines, and [notches] small
+/// marks near the far end (uses left). [alpha] fades it, [white] is the hit flash.
+void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool white = false}) {
+  const l = stickLength, t = stickThickness;
+  Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  final tube = RRect.fromRectAndRadius(const Rect.fromLTWH(-l / 2, -t / 2, l, t), const Radius.circular(t / 2));
+  canvas.drawRRect(tube, Paint()..color = a(stickPaper));
+  final line = Paint()
+    ..color = a(stickLines)
+    ..strokeWidth = 1.5;
+  for (final x in [-l * 0.22, l * 0.12]) {
+    canvas.drawLine(Offset(x - 6, t / 2 - 1), Offset(x + 6, -t / 2 + 1), line); // a fold of the paper
+  }
+  final notch = Paint()
+    ..color = a(stickLines)
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+  for (var i = 0; i < notches; i++) {
+    final x = l / 2 - 10 - i * 7;
+    canvas.drawLine(Offset(x, -t / 2 + 3), Offset(x, t / 2 - 3), notch);
+  }
+}
+
 /// How a fighter looks. Only drawing lives here: nothing in this file changes
 /// the hitboxes or the rules in fighter.dart.
 ///
@@ -37,6 +67,10 @@ abstract class FighterArt {
   static const double shadowHeight = 12;
   static const double shadowAlpha = 0.5;
   static const double shadowMinSize = 0.45; // shadow shrinks to this at the top of a jump
+  static const double stickRestAngle = -0.6; // radians: held stick points forward and up
+  static const double stickRaisedAngle = -1.8; // raised back over the shoulder at the end of the windup
+  static const double crumpleTime = 0.3; // seconds for a broken stick to drop and fade
+  static const double crumpleBallSize = 7; // radius of the little paper ball at the end
 
   static const Color eyeColor = Color(0xFF0E1A2B);
 
@@ -44,6 +78,8 @@ abstract class FighterArt {
   double _defeatTime = 0;
   double _sinceAfterimage = afterimageEvery;
   bool _wasAirborne = false;
+  double _crumpleAge = crumpleTime; // >= crumpleTime: no crumple showing
+  Offset _stickCentre = Offset.zero; // where the held stick was last drawn (feet space)
   double _landLeft = 0; // landing squash time still to go
   final List<_Afterimage> _afterimages = [];
 
@@ -68,6 +104,8 @@ abstract class FighterArt {
       _defeatTime = 0;
     }
 
+    if (_crumpleAge < crumpleTime) _crumpleAge += dt;
+
     // Landing squash: starts the moment the feet touch the floor.
     if (_landLeft > 0) _landLeft -= dt;
     if (_wasAirborne && !f.isAirborne && f.state != FighterState.defeated) _landLeft = landSquashTime;
@@ -90,9 +128,13 @@ abstract class FighterArt {
     }
   }
 
+  /// The stick broke (used up or knocked away): show it crumpling where it was.
+  void crumpleStick() => _crumpleAge = 0;
+
   void render(Canvas canvas, Fighter f) {
     final defeat = (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
     if (defeat >= 1) return; // fully faded out
+    // (The crumple shows even while the knocked-out fighter fades.)
     final drift = 1 - (1 - defeat) * (1 - defeat); // fast at first, then slows down
     final pose = _pose(f);
     final front = f.size.x / 2;
@@ -132,11 +174,14 @@ abstract class FighterArt {
       canvas.rotate(pose.lean);
       canvas.scale(pose.scale);
       drawFist(canvas, tip, colors, drift);
+      if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
       canvas.restore();
     } else {
-      // While attacking, the fist is drawn exactly where the attack hitbox is.
+      // While attacking, the fist (and stick) are drawn exactly where the attack hitbox is.
       drawFist(canvas, tip, colors, drift);
+      if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
     }
+    _drawCrumple(canvas);
 
     if (f.isBlocking) _drawShield(canvas, f, colors);
     canvas.restore();
@@ -152,20 +197,24 @@ abstract class FighterArt {
       case FighterState.attacking:
         pose.fistFollowsBody = false;
         switch (f.attackPhase) {
+          // With a stick, the fist goes less far: the stick reaches the end of the attack box.
           case AttackPhase.windup:
-            final p = 1 - f.stateTimeLeft / Fighter.windupTime; // 0 -> 1
+            final p = 1 - f.stateTimeLeft / f.attackWindupTime; // 0 -> 1
             pose.lean = windupLean * p;
             pose.reach = restReach - 14 * p; // pull the fist back
+            pose.stickAngle = stickRestAngle + (stickRaisedAngle - stickRestAngle) * p; // raise the stick
           case AttackPhase.active:
             pose.lean = attackLean;
             pose.stretchX = attackStretch;
-            pose.reach = Fighter.attackReach; // the full reach of the hitbox
+            pose.reach = _fullReach(f); // the full reach of the hitbox
+            pose.stickAngle = 0; // straight forward, along the attack box
           case AttackPhase.recovery:
-            final q = f.stateTimeLeft / Fighter.recoveryTime; // 1 -> 0
+            final q = f.stateTimeLeft / f.attackRecoveryTime; // 1 -> 0
             final e = q * q * (3 - 2 * q); // smooth ease back to rest
             pose.lean = attackLean * e;
             pose.stretchX = 1 + (attackStretch - 1) * e;
-            pose.reach = restReach + (Fighter.attackReach - restReach) * e;
+            pose.reach = restReach + (_fullReach(f) - restReach) * e;
+            pose.stickAngle = stickRestAngle * (1 - e);
           case null:
             break;
         }
@@ -194,6 +243,46 @@ abstract class FighterArt {
       pose.widen = 1 + landSquash * 0.6 * k;
     }
     return pose;
+  }
+
+  /// How far the fist reaches when the attack is active: the punch's reach,
+  /// or for a stick swing, short of the box end by the length of the stick.
+  double _fullReach(Fighter f) =>
+      f.isStickSwing ? f.currentReach - stickLength + stickGrip : Fighter.attackReach;
+
+  /// How far behind the fist tip the stick starts (where the hand grips it).
+  static const double stickGrip = 10;
+
+  /// The stick in the front hand, turning around the fist by [angle].
+  void _drawHeldStick(Canvas canvas, Fighter f, Offset tip, double angle, double alpha) {
+    final grip = Offset(tip.dx - stickGrip, tip.dy);
+    canvas.save();
+    canvas.translate(grip.dx, grip.dy);
+    canvas.rotate(angle);
+    canvas.translate(stickLength / 2, 0); // the stick sticks out forward from the hand
+    drawPaperStick(canvas, alpha: alpha, notches: f.stickUses, white: f.isFlashing);
+    canvas.restore();
+    _stickCentre = grip + Offset(cos(angle), sin(angle)) * (stickLength / 2);
+  }
+
+  /// A broken stick: the tube squashes into a little paper ball, which drops
+  /// to the floor and fades out.
+  void _drawCrumple(Canvas canvas) {
+    if (_crumpleAge >= crumpleTime) return;
+    final t = _crumpleAge / crumpleTime; // 0 -> 1
+    final fade = 1 - t;
+    final y = _stickCentre.dy * (1 - t * t); // falls towards the floor (y = 0)
+    final squash = (t * 3).clamp(0.0, 1.0); // 0 = tube, 1 = ball (in the first third)
+    if (squash < 1) {
+      canvas.save();
+      canvas.translate(_stickCentre.dx, y);
+      const ball = crumpleBallSize * 2;
+      canvas.scale(1 + (ball / stickLength - 1) * squash, 1 + (ball / stickThickness - 1) * squash);
+      drawPaperStick(canvas, alpha: fade);
+      canvas.restore();
+    } else {
+      canvas.drawCircle(Offset(_stickCentre.dx, y), crumpleBallSize, Paint()..color = stickPaper.withValues(alpha: fade));
+    }
   }
 
   /// A soft oval on the floor under the fighter. It gets smaller and fainter
@@ -377,6 +466,7 @@ class _Pose {
   double stretchX = 1; // body stretch towards the front
   double stretchY = 1; // taller (>1) or squashed (<1), from the feet up
   double widen = 1; // wider on both sides (landing squash)
+  double stickAngle = FighterArt.stickRestAngle; // radians, the held stick around the fist
   double bob = 0; // pixels, negative is up
   double reach = FighterArt.restReach; // how far the fist tip is past the body front
   bool fistFollowsBody = true;

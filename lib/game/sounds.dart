@@ -25,7 +25,7 @@ class Sounds {
         _exists = exists ?? _inAssets;
 
   static const double volume = 0.8;
-  static const double quietVolume = 0.35; // the dash sound standing in for a jump
+  static const double quietVolume = 0.35; // the dash sound standing in for a jump or a crumple
 
   static const String hit = 'hit.wav';
   static const String block = 'block.wav';
@@ -34,14 +34,17 @@ class Sounds {
   static const String win = 'win.wav';
   static const List<String> all = [hit, block, dash, start, win];
 
-  /// Optional: if this file is added to assets/audio/ it is used for jumps,
-  /// otherwise the dash sound plays quietly instead.
+  /// Optional sounds: each one is used if the file is added to assets/audio/,
+  /// otherwise a stand-in plays (see [playJump], [playPickup], [playCrumple]).
   static const String jump = 'jump.wav';
+  static const String pickup = 'pickup.wav';
+  static const String crumple = 'crumple.wav';
+  static const List<String> optional = [jump, pickup, crumple];
 
   final SoundPlayer _player;
   final SoundLoader _loader;
   final SoundExists _exists;
-  bool _hasJumpSound = false;
+  final Set<String> _present = {}; // optional files that were found and loaded
 
   /// Looks the file up in the app's asset list (no failed download if it is missing).
   static Future<bool> _inAssets(String file) async {
@@ -59,18 +62,30 @@ class Sounds {
     } catch (e) {
       debugPrint('Could not preload sounds: $e');
     }
-    try {
-      if (await _exists(jump)) {
-        await _loader([jump]);
-        _hasJumpSound = true;
+    for (final file in optional) {
+      try {
+        if (await _exists(file)) {
+          await _loader([file]);
+          _present.add(file);
+        }
+      } catch (e) {
+        debugPrint('No $file, using a stand-in sound: $e');
       }
-    } catch (e) {
-      debugPrint('No jump sound, using the dash sound: $e');
     }
   }
 
+  /// [file] if it was found, otherwise [standIn] at [standInVolume].
+  void _playOptional(String file, String standIn, double standInVolume) =>
+      _present.contains(file) ? play(file) : play(standIn, volume: standInVolume);
+
   /// The jump sound, or the dash sound played quietly if there is no jump.wav.
-  void playJump() => _hasJumpSound ? play(jump) : play(dash, volume: quietVolume);
+  void playJump() => _playOptional(jump, dash, quietVolume);
+
+  /// Picking up the stick: pickup.wav, or the block sound.
+  void playPickup() => _playOptional(pickup, block, volume);
+
+  /// The stick crumpling: crumple.wav, or the dash sound played quietly.
+  void playCrumple() => _playOptional(crumple, dash, quietVolume);
 
   /// The player has pressed a key: sounds may play from now on.
   void unlock() => unlocked = true;

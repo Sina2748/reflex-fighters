@@ -48,6 +48,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double blockShakeTime = 0.1;
   static const double sparkTime = 0.12;
 
+  // --- The stick lying on the floor ---
+  static const double stickBobHeight = 5; // pixels it floats up and down
+  static const double stickBobsPerSecond = 1.5;
+  static const double stickWobble = 0.12; // radians it rocks each way
+  static const double stickBlinksPerSecond = 8; // while about to disappear
+
   final Sounds sounds;
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
@@ -127,6 +133,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
     p1.onJump = p2.onJump = sounds.playJump;
+    for (final f in [p1, p2]) {
+      f.onStickBreak = () {
+        sounds.playCrumple();
+        f.art.crumpleStick();
+      };
+    }
     world.addAll([p1, p2]);
     match = MatchController(p1, p2)
       ..onHit = (defender) {
@@ -139,6 +151,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         _shake(blockShakeStrength, blockShakeTime);
       }
+      ..onPickup = ((_) => sounds.playPickup())
       ..onFight = (() => sounds.play(Sounds.start))
       ..onMatchWon = () {
         if (match.celebrates) sounds.play(Sounds.win);
@@ -147,6 +160,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    world.add(_FloorStick(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
@@ -370,6 +384,30 @@ class _Spark extends PositionComponent {
       final dir = Offset(cos(a), sin(a));
       canvas.drawLine(dir * (6 + 18 * t), dir * (16 + 26 * t), paint);
     }
+  }
+}
+
+/// The rolled-paper stick lying on the floor: it bobs and rocks a little so
+/// players notice it, and blinks just before it disappears.
+class _FloorStick extends PositionComponent {
+  _FloorStick(this.game) : super(priority: -1); // behind the fighters
+  final FighterGame game;
+  double _clock = 0;
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final stick = game.match.stick;
+    if (!stick.onFloor || game.match.phase == MatchPhase.title) return;
+    if (stick.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
+    final bob = FighterGame.stickBobHeight * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
+    canvas.save();
+    canvas.translate(stick.x!, FighterGame.floorY - stickThickness / 2 - bob);
+    canvas.rotate(FighterGame.stickWobble * sin(2 * pi * 1.2 * _clock));
+    drawPaperStick(canvas);
+    canvas.restore();
   }
 }
 

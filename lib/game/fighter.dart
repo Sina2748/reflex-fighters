@@ -48,6 +48,14 @@ class Fighter extends PositionComponent {
   static const double jumpSpeed = 2040; // pixels per second upwards at take-off
   static const double gravity = 8000; // pixels per second, per second: ~0.51 s in the air, ~260 px high
 
+  // --- The rolled-paper stick (see pickup.dart) ---
+  static const int stickUsesPerPickup = 3; // swings before it crumples
+  static const double stickReach = 130; // instead of attackReach
+  static const double stickWindupTime = 0.14; // a bit slower than a punch...
+  static const double stickActiveTime = 0.10;
+  static const double stickRecoveryTime = 0.30;
+  static const double stickBlockPush = 60; // a blocked swing pushes the blocker back (no stun for the swinger)
+
   final Color color;
   final FighterArt art;
   final PlayerInput input;
@@ -63,6 +71,10 @@ class Fighter extends PositionComponent {
   bool _airborne = false;
   double _verticalSpeed = 0; // pixels per second, negative = going up
 
+  /// Swings left with the stick (0 = no stick, so attack is a punch).
+  int stickUses = 0;
+  bool _swingingStick = false; // the current attack is a stick swing
+
   /// Set to true by the game once this attack has hit or been blocked, so
   /// one attack can only connect once.
   bool attackResolved = false;
@@ -72,6 +84,24 @@ class Fighter extends PositionComponent {
 
   /// Called when this fighter jumps (the game plays a sound).
   void Function()? onJump;
+
+  /// Called when the stick is used up or knocked away (the game plays a sound).
+  void Function()? onStickBreak;
+
+  /// Holding a stick: either swings left, or the last swing is still going.
+  bool get holdsStick => stickUses > 0 || _swingingStick;
+
+  /// The current attack is a stick swing (longer reach, slower, pushes a blocker back).
+  bool get isStickSwing => state == FighterState.attacking && _swingingStick;
+
+  /// Can pick a stick up: standing on the floor, not knocked out, hands free.
+  bool get canPickUpStick => !_airborne && state != FighterState.defeated && !holdsStick;
+
+  /// Timings and reach of the current attack (a punch, or a stick swing).
+  double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
+  double get attackActiveTime => _swingingStick ? stickActiveTime : activeTime;
+  double get attackRecoveryTime => _swingingStick ? stickRecoveryTime : recoveryTime;
+  double get currentReach => _swingingStick ? stickReach : attackReach;
 
   /// In the air (from take-off until the feet touch the floor again).
   bool get isAirborne => _airborne;
@@ -96,13 +126,14 @@ class Fighter extends PositionComponent {
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
-  /// The area the attack covers while active.
+  /// The area the attack covers while active (longer with a stick).
   Rect get attackBox {
     final top = position.y - size.y * 0.75;
     final h = size.y * 0.25;
+    final reach = currentReach;
     return facingRight
-        ? Rect.fromLTWH(position.x + size.x / 2, top, attackReach, h)
-        : Rect.fromLTWH(position.x - size.x / 2 - attackReach, top, attackReach, h);
+        ? Rect.fromLTWH(position.x + size.x / 2, top, reach, h)
+        : Rect.fromLTWH(position.x - size.x / 2 - reach, top, reach, h);
   }
 
   /// Put the fighter back at the start of a round.
@@ -117,7 +148,20 @@ class Fighter extends PositionComponent {
     _flashLeft = 0;
     _airborne = false;
     _verticalSpeed = 0;
+    stickUses = 0;
+    _swingingStick = false;
     input.clear();
+  }
+
+  /// Picked up a stick from the floor.
+  void pickUpStick() => stickUses = stickUsesPerPickup;
+
+  /// The stick is gone (used up or knocked away).
+  void _loseStick() {
+    final had = holdsStick;
+    stickUses = 0;
+    _swingingStick = false;
+    if (had) onStickBreak?.call();
   }
 
   /// Flash the body white for a moment (only a visual effect).
@@ -127,6 +171,13 @@ class Fighter extends PositionComponent {
   void takeHit() {
     state = FighterState.defeated;
     attackPhase = null;
+    _loseStick(); // the stick is knocked away
+  }
+
+  /// Called on the blocker when a stick swing hits the shield: pushed back.
+  void pushedBackBy(Fighter attacker) {
+    position.x += attacker.position.x < position.x ? stickBlockPush : -stickBlockPush;
+    position.x = position.x.clamp(minX, maxX);
   }
 
   /// Called on the attacker when the other fighter blocks the attack.
@@ -198,9 +249,12 @@ class Fighter extends PositionComponent {
   }
 
   void _startAttack() {
+    // With a stick, attack swings it (one use per swing, hit or miss).
+    _swingingStick = stickUses > 0;
+    if (_swingingStick) stickUses--;
     state = FighterState.attacking;
     attackPhase = AttackPhase.windup;
-    _stateTimer = windupTime;
+    _stateTimer = attackWindupTime;
     attackResolved = false;
   }
 
@@ -237,13 +291,18 @@ class Fighter extends PositionComponent {
     switch (attackPhase!) {
       case AttackPhase.windup:
         attackPhase = AttackPhase.active;
-        _stateTimer = activeTime;
+        _stateTimer = attackActiveTime;
       case AttackPhase.active:
         attackPhase = AttackPhase.recovery;
-        _stateTimer = recoveryTime;
+        _stateTimer = attackRecoveryTime;
       case AttackPhase.recovery:
         attackPhase = null;
         state = FighterState.idle;
+        if (_swingingStick && stickUses == 0) {
+          _loseStick(); // that was the last swing: it crumples
+        } else {
+          _swingingStick = false;
+        }
     }
   }
 
