@@ -45,8 +45,10 @@ class Fighter extends PositionComponent {
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
-  static const double jumpSpeed = 1000; // pixels per second upwards at take-off
-  static const double gravity = 3300; // pixels per second, per second: ~0.6 s in the air, ~150 px high
+  static const double jumpSpeed = 1700; // pixels per second upwards at take-off
+  static const double gravity = 8000; // pixels per second, per second: ~0.43 s in the air, ~180 px high
+  static const double diveBoxAbove = 40; // the air punch box reaches this far above the feet...
+  static const double diveBoxBelow = 40; // ...and this far below them (it hits downwards)
 
   final Color color;
   final FighterArt art;
@@ -96,10 +98,11 @@ class Fighter extends PositionComponent {
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
-  /// The area the attack covers while active.
+  /// The area the attack covers while active: at chest height on the
+  /// ground, low in front of the feet in the air (a dive punch).
   Rect get attackBox {
-    final top = position.y - size.y * 0.75;
-    final h = size.y * 0.25;
+    final top = _airborne ? position.y - diveBoxAbove : position.y - size.y * 0.75;
+    final h = _airborne ? diveBoxAbove + diveBoxBelow : size.y * 0.25;
     return facingRight
         ? Rect.fromLTWH(position.x + size.x / 2, top, attackReach, h)
         : Rect.fromLTWH(position.x - size.x / 2 - attackReach, top, attackReach, h);
@@ -179,13 +182,19 @@ class Fighter extends PositionComponent {
   /// The match also calls this after a round ends, so nobody is left floating.
   void fall(double dt) {
     if (!_airborne) return;
+    // The exact formula for constant gravity, so a jump is the same height at any frame rate.
+    position.y += _verticalSpeed * dt + gravity * dt * dt / 2;
     _verticalSpeed += gravity * dt;
-    position.y += _verticalSpeed * dt;
     if (position.y >= floorY) {
       position.y = floorY;
       _verticalSpeed = 0;
       _airborne = false;
       if (state == FighterState.jumping) state = FighterState.idle; // landed
+      // Landing mid air punch cuts it short, so the dive punch isn't carried along the floor.
+      if (state == FighterState.attacking && attackPhase != AttackPhase.recovery) {
+        attackPhase = AttackPhase.recovery;
+        _stateTimer = recoveryTime;
+      }
     }
   }
 
@@ -247,16 +256,21 @@ class Fighter extends PositionComponent {
     }
   }
 
+  /// Bodies never overlap. While one fighter is in the air, only that one is
+  /// moved, so a fighter who lands on top of the other slides off to the
+  /// nearest side (the other side if that one is past the arena edge).
+  /// A jump high enough to clear the other's head can land on the far side.
   void _pushApart(Fighter other) {
-    final overlap = body.overlaps(other.body);
-    if (!overlap) return;
+    if (!body.overlaps(other.body)) return;
+    if (!_airborne && other.isAirborne) return; // the one in the air moves
     final minGap = (size.x + other.size.x) / 2;
-    if (position.x < other.position.x) {
-      position.x = other.position.x - minGap;
-    } else {
-      position.x = other.position.x + minGap;
-    }
-    position.x = position.x.clamp(minX, maxX);
+    final left = other.position.x - minGap;
+    final right = other.position.x + minGap;
+    final nearestIsLeft = position.x < other.position.x ||
+        (position.x == other.position.x && other.position.x - minX > maxX - other.position.x);
+    var target = nearestIsLeft ? left : right;
+    if (target < minX || target > maxX) target = nearestIsLeft ? right : left; // no room: other side
+    position.x = target.clamp(minX, maxX);
   }
 
   // --- Drawing: handed to the character's art (see fighter_art.dart) ---

@@ -10,7 +10,7 @@ class CpuLevel {
     required this.blockChance,
     required this.attackRange,
     required this.aggression,
-    this.jumpChance = 0,
+    this.jumpInChance = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -26,9 +26,10 @@ class CpuLevel {
   /// 0..1: each time it decides, the chance it walks in or attacks instead of waiting.
   final double aggression;
 
-  /// 0..1: when the player starts an attack in reach, the chance it jumps
-  /// (after [reactionTime]) instead of trying to block. It never jumps otherwise.
-  final double jumpChance;
+  /// 0..1: when it decides to approach from between [attackRange] and
+  /// [CpuBrain.jumpInRange], the chance it jumps in with a dive punch
+  /// instead of walking. It never jumps otherwise (not in reply to attacks).
+  final double jumpInChance;
 
   /// Opponent 1 in Survival.
   static const easy = CpuLevel(reactionTime: 0.35, blockChance: 0.3, attackRange: 130, aggression: 0.5);
@@ -36,7 +37,7 @@ class CpuLevel {
   /// The hardest it gets, from opponent [maxOpponent] on.
   /// reactionTime must stay well under [blockLimit] or it can never block.
   static const hardest =
-      CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85, jumpChance: 0.25);
+      CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85, jumpInChance: 0.25);
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
   /// and the CPU sees it one frame late, so slower reactions never block in time.
@@ -59,13 +60,13 @@ class CpuLevel {
       blockChance: steps(easy.blockChance, hardest.blockChance, maxOpponent),
       attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
-      jumpChance: steps(easy.jumpChance, hardest.jumpChance, maxOpponent),
+      jumpInChance: steps(easy.jumpInChance, hardest.jumpInChance, maxOpponent),
     );
   }
 }
 
 /// What the CPU is doing between decisions.
-enum _Plan { wait, approach, backOff }
+enum _Plan { wait, approach, backOff, jumpIn }
 
 /// Controls a fighter by "pressing keys": it only writes into the fighter's
 /// [PlayerInput], exactly like the keyboard does for a human. It never changes
@@ -81,6 +82,7 @@ class CpuBrain {
   static const double backOffTime = 0.35; // seconds of walking away (after the attack ends)
   static const double dashDistance = 450; // only dashes in from further than this
   static const double dashChance = 0.25; // chance to dash in when it decides to approach from far
+  static const double jumpInRange = 280; // only jumps in from closer than this (and further than attackRange)
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -93,7 +95,7 @@ class CpuBrain {
   double _planLeft = 0;
   double _thinkLeft = 0;
   double? _blockIn; // counting down to raising the shield
-  double? _jumpIn; // counting down to jumping
+  bool _diveSent = false; // already pressed attack during this jump-in
   double _blockLeft = 0; // shield is up while this is above 0
   bool _sawAttack = false; // already reacted to the player's current attack
 
@@ -103,7 +105,7 @@ class CpuBrain {
     _planLeft = 0;
     _thinkLeft = 0;
     _blockIn = null;
-    _jumpIn = null;
+    _diveSent = false;
     _blockLeft = 0;
     _sawAttack = false;
   }
@@ -114,27 +116,13 @@ class CpuBrain {
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
 
-    // 1. Notice the player starting an attack, and maybe jump or block a bit later.
+    // 1. Notice the player starting an attack, and maybe block it a bit later.
     final opponentAttacking = opponent.state == FighterState.attacking;
     if (opponentAttacking && !_sawAttack) {
       _sawAttack = true;
-      if (distance <= threatRange) {
-        // (No dice roll at all when jumpChance is 0, so older levels play exactly as before.)
-        if (level.jumpChance > 0 && _random.nextDouble() < level.jumpChance) {
-          _jumpIn = level.reactionTime;
-        } else if (_random.nextDouble() < level.blockChance) {
-          _blockIn = level.reactionTime;
-        }
-      }
+      if (distance <= threatRange && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
     } else if (!opponentAttacking) {
       _sawAttack = false;
-    }
-    if (_jumpIn != null) {
-      _jumpIn = _jumpIn! - dt;
-      if (_jumpIn! <= 0) {
-        _jumpIn = null;
-        input.jumpPressed = true;
-      }
     }
     if (_blockIn != null) {
       _blockIn = _blockIn! - dt;
@@ -143,7 +131,8 @@ class CpuBrain {
         _blockLeft = blockHoldTime;
       }
     }
-    if (_blockLeft > 0) {
+    if (_blockLeft > 0 && !me.isAirborne) {
+      // (Not in the air: blocking is impossible there, so it carries on with its jump-in.)
       _blockLeft -= dt;
       input
         ..left = false
@@ -177,6 +166,15 @@ class CpuBrain {
         input.right = !opponentOnRight;
         _planLeft -= dt;
         if (_planLeft <= 0) _plan = _Plan.wait;
+      case _Plan.jumpIn:
+        // Steer towards the player, and dive punch as soon as it starts coming down.
+        input.left = !opponentOnRight;
+        input.right = opponentOnRight;
+        if (me.isAirborne && me.verticalSpeed > 0 && !_diveSent) {
+          input.attackPressed = true;
+          _diveSent = true;
+        }
+        if (!me.isAirborne && _diveSent) _plan = _Plan.wait; // landed
     }
   }
 
@@ -185,6 +183,13 @@ class CpuBrain {
     final keen = _random.nextDouble() < level.aggression;
     if (!keen) {
       _plan = _Plan.wait;
+    } else if (distance > level.attackRange &&
+        distance <= jumpInRange &&
+        level.jumpInChance > 0 && // no dice roll at 0, so older levels play exactly as before
+        _random.nextDouble() < level.jumpInChance) {
+      _plan = _Plan.jumpIn;
+      _diveSent = false;
+      input.jumpPressed = true;
     } else if (distance > level.attackRange) {
       _plan = _Plan.approach;
       if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;
