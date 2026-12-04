@@ -7,7 +7,7 @@ void main() {
 
   setUp(() {
     played = [];
-    sounds = Sounds(player: (file) async => played.add(file), loader: (_) async {});
+    sounds = Sounds(player: (file, volume) async => played.add(file), loader: (_) async {});
   });
 
   test('nothing plays until the player unlocks sound with a key press', () {
@@ -30,7 +30,7 @@ void main() {
 
   test('a sound that fails to load or play never crashes the game', () async {
     final broken = Sounds(
-      player: (file) => file == Sounds.hit ? throw StateError('no audio') : Future.error(StateError('no audio')),
+      player: (file, volume) => file == Sounds.hit ? throw StateError('no audio') : Future.error(StateError('no audio')),
       loader: (_) => Future.error(StateError('missing file')),
     )..unlock();
     await broken.preload();
@@ -41,7 +41,38 @@ void main() {
 
   test('preloads every sound file', () async {
     final loaded = <String>[];
-    await Sounds(player: (_) async {}, loader: (files) async => loaded.addAll(files)).preload();
+    await Sounds(player: (file, volume) async {}, loader: (files) async => loaded.addAll(files), exists: (_) async => false)
+        .preload();
     expect(loaded, ['hit.wav', 'block.wav', 'dash.wav', 'start.wav', 'win.wav']);
+  });
+
+  test('a jump plays the dash sound quietly when there is no jump.wav', () async {
+    final heard = <(String, double)>[];
+    final s = Sounds(
+      player: (file, volume) async => heard.add((file, volume)),
+      loader: (_) async {},
+      exists: (_) async => false,
+    );
+    await s.preload();
+    s
+      ..unlock()
+      ..playJump();
+    expect(heard, [(Sounds.dash, Sounds.quietVolume)]);
+  });
+
+  test('a jump plays jump.wav once it is added to assets/audio/', () async {
+    final heard = <String>[];
+    final loaded = <String>[];
+    final s = Sounds(
+      player: (file, volume) async => heard.add(file),
+      loader: (files) async => loaded.addAll(files),
+      exists: (file) async => file == Sounds.jump,
+    );
+    await s.preload();
+    s
+      ..unlock()
+      ..playJump();
+    expect(loaded, contains(Sounds.jump));
+    expect(heard, [Sounds.jump]);
   });
 }

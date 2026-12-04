@@ -33,4 +33,20 @@ void main() {
     expect(p1.left, isTrue);
     expect(p1.block, isTrue);
   });
+
+  test('W jumps for P1, Up for P2, and either one in Survival', () {
+    final p1 = PlayerInput(), p2 = PlayerInput();
+    applyKeys(GameMode.twoPlayer, down(LogicalKeyboardKey.keyW), {LogicalKeyboardKey.keyW}, p1, p2);
+    expect(p1.jumpPressed, isTrue);
+    expect(p2.jumpPressed, isFalse);
+    applyKeys(GameMode.twoPlayer, down(LogicalKeyboardKey.arrowUp), {LogicalKeyboardKey.arrowUp}, p1, p2);
+    expect(p2.jumpPressed, isTrue);
+
+    final solo = PlayerInput(), cpu = PlayerInput();
+    applyKeys(GameMode.survival, down(LogicalKeyboardKey.arrowUp), {LogicalKeyboardKey.arrowUp}, solo, cpu);
+    expect(solo.jumpPressed, isTrue);
+    expect(cpu.jumpPressed, isFalse);
+    solo.clear();
+    expect(solo.jumpPressed, isFalse);
+  });
 }

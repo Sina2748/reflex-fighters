@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Jump: W (P1) or Up (P2) hops about 150 px for 0.6 s. You can steer and punch in the air but not block or dash, a jump can clear a ground punch, and a fighter hit mid-air drops to the floor. Fighters stretch, tuck and squash as they jump and have a shadow on the floor. Harder Survival opponents sometimes jump too.
 
 ## 0.6.0 (3 Dec 2026)
 - Mode menu on the title screen (W/S or Up/Down, then Space/Enter): 2 PLAYERS or SURVIVAL. In Survival you play alone against a CPU-controlled EMBER, with either key set.

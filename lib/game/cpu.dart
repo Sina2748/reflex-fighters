@@ -10,6 +10,7 @@ class CpuLevel {
     required this.blockChance,
     required this.attackRange,
     required this.aggression,
+    this.jumpChance = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -25,12 +26,17 @@ class CpuLevel {
   /// 0..1: each time it decides, the chance it walks in or attacks instead of waiting.
   final double aggression;
 
+  /// 0..1: when the player starts an attack in reach, the chance it jumps
+  /// (after [reactionTime]) instead of trying to block. It never jumps otherwise.
+  final double jumpChance;
+
   /// Opponent 1 in Survival.
   static const easy = CpuLevel(reactionTime: 0.35, blockChance: 0.3, attackRange: 130, aggression: 0.5);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   /// reactionTime must stay well under [blockLimit] or it can never block.
-  static const hardest = CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85);
+  static const hardest =
+      CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85, jumpChance: 0.25);
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
   /// and the CPU sees it one frame late, so slower reactions never block in time.
@@ -53,6 +59,7 @@ class CpuLevel {
       blockChance: steps(easy.blockChance, hardest.blockChance, maxOpponent),
       attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
+      jumpChance: steps(easy.jumpChance, hardest.jumpChance, maxOpponent),
     );
   }
 }
@@ -86,6 +93,7 @@ class CpuBrain {
   double _planLeft = 0;
   double _thinkLeft = 0;
   double? _blockIn; // counting down to raising the shield
+  double? _jumpIn; // counting down to jumping
   double _blockLeft = 0; // shield is up while this is above 0
   bool _sawAttack = false; // already reacted to the player's current attack
 
@@ -95,6 +103,7 @@ class CpuBrain {
     _planLeft = 0;
     _thinkLeft = 0;
     _blockIn = null;
+    _jumpIn = null;
     _blockLeft = 0;
     _sawAttack = false;
   }
@@ -105,13 +114,27 @@ class CpuBrain {
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
 
-    // 1. Notice the player starting an attack, and maybe block it a bit later.
+    // 1. Notice the player starting an attack, and maybe jump or block a bit later.
     final opponentAttacking = opponent.state == FighterState.attacking;
     if (opponentAttacking && !_sawAttack) {
       _sawAttack = true;
-      if (distance <= threatRange && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
+      if (distance <= threatRange) {
+        // (No dice roll at all when jumpChance is 0, so older levels play exactly as before.)
+        if (level.jumpChance > 0 && _random.nextDouble() < level.jumpChance) {
+          _jumpIn = level.reactionTime;
+        } else if (_random.nextDouble() < level.blockChance) {
+          _blockIn = level.reactionTime;
+        }
+      }
     } else if (!opponentAttacking) {
       _sawAttack = false;
+    }
+    if (_jumpIn != null) {
+      _jumpIn = _jumpIn! - dt;
+      if (_jumpIn! <= 0) {
+        _jumpIn = null;
+        input.jumpPressed = true;
+      }
     }
     if (_blockIn != null) {
       _blockIn = _blockIn! - dt;

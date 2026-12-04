@@ -6,7 +6,11 @@ import 'controls.dart';
 import 'fighter_art.dart';
 
 /// What a fighter is doing at this moment.
-enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated }
+///
+/// [jumping] means "in the air and not attacking". Being in the air is
+/// tracked separately by [Fighter.isAirborne], because a fighter can also
+/// attack, be stunned or be defeated while in the air.
+enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated, jumping }
 
 /// The three stages of an attack:
 /// windup (getting ready), active (the hit can land), recovery (open to a
@@ -41,6 +45,8 @@ class Fighter extends PositionComponent {
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
+  static const double jumpSpeed = 1000; // pixels per second upwards at take-off
+  static const double gravity = 3300; // pixels per second, per second: ~0.6 s in the air, ~150 px high
 
   final Color color;
   final FighterArt art;
@@ -54,6 +60,8 @@ class Fighter extends PositionComponent {
   double _stateTimer = 0;
   double _dashCooldownLeft = 0;
   double _flashLeft = 0;
+  bool _airborne = false;
+  double _verticalSpeed = 0; // pixels per second, negative = going up
 
   /// Set to true by the game once this attack has hit or been blocked, so
   /// one attack can only connect once.
@@ -61,6 +69,21 @@ class Fighter extends PositionComponent {
 
   /// Called when this fighter starts a dash (the game plays a sound).
   void Function()? onDash;
+
+  /// Called when this fighter jumps (the game plays a sound).
+  void Function()? onJump;
+
+  /// In the air (from take-off until the feet touch the floor again).
+  bool get isAirborne => _airborne;
+
+  /// Up/down speed in pixels per second (negative = going up).
+  double get verticalSpeed => _verticalSpeed;
+
+  /// The floor line: where the fighter started the round.
+  double get floorY => _start.y;
+
+  /// How far the feet are above the floor (0 on the ground).
+  double get heightAboveFloor => floorY - position.y;
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
@@ -92,6 +115,8 @@ class Fighter extends PositionComponent {
     _dashCooldownLeft = 0;
     attackResolved = false;
     _flashLeft = 0;
+    _airborne = false;
+    _verticalSpeed = 0;
     input.clear();
   }
 
@@ -115,10 +140,13 @@ class Fighter extends PositionComponent {
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
+    fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
       case FighterState.defeated:
         return;
+      case FighterState.jumping:
+        _stepAir(dt);
       case FighterState.stunned:
         _stateTimer -= dt;
         if (_stateTimer <= 0) state = FighterState.idle;
@@ -139,19 +167,50 @@ class Fighter extends PositionComponent {
     _pushApart(opponent);
 
     // Always face the opponent, unless mid-attack or mid-dash.
-    if (canAct) facingRight = opponent.position.x > position.x;
+    if (canAct || state == FighterState.jumping) facingRight = opponent.position.x > position.x;
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
     input.dashPressed = false;
+    input.jumpPressed = false;
+  }
+
+  /// Move up or down under gravity while in the air, and land on the floor.
+  /// The match also calls this after a round ends, so nobody is left floating.
+  void fall(double dt) {
+    if (!_airborne) return;
+    _verticalSpeed += gravity * dt;
+    position.y += _verticalSpeed * dt;
+    if (position.y >= floorY) {
+      position.y = floorY;
+      _verticalSpeed = 0;
+      _airborne = false;
+      if (state == FighterState.jumping) state = FighterState.idle; // landed
+    }
+  }
+
+  /// In the air: steer left/right at walking speed, or start an air punch.
+  /// No blocking, dashing or jumping again until landing.
+  void _stepAir(double dt) {
+    if (input.attackPressed) return _startAttack();
+    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    position.x += dir * walkSpeed * dt;
+  }
+
+  void _startAttack() {
+    state = FighterState.attacking;
+    attackPhase = AttackPhase.windup;
+    _stateTimer = windupTime;
+    attackResolved = false;
   }
 
   void _stepFree(double dt) {
-    if (input.attackPressed) {
-      state = FighterState.attacking;
-      attackPhase = AttackPhase.windup;
-      _stateTimer = windupTime;
-      attackResolved = false;
+    if (input.attackPressed) return _startAttack();
+    if (input.jumpPressed) {
+      state = FighterState.jumping;
+      _airborne = true;
+      _verticalSpeed = -jumpSpeed;
+      onJump?.call();
       return;
     }
     if (input.dashPressed && _dashCooldownLeft == 0) {
@@ -184,7 +243,7 @@ class Fighter extends PositionComponent {
         _stateTimer = recoveryTime;
       case AttackPhase.recovery:
         attackPhase = null;
-        state = FighterState.idle;
+        state = _airborne ? FighterState.jumping : FighterState.idle; // an air punch can end in the air
     }
   }
 

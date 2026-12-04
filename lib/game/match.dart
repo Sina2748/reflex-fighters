@@ -116,6 +116,9 @@ class MatchController {
       case MatchPhase.fighting:
         _fight(dt);
       case MatchPhase.roundOver:
+        // Anyone still in the air (e.g. hit mid-jump) drops to the floor.
+        p1.fall(dt);
+        p2.fall(dt);
         phaseTimer -= dt;
         if (phaseTimer <= 0) _nextRoundOrEnd();
       case MatchPhase.matchOver:

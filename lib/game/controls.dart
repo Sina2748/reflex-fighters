@@ -4,8 +4,8 @@ import 'menu.dart';
 
 /// What one player is pressing right now.
 ///
-/// [left], [right] and [block] are "held" buttons. [attackPressed] and
-/// [dashPressed] are "just pressed" signals: the game sets them when the key
+/// [left], [right] and [block] are "held" buttons. [attackPressed],
+/// [dashPressed] and [jumpPressed] are "just pressed" signals: the game sets them when the key
 /// goes down and the fighter clears them once it has used them.
 class PlayerInput {
   bool left = false;
@@ -13,9 +13,10 @@ class PlayerInput {
   bool block = false;
   bool attackPressed = false;
   bool dashPressed = false;
+  bool jumpPressed = false;
 
   void clear() {
-    left = right = block = attackPressed = dashPressed = false;
+    left = right = block = attackPressed = dashPressed = jumpPressed = false;
   }
 }
 
@@ -28,6 +29,7 @@ class KeyMap {
     required this.attack,
     required this.block,
     required this.dash,
+    required this.jump,
     required this.label,
   });
 
@@ -36,6 +38,7 @@ class KeyMap {
   final Set<LogicalKeyboardKey> attack;
   final Set<LogicalKeyboardKey> block;
   final Set<LogicalKeyboardKey> dash;
+  final Set<LogicalKeyboardKey> jump;
 
   /// Short on-screen hint, e.g. "A D move · F attack · G block · H dash".
   final String label;
@@ -47,6 +50,7 @@ class KeyMap {
         attack: {...attack, ...other.attack},
         block: {...block, ...other.block},
         dash: {...dash, ...other.dash},
+        jump: {...jump, ...other.jump},
         label: label,
       );
 
@@ -58,6 +62,7 @@ class KeyMap {
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;
+      if (jump.contains(event.logicalKey)) input.jumpPressed = true;
     }
   }
 }
@@ -68,7 +73,8 @@ final player1Keys = KeyMap(
   attack: {LogicalKeyboardKey.keyF},
   block: {LogicalKeyboardKey.keyG},
   dash: {LogicalKeyboardKey.keyH},
-  label: 'A D move   F attack   G block   H dash',
+  jump: {LogicalKeyboardKey.keyW},
+  label: 'A D move   W jump   F attack   G block   H dash',
 );
 
 final player2Keys = KeyMap(
@@ -77,11 +83,12 @@ final player2Keys = KeyMap(
   attack: {LogicalKeyboardKey.numpad1, LogicalKeyboardKey.comma},
   block: {LogicalKeyboardKey.numpad2, LogicalKeyboardKey.period},
   dash: {LogicalKeyboardKey.numpad3, LogicalKeyboardKey.slash},
-  label: 'Arrows move   1 or , attack   2 or . block   3 or / dash',
+  jump: {LogicalKeyboardKey.arrowUp},
+  label: 'Arrows move   Up jump   1 or , attack   2 or . block   3 or / dash',
 );
 
 /// Survival: one player can use either key set.
-final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   F or , attack   G or . block   H or / dash');
+final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W or Up jump   F or , attack   G or . block   H or / dash');
 
 /// Send a key press to the right player's input for this mode.
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.

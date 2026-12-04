@@ -33,8 +33,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color white = Color(0xFFFFFFFF);
   static const double menuFontSize = 38;
 
+  /// Player 2's corner hint in 2 PLAYERS: the full label (with the number pad
+  /// keys) would run into the round timer, so the corner leaves those out.
+  /// The title screen still shows the full keys.
+  static const String p2CornerLabel = 'Arrows move   Up jump   , attack   . block   / dash';
+
   /// Survival's second corner line: the other key set, short enough to stay clear of the timer.
-  static const String soloAltLabel = 'or  Arrows move  , attack  . block  / dash';
+  static const String soloAltLabel = 'or  Arrows move  Up jump  , attack  . block  / dash';
 
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
@@ -121,6 +126,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       startPosition: Vector2(900, floorY),
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
+    p1.onJump = p2.onJump = sounds.playJump;
     world.addAll([p1, p2]);
     match = MatchController(p1, p2)
       ..onHit = (defender) {
@@ -233,7 +239,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     } else {
       _p1Corner.text = 'P1  ${player1Keys.label}';
       _p1CornerAlt.text = '';
-      _p2Corner.text = 'P2  ${player2Keys.label}';
+      _p2Corner.text = 'P2  $p2CornerLabel';
     }
     _title.text = onTitle ? 'REFLEX FIGHTERS' : '';
     _updateMenu(onTitle);

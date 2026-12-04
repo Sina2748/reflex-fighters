@@ -28,12 +28,23 @@ abstract class FighterArt {
   static const double afterimageLife = 0.12;
   static const int afterimageCount = 3;
   static const double restReach = 4; // fist sticks out this far when not attacking
+  static const double jumpLean = 0.05; // radians forward while in the air
+  static const double jumpStretch = 0.12; // taller by this much at take-off
+  static const double jumpTuck = 0.08; // shorter by this much at the top of the jump
+  static const double landSquash = 0.15; // shorter by this much just after landing
+  static const double landSquashTime = 0.12; // seconds to spring back
+  static const double shadowWidth = 76; // pixels, when standing on the floor
+  static const double shadowHeight = 12;
+  static const double shadowAlpha = 0.5;
+  static const double shadowMinSize = 0.45; // shadow shrinks to this at the top of a jump
 
   static const Color eyeColor = Color(0xFF0E1A2B);
 
   double _clock = 0;
   double _defeatTime = 0;
   double _sinceAfterimage = afterimageEvery;
+  bool _wasAirborne = false;
+  double _landLeft = 0; // landing squash time still to go
   final List<_Afterimage> _afterimages = [];
 
   // --- What each character draws ---
@@ -56,6 +67,11 @@ abstract class FighterArt {
     } else {
       _defeatTime = 0;
     }
+
+    // Landing squash: starts the moment the feet touch the floor.
+    if (_landLeft > 0) _landLeft -= dt;
+    if (_wasAirborne && !f.isAirborne && f.state != FighterState.defeated) _landLeft = landSquashTime;
+    _wasAirborne = f.isAirborne;
 
     // Dash afterimages: drop a copy every few frames, each one fades out.
     for (final a in _afterimages) {
@@ -85,6 +101,7 @@ abstract class FighterArt {
     canvas.save();
     canvas.translate(f.size.x / 2, f.size.y); // move to the feet
     if (!f.facingRight) canvas.scale(-1, 1); // mirror, so "forward" is always +x
+    _drawShadow(canvas, f, 1 - defeat);
 
     // Dash afterimages, behind the fighter.
     for (final a in _afterimages) {
@@ -105,7 +122,7 @@ abstract class FighterArt {
     canvas.translate(0, pose.bob);
     canvas.rotate(pose.lean); // turns around the feet
     canvas.translate((pose.stretchX - 1) * front, 0); // stretch towards the front
-    canvas.scale(pose.stretchX * pose.scale, pose.scale / sqrt(pose.stretchX));
+    canvas.scale(pose.stretchX * pose.scale * pose.widen, pose.scale * pose.stretchY / sqrt(pose.stretchX));
     drawBody(canvas, colors, drift);
     canvas.restore();
 
@@ -161,8 +178,36 @@ abstract class FighterArt {
         pose.lean = stunWobble * sin(2 * pi * stunWobblesPerSecond * _clock);
       case FighterState.defeated:
         break;
+      case FighterState.jumping:
+        pose.lean = jumpLean;
+    }
+
+    // In the air: stretch up on take-off, tuck at the top (also during an air punch).
+    if (f.isAirborne && f.state != FighterState.defeated) {
+      final v = (f.verticalSpeed / Fighter.jumpSpeed).clamp(-1.0, 1.0); // -1 take-off, 0 top, +1 falling
+      pose.stretchY = 1 + jumpStretch * max(0.0, -v) - jumpTuck * (1 - v.abs());
+    }
+    // Just landed: squash down and out, then spring back.
+    if (_landLeft > 0) {
+      final k = _landLeft / landSquashTime; // 1 -> 0
+      pose.stretchY *= 1 - landSquash * k;
+      pose.widen = 1 + landSquash * 0.6 * k;
     }
     return pose;
+  }
+
+  /// A soft oval on the floor under the fighter. It gets smaller and fainter
+  /// the higher the fighter is, so players can judge where it will land.
+  void _drawShadow(Canvas canvas, Fighter f, double opacity) {
+    const peak = Fighter.jumpSpeed * Fighter.jumpSpeed / (2 * Fighter.gravity); // top of a jump
+    final h = f.heightAboveFloor.clamp(0.0, peak);
+    final k = 1 - (1 - shadowMinSize) * h / peak; // 1 on the floor, shadowMinSize at the top
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(0, h), width: shadowWidth * k, height: shadowHeight * k),
+      Paint()
+        ..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
   }
 
   ArtColors _colors(Fighter f, {required double alpha}) {
@@ -330,6 +375,8 @@ class _Pose {
   double lean = 0; // radians, positive leans forward
   double scale = 1; // breathing
   double stretchX = 1; // body stretch towards the front
+  double stretchY = 1; // taller (>1) or squashed (<1), from the feet up
+  double widen = 1; // wider on both sides (landing squash)
   double bob = 0; // pixels, negative is up
   double reach = FighterArt.restReach; // how far the fist tip is past the body front
   bool fistFollowsBody = true;
