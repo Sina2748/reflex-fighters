@@ -115,7 +115,7 @@ void main() {
       for (var i = 0; i < 500; i++) {
         double spot() => Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
         final a = spot(), b = spot(), other = spot();
-        final x = s.spawnX(a, b, otherX: other);
+        final x = s.spawnX(a, b, others: [other]);
         if (x == null) continue; // no room this time: it tries again next frame
         expect((x - other).abs(), greaterThanOrEqualTo(FloorPickup.itemGap));
         expect((x - a).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));

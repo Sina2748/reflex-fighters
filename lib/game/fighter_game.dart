@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'bomb.dart';
 import 'controls.dart';
+import 'dart.dart';
 import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
@@ -67,6 +68,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
   static const Color splashBlue = Color(0xFFB3E5FC);
+
+  // --- Thrown darts ---
+  static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
   final Sounds sounds;
   final p1Input = PlayerInput();
@@ -167,6 +171,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       }
       ..onPickup = ((_) => sounds.playPickup())
       ..onThrow = ((_) => sounds.playThrow())
+      ..onDartThrow = ((_) => sounds.playDart())
       ..onBurst = (bomb, caught) {
         sounds.playBurst();
         world.add(_Burst(Vector2(bomb.x, bomb.y)));
@@ -186,6 +191,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
+    world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
@@ -427,6 +433,7 @@ class _FloorItems extends PositionComponent {
     if (game.match.phase == MatchPhase.title) return;
     _drawItem(canvas, game.match.stick, StickPickup.stickHeight, drawPaperStick);
     _drawItem(canvas, game.match.bombPickup, BombPickup.size, drawPaperBomb);
+    _drawItem(canvas, game.match.dartPickup, DartPickup.bundleHeight, drawDartBundle);
   }
 
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
@@ -478,6 +485,35 @@ class _ThrownBomb extends PositionComponent {
     if (!bomb.landed) canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.thrower.facingRight ? 1 : -1));
     drawPaperBomb(canvas, red: red);
     canvas.restore();
+  }
+}
+
+/// Thrown darts: nose along the flight path, a faint streak behind while
+/// flying level, and fading out once they have lain on the floor a moment.
+class _ThrownDarts extends PositionComponent {
+  _ThrownDarts(this.game) : super(priority: 5); // in front of the fighters
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    for (final dart in game.match.darts) {
+      final fade = dart.landedAge <= Dart.landedTime ? 1.0 : 1 - (dart.landedAge - Dart.landedTime) / Dart.fadeTime;
+      final alpha = fade.clamp(0.0, 1.0);
+      canvas.save();
+      canvas.translate(dart.x, dart.y);
+      canvas.rotate(dart.angle);
+      if (dart.flyingStraight) {
+        canvas.drawLine(
+            const Offset(-dartLength / 2, 0),
+            const Offset(-dartLength / 2 - FighterGame.dartTrailLength, 0),
+            Paint()
+              ..color = dartPaper.withValues(alpha: 0.25)
+              ..strokeWidth = 3
+              ..strokeCap = StrokeCap.round);
+      }
+      drawPaperDart(canvas, alpha: alpha);
+      canvas.restore();
+    }
   }
 }
 

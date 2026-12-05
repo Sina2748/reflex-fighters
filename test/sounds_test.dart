@@ -114,4 +114,22 @@ void main() {
       ..playBurst();
     expect(withFile, [Sounds.burst]);
   });
+
+  test('a dart throw is the dash sound played quietly until dart.wav is added', () async {
+    final heard = <(String, double)>[];
+    final s = Sounds(player: (file, volume) async => heard.add((file, volume)), loader: (_) async {}, exists: (_) async => false);
+    await s.preload();
+    s
+      ..unlock()
+      ..playDart();
+    expect(heard, [(Sounds.dash, Sounds.quietVolume)]);
+
+    final withFile = <String>[];
+    final s2 = Sounds(player: (file, volume) async => withFile.add(file), loader: (_) async {}, exists: (f) async => f == Sounds.dart);
+    await s2.preload();
+    s2
+      ..unlock()
+      ..playDart();
+    expect(withFile, [Sounds.dart]);
+  });
 }

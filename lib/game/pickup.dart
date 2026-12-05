@@ -4,7 +4,8 @@ import 'dart:ui';
 import 'fighter.dart';
 
 /// Something that now and then lands on the arena floor for a fighter to pick
-/// up: the rolled-paper [StickPickup] or the paper [BombPickup]. Only rules
+/// up: the rolled-paper [StickPickup], the paper [BombPickup] or the
+/// [DartPickup] bundle. Only rules
 /// here (when it appears, where, for how long, who picks it up); the game
 /// draws it. Each kind has its own timer, and only one of each exists at a time.
 abstract class FloorPickup {
@@ -65,10 +66,10 @@ abstract class FloorPickup {
 
   /// Runs every frame of the fight (only then). Returns the fighter who
   /// picked the item up this frame, or null. Player 1 ([p1]) wins a tie.
-  /// [otherX] is where another item lies on the floor (a new one keeps its
+  /// [others] are where other items lie on the floor (a new one keeps its
   /// distance). [inUse] says one is still in play somewhere else (a thrown
   /// bomb), so no new one may appear yet.
-  Fighter? update(double dt, Fighter p1, Fighter p2, {double? otherX, bool inUse = false}) {
+  Fighter? update(double dt, Fighter p1, Fighter p2, {List<double> others = const [], bool inUse = false}) {
     if (onFloor) {
       // Picked up? Body touching it, standing on the floor, hands free.
       final r = rect(p1.floorY);
@@ -90,7 +91,7 @@ abstract class FloorPickup {
     _waitLeft ??= _rollWait(nextMinWait, nextMaxWait); // the last one is gone: a longer wait
     _waitLeft = _waitLeft! - dt;
     if (_waitLeft! <= 0) {
-      final spot = spawnX(p1.position.x, p2.position.x, otherX: otherX);
+      final spot = spawnX(p1.position.x, p2.position.x, others: others);
       if (spot == null) return null; // no room right now: try again next frame
       _waitLeft = null;
       x = spot;
@@ -100,9 +101,9 @@ abstract class FloorPickup {
   }
 
   /// A random spot on the floor at least [minDistance] from both fighters
-  /// ([a] and [b]) and [itemGap] from another item at [otherX], inside the
-  /// arena edges. Null if there is no such spot.
-  double? spawnX(double a, double b, {double? otherX}) {
+  /// ([a] and [b]) and [itemGap] from the other items at [others], inside
+  /// the arena edges. Null if there is no such spot.
+  double? spawnX(double a, double b, {List<double> others = const []}) {
     // The allowed stretches of floor: the whole arena minus a gap around each fighter (and item).
     var free = [(Fighter.minX, Fighter.maxX)];
     void cut(double centre, double gap) {
@@ -116,7 +117,9 @@ abstract class FloorPickup {
 
     cut(a, minDistance);
     cut(b, minDistance);
-    if (otherX != null) cut(otherX, itemGap);
+    for (final other in others) {
+      cut(other, itemGap);
+    }
     final total = free.fold(0.0, (sum, s) => sum + s.$2 - s.$1);
     if (total <= 0) return null;
     // Pick a point along the free stretches, as if they were laid end to end.
@@ -188,4 +191,35 @@ class BombPickup extends FloorPickup {
 
   @override
   void giveTo(Fighter f) => f.pickUpBomb();
+}
+
+/// A bundle of folded paper darts (see dart.dart for how they fly).
+class DartPickup extends FloorPickup {
+  DartPickup({super.random});
+
+  static const double minWait = 5; // seconds before the round's first bundle appears...
+  static const double maxWait = 8;
+  static const double laterMinWait = 8; // seconds before each later bundle, after the last was used up or went...
+  static const double laterMaxWait = 12;
+  static const double bundleWidth = 40; // three darts in a little fan
+  static const double bundleHeight = 22;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => bundleWidth;
+  @override
+  double get height => bundleHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsDarts;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpDarts();
 }

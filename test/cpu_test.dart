@@ -130,7 +130,7 @@ void main() {
     }
   });
 
-  test('blocking starts at opponent 4: its reaction is fast enough, opponent 3 is not', () {
+  test('every opponent reacts in time to block a point-blank punch (with blockChance 1)', () {
     /// Does a CPU with this reaction time (and blockChance 1) block a point-blank attack?
     bool blocks(double reactionTime) {
       final m = survival(1, reactionTime: reactionTime);
@@ -144,9 +144,38 @@ void main() {
       return m.phase == MatchPhase.fighting; // nobody was hit
     }
 
-    expect(blocks(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent).reactionTime), isTrue);
-    expect(blocks(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent - 1).reactionTime), isFalse);
-    expect(CpuLevel.forOpponent(CpuLevel.fastestReactionOpponent).reactionTime, lessThan(CpuLevel.blockLimit));
+    for (var n = 1; n <= CpuLevel.maxOpponent; n++) {
+      expect(blocks(CpuLevel.forOpponent(n).reactionTime), isTrue, reason: 'opponent $n');
+      expect(CpuLevel.forOpponent(n).reactionTime, lessThan(CpuLevel.blockLimit));
+    }
+    expect(blocks(CpuLevel.blockLimit + 0.02), isFalse); // a slower reaction is too late
+  });
+
+  test('harder opponents block more punches', () {
+    /// Out of 200 point-blank punches, how many does opponent [n] block (it never attacks back here)?
+    int blocked(int n) {
+      final l = CpuLevel.forOpponent(n);
+      final level = CpuLevel(reactionTime: l.reactionTime, blockChance: l.blockChance, attackRange: 130, aggression: 0);
+      var count = 0;
+      for (var seed = 0; seed < 200; seed++) {
+        final f = fighters();
+        final m = MatchController(f.human, f.cpu, cpu: CpuBrain(level, random: Random(seed)), levelFor: (_) => level)
+          ..start(GameMode.survival);
+        for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+          m.update(dt);
+        }
+        m.onBlock = (_) => count++;
+        m.p1.input.attackPressed = true;
+        for (var i = 0; i < 30 && m.phase == MatchPhase.fighting; i++) {
+          m.update(dt);
+        }
+      }
+      return count;
+    }
+
+    final first = blocked(1), last = blocked(CpuLevel.maxOpponent);
+    expect(first, inInclusiveRange(40, 80)); // about 30%
+    expect(last, inInclusiveRange(120, 160)); // about 70%
   });
 
   test('a new round lets go of every CPU key', () {

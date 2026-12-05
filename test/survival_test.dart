@@ -116,7 +116,7 @@ void main() {
       final m = MatchController(
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(720, 600)),
-        cpu: CpuBrain(CpuLevel.easy, random: Random(1)),
+        cpu: CpuBrain(CpuLevel.easy, random: _HighRolls()), // never chooses to block, so the punch lands
       )..start(GameMode.survival);
       expect(m.banner, 'OPPONENT 1');
       expect(m.cpu.level.blockChance, CpuLevel.forOpponent(1).blockChance);
@@ -204,4 +204,14 @@ void main() {
       expect(m.run.best, 1); // Survival's best is kept separately
     });
   });
+}
+
+/// Dice that always roll 0.99: a CPU using them never decides to block or attack.
+class _HighRolls implements Random {
+  @override
+  double nextDouble() => 0.99;
+  @override
+  int nextInt(int max) => max - 1;
+  @override
+  bool nextBool() => true;
 }

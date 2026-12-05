@@ -72,6 +72,44 @@ void drawPaperBomb(Canvas canvas, {double alpha = 1, double red = 0, bool white 
   canvas.drawCircle(Offset(0, -h - bombBulge + 3.5), 3, Paint()..color = a(bombHole));
 }
 
+// --- The paper darts (on the floor, in the hand and flying) ---
+const Color dartPaper = Color(0xFFFFFFFF); // white paper
+const Color dartFold = Color(0xFFB8B8C8); // the centre fold
+const double dartLength = 26; // pixels, nose to tail
+const double dartWidth = 12; // across the tail
+
+/// A folded paper dart centred on (0, 0), nose pointing along +x: an
+/// arrowhead with a notch at the tail and a fold down the middle.
+/// [white] is the hit flash (the whole dart turns flat white).
+void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
+  const l = dartLength / 2, w = dartWidth / 2;
+  final dart = Path()
+    ..moveTo(l, 0) // nose
+    ..lineTo(-l, -w)
+    ..lineTo(-l + 6, 0) // the notch in the tail
+    ..lineTo(-l, w)
+    ..close();
+  canvas.drawPath(dart, Paint()..color = dartPaper.withValues(alpha: alpha));
+  if (white) return;
+  canvas.drawLine(
+      const Offset(-l + 6, 0),
+      const Offset(l, 0),
+      Paint()
+        ..color = dartFold.withValues(alpha: alpha)
+        ..strokeWidth = 1.5);
+}
+
+/// Three darts in a little fan, as the bundle lies on the floor (centred on (0, 0)).
+void drawDartBundle(Canvas canvas) {
+  for (final turn in [-0.45, 0.0, 0.45]) {
+    canvas.save();
+    canvas.rotate(turn - pi / 2); // pointing up, fanned out
+    canvas.translate(2, 0);
+    drawPaperDart(canvas);
+    canvas.restore();
+  }
+}
+
 /// How a fighter looks. Only drawing lives here: nothing in this file changes
 /// the hitboxes or the rules in fighter.dart.
 ///
@@ -113,6 +151,9 @@ abstract class FighterArt {
   static const double throwReach = 26; // the fist swings this much further forward when throwing...
   static const double throwLift = 34; // ...and this much higher
   static const Offset bombInHand = Offset(-8, -BombPickup.size / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
+  static const Offset dartInHand = Offset(2, -10); // held dart's middle, from the fist tip
+  static const double dartPipSize = 3.5; // dots above the hand: darts left
+  static const double dartPipGap = 10;
 
   static const Color eyeColor = Color(0xFF0E1A2B);
 
@@ -218,6 +259,7 @@ abstract class FighterArt {
       drawFist(canvas, tip, colors, drift);
       if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
       if (f.holdsBomb) _drawHeldBomb(canvas, f, tip);
+      if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
       canvas.restore();
     } else {
       // While attacking, the fist (and stick) are drawn exactly where the attack hitbox is.
@@ -273,8 +315,8 @@ abstract class FighterArt {
       case FighterState.jumping:
         pose.lean = jumpLean;
       case FighterState.throwing:
-        // The arm swings forward and up (the bomb is already flying; the game draws it).
-        final p = 1 - f.stateTimeLeft / Fighter.throwTime; // 0 -> 1
+        // The arm swings forward and up (the bomb or dart is already flying; the game draws it).
+        final p = 1 - f.stateTimeLeft / f.throwDuration; // 0 -> 1
         pose.lean = attackLean * p;
         pose.reach = restReach + throwReach * p;
         pose.fistLift = throwLift * p;
@@ -320,6 +362,20 @@ abstract class FighterArt {
     canvas.translate(tip.dx + bombInHand.dx, tip.dy + bombInHand.dy);
     drawPaperBomb(canvas, white: f.isFlashing);
     canvas.restore();
+  }
+
+  /// A dart held in the front hand, pointing forward, with a dot above
+  /// the hand for each dart left in the bundle.
+  void _drawHeldDarts(Canvas canvas, Fighter f, Offset tip) {
+    canvas.save();
+    canvas.translate(tip.dx + dartInHand.dx, tip.dy + dartInHand.dy);
+    canvas.rotate(-0.25); // nose a little up
+    drawPaperDart(canvas, white: f.isFlashing);
+    canvas.restore();
+    final pip = Paint()..color = dartPaper;
+    for (var i = 0; i < f.dartsLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
   }
 
   /// Where a held bomb's middle is in the world (standing still, no pose):

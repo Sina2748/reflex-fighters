@@ -35,12 +35,13 @@ class Sounds {
   static const List<String> all = [hit, block, dash, start, win];
 
   /// Optional sounds: each one is used if the file is added to assets/audio/,
-  /// otherwise a stand-in plays (see [playJump], [playPickup], [playCrumple], [playBurst]).
+  /// otherwise a stand-in plays (see [playJump], [playPickup], [playCrumple], [playBurst], [playDart]).
   static const String jump = 'jump.wav';
   static const String pickup = 'pickup.wav';
   static const String crumple = 'crumple.wav';
   static const String burst = 'burst.wav';
-  static const List<String> optional = [jump, pickup, crumple, burst];
+  static const String dart = 'dart.wav';
+  static const List<String> optional = [jump, pickup, crumple, burst, dart];
 
   final SoundPlayer _player;
   final SoundLoader _loader;
@@ -93,6 +94,9 @@ class Sounds {
 
   /// A bomb bursting: burst.wav, or the hit sound.
   void playBurst() => _playOptional(burst, hit, volume);
+
+  /// Throwing a dart: dart.wav, or the dash sound played quietly.
+  void playDart() => _playOptional(dart, dash, quietVolume);
 
   /// The player has pressed a key: sounds may play from now on.
   void unlock() => unlocked = true;

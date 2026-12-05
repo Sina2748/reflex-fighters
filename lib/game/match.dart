@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'bomb.dart';
 import 'cpu.dart';
+import 'dart.dart';
 import 'fighter.dart';
 import 'menu.dart';
 import 'pickup.dart';
@@ -18,7 +19,8 @@ class MatchController {
   MatchController(this.p1, this.p2, {CpuBrain? cpu, this.levelFor = CpuLevel.forOpponent, Random? random})
       : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
-        bombPickup = BombPickup(random: random);
+        bombPickup = BombPickup(random: random),
+        dartPickup = DartPickup(random: random);
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -53,6 +55,18 @@ class MatchController {
   /// The thrown bomb, flying or lying on the floor until it bursts (null if none).
   Bomb? bomb;
 
+  /// The bundle of paper darts that now and then lands on the floor (its own timer).
+  final DartPickup dartPickup;
+
+  /// Thrown darts: flying, or lying on the floor until they fade.
+  final darts = <Dart>[];
+
+  /// Every kind of item that lands on the floor.
+  List<FloorPickup> get items => [stick, bombPickup, dartPickup];
+
+  /// Where items lie on the floor right now.
+  List<double> get itemsOnFloor => [for (final item in items) ?item.x];
+
   /// Called when a fighter picks up the stick or a bomb.
   void Function(Fighter picker)? onPickup;
 
@@ -61,6 +75,9 @@ class MatchController {
 
   /// Called when a bomb bursts, with the fighters it caught (maybe none).
   void Function(Bomb bomb, List<Fighter> caught)? onBurst;
+
+  /// Called when a fighter throws a dart.
+  void Function(Fighter thrower)? onDartThrow;
 
   /// The mode menu on the title screen, and the mode being played.
   final menu = ModeMenu();
@@ -153,21 +170,30 @@ class MatchController {
 
   void _fight(double dt) {
     if (mode == GameMode.survival) {
-      cpu.think(dt, p2, p1, items: [?stick.x, ?bombPickup.x], bomb: bomb); // the CPU "presses keys" for player 2
+      cpu.think(dt, p2, p1, items: itemsOnFloor, bomb: bomb, darts: darts); // the CPU "presses keys" for player 2
     }
     p1.step(dt, p2);
     p2.step(dt, p1);
-    // Each item on its own timer; a fighter with full hands walks over the other one.
-    final stickPicker = stick.update(dt, p1, p2, otherX: bombPickup.x);
-    if (stickPicker != null) onPickup?.call(stickPicker);
-    final bombPicker = bombPickup.update(dt, p1, p2, otherX: stick.x, inUse: bomb != null);
-    if (bombPicker != null) onPickup?.call(bombPicker);
+    // Each item on its own timer; a fighter with full hands walks over the others.
+    for (final item in items) {
+      final others = [for (final other in items) if (other != item) ?other.x];
+      final picker = item.update(dt, p1, p2, others: others, inUse: item == bombPickup && bomb != null);
+      if (picker != null) onPickup?.call(picker);
+    }
     _updateBomb(dt);
+    _updateDarts(dt);
     for (final f in [p1, p2]) {
-      if (!f.threwBomb) continue;
-      f.threwBomb = false;
-      bomb = Bomb.thrownBy(f); // starts moving next frame, so it bursts exactly fuseTime after the throw
-      onThrow?.call(f);
+      // Thrown things start moving next frame, so a bomb bursts exactly fuseTime after the throw.
+      if (f.threwBomb) {
+        f.threwBomb = false;
+        bomb = Bomb.thrownBy(f);
+        onThrow?.call(f);
+      }
+      if (f.threwDart) {
+        f.threwDart = false;
+        darts.add(Dart.thrownBy(f));
+        onDartThrow?.call(f);
+      }
     }
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
@@ -201,6 +227,30 @@ class MatchController {
     onBurst?.call(b, caught);
   }
 
+  /// Move the darts. A flying dart that touches the other fighter knocks
+  /// them out, unless they block facing it: then it bounces off (no stun,
+  /// no push). The thrower's own darts never hit them.
+  void _updateDarts(double dt) {
+    for (final dart in darts) {
+      dart.update(dt);
+      if (!dart.dangerous) continue;
+      final target = dart.thrower == p1 ? p2 : p1;
+      if (target.state == FighterState.defeated || !dart.box.overlaps(target.body)) continue;
+      final facesDart = target.facingRight != dart.goingRight; // a dart going left comes from the right
+      if (target.isBlocking && facesDart) {
+        final contact = Offset(dart.goingRight ? target.body.left : target.body.right, dart.y); // where dart meets shield
+        dart.bounce(); // (this turns it round, so the contact point comes first)
+        onBlock?.call(contact);
+      } else {
+        dart.done = true; // used up on the hit
+        target.takeHit();
+        hitStopLeft = hitStopTime;
+        onHit?.call(target);
+      }
+    }
+    darts.removeWhere((d) => d.done);
+  }
+
   void _resolveAttack(Fighter attacker, Fighter defender) {
     if (!attacker.isAttackActive || attacker.attackResolved) return;
     if (!attacker.attackBox.overlaps(defender.body)) return;
@@ -226,6 +276,7 @@ class MatchController {
   void _endRound(int winner) {
     lastRoundWinner = winner;
     bomb = null; // a bomb still flying or waiting to burst just goes away
+    darts.clear(); // so do darts still in the air
     if (mode == GameMode.survival) {
       if (winner == 1) run.recordWin(); // each CPU opponent is one round
     } else {
@@ -269,8 +320,10 @@ class MatchController {
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
     cpu.reset();
     stick.reset(); // no stick on the floor, and the wait starts again
-    bombPickup.reset(); // the same for the bomb
+    bombPickup.reset(); // the same for the bomb...
     bomb = null;
+    dartPickup.reset(); // ...and the darts
+    darts.clear();
     if (mode == GameMode.survival) cpu.level = levelFor(run.opponent);
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
@@ -308,6 +361,8 @@ class MatchController {
     stick.reset();
     bombPickup.reset();
     bomb = null;
+    dartPickup.reset();
+    darts.clear();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'bomb.dart';
 import 'controls.dart';
+import 'dart.dart';
 import 'fighter.dart';
 
 /// How good a CPU opponent is.
@@ -26,13 +27,13 @@ class CpuLevel {
   /// 0..1: each time it decides, the chance it walks in or attacks instead of waiting.
   final double aggression;
 
-  /// Opponent 1 in Survival.
-  static const easy = CpuLevel(reactionTime: 0.35, blockChance: 0.3, attackRange: 130, aggression: 0.5);
+  /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
+  /// punch (reactionTime under [blockLimit]); harder ones block more often.
+  static const easy = CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130, aggression: 0.5);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
-  /// reactionTime must stay well under [blockLimit] or it can never block.
   static const hardest =
-      CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85);
+      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140, aggression: 0.85);
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
   /// and the CPU sees it one frame late, so slower reactions never block in time.
@@ -41,17 +42,13 @@ class CpuLevel {
   /// From this opponent on, every number is at its [hardest].
   static const int maxOpponent = 10;
 
-  /// Reaction time gets faster quicker than the rest, so blocking starts at
-  /// this opponent (it is under [blockLimit] from here on).
-  static const int fastestReactionOpponent = 4;
-
   /// The level of Survival opponent [n] (1, 2, 3 ...): small even steps from
   /// [easy] to [hardest], then it stays at [hardest].
   static CpuLevel forOpponent(int n) {
     // Goes from [from] at opponent 1 to [to] at opponent [last], in even steps.
     double steps(double from, double to, int last) => from + (to - from) * (n.clamp(1, last) - 1) / (last - 1);
     return CpuLevel(
-      reactionTime: steps(easy.reactionTime, hardest.reactionTime, fastestReactionOpponent),
+      reactionTime: steps(easy.reactionTime, hardest.reactionTime, maxOpponent),
       blockChance: steps(easy.blockChance, hardest.blockChance, maxOpponent),
       attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
@@ -82,6 +79,9 @@ class CpuBrain {
   static const double dangerMargin = 60; // runs from a bomb this much further than the blast reaches
   static const double edgeMargin = 20; // this close to an arena edge counts as trapped
   static const double jumpWhenFuseLeft = 0.3; // trapped: jumps this long before the burst
+  static const double dartMinDistance = 250; // throws darts when the player is this far...
+  static const double dartMaxDistance = 520; // ...up to this far (a dart lands ~590 px from the thrower)
+  static const double dartThreatRange = 300; // notices an incoming dart this close
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -96,6 +96,7 @@ class CpuBrain {
   double? _blockIn; // counting down to raising the shield
   double _blockLeft = 0; // shield is up while this is above 0
   bool _sawAttack = false; // already reacted to the player's current attack
+  final _sawDarts = <Dart>{}; // incoming darts it already decided about
 
   /// Forget everything (new round). The fighter's own reset clears its keys.
   void reset() {
@@ -105,14 +106,16 @@ class CpuBrain {
     _blockIn = null;
     _blockLeft = 0;
     _sawAttack = false;
+    _sawDarts.clear();
   }
 
   /// Distance at which it attacks: further with a stick, because the stick reaches further.
   double attackRangeFor(Fighter me) =>
       level.attackRange + (me.holdsStick ? Fighter.stickReach - Fighter.attackReach : 0);
 
-  /// Distance at which it stops walking in: throwing distance with a bomb, attack range otherwise.
-  double _stopRangeFor(Fighter me) => me.holdsBomb ? throwMaxDistance : attackRangeFor(me);
+  /// Distance at which it stops walking in: throwing distance with a bomb or darts, attack range otherwise.
+  double _stopRangeFor(Fighter me) =>
+      me.holdsBomb ? throwMaxDistance : (me.holdsDarts ? dartMaxDistance : attackRangeFor(me));
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
@@ -128,8 +131,10 @@ class CpuBrain {
   }
 
   /// Called every frame of the fight, before the fighters move. [items] are
-  /// where a stick or bomb lies on the floor; [bomb] is a thrown bomb, if any.
-  void think(double dt, Fighter me, Fighter opponent, {List<double> items = const [], Bomb? bomb}) {
+  /// where items lie on the floor; [bomb] is a thrown bomb, if any; [darts]
+  /// are thrown darts.
+  void think(double dt, Fighter me, Fighter opponent,
+      {List<double> items = const [], Bomb? bomb, List<Dart> darts = const []}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
@@ -148,6 +153,13 @@ class CpuBrain {
       if (distance <= threatRange && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
     } else if (!opponentAttacking) {
       _sawAttack = false;
+    }
+    // ...and the same for a dart coming at it: decide once per dart.
+    _sawDarts.retainWhere(darts.contains);
+    for (final dart in darts) {
+      final comingAtMe = dart.thrower != me && dart.dangerous && dart.goingRight == (dart.x < me.position.x);
+      if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
+      if (_random.nextDouble() < level.blockChance) _blockIn ??= level.reactionTime;
     }
     if (_blockIn != null) {
       _blockIn = _blockIn! - dt;
@@ -234,6 +246,20 @@ class CpuBrain {
         _plan = _Plan.approach;
       } else if (inFront) {
         input.attackPressed = true; // throws (then runs from it, see _flee)
+        _plan = _Plan.wait;
+      }
+      return;
+    }
+    if (me.holdsDarts) {
+      // Throw from a distance, with the player in front and not blocking; otherwise get to that distance.
+      final inFront = me.facingRight == opponent.position.x > me.position.x;
+      if (distance < dartMinDistance) {
+        _plan = _Plan.backOff;
+        _planLeft = tooCloseBackOffTime;
+      } else if (distance > dartMaxDistance) {
+        _plan = _Plan.approach;
+      } else if (inFront && !opponent.isBlocking) {
+        input.attackPressed = true; // throws one dart (if the last throw's cooldown is over)
         _plan = _Plan.wait;
       }
       return;
