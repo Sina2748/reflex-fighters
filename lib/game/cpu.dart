@@ -30,7 +30,8 @@ class CpuLevel {
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   /// reactionTime must stay well under [blockLimit] or it can never block.
-  static const hardest = CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85);
+  static const hardest =
+      CpuLevel(reactionTime: 0.06, blockChance: 0.7, attackRange: 140, aggression: 0.85);
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
   /// and the CPU sees it one frame late, so slower reactions never block in time.
@@ -58,7 +59,7 @@ class CpuLevel {
 }
 
 /// What the CPU is doing between decisions.
-enum _Plan { wait, approach, backOff }
+enum _Plan { wait, approach, backOff, fetchStick }
 
 /// Controls a fighter by "pressing keys": it only writes into the fighter's
 /// [PlayerInput], exactly like the keyboard does for a human. It never changes
@@ -99,8 +100,13 @@ class CpuBrain {
     _sawAttack = false;
   }
 
-  /// Called every frame of the fight, before the fighters move.
-  void think(double dt, Fighter me, Fighter opponent) {
+  /// Distance at which it attacks: further with a stick, because the stick reaches further.
+  double attackRangeFor(Fighter me) =>
+      level.attackRange + (me.holdsStick ? Fighter.stickReach - Fighter.attackReach : 0);
+
+  /// Called every frame of the fight, before the fighters move. [stickX] is
+  /// where a stick lies on the floor (null if there is none).
+  void think(double dt, Fighter me, Fighter opponent, {double? stickX}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
@@ -134,15 +140,24 @@ class CpuBrain {
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
       _thinkLeft = thinkEvery;
-      _decide(me, input, distance);
+      _decide(me, opponent, input, distance, stickX);
     }
 
     // 3. Keep doing the current plan.
     switch (_plan) {
       case _Plan.wait:
         input.left = input.right = false;
+      case _Plan.fetchStick:
+        // Walk to the stick; picking it up happens by itself on touching it.
+        if (stickX == null || me.holdsStick) {
+          _plan = _Plan.wait;
+          input.left = input.right = false;
+        } else {
+          input.left = stickX < me.position.x;
+          input.right = stickX > me.position.x;
+        }
       case _Plan.approach:
-        if (distance <= level.attackRange) {
+        if (distance <= attackRangeFor(me)) {
           _plan = _Plan.wait; // close enough: stop and attack on the next decision
           input.left = input.right = false;
         } else {
@@ -157,12 +172,17 @@ class CpuBrain {
     }
   }
 
-  void _decide(Fighter me, PlayerInput input, double distance) {
+  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? stickX) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
     final keen = _random.nextDouble() < level.aggression;
     if (!keen) {
       _plan = _Plan.wait;
-    } else if (distance > level.attackRange) {
+    } else if (distance > attackRangeFor(me) &&
+        stickX != null &&
+        !me.holdsStick &&
+        (stickX - me.position.x).abs() < (stickX - opponent.position.x).abs()) {
+      _plan = _Plan.fetchStick; // the stick is closer to it than to the player: go and get it
+    } else if (distance > attackRangeFor(me)) {
       _plan = _Plan.approach;
       if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;
     } else {

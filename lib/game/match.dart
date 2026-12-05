@@ -1,8 +1,10 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'cpu.dart';
 import 'fighter.dart';
 import 'menu.dart';
+import 'pickup.dart';
 import 'streak.dart';
 import 'survival.dart';
 
@@ -12,8 +14,9 @@ enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 /// Keeps score and decides what happens when: title screen, countdown, fight,
 /// round end, match end. It has no drawing code, so it is easy to test.
 class MatchController {
-  MatchController(this.p1, this.p2, {CpuBrain? cpu, this.levelFor = CpuLevel.forOpponent})
-      : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1));
+  MatchController(this.p1, this.p2, {CpuBrain? cpu, this.levelFor = CpuLevel.forOpponent, Random? random})
+      : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
+        stick = StickPickup(random: random);
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -38,6 +41,12 @@ class MatchController {
 
   /// Survival: opponents beaten in this run, and the best run this session.
   final run = SurvivalRun();
+
+  /// The rolled-paper stick that now and then lands on the floor.
+  final StickPickup stick;
+
+  /// Called when a fighter picks up the stick.
+  void Function(Fighter picker)? onPickup;
 
   /// The mode menu on the title screen, and the mode being played.
   final menu = ModeMenu();
@@ -116,6 +125,9 @@ class MatchController {
       case MatchPhase.fighting:
         _fight(dt);
       case MatchPhase.roundOver:
+        // Anyone still in the air (e.g. hit mid-jump) drops to the floor.
+        p1.fall(dt);
+        p2.fall(dt);
         phaseTimer -= dt;
         if (phaseTimer <= 0) _nextRoundOrEnd();
       case MatchPhase.matchOver:
@@ -126,9 +138,11 @@ class MatchController {
   }
 
   void _fight(double dt) {
-    if (mode == GameMode.survival) cpu.think(dt, p2, p1); // the CPU "presses keys" for player 2
+    if (mode == GameMode.survival) cpu.think(dt, p2, p1, stickX: stick.x); // the CPU "presses keys" for player 2
     p1.step(dt, p2);
     p2.step(dt, p1);
+    final picker = stick.update(dt, p1, p2);
+    if (picker != null) onPickup?.call(picker);
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -156,7 +170,11 @@ class MatchController {
       // The shield is on the side of the defender's body facing the attacker.
       final box = attacker.attackBox;
       final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, box.center.dy);
-      attacker.getBlocked();
+      if (attacker.isStickSwing) {
+        defender.pushedBackBy(attacker); // a stick is stronger: the blocker slides back, the swinger isn't stunned
+      } else {
+        attacker.getBlocked();
+      }
       onBlock?.call(contact);
     } else {
       defender.takeHit();
@@ -207,8 +225,9 @@ class MatchController {
   void _startRound() {
     hitStopLeft = 0;
     p1.reset();
-    p2.reset(); // also lets go of every key, including the CPU's
+    p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
     cpu.reset();
+    stick.reset(); // no stick on the floor, and the wait starts again
     if (mode == GameMode.survival) cpu.level = levelFor(run.opponent);
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
@@ -243,6 +262,7 @@ class MatchController {
     _clearScores();
     p1.reset();
     p2.reset();
+    stick.reset();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }

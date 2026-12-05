@@ -15,7 +15,7 @@ void main() {
   final played = <String>[];
   testWithGame<FighterGame>(
     'the run-over screen plays the win sound only for a new best',
-    () => FighterGame(sounds: Sounds(player: (file) async => played.add(file), loader: (_) async {})..unlock()),
+    () => FighterGame(sounds: Sounds(player: (file, volume) async => played.add(file), loader: (_) async {})..unlock()),
     (game) async {
       await game.ready();
       final m = game.match..mode = GameMode.survival;

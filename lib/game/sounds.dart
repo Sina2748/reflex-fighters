@@ -2,9 +2,13 @@ import 'dart:async';
 
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
-/// Plays a sound file from assets/audio/.
-typedef SoundPlayer = Future<void> Function(String file);
+/// Plays a sound file from assets/audio/ at a volume from 0 to 1.
+typedef SoundPlayer = Future<void> Function(String file, double volume);
+
+/// Says whether an optional sound file is in assets/audio/.
+typedef SoundExists = Future<bool> Function(String file);
 
 /// Preloads the files without playing them.
 typedef SoundLoader = Future<void> Function(List<String> files);
@@ -15,11 +19,13 @@ typedef SoundLoader = Future<void> Function(List<String> files);
 /// plays until [unlock] is called (on Space/Enter on the title screen).
 /// A sound that fails to load or play is skipped: the game keeps going.
 class Sounds {
-  Sounds({SoundPlayer? player, SoundLoader? loader})
-      : _player = player ?? ((file) => FlameAudio.play(file, volume: volume)),
-        _loader = loader ?? FlameAudio.audioCache.loadAll;
+  Sounds({SoundPlayer? player, SoundLoader? loader, SoundExists? exists})
+      : _player = player ?? ((file, volume) => FlameAudio.play(file, volume: volume)),
+        _loader = loader ?? FlameAudio.audioCache.loadAll,
+        _exists = exists ?? _inAssets;
 
   static const double volume = 0.8;
+  static const double quietVolume = 0.35; // the dash sound standing in for a jump or a crumple
 
   static const String hit = 'hit.wav';
   static const String block = 'block.wav';
@@ -28,8 +34,23 @@ class Sounds {
   static const String win = 'win.wav';
   static const List<String> all = [hit, block, dash, start, win];
 
+  /// Optional sounds: each one is used if the file is added to assets/audio/,
+  /// otherwise a stand-in plays (see [playJump], [playPickup], [playCrumple]).
+  static const String jump = 'jump.wav';
+  static const String pickup = 'pickup.wav';
+  static const String crumple = 'crumple.wav';
+  static const List<String> optional = [jump, pickup, crumple];
+
   final SoundPlayer _player;
   final SoundLoader _loader;
+  final SoundExists _exists;
+  final Set<String> _present = {}; // optional files that were found and loaded
+
+  /// Looks the file up in the app's asset list (no failed download if it is missing).
+  static Future<bool> _inAssets(String file) async {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    return manifest.listAssets().contains('assets/audio/$file');
+  }
 
   bool muted = false;
   bool unlocked = false;
@@ -41,18 +62,41 @@ class Sounds {
     } catch (e) {
       debugPrint('Could not preload sounds: $e');
     }
+    for (final file in optional) {
+      try {
+        if (await _exists(file)) {
+          await _loader([file]);
+          _present.add(file);
+        }
+      } catch (e) {
+        debugPrint('No $file, using a stand-in sound: $e');
+      }
+    }
   }
+
+  /// [file] if it was found, otherwise [standIn] at [standInVolume].
+  void _playOptional(String file, String standIn, double standInVolume) =>
+      _present.contains(file) ? play(file) : play(standIn, volume: standInVolume);
+
+  /// The jump sound, or the dash sound played quietly if there is no jump.wav.
+  void playJump() => _playOptional(jump, dash, quietVolume);
+
+  /// Picking up the stick: pickup.wav, or the block sound.
+  void playPickup() => _playOptional(pickup, block, volume);
+
+  /// The stick crumpling: crumple.wav, or the dash sound played quietly.
+  void playCrumple() => _playOptional(crumple, dash, quietVolume);
 
   /// The player has pressed a key: sounds may play from now on.
   void unlock() => unlocked = true;
 
   void toggleMute() => muted = !muted;
 
-  void play(String file) {
+  void play(String file, {double volume = Sounds.volume}) {
     if (muted || !unlocked) return;
     try {
       // Playing happens in the background; catch errors that show up later too.
-      unawaited(_player(file).catchError((Object e) => debugPrint('Could not play $file: $e')));
+      unawaited(_player(file, volume).catchError((Object e) => debugPrint('Could not play $file: $e')));
     } catch (e) {
       debugPrint('Could not play $file: $e');
     }

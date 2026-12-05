@@ -6,7 +6,11 @@ import 'controls.dart';
 import 'fighter_art.dart';
 
 /// What a fighter is doing at this moment.
-enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated }
+///
+/// [jumping] means "in the air and not attacking". Being in the air is
+/// tracked separately by [Fighter.isAirborne], because a fighter can also
+/// attack, be stunned or be defeated while in the air.
+enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated, jumping }
 
 /// The three stages of an attack:
 /// windup (getting ready), active (the hit can land), recovery (open to a
@@ -29,8 +33,8 @@ class Fighter extends PositionComponent {
         super(position: startPosition, size: Vector2(80, 160), anchor: Anchor.bottomCenter);
 
   // --- Tuning numbers (change these to change how the game feels) ---
-  static const double walkSpeed = 260; // pixels per second
-  static const double dashSpeed = 1100;
+  static const double walkSpeed = 338; // pixels per second
+  static const double dashSpeed = 1430;
   static const double dashTime = 0.14; // seconds
   static const double dashCooldown = 0.6;
   static const double windupTime = 0.10;
@@ -41,6 +45,16 @@ class Fighter extends PositionComponent {
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
+  static const double jumpSpeed = 2040; // pixels per second upwards at take-off
+  static const double gravity = 8000; // pixels per second, per second: ~0.51 s in the air, ~260 px high
+
+  // --- The rolled-paper stick (see pickup.dart) ---
+  static const int stickUsesPerPickup = 3; // swings before it crumples
+  static const double stickReach = 130; // instead of attackReach
+  static const double stickWindupTime = 0.14; // a bit slower than a punch...
+  static const double stickActiveTime = 0.10;
+  static const double stickRecoveryTime = 0.30;
+  static const double stickBlockPush = 60; // a blocked swing pushes the blocker back (no stun for the swinger)
 
   final Color color;
   final FighterArt art;
@@ -54,6 +68,12 @@ class Fighter extends PositionComponent {
   double _stateTimer = 0;
   double _dashCooldownLeft = 0;
   double _flashLeft = 0;
+  bool _airborne = false;
+  double _verticalSpeed = 0; // pixels per second, negative = going up
+
+  /// Swings left with the stick (0 = no stick, so attack is a punch).
+  int stickUses = 0;
+  bool _swingingStick = false; // the current attack is a stick swing
 
   /// Set to true by the game once this attack has hit or been blocked, so
   /// one attack can only connect once.
@@ -61,6 +81,39 @@ class Fighter extends PositionComponent {
 
   /// Called when this fighter starts a dash (the game plays a sound).
   void Function()? onDash;
+
+  /// Called when this fighter jumps (the game plays a sound).
+  void Function()? onJump;
+
+  /// Called when the stick is used up or knocked away (the game plays a sound).
+  void Function()? onStickBreak;
+
+  /// Holding a stick: either swings left, or the last swing is still going.
+  bool get holdsStick => stickUses > 0 || _swingingStick;
+
+  /// The current attack is a stick swing (longer reach, slower, pushes a blocker back).
+  bool get isStickSwing => state == FighterState.attacking && _swingingStick;
+
+  /// Can pick a stick up: standing on the floor, not knocked out, hands free.
+  bool get canPickUpStick => !_airborne && state != FighterState.defeated && !holdsStick;
+
+  /// Timings and reach of the current attack (a punch, or a stick swing).
+  double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
+  double get attackActiveTime => _swingingStick ? stickActiveTime : activeTime;
+  double get attackRecoveryTime => _swingingStick ? stickRecoveryTime : recoveryTime;
+  double get currentReach => _swingingStick ? stickReach : attackReach;
+
+  /// In the air (from take-off until the feet touch the floor again).
+  bool get isAirborne => _airborne;
+
+  /// Up/down speed in pixels per second (negative = going up).
+  double get verticalSpeed => _verticalSpeed;
+
+  /// The floor line: where the fighter started the round.
+  double get floorY => _start.y;
+
+  /// How far the feet are above the floor (0 on the ground).
+  double get heightAboveFloor => floorY - position.y;
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
@@ -73,13 +126,14 @@ class Fighter extends PositionComponent {
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
-  /// The area the attack covers while active.
+  /// The area the attack covers while active (longer with a stick).
   Rect get attackBox {
     final top = position.y - size.y * 0.75;
     final h = size.y * 0.25;
+    final reach = currentReach;
     return facingRight
-        ? Rect.fromLTWH(position.x + size.x / 2, top, attackReach, h)
-        : Rect.fromLTWH(position.x - size.x / 2 - attackReach, top, attackReach, h);
+        ? Rect.fromLTWH(position.x + size.x / 2, top, reach, h)
+        : Rect.fromLTWH(position.x - size.x / 2 - reach, top, reach, h);
   }
 
   /// Put the fighter back at the start of a round.
@@ -92,7 +146,22 @@ class Fighter extends PositionComponent {
     _dashCooldownLeft = 0;
     attackResolved = false;
     _flashLeft = 0;
+    _airborne = false;
+    _verticalSpeed = 0;
+    stickUses = 0;
+    _swingingStick = false;
     input.clear();
+  }
+
+  /// Picked up a stick from the floor.
+  void pickUpStick() => stickUses = stickUsesPerPickup;
+
+  /// The stick is gone (used up or knocked away).
+  void _loseStick() {
+    final had = holdsStick;
+    stickUses = 0;
+    _swingingStick = false;
+    if (had) onStickBreak?.call();
   }
 
   /// Flash the body white for a moment (only a visual effect).
@@ -102,6 +171,13 @@ class Fighter extends PositionComponent {
   void takeHit() {
     state = FighterState.defeated;
     attackPhase = null;
+    _loseStick(); // the stick is knocked away
+  }
+
+  /// Called on the blocker when a stick swing hits the shield: pushed back.
+  void pushedBackBy(Fighter attacker) {
+    position.x += attacker.position.x < position.x ? stickBlockPush : -stickBlockPush;
+    position.x = position.x.clamp(minX, maxX);
   }
 
   /// Called on the attacker when the other fighter blocks the attack.
@@ -115,10 +191,13 @@ class Fighter extends PositionComponent {
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
+    fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
       case FighterState.defeated:
         return;
+      case FighterState.jumping:
+        _stepAir(dt);
       case FighterState.stunned:
         _stateTimer -= dt;
         if (_stateTimer <= 0) state = FighterState.idle;
@@ -139,19 +218,53 @@ class Fighter extends PositionComponent {
     _pushApart(opponent);
 
     // Always face the opponent, unless mid-attack or mid-dash.
-    if (canAct) facingRight = opponent.position.x > position.x;
+    if (canAct || state == FighterState.jumping) facingRight = opponent.position.x > position.x;
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
     input.dashPressed = false;
+    input.jumpPressed = false;
+  }
+
+  /// Move up or down under gravity while in the air, and land on the floor.
+  /// The match also calls this after a round ends, so nobody is left floating.
+  void fall(double dt) {
+    if (!_airborne) return;
+    // The exact formula for constant gravity, so a jump is the same height at any frame rate.
+    position.y += _verticalSpeed * dt + gravity * dt * dt / 2;
+    _verticalSpeed += gravity * dt;
+    if (position.y >= floorY) {
+      position.y = floorY;
+      _verticalSpeed = 0;
+      _airborne = false;
+      if (state == FighterState.jumping) state = FighterState.idle; // landed
+    }
+  }
+
+  /// In the air: steer left/right at walking speed. No attacking, blocking,
+  /// dashing or jumping again until landing.
+  void _stepAir(double dt) {
+    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    position.x += dir * walkSpeed * dt;
+  }
+
+  void _startAttack() {
+    // With a stick, attack swings it (one use per swing, hit or miss).
+    _swingingStick = stickUses > 0;
+    if (_swingingStick) stickUses--;
+    state = FighterState.attacking;
+    attackPhase = AttackPhase.windup;
+    _stateTimer = attackWindupTime;
+    attackResolved = false;
   }
 
   void _stepFree(double dt) {
-    if (input.attackPressed) {
-      state = FighterState.attacking;
-      attackPhase = AttackPhase.windup;
-      _stateTimer = windupTime;
-      attackResolved = false;
+    if (input.attackPressed) return _startAttack();
+    if (input.jumpPressed) {
+      state = FighterState.jumping;
+      _airborne = true;
+      _verticalSpeed = -jumpSpeed;
+      onJump?.call();
       return;
     }
     if (input.dashPressed && _dashCooldownLeft == 0) {
@@ -178,26 +291,36 @@ class Fighter extends PositionComponent {
     switch (attackPhase!) {
       case AttackPhase.windup:
         attackPhase = AttackPhase.active;
-        _stateTimer = activeTime;
+        _stateTimer = attackActiveTime;
       case AttackPhase.active:
         attackPhase = AttackPhase.recovery;
-        _stateTimer = recoveryTime;
+        _stateTimer = attackRecoveryTime;
       case AttackPhase.recovery:
         attackPhase = null;
         state = FighterState.idle;
+        if (_swingingStick && stickUses == 0) {
+          _loseStick(); // that was the last swing: it crumples
+        } else {
+          _swingingStick = false;
+        }
     }
   }
 
+  /// Bodies never overlap. While one fighter is in the air, only that one is
+  /// moved, so a fighter who lands on top of the other slides off to the
+  /// nearest side (the other side if that one is past the arena edge).
+  /// A jump high enough to clear the other's head can land on the far side.
   void _pushApart(Fighter other) {
-    final overlap = body.overlaps(other.body);
-    if (!overlap) return;
+    if (!body.overlaps(other.body)) return;
+    if (!_airborne && other.isAirborne) return; // the one in the air moves
     final minGap = (size.x + other.size.x) / 2;
-    if (position.x < other.position.x) {
-      position.x = other.position.x - minGap;
-    } else {
-      position.x = other.position.x + minGap;
-    }
-    position.x = position.x.clamp(minX, maxX);
+    final left = other.position.x - minGap;
+    final right = other.position.x + minGap;
+    final nearestIsLeft = position.x < other.position.x ||
+        (position.x == other.position.x && other.position.x - minX > maxX - other.position.x);
+    var target = nearestIsLeft ? left : right;
+    if (target < minX || target > maxX) target = nearestIsLeft ? right : left; // no room: other side
+    position.x = target.clamp(minX, maxX);
   }
 
   // --- Drawing: handed to the character's art (see fighter_art.dart) ---
