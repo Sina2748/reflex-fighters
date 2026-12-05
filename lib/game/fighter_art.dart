@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'fighter.dart';
+import 'pickup.dart';
 
 // --- The rolled-paper stick (on the floor and in the hand) ---
 const Color stickPaper = Color(0xFFF3E9D2); // cream paper
@@ -30,6 +31,82 @@ void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool whit
   for (var i = 0; i < notches; i++) {
     final x = l / 2 - 10 - i * 7;
     canvas.drawLine(Offset(x, -t / 2 + 3), Offset(x, t / 2 - 3), notch);
+  }
+}
+
+// --- The paper water bomb (on the floor, in the hand and flying) ---
+const Color bombPaper = Color(0xFFFAF4E6); // white-cream paper
+const Color bombFolds = Color(0xFFBFB08F); // fold lines
+const Color bombHole = Color(0xFF3A3328); // the little blow hole on top
+const Color bombFuseRed = Color(0xFFE53935); // it flashes this colour before bursting
+const double bombBulge = 5; // how far the sides puff out past a square, in pixels
+
+/// An origami water bomb centred on (0, 0), about [BombPickup.size] wide:
+/// a square with puffed-out sides, the folds of its triangle flaps and a
+/// dark blow hole on top. [red] (0..1) tints it red, [white] is the hit flash.
+void drawPaperBomb(Canvas canvas, {double alpha = 1, double red = 0, bool white = false}) {
+  const h = BombPickup.size / 2 - bombBulge; // half the square's side
+  Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  final puffy = Path()
+    ..moveTo(-h, -h)
+    ..quadraticBezierTo(0, -h - bombBulge * 2, h, -h) // top
+    ..quadraticBezierTo(h + bombBulge * 2, 0, h, h) // right
+    ..quadraticBezierTo(0, h + bombBulge * 2, -h, h) // bottom
+    ..quadraticBezierTo(-h - bombBulge * 2, 0, -h, -h) // left
+    ..close();
+  canvas.drawPath(puffy, Paint()..color = a(Color.lerp(bombPaper, bombFuseRed, red)!));
+  final fold = Paint()
+    ..color = a(bombFolds)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  // The flaps: a diamond from the middle of each side, and a crease down the middle.
+  canvas.drawPath(
+      Path()
+        ..moveTo(0, -h - bombBulge)
+        ..lineTo(h + bombBulge, 0)
+        ..lineTo(0, h + bombBulge)
+        ..lineTo(-h - bombBulge, 0)
+        ..close(),
+      fold);
+  canvas.drawLine(const Offset(0, -h - bombBulge), const Offset(0, h + bombBulge), fold);
+  canvas.drawCircle(Offset(0, -h - bombBulge + 3.5), 3, Paint()..color = a(bombHole));
+}
+
+// --- The paper darts (on the floor, in the hand and flying) ---
+const Color dartPaper = Color(0xFFFFFFFF); // white paper
+const Color dartFold = Color(0xFFB8B8C8); // the centre fold
+const double dartLength = 26; // pixels, nose to tail
+const double dartWidth = 12; // across the tail
+
+/// A folded paper dart centred on (0, 0), nose pointing along +x: an
+/// arrowhead with a notch at the tail and a fold down the middle.
+/// [white] is the hit flash (the whole dart turns flat white).
+void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
+  const l = dartLength / 2, w = dartWidth / 2;
+  final dart = Path()
+    ..moveTo(l, 0) // nose
+    ..lineTo(-l, -w)
+    ..lineTo(-l + 6, 0) // the notch in the tail
+    ..lineTo(-l, w)
+    ..close();
+  canvas.drawPath(dart, Paint()..color = dartPaper.withValues(alpha: alpha));
+  if (white) return;
+  canvas.drawLine(
+      const Offset(-l + 6, 0),
+      const Offset(l, 0),
+      Paint()
+        ..color = dartFold.withValues(alpha: alpha)
+        ..strokeWidth = 1.5);
+}
+
+/// Three darts in a little fan, as the bundle lies on the floor (centred on (0, 0)).
+void drawDartBundle(Canvas canvas) {
+  for (final turn in [-0.45, 0.0, 0.45]) {
+    canvas.save();
+    canvas.rotate(turn - pi / 2); // pointing up, fanned out
+    canvas.translate(2, 0);
+    drawPaperDart(canvas);
+    canvas.restore();
   }
 }
 
@@ -71,6 +148,12 @@ abstract class FighterArt {
   static const double stickRaisedAngle = -1.8; // raised back over the shoulder at the end of the windup
   static const double crumpleTime = 0.3; // seconds for a broken stick to drop and fade
   static const double crumpleBallSize = 7; // radius of the little paper ball at the end
+  static const double throwReach = 26; // the fist swings this much further forward when throwing...
+  static const double throwLift = 34; // ...and this much higher
+  static const Offset bombInHand = Offset(-8, -BombPickup.size / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
+  static const Offset dartInHand = Offset(2, -10); // held dart's middle, from the fist tip
+  static const double dartPipSize = 3.5; // dots above the hand: darts left
+  static const double dartPipGap = 10;
 
   static const Color eyeColor = Color(0xFF0E1A2B);
 
@@ -158,7 +241,7 @@ abstract class FighterArt {
     }
 
     final colors = _colors(f, alpha: 1 - defeat);
-    final tip = Offset(front + pose.reach, fistY);
+    final tip = Offset(front + pose.reach, fistY - pose.fistLift);
 
     canvas.save();
     canvas.translate(0, pose.bob);
@@ -175,6 +258,8 @@ abstract class FighterArt {
       canvas.scale(pose.scale);
       drawFist(canvas, tip, colors, drift);
       if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
+      if (f.holdsBomb) _drawHeldBomb(canvas, f, tip);
+      if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
       canvas.restore();
     } else {
       // While attacking, the fist (and stick) are drawn exactly where the attack hitbox is.
@@ -229,6 +314,12 @@ abstract class FighterArt {
         break;
       case FighterState.jumping:
         pose.lean = jumpLean;
+      case FighterState.throwing:
+        // The arm swings forward and up (the bomb or dart is already flying; the game draws it).
+        final p = 1 - f.stateTimeLeft / f.throwDuration; // 0 -> 1
+        pose.lean = attackLean * p;
+        pose.reach = restReach + throwReach * p;
+        pose.fistLift = throwLift * p;
     }
 
     // In the air: stretch up on take-off, tuck at the top (also during an air punch).
@@ -263,6 +354,35 @@ abstract class FighterArt {
     drawPaperStick(canvas, alpha: alpha, notches: f.stickUses, white: f.isFlashing);
     canvas.restore();
     _stickCentre = grip + Offset(cos(angle), sin(angle)) * (stickLength / 2);
+  }
+
+  /// The bomb held just above the front fist.
+  void _drawHeldBomb(Canvas canvas, Fighter f, Offset tip) {
+    canvas.save();
+    canvas.translate(tip.dx + bombInHand.dx, tip.dy + bombInHand.dy);
+    drawPaperBomb(canvas, white: f.isFlashing);
+    canvas.restore();
+  }
+
+  /// A dart held in the front hand, pointing forward, with a dot above
+  /// the hand for each dart left in the bundle.
+  void _drawHeldDarts(Canvas canvas, Fighter f, Offset tip) {
+    canvas.save();
+    canvas.translate(tip.dx + dartInHand.dx, tip.dy + dartInHand.dy);
+    canvas.rotate(-0.25); // nose a little up
+    drawPaperDart(canvas, white: f.isFlashing);
+    canvas.restore();
+    final pip = Paint()..color = dartPaper;
+    for (var i = 0; i < f.dartsLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
+  }
+
+  /// Where a held bomb's middle is in the world (standing still, no pose):
+  /// the game starts a thrown bomb's drawing from here.
+  static Offset heldBombPosition(Fighter f) {
+    final forward = f.size.x / 2 + restReach + bombInHand.dx;
+    return Offset(f.position.x + (f.facingRight ? forward : -forward), f.position.y - f.size.y * 0.625 + bombInHand.dy);
   }
 
   /// A broken stick: the tube squashes into a little paper ball, which drops
@@ -469,6 +589,7 @@ class _Pose {
   double stickAngle = FighterArt.stickRestAngle; // radians, the held stick around the fist
   double bob = 0; // pixels, negative is up
   double reach = FighterArt.restReach; // how far the fist tip is past the body front
+  double fistLift = 0; // pixels the fist is raised (throwing)
   bool fistFollowsBody = true;
 }
 

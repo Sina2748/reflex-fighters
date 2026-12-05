@@ -10,7 +10,8 @@ import 'fighter_art.dart';
 /// [jumping] means "in the air and not attacking". Being in the air is
 /// tracked separately by [Fighter.isAirborne], because a fighter can also
 /// attack, be stunned or be defeated while in the air.
-enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated, jumping }
+/// [throwing] is the short moment of throwing a paper bomb or a dart.
+enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeated, jumping, throwing }
 
 /// The three stages of an attack:
 /// windup (getting ready), active (the hit can land), recovery (open to a
@@ -56,6 +57,14 @@ class Fighter extends PositionComponent {
   static const double stickRecoveryTime = 0.30;
   static const double stickBlockPush = 60; // a blocked swing pushes the blocker back (no stun for the swinger)
 
+  // --- The paper water bomb (see pickup.dart and bomb.dart) ---
+  static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
+
+  // --- The paper darts (see pickup.dart and dart.dart) ---
+  static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
+  static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
+  static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
+
   final Color color;
   final FighterArt art;
   final PlayerInput input;
@@ -74,6 +83,22 @@ class Fighter extends PositionComponent {
   /// Swings left with the stick (0 = no stick, so attack is a punch).
   int stickUses = 0;
   bool _swingingStick = false; // the current attack is a stick swing
+
+  /// Holding a paper bomb (attack throws it).
+  bool holdsBomb = false;
+
+  /// Set when a throw starts; the match takes the bomb from here and sets it flying.
+  bool threwBomb = false;
+
+  /// Darts left in the bundle (0 = none, so attack is a punch).
+  int dartsLeft = 0;
+
+  /// Set when a dart is thrown; the match takes it from here and sets it flying.
+  bool threwDart = false;
+  double _dartCooldownLeft = 0;
+
+  /// How long the current throw lasts (a bomb's throw is a bit longer than a dart's).
+  double throwDuration = throwTime;
 
   /// Set to true by the game once this attack has hit or been blocked, so
   /// one attack can only connect once.
@@ -94,8 +119,14 @@ class Fighter extends PositionComponent {
   /// The current attack is a stick swing (longer reach, slower, pushes a blocker back).
   bool get isStickSwing => state == FighterState.attacking && _swingingStick;
 
-  /// Can pick a stick up: standing on the floor, not knocked out, hands free.
-  bool get canPickUpStick => !_airborne && state != FighterState.defeated && !holdsStick;
+  /// Holding a stick or a bomb (a fighter holds at most one item).
+  bool get holdsItem => holdsStick || holdsBomb || holdsDarts;
+
+  /// Holding at least one dart (attack throws one).
+  bool get holdsDarts => dartsLeft > 0;
+
+  /// Can pick an item up: standing on the floor, not knocked out, hands free.
+  bool get canPickUp => !_airborne && state != FighterState.defeated && !holdsItem;
 
   /// Timings and reach of the current attack (a punch, or a stick swing).
   double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
@@ -150,11 +181,22 @@ class Fighter extends PositionComponent {
     _verticalSpeed = 0;
     stickUses = 0;
     _swingingStick = false;
+    holdsBomb = false;
+    threwBomb = false;
+    dartsLeft = 0;
+    threwDart = false;
+    _dartCooldownLeft = 0;
     input.clear();
   }
 
   /// Picked up a stick from the floor.
   void pickUpStick() => stickUses = stickUsesPerPickup;
+
+  /// Picked up a paper bomb from the floor.
+  void pickUpBomb() => holdsBomb = true;
+
+  /// Picked up a bundle of darts from the floor.
+  void pickUpDarts() => dartsLeft = dartsPerBundle;
 
   /// The stick is gone (used up or knocked away).
   void _loseStick() {
@@ -172,6 +214,8 @@ class Fighter extends PositionComponent {
     state = FighterState.defeated;
     attackPhase = null;
     _loseStick(); // the stick is knocked away
+    holdsBomb = false; // a bomb not yet thrown just disappears (no burst)
+    dartsLeft = 0; // so do darts not yet thrown
   }
 
   /// Called on the blocker when a stick swing hits the shield: pushed back.
@@ -191,6 +235,7 @@ class Fighter extends PositionComponent {
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
+    if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
@@ -198,6 +243,9 @@ class Fighter extends PositionComponent {
         return;
       case FighterState.jumping:
         _stepAir(dt);
+      case FighterState.throwing:
+        _stateTimer -= dt;
+        if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.stunned:
         _stateTimer -= dt;
         if (_stateTimer <= 0) state = FighterState.idle;
@@ -258,8 +306,37 @@ class Fighter extends PositionComponent {
     attackResolved = false;
   }
 
+  /// Throw the bomb: it leaves the hand straight away (the match sets it
+  /// flying), and the thrower is busy for [throwTime].
+  void _startThrow() {
+    holdsBomb = false;
+    threwBomb = true;
+    state = FighterState.throwing;
+    _stateTimer = throwDuration = throwTime;
+  }
+
+  /// Throw one dart (the match sets it flying). The next one can go after
+  /// the throw and [dartCooldown]; after the last one, attack punches again.
+  void _startDartThrow() {
+    dartsLeft--;
+    threwDart = true;
+    state = FighterState.throwing;
+    _stateTimer = throwDuration = dartThrowTime;
+    _dartCooldownLeft = dartThrowTime + dartCooldown;
+  }
+
+  /// What attack does: throw the bomb, throw a dart (not before the cooldown is over), or punch / swing.
+  void _attack() {
+    if (holdsBomb) return _startThrow();
+    if (holdsDarts) {
+      if (_dartCooldownLeft <= 0) _startDartThrow();
+      return;
+    }
+    _startAttack();
+  }
+
   void _stepFree(double dt) {
-    if (input.attackPressed) return _startAttack();
+    if (input.attackPressed) return _attack(); // one attack button
     if (input.jumpPressed) {
       state = FighterState.jumping;
       _airborne = true;

@@ -32,9 +32,9 @@ void run(MatchController m, double seconds) {
 }
 
 /// Put a stick on the floor at [x], as if it had just appeared.
-void drop(StickPickup s, double x) {
+void drop(FloorPickup s, double x) {
   s.x = x;
-  s.timeLeft = StickPickup.lifeTime;
+  s.timeLeft = FloorPickup.lifeTime;
 }
 
 void main() {
@@ -70,7 +70,7 @@ void main() {
         while (s.onFloor) {
           s.update(dt, a, b);
         }
-        expect(waitForStick(s, a, b), inInclusiveRange(StickPickup.nextMinWait, StickPickup.nextMaxWait + dt));
+        expect(waitForStick(s, a, b), inInclusiveRange(StickPickup.laterMinWait, StickPickup.laterMaxWait + dt));
       }
     });
 
@@ -86,7 +86,7 @@ void main() {
           expect(s.onFloor, isFalse);
         }
         a.reset(); // the stick is gone
-        expect(waitForStick(s, a, b), inInclusiveRange(StickPickup.nextMinWait, StickPickup.nextMaxWait + dt));
+        expect(waitForStick(s, a, b), inInclusiveRange(StickPickup.laterMinWait, StickPickup.laterMaxWait + dt));
       }
     });
 
@@ -96,9 +96,9 @@ void main() {
       for (var i = 0; i < 500; i++) {
         final a = Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
         final b = Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
-        final x = s.spawnX(a, b);
-        expect((x - a).abs(), greaterThanOrEqualTo(StickPickup.minDistance));
-        expect((x - b).abs(), greaterThanOrEqualTo(StickPickup.minDistance));
+        final x = s.spawnX(a, b)!;
+        expect((x - a).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));
+        expect((x - b).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));
         expect(x, inInclusiveRange(Fighter.minX, Fighter.maxX));
       }
     });
@@ -114,12 +114,12 @@ void main() {
       var blinkedEarly = false;
       while (s.onFloor) {
         expect(s.x, x); // the same stick, no second one
-        if (t < StickPickup.lifeTime - StickPickup.blinkTime - 0.05) blinkedEarly |= s.isBlinking;
+        if (t < FloorPickup.lifeTime - FloorPickup.blinkTime - 0.05) blinkedEarly |= s.isBlinking;
         s.update(dt, a, b);
         t += dt;
       }
       expect(blinkedEarly, isFalse);
-      expect(t, closeTo(StickPickup.lifeTime, 0.05));
+      expect(t, closeTo(FloorPickup.lifeTime, 0.05));
     });
 
     test('no new stick while someone holds one', () {
@@ -282,7 +282,7 @@ void main() {
     test('it walks to a stick that is closer to it than to the player', () {
       final human = make(300), cpu = make(800, facingRight: false);
       final brain = CpuBrain(keen, random: Random(1));
-      brain.think(dt, cpu, human, stickX: 1050);
+      brain.think(dt, cpu, human, items: [1050]);
       expect(cpu.input.right, isTrue); // towards the stick, away from the player
       expect(cpu.input.left, isFalse);
     });
@@ -290,7 +290,7 @@ void main() {
     test('it goes for the player when the stick is closer to the player', () {
       final human = make(300), cpu = make(800, facingRight: false);
       final brain = CpuBrain(keen, random: Random(1));
-      brain.think(dt, cpu, human, stickX: 350);
+      brain.think(dt, cpu, human, items: [350]);
       expect(cpu.input.left, isTrue);
     });
 

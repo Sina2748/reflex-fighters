@@ -1,0 +1,100 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'fighter.dart';
+
+/// A thrown paper dart: it flies level for a moment, then drops in a curve
+/// and lands on the floor, where it lies harmless for a bit and fades.
+/// Touching the other fighter while flying knocks them out (unless they
+/// block facing it: then it bounces off). Only rules here; the game draws it.
+class Dart {
+  /// Thrown by [thrower] from the front hand at chest height (the middle of
+  /// the punch box), towards the way they face.
+  Dart.thrownBy(this.thrower)
+      : floorY = thrower.floorY,
+        x = thrower.position.x + (thrower.facingRight ? 1 : -1) * (thrower.size.x / 2 + width / 2),
+        y = thrower.position.y - thrower.size.y * 0.625,
+        _speedX = thrower.facingRight ? speed : -speed;
+
+  // --- Tuning numbers ---
+  static const double speed = 900; // pixels per second forwards
+  static const double straightTime = 0.25; // flies perfectly level this long (~225 px)...
+  static const double gravity = 1600; // ...then drops like this: lands ~537 px from the hand
+  static const double landedTime = 0.4; // lies on the floor this long...
+  static const double fadeTime = 0.2; // ...then fades out over this long and is gone
+  static const double width = 24; // the box that can hit (a bit smaller than the drawing)
+  static const double height = 8;
+  static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
+  static const double bounceSpeedUp = 250; // ...and up, then falls
+  static const double leftEdge = 0; // a dart that reaches the screen edge disappears
+  static const double rightEdge = 1280;
+
+  final Fighter thrower;
+  final double floorY;
+
+  /// The middle of the dart.
+  double x;
+  double y;
+  double _speedX;
+  double _speedY = 0;
+
+  /// Seconds since the throw.
+  double age = 0;
+
+  /// Seconds since it landed (0 while it flies).
+  double landedAge = 0;
+
+  bool landed = false;
+
+  /// Bounced off a shield: it falls and can't hit anyone any more.
+  bool blocked = false;
+
+  /// Gone (faded, or flew off the screen): the match removes it.
+  bool done = false;
+
+  /// Flying and able to hit someone.
+  bool get dangerous => !landed && !blocked && !done;
+
+  /// Still in the level part of its flight (the game draws a little trail).
+  bool get flyingStraight => !blocked && age < straightTime;
+
+  /// Moving towards the right of the screen.
+  bool get goingRight => _speedX > 0;
+
+  /// Which way the nose points, in radians (0 = right): it follows the curve.
+  double get angle => landed ? (_speedX >= 0 ? 0.0 : pi) : atan2(_speedY, _speedX);
+
+  /// The box that hits.
+  Rect get box => Rect.fromCenter(center: Offset(x, y), width: width, height: height);
+
+  void update(double dt) {
+    if (done) return;
+    if (landed) {
+      landedAge += dt;
+      if (landedAge >= landedTime + fadeTime) done = true;
+      return;
+    }
+    age += dt;
+    x += _speedX * dt;
+    if (blocked || age > straightTime) {
+      // The exact formula for constant gravity, like a jump or the bomb.
+      y += _speedY * dt + gravity * dt * dt / 2;
+      _speedY += gravity * dt;
+    }
+    if (x < leftEdge || x > rightEdge) {
+      done = true; // off the screen
+      return;
+    }
+    if (y >= floorY - height / 2) {
+      y = floorY - height / 2; // lands, lying flat
+      landed = true;
+    }
+  }
+
+  /// Hit a shield: bounce back and fall, harmless.
+  void bounce() {
+    blocked = true;
+    _speedX = _speedX > 0 ? -bounceSpeedX : bounceSpeedX;
+    _speedY = -bounceSpeedUp;
+  }
+}
