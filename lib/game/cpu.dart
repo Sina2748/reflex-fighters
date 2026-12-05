@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'bomb.dart';
 import 'controls.dart';
 import 'fighter.dart';
 
@@ -59,7 +60,7 @@ class CpuLevel {
 }
 
 /// What the CPU is doing between decisions.
-enum _Plan { wait, approach, backOff, fetchStick }
+enum _Plan { wait, approach, backOff, fetchItem }
 
 /// Controls a fighter by "pressing keys": it only writes into the fighter's
 /// [PlayerInput], exactly like the keyboard does for a human. It never changes
@@ -75,6 +76,12 @@ class CpuBrain {
   static const double backOffTime = 0.35; // seconds of walking away (after the attack ends)
   static const double dashDistance = 450; // only dashes in from further than this
   static const double dashChance = 0.25; // chance to dash in when it decides to approach from far
+  static const double throwMinDistance = 250; // throws a bomb when the player is this far...
+  static const double throwMaxDistance = 500; // ...up to this far (it lands ~384 px ahead)
+  static const double tooCloseBackOffTime = 0.3; // seconds it steps back when too close to throw
+  static const double dangerMargin = 60; // runs from a bomb this much further than the blast reaches
+  static const double edgeMargin = 20; // this close to an arena edge counts as trapped
+  static const double jumpWhenFuseLeft = 0.3; // trapped: jumps this long before the burst
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -104,12 +111,35 @@ class CpuBrain {
   double attackRangeFor(Fighter me) =>
       level.attackRange + (me.holdsStick ? Fighter.stickReach - Fighter.attackReach : 0);
 
-  /// Called every frame of the fight, before the fighters move. [stickX] is
-  /// where a stick lies on the floor (null if there is none).
-  void think(double dt, Fighter me, Fighter opponent, {double? stickX}) {
+  /// Distance at which it stops walking in: throwing distance with a bomb, attack range otherwise.
+  double _stopRangeFor(Fighter me) => me.holdsBomb ? throwMaxDistance : attackRangeFor(me);
+
+  /// The nearest item on the floor (at [items]) that is closer to it than to
+  /// the player, if its hands are free. Null if there's none worth fetching.
+  double? _itemToFetch(Fighter me, Fighter opponent, List<double> items) {
+    if (me.holdsItem) return null;
+    double? best;
+    for (final x in items) {
+      final mine = (x - me.position.x).abs();
+      if (mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
+      if (best == null || mine < (best - me.position.x).abs()) best = x;
+    }
+    return best;
+  }
+
+  /// Called every frame of the fight, before the fighters move. [items] are
+  /// where a stick or bomb lies on the floor; [bomb] is a thrown bomb, if any.
+  void think(double dt, Fighter me, Fighter opponent, {List<double> items = const [], Bomb? bomb}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
+
+    // 0. Its own bomb, or any bomb landing close by, is about to burst: get away (nothing else matters).
+    if (bomb != null &&
+        (bomb.thrower == me || (bomb.landingX - me.position.x).abs() <= Bomb.blastRadius + dangerMargin)) {
+      _flee(me, bomb);
+      return;
+    }
 
     // 1. Notice the player starting an attack, and maybe block it a bit later.
     final opponentAttacking = opponent.state == FighterState.attacking;
@@ -140,24 +170,25 @@ class CpuBrain {
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
       _thinkLeft = thinkEvery;
-      _decide(me, opponent, input, distance, stickX);
+      _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items));
     }
 
     // 3. Keep doing the current plan.
     switch (_plan) {
       case _Plan.wait:
         input.left = input.right = false;
-      case _Plan.fetchStick:
-        // Walk to the stick; picking it up happens by itself on touching it.
-        if (stickX == null || me.holdsStick) {
+      case _Plan.fetchItem:
+        // Walk to the item; picking it up happens by itself on touching it.
+        final itemX = _itemToFetch(me, opponent, items);
+        if (itemX == null) {
           _plan = _Plan.wait;
           input.left = input.right = false;
         } else {
-          input.left = stickX < me.position.x;
-          input.right = stickX > me.position.x;
+          input.left = itemX < me.position.x;
+          input.right = itemX > me.position.x;
         }
       case _Plan.approach:
-        if (distance <= attackRangeFor(me)) {
+        if (distance <= _stopRangeFor(me)) {
           _plan = _Plan.wait; // close enough: stop and attack on the next decision
           input.left = input.right = false;
         } else {
@@ -172,16 +203,46 @@ class CpuBrain {
     }
   }
 
-  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? stickX) {
+  /// Walk away from where [bomb] will land; if the arena edge is in the way,
+  /// wait there and jump just before it bursts (the only time the CPU jumps).
+  void _flee(Fighter me, Bomb bomb) {
+    _plan = _Plan.wait; // decide afresh once the bomb is gone
+    _blockIn = null;
+    _blockLeft = 0;
+    final input = me.input..block = false;
+    final spot = bomb.landingX;
+    final awayRight = me.position.x > spot || (me.position.x == spot && !bomb.thrower.facingRight);
+    final trapped = awayRight ? me.position.x >= Fighter.maxX - edgeMargin : me.position.x <= Fighter.minX + edgeMargin;
+    if (!trapped) {
+      input.right = awayRight;
+      input.left = !awayRight;
+      return;
+    }
+    input.left = input.right = false;
+    if (bomb.fuseLeft <= jumpWhenFuseLeft && bomb.catches(me)) input.jumpPressed = true;
+  }
+
+  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
+    if (me.holdsBomb) {
+      // Throw from a safe distance, with the player in front; otherwise get to that distance.
+      final inFront = me.facingRight == opponent.position.x > me.position.x;
+      if (distance < throwMinDistance) {
+        _plan = _Plan.backOff;
+        _planLeft = tooCloseBackOffTime;
+      } else if (distance > throwMaxDistance) {
+        _plan = _Plan.approach;
+      } else if (inFront) {
+        input.attackPressed = true; // throws (then runs from it, see _flee)
+        _plan = _Plan.wait;
+      }
+      return;
+    }
     final keen = _random.nextDouble() < level.aggression;
     if (!keen) {
       _plan = _Plan.wait;
-    } else if (distance > attackRangeFor(me) &&
-        stickX != null &&
-        !me.holdsStick &&
-        (stickX - me.position.x).abs() < (stickX - opponent.position.x).abs()) {
-      _plan = _Plan.fetchStick; // the stick is closer to it than to the player: go and get it
+    } else if (distance > attackRangeFor(me) && itemX != null) {
+      _plan = _Plan.fetchItem; // an item is closer to it than to the player: go and get it
     } else if (distance > attackRangeFor(me)) {
       _plan = _Plan.approach;
       if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;

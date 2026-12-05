@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
+import 'bomb.dart';
 import 'controls.dart';
 import 'env.dart';
 import 'version.dart';
@@ -15,6 +16,7 @@ import 'fighter.dart';
 import 'fighter_art.dart';
 import 'match.dart';
 import 'menu.dart';
+import 'pickup.dart';
 import 'sounds.dart';
 
 /// The whole game: arena, two fighters, the match rules and the on-screen text.
@@ -47,12 +49,24 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double blockShakeStrength = 3;
   static const double blockShakeTime = 0.1;
   static const double sparkTime = 0.12;
+  static const double blastShakeStrength = 12; // a bomb catching someone shakes harder than a punch
+  static const double blastShakeTime = 0.3;
 
   // --- The stick lying on the floor ---
   static const double stickBobHeight = 5; // pixels it floats up and down
   static const double stickBobsPerSecond = 1.5;
   static const double stickWobble = 0.12; // radians it rocks each way
-  static const double stickBlinksPerSecond = 8; // while about to disappear
+  static const double stickBlinksPerSecond = 8; // while about to disappear (the bomb too)
+
+  // --- The thrown bomb and its burst ---
+  static const double fuseBlinksAtStart = 3; // red flashes per second just after the throw...
+  static const double fuseBlinksAtEnd = 18; // ...speeding up to this just before the burst
+  static const double dangerCircleTime = 0.5; // last seconds of the fuse that show the blast circle
+  static const double bombSpin = 9; // radians per second while flying
+  static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
+  static const int scrapCount = 10; // paper scraps flying out of a burst
+  static const double scrapTime = 0.6; // seconds they fall and fade
+  static const Color splashBlue = Color(0xFFB3E5FC);
 
   final Sounds sounds;
   final p1Input = PlayerInput();
@@ -152,6 +166,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _shake(blockShakeStrength, blockShakeTime);
       }
       ..onPickup = ((_) => sounds.playPickup())
+      ..onThrow = ((_) => sounds.playThrow())
+      ..onBurst = (bomb, caught) {
+        sounds.playBurst();
+        world.add(_Burst(Vector2(bomb.x, bomb.y)));
+        for (final f in caught) {
+          f.flash();
+        }
+        // A strong shake if it caught someone, a small one if it missed.
+        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+      }
       ..onFight = (() => sounds.play(Sounds.start))
       ..onMatchWon = () {
         if (match.celebrates) sounds.play(Sounds.win);
@@ -160,7 +184,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
-    world.add(_FloorStick(this));
+    world.add(_FloorItems(this));
+    world.add(_ThrownBomb(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 22, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
@@ -387,10 +412,10 @@ class _Spark extends PositionComponent {
   }
 }
 
-/// The rolled-paper stick lying on the floor: it bobs and rocks a little so
-/// players notice it, and blinks just before it disappears.
-class _FloorStick extends PositionComponent {
-  _FloorStick(this.game) : super(priority: -1); // behind the fighters
+/// The stick and the bomb lying on the floor: they bob and rock a little so
+/// players notice them, and blink just before they disappear.
+class _FloorItems extends PositionComponent {
+  _FloorItems(this.game) : super(priority: -1); // behind the fighters
   final FighterGame game;
   double _clock = 0;
 
@@ -399,16 +424,116 @@ class _FloorStick extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    final stick = game.match.stick;
-    if (!stick.onFloor || game.match.phase == MatchPhase.title) return;
-    if (stick.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
+    if (game.match.phase == MatchPhase.title) return;
+    _drawItem(canvas, game.match.stick, StickPickup.stickHeight, drawPaperStick);
+    _drawItem(canvas, game.match.bombPickup, BombPickup.size, drawPaperBomb);
+  }
+
+  void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
+    if (!item.onFloor) return;
+    if (item.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
     final bob = FighterGame.stickBobHeight * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
     canvas.save();
-    canvas.translate(stick.x!, FighterGame.floorY - stickThickness / 2 - bob);
+    canvas.translate(item.x!, FighterGame.floorY - height / 2 - bob);
     canvas.rotate(FighterGame.stickWobble * sin(2 * pi * 1.2 * _clock));
-    drawPaperStick(canvas);
+    draw(canvas);
     canvas.restore();
   }
+}
+
+/// The thrown bomb: it spins while flying, flashes red faster and faster as
+/// the fuse burns, and shows the blast circle in the last half second.
+class _ThrownBomb extends PositionComponent {
+  _ThrownBomb(this.game) : super(priority: 5); // in front of the fighters
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    final bomb = game.match.bomb;
+    if (bomb == null) return;
+    // Leaving the hand: slide from the hand onto the real arc during the throw.
+    var at = bomb.centre;
+    final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
+    if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(bomb.thrower), at, leaving)!;
+
+    if (bomb.fuseLeft <= FighterGame.dangerCircleTime) {
+      final k = 1 - bomb.fuseLeft / FighterGame.dangerCircleTime; // 0 -> 1: stronger as the burst nears
+      canvas.drawCircle(at, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
+      canvas.drawCircle(
+          at,
+          Bomb.blastRadius,
+          Paint()
+            ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+    }
+
+    // Red flashes: the blink speed rises steadily from start to end of the fuse.
+    final t = bomb.age;
+    const start = FighterGame.fuseBlinksAtStart, end = FighterGame.fuseBlinksAtEnd;
+    final blinks = start * t + (end - start) * t * t / (2 * Bomb.fuseTime); // flashes so far
+    final red = sin(2 * pi * blinks) > 0 ? 1.0 : 0.0;
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    if (!bomb.landed) canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.thrower.facingRight ? 1 : -1));
+    drawPaperBomb(canvas, red: red);
+    canvas.restore();
+  }
+}
+
+/// A bomb bursting: a splash ring grows to the blast radius and fades, and
+/// paper scraps fly out and fall.
+class _Burst extends PositionComponent {
+  _Burst(Vector2 position) : super(position: position, priority: 10) {
+    final r = Random();
+    for (var i = 0; i < FighterGame.scrapCount; i++) {
+      final a = -pi * r.nextDouble(); // upwards, any angle from left to right
+      final speed = 250 + 300 * r.nextDouble();
+      _scraps.add(_Scrap(Offset(cos(a), sin(a)) * speed, r.nextDouble() * pi, (r.nextDouble() - 0.5) * 20));
+    }
+  }
+
+  static const double scrapGravity = 1500;
+  final _scraps = <_Scrap>[];
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.scrapTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final ring = (_age / FighterGame.ringTime).clamp(0.0, 1.0);
+    if (ring < 1) {
+      final grow = 1 - (1 - ring) * (1 - ring); // fast, then slowing
+      canvas.drawCircle(
+          Offset.zero,
+          Bomb.blastRadius * grow,
+          Paint()
+            ..color = FighterGame.splashBlue.withValues(alpha: 1 - ring)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 8 * (1 - ring) + 2);
+    }
+    final fade = 1 - _age / FighterGame.scrapTime;
+    final paint = Paint()..color = bombPaper.withValues(alpha: fade.clamp(0.0, 1.0));
+    for (final s in _scraps) {
+      final p = s.velocity * _age + Offset(0, scrapGravity * _age * _age / 2);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(s.angle + s.spin * _age);
+      canvas.drawRect(const Rect.fromLTWH(-5, -3, 10, 6), paint);
+      canvas.restore();
+    }
+  }
+}
+
+class _Scrap {
+  _Scrap(this.velocity, this.angle, this.spin);
+  final Offset velocity; // pixels per second
+  final double angle; // radians
+  final double spin; // radians per second
 }
 
 /// Round-win markers under the timer: filled circle = round won.

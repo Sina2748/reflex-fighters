@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Paper water bomb: 4 to 7 seconds into each round an origami water bomb lands on the floor (later ones 8 to 12 seconds after the last one is gone), on its own timer, so it can lie there next to a stick. Walk over it to pick it up (you hold one item at a time), then attack throws it in an arc about 380 px forward. 0.7 seconds after the throw (just after it lands) it bursts: everyone within reach of the blast is knocked out, including the thrower, and blocking doesn't help, so run or jump clear. It flashes red faster and faster and shows its blast circle just before it pops. The CPU picks bombs up, throws them from a safe distance and runs from them.
 
 ## 0.7.0 (5 Dec 2026)
 - Rolled-paper stick: 2 to 4 seconds into each round a stick lands on the floor, and later ones follow every 6 to 10 seconds after the last is gone (it blinks before it disappears). Walk over it to pick it up; attack then swings it instead of punching: longer reach, a bit slower, and a blocked swing pushes the blocker back instead of stunning you. It lasts 3 swings (notches show what's left) and is knocked away if you're hit. The CPU goes for a stick when it's closer to it.

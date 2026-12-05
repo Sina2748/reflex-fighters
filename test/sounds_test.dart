@@ -95,4 +95,23 @@ void main() {
       ..playCrumple();
     expect(withFiles, [Sounds.pickup, Sounds.crumple]);
   });
+
+  test('a throw is the dash sound played quietly; a burst is the hit sound until burst.wav is added', () async {
+    final heard = <(String, double)>[];
+    final s = Sounds(player: (file, volume) async => heard.add((file, volume)), loader: (_) async {}, exists: (_) async => false);
+    await s.preload();
+    s
+      ..unlock()
+      ..playThrow()
+      ..playBurst();
+    expect(heard, [(Sounds.dash, Sounds.quietVolume), (Sounds.hit, Sounds.volume)]);
+
+    final withFile = <String>[];
+    final s2 = Sounds(player: (file, volume) async => withFile.add(file), loader: (_) async {}, exists: (f) async => f == Sounds.burst);
+    await s2.preload();
+    s2
+      ..unlock()
+      ..playBurst();
+    expect(withFile, [Sounds.burst]);
+  });
 }

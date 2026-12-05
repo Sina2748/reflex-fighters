@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'bomb.dart';
 import 'cpu.dart';
 import 'fighter.dart';
 import 'menu.dart';
@@ -16,7 +17,8 @@ enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 class MatchController {
   MatchController(this.p1, this.p2, {CpuBrain? cpu, this.levelFor = CpuLevel.forOpponent, Random? random})
       : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
-        stick = StickPickup(random: random);
+        stick = StickPickup(random: random),
+        bombPickup = BombPickup(random: random);
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -45,8 +47,20 @@ class MatchController {
   /// The rolled-paper stick that now and then lands on the floor.
   final StickPickup stick;
 
-  /// Called when a fighter picks up the stick.
+  /// The paper water bomb that now and then lands on the floor (its own timer).
+  final BombPickup bombPickup;
+
+  /// The thrown bomb, flying or lying on the floor until it bursts (null if none).
+  Bomb? bomb;
+
+  /// Called when a fighter picks up the stick or a bomb.
   void Function(Fighter picker)? onPickup;
+
+  /// Called when a fighter throws a bomb.
+  void Function(Fighter thrower)? onThrow;
+
+  /// Called when a bomb bursts, with the fighters it caught (maybe none).
+  void Function(Bomb bomb, List<Fighter> caught)? onBurst;
 
   /// The mode menu on the title screen, and the mode being played.
   final menu = ModeMenu();
@@ -138,11 +152,23 @@ class MatchController {
   }
 
   void _fight(double dt) {
-    if (mode == GameMode.survival) cpu.think(dt, p2, p1, stickX: stick.x); // the CPU "presses keys" for player 2
+    if (mode == GameMode.survival) {
+      cpu.think(dt, p2, p1, items: [?stick.x, ?bombPickup.x], bomb: bomb); // the CPU "presses keys" for player 2
+    }
     p1.step(dt, p2);
     p2.step(dt, p1);
-    final picker = stick.update(dt, p1, p2);
-    if (picker != null) onPickup?.call(picker);
+    // Each item on its own timer; a fighter with full hands walks over the other one.
+    final stickPicker = stick.update(dt, p1, p2, otherX: bombPickup.x);
+    if (stickPicker != null) onPickup?.call(stickPicker);
+    final bombPicker = bombPickup.update(dt, p1, p2, otherX: stick.x, inUse: bomb != null);
+    if (bombPicker != null) onPickup?.call(bombPicker);
+    _updateBomb(dt);
+    for (final f in [p1, p2]) {
+      if (!f.threwBomb) continue;
+      f.threwBomb = false;
+      bomb = Bomb.thrownBy(f); // starts moving next frame, so it bursts exactly fuseTime after the throw
+      onThrow?.call(f);
+    }
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -159,6 +185,20 @@ class MatchController {
       roundTimeLeft = 0;
       _endRound(0);
     }
+  }
+
+  /// Move the thrown bomb; when it bursts, everyone it touches is knocked out
+  /// (blocking doesn't help, and the thrower can be caught too).
+  void _updateBomb(double dt) {
+    final b = bomb;
+    if (b == null || !b.update(dt)) return;
+    bomb = null;
+    final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
+    for (final f in caught) {
+      f.takeHit();
+    }
+    if (caught.isNotEmpty) hitStopLeft = hitStopTime;
+    onBurst?.call(b, caught);
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
@@ -185,6 +225,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
+    bomb = null; // a bomb still flying or waiting to burst just goes away
     if (mode == GameMode.survival) {
       if (winner == 1) run.recordWin(); // each CPU opponent is one round
     } else {
@@ -228,6 +269,8 @@ class MatchController {
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
     cpu.reset();
     stick.reset(); // no stick on the floor, and the wait starts again
+    bombPickup.reset(); // the same for the bomb
+    bomb = null;
     if (mode == GameMode.survival) cpu.level = levelFor(run.opponent);
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
@@ -263,6 +306,8 @@ class MatchController {
     p1.reset();
     p2.reset();
     stick.reset();
+    bombPickup.reset();
+    bomb = null;
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }
