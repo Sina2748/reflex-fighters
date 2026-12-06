@@ -136,10 +136,10 @@ abstract class FloorPickup {
 class StickPickup extends FloorPickup {
   StickPickup({super.random});
 
-  static const double minWait = 2; // seconds before the round's first stick appears...
-  static const double maxWait = 4; // ...picked at random in between
-  static const double laterMinWait = 6; // seconds before each later stick in the same round...
-  static const double laterMaxWait = 10; // ...after the last one is gone
+  static const double minWait = 1; // seconds before the round's first stick appears...
+  static const double maxWait = 3; // ...picked at random in between
+  static const double laterMinWait = 3; // seconds before each later stick in the same round...
+  static const double laterMaxWait = 6; // ...after the last one is gone
   static const double stickWidth = 90;
   static const double stickHeight = 14;
 
@@ -167,10 +167,10 @@ class StickPickup extends FloorPickup {
 class BombPickup extends FloorPickup {
   BombPickup({super.random});
 
-  static const double minWait = 4; // seconds before the round's first bomb appears...
-  static const double maxWait = 7;
-  static const double laterMinWait = 8; // seconds before each later bomb, after the last one burst or went...
-  static const double laterMaxWait = 12;
+  static const double minWait = 2; // seconds before the round's first bomb appears...
+  static const double maxWait = 4;
+  static const double laterMinWait = 4; // seconds before each later bomb, after the last one burst or went...
+  static const double laterMaxWait = 7;
   static const double size = 36; // a puffy paper balloon about this wide and tall
 
   @override
@@ -197,10 +197,10 @@ class BombPickup extends FloorPickup {
 class DartPickup extends FloorPickup {
   DartPickup({super.random});
 
-  static const double minWait = 5; // seconds before the round's first bundle appears...
-  static const double maxWait = 8;
-  static const double laterMinWait = 8; // seconds before each later bundle, after the last was used up or went...
-  static const double laterMaxWait = 12;
+  static const double minWait = 3; // seconds before the round's first bundle appears...
+  static const double maxWait = 5;
+  static const double laterMinWait = 4; // seconds before each later bundle, after the last was used up or went...
+  static const double laterMaxWait = 7;
   static const double bundleWidth = 40; // three darts in a little fan
   static const double bundleHeight = 22;
 

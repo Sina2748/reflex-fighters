@@ -103,7 +103,7 @@ void main() {
 
     test('the stick and the bomb have their own timers and can both lie on the floor', () {
       final m = fight(100, 1200);
-      run(m, BombPickup.maxWait + 0.1); // the stick came at 2-4 s and lasts 8 s
+      run(m, BombPickup.maxWait + 0.1); // the stick came at 1-3 s and lasts 8 s
       expect(m.stick.onFloor, isTrue);
       expect(m.bombPickup.onFloor, isTrue);
       expect((m.stick.x! - m.bombPickup.x!).abs(), greaterThanOrEqualTo(FloorPickup.itemGap));

@@ -34,7 +34,7 @@ class Fighter extends PositionComponent {
         super(position: startPosition, size: Vector2(80, 160), anchor: Anchor.bottomCenter);
 
   // --- Tuning numbers (change these to change how the game feels) ---
-  static const double walkSpeed = 338; // pixels per second
+  static const double walkSpeed = 440; // pixels per second
   static const double dashSpeed = 1430;
   static const double dashTime = 0.14; // seconds
   static const double dashCooldown = 0.6;
@@ -46,8 +46,9 @@ class Fighter extends PositionComponent {
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
-  static const double jumpSpeed = 2040; // pixels per second upwards at take-off
-  static const double gravity = 8000; // pixels per second, per second: ~0.51 s in the air, ~260 px high
+  static const double jumpSpeed = 1490; // pixels per second upwards at take-off
+  static const double gravity = 4250; // pixels per second, per second: ~0.70 s in the air, ~260 px high
+  static const double airSpeed = 500; // steering left/right in the air: ~350 px across in one jump
 
   // --- The rolled-paper stick (see pickup.dart) ---
   static const int stickUsesPerPickup = 3; // swings before it crumples
@@ -289,11 +290,11 @@ class Fighter extends PositionComponent {
     }
   }
 
-  /// In the air: steer left/right at walking speed. No attacking, blocking,
+  /// In the air: steer left/right at [airSpeed]. No attacking, blocking,
   /// dashing or jumping again until landing.
   void _stepAir(double dt) {
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    position.x += dir * walkSpeed * dt;
+    position.x += dir * airSpeed * dt;
   }
 
   void _startAttack() {

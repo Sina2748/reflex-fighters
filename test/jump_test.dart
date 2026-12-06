@@ -51,7 +51,7 @@ MatchController fight(double x1, double x2) {
 }
 
 void main() {
-  test('a jump goes up about 260 px and lands in about 0.51 s, ending in idle', () {
+  test('a jump goes up about 260 px and lands in about 0.70 s, ending in idle', () {
     final f = make(400);
     f.input.jumpPressed = true;
     run(f, dt);
@@ -66,7 +66,7 @@ void main() {
       time += dt;
       highest = max(highest, f.heightAboveFloor);
     }
-    expect(time, closeTo(0.51, 0.04));
+    expect(time, closeTo(0.70, 0.05));
     expect(highest, closeTo(260, 10));
     expect(f.position.y, floor);
     expect(f.state, FighterState.idle);
@@ -110,7 +110,7 @@ void main() {
     final x = f.position.x;
     f.input.right = true;
     run(f, 0.1);
-    expect(f.position.x, closeTo(x + Fighter.walkSpeed * 0.1, 6));
+    expect(f.position.x, closeTo(x + Fighter.airSpeed * 0.1, 10));
   });
 
   test('nobody can attack in the air', () {

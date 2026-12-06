@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Faster, floatier movement: jumps stay in the air longer (about 0.7 s instead of 0.5 s, same height) and you can steer further while in the air (about 350 px per jump instead of 170), and walking is about 30% faster.
+- Weapons drop about twice as often: the stick first comes 1 to 3 seconds into a round (later ones 3 to 6 s after the last is gone), the water bomb 2 to 4 s (later 4 to 7 s) and the darts 3 to 5 s (later 4 to 7 s).
 
 ## 0.8.0 (5 Dec 2026)
 - The Survival CPU now blocks from the very first opponent, against punches, stick swings and darts: about 30% of the time at opponent 1, rising to about 70% by opponent 10. Before, opponents 1 to 3 reacted too slowly to ever block a punch.
