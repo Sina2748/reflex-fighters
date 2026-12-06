@@ -5,6 +5,13 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 
 ## Unreleased (on QA, coming in the next release)
 
+## 0.9.0 (6 Dec 2026)
+- Smaller fighters, bigger arena: the fighters and everything they carry are 25% smaller (bodies, punch and stick reach, push-backs, jump height, the stick, bomb and darts, and the bomb's blast), while the arena, speeds and timings stay the same. Fighters now start further apart (x 300 and 980), so there's more room to move and it takes a bit longer to reach each other. Darts and bombs still fly as far as before.
+- A paper screen and ledges: a folded paper screen stands in the middle of the arena. You can't walk or dash through it, so jump over it. Darts stop at it, so you can hide behind it, and a water bomb bounces back off it, but its blast still reaches over. Card ledges: two high ones at mid-screen height, one on each side, and a small low one over the screen as the step up (a jump can't reach the high ones from the floor). Jump up through a ledge from below to land on it, and walk off an end to drop down. Items sometimes appear on a ledge, and only someone standing on it can pick them up. The CPU jumps the screen, climbs the ledges to reach you or an item, and comes back down to fight. It only throws darts at you when you're on its level with nothing in the way, and only throws a bomb when you're level with it or below.
+- Faster, floatier movement: jumps stay in the air longer (about 0.7 s instead of 0.5 s, same height) and you can steer further while in the air (about 280 px per jump instead of 170), and walking is about 30% faster.
+- Weapons drop about twice as often: the stick first comes 1 to 3 seconds into a round (later ones 3 to 6 s after the last is gone), the water bomb 2 to 4 s (later 4 to 7 s) and the darts 3 to 5 s (later 4 to 7 s).
+- Release PR: #8
+
 ## 0.8.0 (5 Dec 2026)
 - The Survival CPU now blocks from the very first opponent, against punches, stick swings and darts: about 30% of the time at opponent 1, rising to about 70% by opponent 10. Before, opponents 1 to 3 reacted too slowly to ever block a punch.
 - Paper darts: 5 to 8 seconds into each round a bundle of three folded paper darts lands on the floor (later ones 8 to 12 seconds after the last bundle is used up or gone), on its own timer. Walk over it to pick it up; then each attack throws one dart (a short pause between throws), and after the third you punch again. A dart flies straight for a moment, then curves down and lands about 550 px away. One that touches the other fighter knocks them out, unless they block facing it: then it bounces off. Jumping over one works too. The CPU picks darts up, throws them from a distance and blocks incoming ones (harder opponents block more).

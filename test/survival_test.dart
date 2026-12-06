@@ -8,6 +8,7 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/scale.dart';
 import 'package:reflex_fighters/game/survival.dart';
 
 const dt = 1 / 60;
@@ -17,7 +18,7 @@ const passive = CpuLevel(reactionTime: 1, blockChance: 0, attackRange: 130, aggr
 
 MatchController newMatch({CpuLevel Function(int)? levelFor}) => MatchController(
       Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
-      Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(720, 600)),
+      Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + 120 * fighterScale, 600)),
       cpu: CpuBrain(passive, random: Random(1)),
       levelFor: levelFor ?? (_) => passive,
     );
@@ -115,7 +116,7 @@ void main() {
     test('beating opponent 1 brings on opponent 2 with a harder level', () {
       final m = MatchController(
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
-        Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(720, 600)),
+        Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + 120 * fighterScale, 600)),
         cpu: CpuBrain(CpuLevel.easy, random: _HighRolls()), // never chooses to block, so the punch lands
       )..start(GameMode.survival);
       expect(m.banner, 'OPPONENT 1');

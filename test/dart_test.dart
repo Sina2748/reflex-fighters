@@ -10,6 +10,7 @@ import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
+import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -185,6 +186,7 @@ void main() {
     });
 
     test('it lands about 500-550 px from the hand, lies there, then is gone', () {
+      expect((Dart.width, Dart.height), (24 * fighterScale, 8 * fighterScale)); // 18 x 6 at fighterScale 0.75
       for (final facingRight in [true, false]) {
         final d = Dart.thrownBy(make(640, facingRight: facingRight));
         final start = d.x;
@@ -293,7 +295,7 @@ void main() {
     });
 
     test('a held bundle disappears when the holder is knocked out', () {
-      final m = fight(600, 720);
+      final m = fight(600, 600 + 120 * fighterScale);
       m.p2.pickUpDarts();
       m.p1.input.attackPressed = true;
       run(m, 0.3);
@@ -302,7 +304,7 @@ void main() {
     });
 
     test('the end of a round and a new round clear every dart and bundle', () {
-      final m = fight(600, 720);
+      final m = fight(600, 600 + 120 * fighterScale);
       m.darts.add(Dart.thrownBy(m.p2));
       m.p1.input.attackPressed = true;
       run(m, 0.3);

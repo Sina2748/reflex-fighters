@@ -1,17 +1,21 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'arena.dart';
 import 'fighter.dart';
+import 'scale.dart';
 
 /// A thrown paper dart: it flies level for a moment, then drops in a curve
-/// and lands on the floor, where it lies harmless for a bit and fades.
-/// Touching the other fighter while flying knocks them out (unless they
-/// block facing it: then it bounces off). Only rules here; the game draws it.
+/// and lands on the floor (or a ledge it comes down onto), where it lies
+/// harmless for a bit and fades. Touching the other fighter while flying
+/// knocks them out (unless they block facing it: then it bounces off). A
+/// barrier stops it: it drops and can't hit anyone. Only rules here; the game draws it.
 class Dart {
   /// Thrown by [thrower] from the front hand at chest height (the middle of
   /// the punch box), towards the way they face.
   Dart.thrownBy(this.thrower)
       : floorY = thrower.floorY,
+        arena = thrower.arena,
         x = thrower.position.x + (thrower.facingRight ? 1 : -1) * (thrower.size.x / 2 + width / 2),
         y = thrower.position.y - thrower.size.y * 0.625,
         _speedX = thrower.facingRight ? speed : -speed;
@@ -19,11 +23,12 @@ class Dart {
   // --- Tuning numbers ---
   static const double speed = 900; // pixels per second forwards
   static const double straightTime = 0.25; // flies perfectly level this long (~225 px)...
-  static const double gravity = 1600; // ...then drops like this: lands ~537 px from the hand
+  static const double gravity = 1600 * fighterScale; // ...then drops like this: lands ~537 px from the hand
+  // (a shorter fighter throws from lower down, so gravity shrinks with fighterScale to keep the same fall time)
   static const double landedTime = 0.4; // lies on the floor this long...
   static const double fadeTime = 0.2; // ...then fades out over this long and is gone
-  static const double width = 24; // the box that can hit (a bit smaller than the drawing)
-  static const double height = 8;
+  static const double width = 24 * fighterScale; // the box that can hit (a bit smaller than the drawing)
+  static const double height = 8 * fighterScale;
   static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
   static const double bounceSpeedUp = 250; // ...and up, then falls
   static const double leftEdge = 0; // a dart that reaches the screen edge disappears
@@ -31,6 +36,7 @@ class Dart {
 
   final Fighter thrower;
   final double floorY;
+  final ArenaLayout arena;
 
   /// The middle of the dart.
   double x;
@@ -46,7 +52,7 @@ class Dart {
 
   bool landed = false;
 
-  /// Bounced off a shield: it falls and can't hit anyone any more.
+  /// Bounced off a shield or stopped by a barrier: it falls and can't hit anyone any more.
   bool blocked = false;
 
   /// Gone (faded, or flew off the screen): the match removes it.
@@ -75,6 +81,7 @@ class Dart {
       return;
     }
     age += dt;
+    final startY = y;
     x += _speedX * dt;
     if (blocked || age > straightTime) {
       // The exact formula for constant gravity, like a jump or the bomb.
@@ -85,8 +92,18 @@ class Dart {
       done = true; // off the screen
       return;
     }
-    if (y >= floorY - height / 2) {
-      y = floorY - height / 2; // lands, lying flat
+    for (final b in arena.barriers) {
+      if (blocked || !box.overlaps(b.rect(floorY))) continue;
+      x = goingRight ? b.left - width / 2 : b.right + width / 2; // stopped at its face...
+      blocked = true;
+      _speedX = 0; // ...and drops straight down
+      _speedY = 0;
+    }
+    // Lands on a ledge it comes down onto, otherwise on the floor.
+    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY) : null;
+    final ground = ledge?.top(floorY) ?? floorY;
+    if (y >= ground - height / 2) {
+      y = ground - height / 2; // lands, lying flat
       landed = true;
     }
   }

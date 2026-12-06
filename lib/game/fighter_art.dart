@@ -2,7 +2,12 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'fighter.dart';
-import 'pickup.dart';
+import 'scale.dart';
+
+// Every drawing in this file is made at the first version's size (a fighter
+// 80 x 160). Fighters are drawn with an extra canvas scale of [fighterScale]
+// around the feet, and the game scales items on the floor or in flight the
+// same way, so everything shrinks together (see scale.dart).
 
 // --- The rolled-paper stick (on the floor and in the hand) ---
 const Color stickPaper = Color(0xFFF3E9D2); // cream paper
@@ -40,12 +45,13 @@ const Color bombFolds = Color(0xFFBFB08F); // fold lines
 const Color bombHole = Color(0xFF3A3328); // the little blow hole on top
 const Color bombFuseRed = Color(0xFFE53935); // it flashes this colour before bursting
 const double bombBulge = 5; // how far the sides puff out past a square, in pixels
+const double bombSize = 36; // drawn this wide and tall (BombPickup.size is this times fighterScale)
 
-/// An origami water bomb centred on (0, 0), about [BombPickup.size] wide:
+/// An origami water bomb centred on (0, 0), about [bombSize] wide:
 /// a square with puffed-out sides, the folds of its triangle flaps and a
 /// dark blow hole on top. [red] (0..1) tints it red, [white] is the hit flash.
 void drawPaperBomb(Canvas canvas, {double alpha = 1, double red = 0, bool white = false}) {
-  const h = BombPickup.size / 2 - bombBulge; // half the square's side
+  const h = bombSize / 2 - bombBulge; // half the square's side
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   final puffy = Path()
     ..moveTo(-h, -h)
@@ -115,7 +121,8 @@ void drawDartBundle(Canvas canvas) {
 ///
 /// Drawing happens in "feet space": (0, 0) is the middle of the fighter's
 /// feet, x points the way the fighter faces and y goes up as it gets more
-/// negative. The base class works out the pose (lean, stretch, bob, where the
+/// negative. Feet space is at the first version's size (an 80 x 160 body):
+/// the whole fighter is then scaled by [fighterScale] around the feet. The base class works out the pose (lean, stretch, bob, where the
 /// fist is) and each character class only draws its own shapes.
 abstract class FighterArt {
   // --- Tuning numbers for the animations ---
@@ -150,7 +157,7 @@ abstract class FighterArt {
   static const double crumpleBallSize = 7; // radius of the little paper ball at the end
   static const double throwReach = 26; // the fist swings this much further forward when throwing...
   static const double throwLift = 34; // ...and this much higher
-  static const Offset bombInHand = Offset(-8, -BombPickup.size / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
+  static const Offset bombInHand = Offset(-8, -bombSize / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
   static const Offset dartInHand = Offset(2, -10); // held dart's middle, from the fist tip
   static const double dartPipSize = 3.5; // dots above the hand: darts left
   static const double dartPipGap = 10;
@@ -220,12 +227,13 @@ abstract class FighterArt {
     // (The crumple shows even while the knocked-out fighter fades.)
     final drift = 1 - (1 - defeat) * (1 - defeat); // fast at first, then slows down
     final pose = _pose(f);
-    final front = f.size.x / 2;
-    final fistY = -f.size.y * 0.625; // middle of Fighter.attackBox
+    final front = f.size.x / 2 / fighterScale; // the body's front edge, in feet space
+    final fistY = -f.size.y * 0.625 / fighterScale; // middle of Fighter.attackBox
 
     canvas.save();
     canvas.translate(f.size.x / 2, f.size.y); // move to the feet
     if (!f.facingRight) canvas.scale(-1, 1); // mirror, so "forward" is always +x
+    canvas.scale(fighterScale); // the drawing is at the first version's size: shrink it around the feet
     _drawShadow(canvas, f, 1 - defeat);
 
     // Dash afterimages, behind the fighter.
@@ -233,7 +241,7 @@ abstract class FighterArt {
       final fade = 1 - a.age / afterimageLife;
       final colors = _colors(f, alpha: 0.45 * fade);
       canvas.save();
-      canvas.translate((a.x - f.position.x) * (f.facingRight ? 1 : -1), 0);
+      canvas.translate((a.x - f.position.x) * (f.facingRight ? 1 : -1) / fighterScale, 0);
       canvas.rotate(dashLean);
       drawBody(canvas, colors, 0);
       drawFist(canvas, Offset(front + restReach, fistY), colors, 0);
@@ -336,10 +344,12 @@ abstract class FighterArt {
     return pose;
   }
 
-  /// How far the fist reaches when the attack is active: the punch's reach,
-  /// or for a stick swing, short of the box end by the length of the stick.
-  double _fullReach(Fighter f) =>
-      f.isStickSwing ? f.currentReach - stickLength + stickGrip : Fighter.attackReach;
+  /// How far the fist reaches when the attack is active (in feet space): the
+  /// punch's reach, or for a stick swing, short of the box end by the length of the stick.
+  double _fullReach(Fighter f) {
+    final reach = f.currentReach / fighterScale;
+    return f.isStickSwing ? reach - stickLength + stickGrip : reach;
+  }
 
   /// How far behind the fist tip the stick starts (where the hand grips it).
   static const double stickGrip = 10;
@@ -381,8 +391,9 @@ abstract class FighterArt {
   /// Where a held bomb's middle is in the world (standing still, no pose):
   /// the game starts a thrown bomb's drawing from here.
   static Offset heldBombPosition(Fighter f) {
-    final forward = f.size.x / 2 + restReach + bombInHand.dx;
-    return Offset(f.position.x + (f.facingRight ? forward : -forward), f.position.y - f.size.y * 0.625 + bombInHand.dy);
+    final forward = f.size.x / 2 + (restReach + bombInHand.dx) * fighterScale;
+    return Offset(f.position.x + (f.facingRight ? forward : -forward),
+        f.position.y - f.size.y * 0.625 + bombInHand.dy * fighterScale);
   }
 
   /// A broken stick: the tube squashes into a little paper ball, which drops
@@ -409,10 +420,10 @@ abstract class FighterArt {
   /// the higher the fighter is, so players can judge where it will land.
   void _drawShadow(Canvas canvas, Fighter f, double opacity) {
     const peak = Fighter.jumpSpeed * Fighter.jumpSpeed / (2 * Fighter.gravity); // top of a jump
-    final h = f.heightAboveFloor.clamp(0.0, peak);
+    final h = f.heightAboveGround.clamp(0.0, peak); // on the floor or the ledge below
     final k = 1 - (1 - shadowMinSize) * h / peak; // 1 on the floor, shadowMinSize at the top
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(0, h), width: shadowWidth * k, height: shadowHeight * k),
+      Rect.fromCenter(center: Offset(0, h / fighterScale), width: shadowWidth * k, height: shadowHeight * k),
       Paint()
         ..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
@@ -438,8 +449,8 @@ abstract class FighterArt {
 
   /// A tall glowing hexagon just in front of the body.
   void _drawShield(Canvas canvas, Fighter f, ArtColors colors) {
-    final cx = f.size.x / 2 + 18;
-    final cy = -f.size.y / 2;
+    final cx = f.size.x / 2 / fighterScale + 18;
+    final cy = -f.size.y / 2 / fighterScale;
     const rx = 16.0, ry = 66.0;
     final hex = Path()
       ..moveTo(cx, cy - ry)

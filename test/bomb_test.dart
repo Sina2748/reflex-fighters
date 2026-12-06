@@ -10,6 +10,7 @@ import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
+import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -103,7 +104,7 @@ void main() {
 
     test('the stick and the bomb have their own timers and can both lie on the floor', () {
       final m = fight(100, 1200);
-      run(m, BombPickup.maxWait + 0.1); // the stick came at 2-4 s and lasts 8 s
+      run(m, BombPickup.maxWait + 0.1); // the stick came at 1-3 s and lasts 8 s
       expect(m.stick.onFloor, isTrue);
       expect(m.bombPickup.onFloor, isTrue);
       expect((m.stick.x! - m.bombPickup.x!).abs(), greaterThanOrEqualTo(FloorPickup.itemGap));
@@ -221,11 +222,12 @@ void main() {
       expect(b.landed, isFalse);
     });
 
-    test('it catches a fighter inside the blast and misses one outside', () {
+    test('it catches a fighter inside the blast (about 112 px) and misses one outside', () {
+      expect(Bomb.blastRadius, 150 * fighterScale); // 112.5 at fighterScale 0.75
       final thrower = make(100);
-      final f = make(700); // body from 660 to 740
-      expect(landedAt(thrower, 740 + Bomb.blastRadius - 5).catches(f), isTrue);
-      expect(landedAt(thrower, 740 + Bomb.blastRadius + 5).catches(f), isFalse);
+      final f = make(700); // body from 670 to 730
+      expect(landedAt(thrower, f.body.right + Bomb.blastRadius - 5).catches(f), isTrue);
+      expect(landedAt(thrower, f.body.right + Bomb.blastRadius + 5).catches(f), isFalse);
     });
 
     test('a caught fighter is knocked out (with hit stop), and the round ends', () {
@@ -285,7 +287,7 @@ void main() {
     });
 
     test('a holder punched before throwing is knocked out, and the bomb just disappears', () {
-      final m = fight(600, 720);
+      final m = fight(600, 600 + 120 * fighterScale);
       m.p2.pickUpBomb();
       var bursts = 0;
       m.onBurst = (_, _) => bursts++;
@@ -310,7 +312,7 @@ void main() {
       expect(m.bombPickup.waitLeft, inInclusiveRange(BombPickup.minWait, BombPickup.maxWait));
 
       // A bomb still flying when someone is punched goes away with the round.
-      final n = fight(600, 720);
+      final n = fight(600, 600 + 120 * fighterScale);
       n.bomb = Bomb.thrownBy(n.p2);
       n.p1.input.attackPressed = true;
       run(n, 0.3);

@@ -59,9 +59,10 @@ void main() {
 
   test('the art does not change the hitboxes', () {
     final f = make(EmberArt());
-    expect(f.body, const Rect.fromLTWH(560, 440, 80, 160));
-    expect(f.attackBox, const Rect.fromLTWH(640, 480, Fighter.attackReach, 40));
+    // At fighterScale 0.75: a 60 x 120 body, and the attack box at chest height (90 to 60 px above the floor).
+    expect(f.body, const Rect.fromLTWH(570, 480, 60, 120));
+    expect(f.attackBox, const Rect.fromLTWH(630, 510, Fighter.attackReach, 30));
     f.facingRight = false;
-    expect(f.attackBox, const Rect.fromLTWH(560 - Fighter.attackReach, 480, Fighter.attackReach, 40));
+    expect(f.attackBox, const Rect.fromLTWH(570 - Fighter.attackReach, 510, Fighter.attackReach, 30));
   });
 }
