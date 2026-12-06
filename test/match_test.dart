@@ -4,10 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
 
-({Fighter p1, Fighter p2, MatchController m}) setup({double gap = 120}) {
+({Fighter p1, Fighter p2, MatchController m}) setup({double gap = 120 * fighterScale}) {
   final p1 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600));
   final p2 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + gap, 600));
   final m = MatchController(p1, p2)..start(); // skip the title screen
@@ -116,7 +117,7 @@ void main() {
     s.p1.input.attackPressed = true;
     run(s.m, 0.2);
     expect(contacts.length, 1);
-    expect(contacts.single.dx, 720 - 40); // p2's front edge
+    expect(contacts.single.dx, 600 + 120 * fighterScale - Fighter.bodyWidth / 2); // p2's front edge
     expect(s.m.hitStopLeft, 0);
   });
 
@@ -197,7 +198,7 @@ void main() {
     skipCountdown(s.m);
     s.p1.input.right = true;
     run(s.m, 2);
-    expect(s.p2.position.x - s.p1.position.x, greaterThanOrEqualTo(80 - 0.01));
+    expect(s.p2.position.x - s.p1.position.x, greaterThanOrEqualTo(Fighter.bodyWidth - 0.01));
   });
 
   test('time running out is a draw and nobody scores', () {

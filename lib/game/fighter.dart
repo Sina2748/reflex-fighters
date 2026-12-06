@@ -2,8 +2,10 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
+import 'arena.dart';
 import 'controls.dart';
 import 'fighter_art.dart';
+import 'scale.dart';
 
 /// What a fighter is doing at this moment.
 ///
@@ -28,12 +30,16 @@ class Fighter extends PositionComponent {
     required this.facingRight,
     required Vector2 startPosition,
     FighterArt? art,
+    this.arena = ArenaLayout.empty,
   })  : art = art ?? PrismArt(),
         _start = startPosition.clone(),
         _startFacingRight = facingRight,
-        super(position: startPosition, size: Vector2(80, 160), anchor: Anchor.bottomCenter);
+        super(position: startPosition, size: Vector2(bodyWidth, bodyHeight), anchor: Anchor.bottomCenter);
 
   // --- Tuning numbers (change these to change how the game feels) ---
+  // Sizes and distances are the first version's numbers times fighterScale (see scale.dart).
+  static const double bodyWidth = 80 * fighterScale; // 60 at 0.75
+  static const double bodyHeight = 160 * fighterScale; // 120 at 0.75
   static const double walkSpeed = 440; // pixels per second
   static const double dashSpeed = 1430;
   static const double dashTime = 0.14; // seconds
@@ -41,22 +47,24 @@ class Fighter extends PositionComponent {
   static const double windupTime = 0.10;
   static const double activeTime = 0.08;
   static const double recoveryTime = 0.28;
-  static const double attackReach = 70; // how far the fist reaches past the body
-  static const double blockedStunTime = 0.45; // attacker is stunned when blocked
+  static const double attackReach = 70 * fighterScale; // how far the fist reaches past the body (52.5)
+  static const double blockedStunTime = 0.45; // attacker is stunned when blocked...
+  static const double blockedKnockBack = 40 * fighterScale; // ...and knocked back this far (30)
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
-  static const double jumpSpeed = 1490; // pixels per second upwards at take-off
-  static const double gravity = 4250; // pixels per second, per second: ~0.70 s in the air, ~260 px high
-  static const double airSpeed = 500; // steering left/right in the air: ~350 px across in one jump
+  // Jump: both numbers shrink together, so the time in the air stays ~0.70 s and only the height shrinks.
+  static const double jumpSpeed = 1490 * fighterScale; // pixels per second upwards at take-off
+  static const double gravity = 4250 * fighterScale; // pixels per second, per second: ~0.70 s in the air, ~195 px high
+  static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
 
   // --- The rolled-paper stick (see pickup.dart) ---
   static const int stickUsesPerPickup = 3; // swings before it crumples
-  static const double stickReach = 130; // instead of attackReach
+  static const double stickReach = 130 * fighterScale; // instead of attackReach (97.5)
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;
   static const double stickRecoveryTime = 0.30;
-  static const double stickBlockPush = 60; // a blocked swing pushes the blocker back (no stun for the swinger)
+  static const double stickBlockPush = 60 * fighterScale; // a blocked swing pushes the blocker back (no stun for the swinger)
 
   // --- The paper water bomb (see pickup.dart and bomb.dart) ---
   static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
@@ -68,6 +76,9 @@ class Fighter extends PositionComponent {
 
   final Color color;
   final FighterArt art;
+
+  /// The barriers and ledges this fighter moves around (bombs and darts it throws use it too).
+  final ArenaLayout arena;
   final PlayerInput input;
   final Vector2 _start;
   final bool _startFacingRight;
@@ -144,8 +155,14 @@ class Fighter extends PositionComponent {
   /// The floor line: where the fighter started the round.
   double get floorY => _start.y;
 
-  /// How far the feet are above the floor (0 on the ground).
+  /// How far the feet are above the floor (0 on the floor, the ledge's height on a ledge).
   double get heightAboveFloor => floorY - position.y;
+
+  /// The ledge this fighter is standing on (null on the floor or in the air).
+  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY);
+
+  /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
+  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY) - position.y;
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
@@ -230,11 +247,12 @@ class Fighter extends PositionComponent {
     state = FighterState.stunned;
     attackPhase = null;
     _stateTimer = blockedStunTime;
-    position.x += facingRight ? -40 : 40; // knocked back a little
+    position.x += facingRight ? -blockedKnockBack : blockedKnockBack; // knocked back a little
   }
 
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
+    final startX = position.x;
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
@@ -259,12 +277,19 @@ class Fighter extends PositionComponent {
       case FighterState.idle:
       case FighterState.walking:
       case FighterState.blocking:
-        _stepFree(dt);
+        if (_airborne) {
+          // In the air without having jumped (walked off a ledge, or a dash or stun ended mid-fall): like a jump.
+          state = FighterState.jumping;
+          _stepAir(dt);
+        } else {
+          _stepFree(dt);
+        }
     }
 
-    // Never leave the arena or walk through the opponent.
+    // Never leave the arena, walk through the opponent or through a barrier.
     position.x = position.x.clamp(minX, maxX);
     _pushApart(opponent);
+    _stayOutOfBarriers(startX);
 
     // Always face the opponent, unless mid-attack or mid-dash.
     if (canAct || state == FighterState.jumping) facingRight = opponent.position.x > position.x;
@@ -275,15 +300,24 @@ class Fighter extends PositionComponent {
     input.jumpPressed = false;
   }
 
-  /// Move up or down under gravity while in the air, and land on the floor.
-  /// The match also calls this after a round ends, so nobody is left floating.
+  /// Move up or down under gravity while in the air, and land on the floor
+  /// or on a ledge (only while falling, if the feet were above its top the
+  /// frame before). Standing on a ledge with the body's middle past its end
+  /// starts a fall. The match also calls this after a round ends, so nobody is left floating.
   void fall(double dt) {
-    if (!_airborne) return;
+    if (!_airborne) {
+      if (position.y >= floorY || standingLedge != null) return; // on the floor, or still on the ledge
+      _airborne = true; // walked (or was pushed) off the end of a ledge
+      _verticalSpeed = 0;
+    }
+    final before = position.y;
     // The exact formula for constant gravity, so a jump is the same height at any frame rate.
     position.y += _verticalSpeed * dt + gravity * dt * dt / 2;
     _verticalSpeed += gravity * dt;
-    if (position.y >= floorY) {
-      position.y = floorY;
+    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY) : null;
+    final ground = ledge?.top(floorY) ?? floorY;
+    if (position.y >= ground) {
+      position.y = ground;
       _verticalSpeed = 0;
       _airborne = false;
       if (state == FighterState.jumping) state = FighterState.idle; // landed
@@ -381,6 +415,19 @@ class Fighter extends PositionComponent {
         } else {
           _swingingStick = false;
         }
+    }
+  }
+
+  /// A barrier is solid: a body that ends up inside one goes back to the
+  /// side it came from ([startX] is where it was at the start of the frame).
+  /// One that comes down on top of it slides off to the nearer side.
+  void _stayOutOfBarriers(double startX) {
+    for (final b in arena.barriers) {
+      if (!body.overlaps(b.rect(floorY))) continue;
+      final half = size.x / 2;
+      final cameFromASide = startX + half <= b.left || startX - half >= b.right;
+      final goLeft = cameFromASide ? startX < b.centreX : position.x < b.centreX;
+      position.x = goLeft ? b.left - half : b.right + half;
     }
   }
 

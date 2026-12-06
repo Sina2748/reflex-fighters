@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
+import 'arena.dart';
 import 'bomb.dart';
 import 'controls.dart';
 import 'dart.dart';
@@ -18,6 +19,7 @@ import 'fighter_art.dart';
 import 'match.dart';
 import 'menu.dart';
 import 'pickup.dart';
+import 'scale.dart';
 import 'sounds.dart';
 
 /// The whole game: arena, two fighters, the match rules and the on-screen text.
@@ -29,6 +31,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double arenaWidth = 1280;
   static const double arenaHeight = 720;
   static const double floorY = 600;
+  static const double p1StartX = 300; // where the fighters stand at the start of a round:
+  static const double p2StartX = 980; // far apart, so smaller fighters have room to move in
 
   static const Color blue = Color(0xFF29B6F6);
   static const Color orange = Color(0xFFFF7043);
@@ -68,6 +72,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
   static const Color splashBlue = Color(0xFFB3E5FC);
+
+  /// The barriers and ledges (see arena.dart).
+  static const ArenaLayout arena = ArenaLayout.standard;
+
+  // --- How the paper screen and the card ledges look ---
+  static const int screenPanels = 3; // the barrier is a little folding screen of this many panels...
+  static const double screenZigZag = 5; // ...whose top edge zig-zags up and down this much
+  static const Color paperShade = Color(0xFFD9CBAA); // the panels turned away from the light
+  static const double ledgeTopThickness = 5; // a ledge: a cream top edge this thick...
+  static const double ledgeFaceHeight = 14; // ...over a darker front face this tall
+  static const Color ledgeFace = Color(0xFFB9A57E);
+  static const double arenaFadeOnWinner = 0.3; // the screen and ledges fade to this behind the winner text
 
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
@@ -140,14 +156,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
       art: PrismArt(),
       input: p1Input,
       facingRight: true,
-      startPosition: Vector2(380, floorY),
+      startPosition: Vector2(p1StartX, floorY),
+      arena: arena,
     );
     p2 = Fighter(
       color: orange,
       art: EmberArt(),
       input: p2Input,
       facingRight: false,
-      startPosition: Vector2(900, floorY),
+      startPosition: Vector2(p2StartX, floorY),
+      arena: arena,
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
     p1.onJump = p2.onJump = sounds.playJump;
@@ -189,6 +207,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    world.add(_ArenaPieces(this));
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_ThrownDarts(this));
@@ -441,10 +460,61 @@ class _FloorItems extends PositionComponent {
     if (item.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
     final bob = FighterGame.stickBobHeight * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
     canvas.save();
-    canvas.translate(item.x!, FighterGame.floorY - height / 2 - bob);
+    canvas.translate(item.x!, FighterGame.floorY - item.level - height / 2 - bob); // on the floor or its ledge
     canvas.rotate(FighterGame.stickWobble * sin(2 * pi * 1.2 * _clock));
+    canvas.scale(fighterScale); // drawn at the first version's size, like the fighters
     draw(canvas);
     canvas.restore();
+  }
+}
+
+/// The barrier (a folded paper screen) and the ledges (folded card strips),
+/// behind the items and the fighters. Hidden on the title screen, where the
+/// high ledges would run through the controls text, and faded on the winner
+/// screen so its text stays easy to read.
+class _ArenaPieces extends PositionComponent {
+  _ArenaPieces(this.game) : super(priority: -2);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (game.match.phase == MatchPhase.title) return;
+    final faded = game.match.phase == MatchPhase.matchOver;
+    if (faded) canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner));
+    const floor = FighterGame.floorY;
+    final fold = Paint()
+      ..color = stickLines
+      ..strokeWidth = 1.5;
+    final crease = Paint()
+      ..color = stickLines.withValues(alpha: 0.5)
+      ..strokeWidth = 1;
+    for (final l in FighterGame.arena.ledges) {
+      final top = l.top(floor);
+      const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
+      canvas.drawRect(Rect.fromLTWH(l.left, top + t, l.width, face), Paint()..color = FighterGame.ledgeFace);
+      canvas.drawRect(Rect.fromLTWH(l.left, top, l.width, t), Paint()..color = stickPaper);
+      canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold); // the fold between top and face
+      canvas.drawLine(Offset(l.left + 3, top + t + face * 0.6), Offset(l.right - 3, top + t + face * 0.6), crease);
+    }
+    for (final b in FighterGame.arena.barriers) {
+      final r = b.rect(floor);
+      const n = FighterGame.screenPanels, zig = FighterGame.screenZigZag;
+      final w = r.width / n;
+      for (var i = 0; i < n; i++) {
+        // Each panel: its top corners alternate high and low, so the screen looks folded.
+        final x0 = r.left + i * w, x1 = x0 + w;
+        final y0 = r.top + (i.isEven ? 0 : zig), y1 = r.top + (i.isEven ? zig : 0);
+        final panel = Path()
+          ..moveTo(x0, y0)
+          ..lineTo(x1, y1)
+          ..lineTo(x1, r.bottom)
+          ..lineTo(x0, r.bottom)
+          ..close();
+        canvas.drawPath(panel, Paint()..color = i.isEven ? stickPaper : FighterGame.paperShade);
+        if (i > 0) canvas.drawLine(Offset(x0, y0), Offset(x0, r.bottom), fold); // the fold
+      }
+    }
+    if (faded) canvas.restore();
   }
 }
 
@@ -483,6 +553,7 @@ class _ThrownBomb extends PositionComponent {
     canvas.save();
     canvas.translate(at.dx, at.dy);
     if (!bomb.landed) canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.thrower.facingRight ? 1 : -1));
+    canvas.scale(fighterScale);
     drawPaperBomb(canvas, red: red);
     canvas.restore();
   }
@@ -502,6 +573,7 @@ class _ThrownDarts extends PositionComponent {
       canvas.save();
       canvas.translate(dart.x, dart.y);
       canvas.rotate(dart.angle);
+      canvas.scale(fighterScale); // the dart and its trail, drawn at the first version's size
       if (dart.flyingStraight) {
         canvas.drawLine(
             const Offset(-dartLength / 2, 0),

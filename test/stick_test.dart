@@ -9,6 +9,7 @@ import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
+import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -193,14 +194,15 @@ void main() {
   });
 
   group('swinging', () {
-    test('the stick reaches 130: it hits where a punch would miss', () {
-      // Bodies 180 apart: a punch (70) falls short, the stick (130) gets there.
-      final punch = fight(600, 780);
+    test('the stick reaches 97.5 (a punch 52.5): it hits where a punch would miss', () {
+      expect(Fighter.stickReach, 130 * fighterScale);
+      // Centres 135 apart: a punch falls short, the stick gets there.
+      final punch = fight(600, 600 + 180 * fighterScale);
       punch.p1.input.attackPressed = true;
       run(punch, 0.5);
       expect(punch.phase, MatchPhase.fighting);
 
-      final swing = fight(600, 780);
+      final swing = fight(600, 600 + 180 * fighterScale);
       swing.p1.pickUpStick();
       swing.p1.input.attackPressed = true;
       run(swing, 0.5);
@@ -224,7 +226,7 @@ void main() {
     });
 
     test('a blocked swing pushes the blocker back and does not stun the swinger', () {
-      final m = fight(600, 760);
+      final m = fight(600, 600 + 160 * fighterScale);
       m.p1.pickUpStick();
       m.p2.input.block = true;
       run(m, dt);
@@ -264,7 +266,7 @@ void main() {
     });
 
     test('being hit knocks the stick away', () {
-      final m = fight(600, 720);
+      final m = fight(600, 600 + 120 * fighterScale); // close enough to punch
       m.p2.pickUpStick();
       var breaks = 0;
       m.p2.onStickBreak = () => breaks++;
@@ -277,7 +279,7 @@ void main() {
   });
 
   group('CPU', () {
-    const keen = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1);
+    const keen = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130 * fighterScale, aggression: 1);
 
     test('it walks to a stick that is closer to it than to the player', () {
       final human = make(300), cpu = make(800, facingRight: false);

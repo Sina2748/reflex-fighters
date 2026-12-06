@@ -8,6 +8,10 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/scale.dart';
+
+/// Close enough for a punch to reach (a punch reaches body width + reach = 112.5 apart).
+const near = 120 * fighterScale;
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -51,7 +55,7 @@ MatchController fight(double x1, double x2) {
 }
 
 void main() {
-  test('a jump goes up about 260 px and lands in about 0.70 s, ending in idle', () {
+  test('a jump goes up about 195 px and lands in about 0.70 s, ending in idle', () {
     final f = make(400);
     f.input.jumpPressed = true;
     run(f, dt);
@@ -67,7 +71,7 @@ void main() {
       highest = max(highest, f.heightAboveFloor);
     }
     expect(time, closeTo(0.70, 0.05));
-    expect(highest, closeTo(260, 10));
+    expect(highest, closeTo(260 * fighterScale, 10)); // 195 at fighterScale 0.75
     expect(f.position.y, floor);
     expect(f.state, FighterState.idle);
   });
@@ -115,7 +119,7 @@ void main() {
 
   test('nobody can attack in the air', () {
     final f = make(400);
-    final target = make(520, facingRight: false);
+    final target = make(400 + near, facingRight: false);
     f.input.jumpPressed = true;
     runBoth(f, target, dt);
     var attacked = false;
@@ -142,16 +146,16 @@ void main() {
 
   test('a ground punch misses a fighter at the top of a jump, and hits one on the ground', () {
     final puncher = make(400);
-    final jumper = make(520, facingRight: false);
+    final jumper = make(400 + near, facingRight: false);
     toTop(jumper);
     expect(jumper.body.overlaps(puncher.attackBox), isFalse);
 
-    final stander = make(520, facingRight: false);
+    final stander = make(400 + near, facingRight: false);
     expect(stander.body.overlaps(puncher.attackBox), isTrue);
   });
 
   test('in a match, a ground punch thrown just after the other jumps passes underneath', () {
-    final m = fight(600, 720);
+    final m = fight(600, 600 + near);
     m.p2.input.jumpPressed = true;
     for (var i = 0; i < 6; i++) {
       m.update(dt); // p2 is on the way up
@@ -164,7 +168,7 @@ void main() {
   });
 
   test('a fighter hit in the air falls to the floor', () {
-    final m = fight(600, 720);
+    final m = fight(600, 600 + near);
     m.p1.input.attackPressed = true;
     for (var i = 0; i < 3; i++) {
       m.update(dt);
@@ -187,7 +191,7 @@ void main() {
 
   group('jumping over', () {
     test('a fighter who dashes under a jump swaps sides, and both turn round', () {
-      final a = make(600), b = make(680, facingRight: false);
+      final a = make(600), b = make(600 + Fighter.bodyWidth, facingRight: false); // side by side
       a.input.jumpPressed = true;
       runBoth(a, b, 0.15); // a is now above b's head
       b.input.dashPressed = true;
@@ -249,7 +253,7 @@ void main() {
     expect(f.state, FighterState.idle);
   });
 
-  test('the CPU never jumps (not to approach, not in reply to attacks)', () {
+  test('on open floor the CPU never jumps (not to approach, not in reply to attacks)', () {
     for (final level in [CpuLevel.forOpponent(1), CpuLevel.hardest]) {
       final human = make(500), cpu = make(700, facingRight: false);
       final brain = CpuBrain(level, random: Random(3));

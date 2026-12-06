@@ -64,8 +64,11 @@ class MatchController {
   /// Every kind of item that lands on the floor.
   List<FloorPickup> get items => [stick, bombPickup, dartPickup];
 
-  /// Where items lie on the floor right now.
+  /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
+
+  /// Where the items lying on top of a ledge are (also in [itemsOnFloor]).
+  List<double> get itemsOnLedges => [for (final item in items) if (item.ledge != null) item.x!];
 
   /// Called when a fighter picks up the stick or a bomb.
   void Function(Fighter picker)? onPickup;
@@ -170,14 +173,15 @@ class MatchController {
 
   void _fight(double dt) {
     if (mode == GameMode.survival) {
-      cpu.think(dt, p2, p1, items: itemsOnFloor, bomb: bomb, darts: darts); // the CPU "presses keys" for player 2
+      // The CPU "presses keys" for player 2.
+      cpu.think(dt, p2, p1, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
     }
     p1.step(dt, p2);
     p2.step(dt, p1);
     // Each item on its own timer; a fighter with full hands walks over the others.
     for (final item in items) {
       final others = [for (final other in items) if (other != item) ?other.x];
-      final picker = item.update(dt, p1, p2, others: others, inUse: item == bombPickup && bomb != null);
+      final picker = item.update(dt, p1, p2, others: others, inUse: item == bombPickup && bomb != null, arena: p1.arena);
       if (picker != null) onPickup?.call(picker);
     }
     _updateBomb(dt);

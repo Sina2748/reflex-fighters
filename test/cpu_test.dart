@@ -8,17 +8,18 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
 
 /// Player 1 (human) on the left at x 600, the CPU on the right.
-({Fighter human, Fighter cpu}) fighters({double gap = 120}) => (
+({Fighter human, Fighter cpu}) fighters({double gap = 120 * fighterScale}) => (
       human: Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600)),
       cpu: Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(600 + gap, 600)),
     );
 
 /// A level that always does something, so tests don't depend on dice rolls.
-const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 130, aggression: 1);
+const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 130 * fighterScale, aggression: 1);
 
 /// Run the CPU and both fighters for a while, without the match.
 void run(CpuBrain brain, Fighter cpu, Fighter human, double seconds) {
@@ -32,7 +33,7 @@ void run(CpuBrain brain, Fighter cpu, Fighter human, double seconds) {
 /// A Survival match where the CPU never starts anything itself (aggression 0).
 MatchController survival(double blockChance, {double reactionTime = 0.05}) {
   final f = fighters();
-  final level = CpuLevel(reactionTime: reactionTime, blockChance: blockChance, attackRange: 130, aggression: 0);
+  final level = CpuLevel(reactionTime: reactionTime, blockChance: blockChance, attackRange: 130 * fighterScale, aggression: 0);
   return MatchController(f.human, f.cpu, cpu: CpuBrain(level, random: Random(1)), levelFor: (_) => level)
     ..start(GameMode.survival);
 }
@@ -49,13 +50,13 @@ void main() {
   });
 
   test('stops and attacks once in range', () {
-    final f = fighters(gap: 120);
+    final f = fighters();
     final brain = CpuBrain(keen, random: Random(1));
     brain.think(dt, f.cpu, f.human);
     expect(f.cpu.input.attackPressed, isTrue);
     f.cpu.step(dt, f.human);
     expect(f.cpu.state, FighterState.attacking);
-    expect(f.cpu.position.x, 720); // didn't walk while starting the attack
+    expect(f.cpu.position.x, 600 + 120 * fighterScale); // didn't walk while starting the attack
   });
 
   test('in a Survival match it walks in and wins against a player who does nothing', () {
@@ -155,7 +156,7 @@ void main() {
     /// Out of 200 point-blank punches, how many does opponent [n] block (it never attacks back here)?
     int blocked(int n) {
       final l = CpuLevel.forOpponent(n);
-      final level = CpuLevel(reactionTime: l.reactionTime, blockChance: l.blockChance, attackRange: 130, aggression: 0);
+      final level = CpuLevel(reactionTime: l.reactionTime, blockChance: l.blockChance, attackRange: 130 * fighterScale, aggression: 0);
       var count = 0;
       for (var seed = 0; seed < 200; seed++) {
         final f = fighters();
