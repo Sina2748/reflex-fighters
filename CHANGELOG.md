@@ -11,6 +11,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - Faster, floatier movement: jumps stay in the air longer (about 0.7 s instead of 0.5 s, same height) and you can steer further while in the air (about 280 px per jump instead of 170), and walking is about 30% faster.
 - Weapons drop about twice as often: the stick first comes 1 to 3 seconds into a round (later ones 3 to 6 s after the last is gone), the water bomb 2 to 4 s (later 4 to 7 s) and the darts 3 to 5 s (later 4 to 7 s).
 
+- Release PR: #8
 ## 0.8.0 (5 Dec 2026)
 - The Survival CPU now blocks from the very first opponent, against punches, stick swings and darts: about 30% of the time at opponent 1, rising to about 70% by opponent 10. Before, opponents 1 to 3 reacted too slowly to ever block a punch.
 - Paper darts: 5 to 8 seconds into each round a bundle of three folded paper darts lands on the floor (later ones 8 to 12 seconds after the last bundle is used up or gone), on its own timer. Walk over it to pick it up; then each attack throws one dart (a short pause between throws), and after the third you punch again. A dart flies straight for a moment, then curves down and lands about 550 px away. One that touches the other fighter knocks them out, unless they block facing it: then it bounces off. Jumping over one works too. The CPU picks darts up, throws them from a distance and blocks incoming ones (harder opponents block more).
