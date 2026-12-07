@@ -50,6 +50,8 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double attackReach = 70 * fighterScale; // how far the fist reaches past the body (52.5)
   static const double blockedStunTime = 0.45; // attacker is stunned when blocked...
   static const double blockedKnockBack = 40 * fighterScale; // ...and knocked back this far (30)
+  /// The edges of [ArenaLayout.empty] (the 1280 wide floor most tests use).
+  /// A fighter keeps to its own arena's [ArenaLayout.minX] and [ArenaLayout.maxX].
   static const double minX = 60;
   static const double maxX = 1220;
   static const double hitFlashTime = 0.15; // body flashes white when hit
@@ -239,7 +241,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called on the blocker when a stick swing hits the shield: pushed back.
   void pushedBackBy(Fighter attacker) {
     position.x += attacker.position.x < position.x ? stickBlockPush : -stickBlockPush;
-    position.x = position.x.clamp(minX, maxX);
+    position.x = position.x.clamp(arena.minX, arena.maxX);
   }
 
   /// Called on the attacker when the other fighter blocks the attack.
@@ -286,8 +288,8 @@ class Fighter extends PositionComponent with HasVisibility {
         }
     }
 
-    // Never leave the arena, walk through the opponent or through a barrier.
-    position.x = position.x.clamp(minX, maxX);
+    // Never leave the arena (the walls), walk through the opponent or through a barrier.
+    position.x = position.x.clamp(arena.minX, arena.maxX);
     _pushApart(opponent);
     _stayOutOfBarriers(startX);
 
@@ -442,10 +444,10 @@ class Fighter extends PositionComponent with HasVisibility {
     final left = other.position.x - minGap;
     final right = other.position.x + minGap;
     final nearestIsLeft = position.x < other.position.x ||
-        (position.x == other.position.x && other.position.x - minX > maxX - other.position.x);
+        (position.x == other.position.x && other.position.x - arena.minX > arena.maxX - other.position.x);
     var target = nearestIsLeft ? left : right;
-    if (target < minX || target > maxX) target = nearestIsLeft ? right : left; // no room: other side
-    position.x = target.clamp(minX, maxX);
+    if (target < arena.minX || target > arena.maxX) target = nearestIsLeft ? right : left; // no room: other side
+    position.x = target.clamp(arena.minX, arena.maxX);
   }
 
   // --- Drawing: handed to the character's art (see fighter_art.dart) ---

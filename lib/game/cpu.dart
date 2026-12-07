@@ -5,6 +5,7 @@ import 'bomb.dart';
 import 'controls.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'ledge_graph.dart';
 import 'scale.dart';
 
 /// How good a CPU opponent is.
@@ -112,8 +113,6 @@ class CpuBrain {
   static const double ledgeSpotSize = 12; // ...give or take this much
   static const double airSteerSlack = 4; // in the air, stops steering this close above where it wants to land
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
-  /// The highest ledge it tries to jump onto in one go: a bit under the top of a jump (~195 px).
-  static const double climbHeight = Fighter.jumpSpeed * Fighter.jumpSpeed / (2 * Fighter.gravity) - 25;
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -170,10 +169,10 @@ class CpuBrain {
   }
 
   /// Called every frame of the fight, before the fighters move. [items] are
-  /// where items lie (on the floor or a ledge); [ledgeItems] are the ones on
-  /// top of a ledge; [bomb] is a thrown bomb, if any; [darts] are thrown darts.
+  /// where items lie (on the floor or a ledge); [ledgeItems] says which ledge
+  /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
   void think(double dt, Fighter me, Fighter opponent,
-      {List<double> items = const [], List<double> ledgeItems = const [], Bomb? bomb, List<Dart> darts = const []}) {
+      {List<double> items = const [], Map<double, Ledge> ledgeItems = const {}, Bomb? bomb, List<Dart> darts = const []}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
@@ -236,7 +235,7 @@ class CpuBrain {
           _plan = _Plan.wait;
           input.left = input.right = false;
         } else {
-          _travel(me, itemX, ledgeItems.contains(itemX) ? _ledgeAt(me.arena, itemX) : null);
+          travel(me, itemX, ledgeItems[itemX]); // (null: it's on the floor)
         }
       case _Plan.approach:
         // Close enough is only enough from where its attack can actually reach the player.
@@ -245,9 +244,9 @@ class CpuBrain {
           _plan = _Plan.wait; // close enough: stop and attack on the next decision
           input.left = input.right = false;
         } else if (levelOk) {
-          _travel(me, opponent.position.x, _levelOf(me)); // along its own level (or down, if it's falling)
+          travel(me, opponent.position.x, _levelOf(me)); // along its own level (or down, if it's falling)
         } else {
-          _travel(me, opponent.position.x, _levelOf(opponent)); // climb up (or step down) to the player's level
+          travel(me, opponent.position.x, _levelOf(opponent)); // climb up (or step down) to the player's level
         }
       case _Plan.backOff:
         input.left = opponentOnRight;
@@ -266,11 +265,11 @@ class CpuBrain {
     final input = me.input..block = false;
     final spot = bomb.landingX;
     final awayRight = me.position.x > spot || (me.position.x == spot && !bomb.thrower.facingRight);
-    final trapped = awayRight ? me.position.x >= Fighter.maxX - edgeMargin : me.position.x <= Fighter.minX + edgeMargin;
+    final trapped = awayRight ? me.position.x >= me.arena.maxX - edgeMargin : me.position.x <= me.arena.minX + edgeMargin;
     if (!trapped) {
       input.right = awayRight;
       input.left = !awayRight;
-      _jumpBarrierOnTheWay(me, awayRight ? Fighter.maxX : Fighter.minX);
+      _jumpBarrierOnTheWay(me, awayRight ? me.arena.maxX : me.arena.minX);
       return;
     }
     input.left = input.right = false;
@@ -278,12 +277,13 @@ class CpuBrain {
   }
 
   /// Get to [targetX] on [target] (a ledge, or null for the floor), the
-  /// way a player would with the keys: walk on the same level; to go down,
-  /// walk off a ledge's end (the nearer one if the target is right under
-  /// it); to go up, stand just outside the end of the ledge and jump onto
-  /// it, by way of a lower ledge if it is too high for one jump. In the air
-  /// it steers to land where it aimed.
-  void _travel(Fighter me, double targetX, Ledge? target) {
+  /// way a player would with the keys. On the same level it just walks.
+  /// Otherwise it asks the arena's [LedgeGraph] for the next move: to go
+  /// up it follows the shortest chain of jumps, standing just outside the end
+  /// of the next ledge (or under it) and jumping, steering onto it; to go
+  /// down it walks off the end of its ledge towards the target. In the air it
+  /// steers to land where it aimed. (Public so the simulations can move a scripted player the same way.)
+  void travel(Fighter me, double targetX, Ledge? target) {
     final input = me.input;
     final x = me.position.x;
     if (me.isAirborne) {
@@ -295,41 +295,29 @@ class CpuBrain {
     _airGoal = null;
     final mine = me.standingLedge;
     var goal = targetX;
-    final myHeight = mine?.height ?? 0;
-    if (target != mine && (target?.height ?? 0) > myHeight) {
-      // Going up: onto the target ledge if one jump reaches it, otherwise onto a ledge in between first.
-      final step = target!.height - myHeight <= climbHeight ? target : _steppingStone(me.arena, myHeight, target, x);
-      if (step != null) {
-        final aim = step == target ? targetX : step.centreX;
-        final fromLeft = (x - step.left).abs() <= (x - step.right).abs(); // the end nearer to it
-        goal = fromLeft ? step.left - ledgeJumpGap : step.right + ledgeJumpGap;
-        if (mine != null) goal = goal.clamp(mine.left + ledgeEdgeKeep, mine.right - ledgeEdgeKeep); // don't walk off to get there
-        if ((x - goal).abs() <= ledgeSpotSize) {
-          input.jumpPressed = true; // up, and steer onto the ledge while in the air
-          _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
-          input.left = _airGoal! < x;
-          input.right = _airGoal! > x;
-          return;
-        }
+    final move = LedgeGraph.of(me.arena).nextMove(mine, target, towardsX: targetX);
+    if (move != null && move.isJump) {
+      // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
+      final step = move.to!;
+      final aim = step == target ? targetX : step.centreX;
+      final fromLeft = (x - step.left).abs() <= (x - step.right).abs();
+      goal = fromLeft ? step.left - ledgeJumpGap : step.right + ledgeJumpGap;
+      if (mine != null) goal = goal.clamp(mine.left + ledgeEdgeKeep, mine.right - ledgeEdgeKeep); // don't walk off to get there
+      goal = goal.clamp(me.arena.minX, me.arena.maxX);
+      if ((x - goal).abs() <= ledgeSpotSize) {
+        input.jumpPressed = true; // up, and steer onto the ledge while in the air
+        _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
+        input.left = _airGoal! < x;
+        input.right = _airGoal! > x;
+        return;
       }
-    } else if (target != mine && mine != null && mine.isOver(targetX)) {
-      // Going down, and the target is right under this ledge: walk off the nearer end first.
-      goal = targetX - mine.left < mine.right - targetX ? mine.left - ledgeJumpGap : mine.right + ledgeJumpGap;
+    } else if (move != null) {
+      // Down: walk off that end of its ledge.
+      goal = move.walkOffLeft! ? mine!.left - ledgeJumpGap : mine!.right + ledgeJumpGap;
     }
     input.left = goal < x - airSteerSlack;
     input.right = goal > x + airSteerSlack;
     _jumpBarrierOnTheWay(me, goal);
-  }
-
-  /// A ledge between [fromHeight] and [target] that one jump reaches from
-  /// below and from which one jump reaches [target]; the nearest to [x].
-  static Ledge? _steppingStone(ArenaLayout arena, double fromHeight, Ledge target, double x) {
-    Ledge? best;
-    for (final l in arena.ledges) {
-      final ok = l.height > fromHeight && l.height - fromHeight <= climbHeight && target.height - l.height <= climbHeight;
-      if (ok && (best == null || (l.centreX - x).abs() < (best.centreX - x).abs())) best = l;
-    }
-    return best;
   }
 
   /// The ledge [f] stands on or is above (null: the floor).
@@ -365,14 +353,6 @@ class CpuBrain {
   static bool canPunchAcross(Fighter me, Fighter other) {
     final d = (_levelOf(other)?.height ?? 0) - (_levelOf(me)?.height ?? 0);
     return d > -me.size.y * 0.5 && d < me.size.y * 0.75;
-  }
-
-  /// The ledge an item at [x] lies on.
-  static Ledge? _ledgeAt(ArenaLayout arena, double x) {
-    for (final l in arena.ledges) {
-      if (l.isOver(x)) return l;
-    }
-    return null;
   }
 
   /// Walking towards [goalX] with a barrier in between: jump once its body

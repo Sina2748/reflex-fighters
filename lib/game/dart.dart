@@ -9,7 +9,7 @@ import 'scale.dart';
 /// and lands on the floor (or a ledge it comes down onto), where it lies
 /// harmless for a bit and fades. Touching the other fighter while flying
 /// knocks them out (unless they block facing it: then it bounces off). A
-/// barrier stops it: it drops and can't hit anyone. Only rules here; the game draws it.
+/// barrier or a world wall stops it: it drops and can't hit anyone. Only rules here; the game draws it.
 class Dart {
   /// Thrown by [thrower] from the front hand at chest height (the middle of
   /// the punch box), towards the way they face.
@@ -31,8 +31,6 @@ class Dart {
   static const double height = 8 * fighterScale;
   static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
   static const double bounceSpeedUp = 250; // ...and up, then falls
-  static const double leftEdge = 0; // a dart that reaches the screen edge disappears
-  static const double rightEdge = 1280;
 
   final Fighter thrower;
   final double floorY;
@@ -55,7 +53,7 @@ class Dart {
   /// Bounced off a shield or stopped by a barrier: it falls and can't hit anyone any more.
   bool blocked = false;
 
-  /// Gone (faded, or flew off the screen): the match removes it.
+  /// Gone (faded away): the match removes it.
   bool done = false;
 
   /// Flying and able to hit someone.
@@ -88,9 +86,11 @@ class Dart {
       y += _speedY * dt + gravity * dt * dt / 2;
       _speedY += gravity * dt;
     }
-    if (x < leftEdge || x > rightEdge) {
-      done = true; // off the screen
-      return;
+    if (!blocked && (x - width / 2 <= 0 || x + width / 2 >= arena.width)) {
+      x = x.clamp(width / 2, arena.width - width / 2); // stopped by a wall...
+      blocked = true;
+      _speedX = 0; // ...and drops straight down
+      _speedY = 0;
     }
     for (final b in arena.barriers) {
       if (blocked || !box.overlaps(b.rect(floorY))) continue;

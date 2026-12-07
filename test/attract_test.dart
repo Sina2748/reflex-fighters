@@ -25,12 +25,12 @@ Fighter make(double x, {bool facingRight = true}) => Fighter(
     color: const Color(0xFF000000),
     input: PlayerInput(),
     facingRight: facingRight,
-    startPosition: Vector2(x, 600),
+    startPosition: Vector2(x, worldFloorY), // the real world
     arena: ArenaLayout.standard);
 
 /// The screens over a match with the real CPU brains (seeded, so every run is the same).
 ScreenFlow setup({ScoreStore? store}) {
-  final m = MatchController(make(300), make(980, facingRight: false),
+  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
       random: Random(1),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
@@ -144,12 +144,12 @@ void main() {
       expect((flow.screen, m.demo, m.phase), (Screen.mainMenu, false, MatchPhase.title));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect((m.bomb, m.p1.holdsItem), (null, false));
-      expect((m.p1.position.x, m.p2.position.x), (300, 980));
+      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
 
       press(flow, [FlowKey.choose]); // 2 PLAYERS
       expect((flow.screen, m.phase, m.mode, m.score), (Screen.playing, MatchPhase.countdown, GameMode.twoPlayer, '0 - 0'));
       expect((m.p1IsCpu, m.p2IsCpu), (false, false)); // people play now
-      expect((m.p1.position.x, m.p2.position.x), (300, 980));
+      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect(m.bomb, isNull);
       expect((m.p1.input.left, m.p1.input.right, m.p2.input.left, m.p2.input.right), (false, false, false, false));
@@ -307,19 +307,19 @@ void main() {
       const itemLimit = 3 + Fighter.dartsPerBundle * 2 + 1; // items on the floor, darts, one bomb
       final m = game.match;
       game.update(dt);
-      final atStart = game.world.descendants().length;
+      final atStart = game.componentCount;
       var mostComponents = atStart, mostItems = 0, frames = 0;
       while (m.demoMatchesPlayed < matches) {
         game.update(dt);
         frames++;
-        mostComponents = max(mostComponents, game.world.descendants().length);
+        mostComponents = max(mostComponents, game.componentCount);
         mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.length + (m.bomb == null ? 0 : 1));
         expect(game.flow.screen, Screen.title);
         expect(frames, lessThan(matches * 300 * 60), reason: 'demo matches should keep ending');
       }
       expect(mostComponents, lessThanOrEqualTo(atStart + componentLimit));
       expect(mostItems, lessThanOrEqualTo(itemLimit));
-      expect(game.world.descendants().length, lessThanOrEqualTo(atStart + componentLimit));
+      expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
       expect(played, isEmpty); // silent...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched
       expect((m.streak.bestCount, m.run.best), (0, 0));
@@ -352,7 +352,7 @@ class DemoStats {
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
 DemoStats simulateDemo(int matches, {required int seed}) {
   final stats = DemoStats();
-  final m = MatchController(make(300), make(980, facingRight: false),
+  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
       random: Random(seed),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)));

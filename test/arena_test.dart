@@ -14,7 +14,17 @@ import 'package:reflex_fighters/game/pickup.dart';
 
 const dt = 1 / 60;
 const floor = 600.0;
-const arena = ArenaLayout.standard;
+/// The rules are tested in the old one-screen arena (v0.9.0 to v0.10.0): a
+/// paper screen in the middle, two high ledges and a step between them. The
+/// real, bigger world is tested in world_test.dart.
+const arena = ArenaLayout(
+  barriers: [Barrier(centreX: 640, width: 24, height: 80)],
+  ledges: [
+    Ledge(centreX: 430, width: 240, height: 240),
+    Ledge(centreX: 850, width: 240, height: 240),
+    Ledge(centreX: 640, width: 120, height: 120),
+  ],
+);
 final barrier = arena.barriers.single;
 final leftLedge = arena.ledges[0]; // high, at mid-screen height
 final stepLedge = arena.ledges[2]; // the small low one over the screen
@@ -286,7 +296,7 @@ void main() {
         ..timeLeft = FloorPickup.lifeTime;
       for (var t = 0.0; t < 5 && !cpu.holdsStick; t += dt) {
         final spots = s.onFloor ? [s.x!] : <double>[];
-        brain.think(dt, cpu, human, items: spots, ledgeItems: spots);
+        brain.think(dt, cpu, human, items: spots, ledgeItems: {for (final x in spots) x: leftLedge});
         cpu.step(dt, human);
         human.step(dt, cpu);
         s.update(dt, human, cpu, arena: arena);

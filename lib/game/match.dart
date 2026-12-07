@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'arena.dart';
 import 'bomb.dart';
 import 'cpu.dart';
 import 'dart.dart';
@@ -102,8 +103,8 @@ class MatchController {
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
 
-  /// Where the items lying on top of a ledge are (also in [itemsOnFloor]).
-  List<double> get itemsOnLedges => [for (final item in items) if (item.ledge != null) item.x!];
+  /// The items lying on top of a ledge: where each one is (also in [itemsOnFloor]) and on which ledge.
+  Map<double, Ledge> get itemsOnLedges => {for (final item in items) if (item.ledge != null) item.x!: item.ledge!};
 
   /// Called when a fighter picks up the stick or a bomb.
   void Function(Fighter picker)? onPickup;
@@ -136,6 +137,9 @@ class MatchController {
 
   /// Matches won in a row, and the best run this session.
   final streak = WinStreak();
+
+  /// Counts every round started (the game snaps its camera to the new round's start).
+  int roundsStarted = 0;
 
   /// Seconds of hit stop still to go (0 when the game is running normally).
   double hitStopLeft = 0;
@@ -376,6 +380,7 @@ class MatchController {
   }
 
   void _startRound() {
+    roundsStarted++;
     hitStopLeft = 0;
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)

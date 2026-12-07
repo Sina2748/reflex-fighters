@@ -218,24 +218,29 @@ void main() {
   });
 
   group('items', () {
-    test('drop item puts it at the chosen place: floor centre (beside the screen), left, right, step', () {
+    test('drop item puts it at the chosen place: floor centre (beside the screen), floor left and right, a low and a top ledge', () {
       final (m, lab) = setup();
-      expect([for (final p in lab.places) p.$1], ['floor centre', 'left ledge', 'right ledge', 'step']);
-      lab.dropItem(LabItem.darts, 'right ledge');
+      expect([for (final p in lab.places) p.$1], ['floor centre', 'floor left', 'floor right', 'low ledge', 'top ledge']);
+      final lowest = [...arena.ledges.where((l) => !l.isOver(arena.barriers.single.centreX))]
+        ..sort((a, b) => a.height.compareTo(b.height));
+      lab.dropItem(LabItem.darts, 'low ledge');
       expect(m.dartPickup.onFloor, isTrue);
-      expect(m.dartPickup.ledge, arena.ledges[1]);
-      expect(m.dartPickup.x, arena.ledges[1].centreX);
+      expect(m.dartPickup.ledge, lowest.first);
+      expect(m.dartPickup.ledge!.isOver(arena.barriers.single.centreX), isFalse); // not the step over the screen
 
-      lab.dropItem(LabItem.bomb, 'step');
-      expect(m.bombPickup.ledge, arena.ledges[2]);
+      lab.dropItem(LabItem.bomb, 'top ledge');
+      final topHeight = arena.ledges.map((l) => l.height).reduce(max);
+      expect(m.bombPickup.ledge!.height, topHeight);
 
       lab.dropItem(LabItem.stick, 'floor centre');
       final barrier = arena.barriers.single;
       expect(m.stick.ledge, isNull);
       expect(m.stick.rect(600).overlaps(barrier.rect(600)), isFalse); // never under the screen
 
-      runLine(lab, 'Drop item', steps: 1); // "Stick at left ledge"
-      expect(m.stick.ledge, arena.ledges[0]);
+      runLine(lab, 'Drop item', steps: 1); // "Stick at floor left"
+      expect((m.stick.ledge, m.stick.x! < arena.width / 2), (null, true));
+      runLine(lab, 'Drop item', steps: 1); // one more: "Stick at floor right"
+      expect((m.stick.ledge, m.stick.x! > arena.width / 2), (null, true));
     });
 
     test('a dropped item can be picked up as usual', () {

@@ -129,7 +129,7 @@ abstract class FloorPickup {
       final x = spawnX(a, b, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
       if (x != null) return (x, ledge);
     }
-    final x = spawnX(a, b, others: others, barriers: arena.barriers);
+    final x = spawnX(a, b, others: others, from: arena.minX, to: arena.maxX, barriers: arena.barriers);
     return x == null ? null : (x, null);
   }
 

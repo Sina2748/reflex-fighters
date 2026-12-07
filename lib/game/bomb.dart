@@ -96,8 +96,8 @@ class Bomb {
     x += _speedX * dt;
     y += _speedY * dt + gravity * dt * dt / 2;
     _speedY += gravity * dt;
-    if (x <= Fighter.minX || x >= Fighter.maxX) {
-      x = x.clamp(Fighter.minX, Fighter.maxX); // hit the arena edge: stops going sideways...
+    if (x <= arena.minX || x >= arena.maxX) {
+      x = x.clamp(arena.minX, arena.maxX); // hit a wall: stops going sideways...
       _speedX = 0; // ...and drops straight down
     }
     for (final b in arena.barriers) {

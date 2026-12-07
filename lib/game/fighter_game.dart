@@ -19,6 +19,7 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
+import 'follow_camera.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -28,17 +29,20 @@ import 'screens.dart';
 import 'sounds.dart';
 import 'test_lab.dart';
 
-/// The whole game: arena, two fighters, the match rules and the on-screen text.
+/// The whole game: the world (arena, two fighters, items), a camera that
+/// follows the fighters, the match rules and the on-screen text. The world is
+/// bigger than the screen; everything fixed on screen (HUD, title, menus,
+/// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
   FighterGame({Sounds? sounds})
       : sounds = sounds ?? Sounds(),
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
-  static const double arenaWidth = 1280;
+  static const double arenaWidth = 1280; // the screen (the world is bigger, see arena.dart)
   static const double arenaHeight = 720;
-  static const double floorY = 600;
-  static const double p1StartX = 300; // where the fighters stand at the start of a round:
-  static const double p2StartX = 980; // far apart, so smaller fighters have room to move in
+  static const double floorY = worldFloorY; // in the world
+  static const double p1StartX = 850; // where the fighters stand at the start of a round: 700 apart
+  static const double p2StartX = 1550; // either side of the middle, so a round doesn't start with a long walk
 
   static const Color blue = Color(0xFF29B6F6);
   static const Color orange = Color(0xFFFF7043);
@@ -104,6 +108,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color ledgeFace = Color(0xFFB9A57E);
   static const double arenaFadeOnWinner = 0.3; // the screen and ledges fade to this behind the winner text
 
+  // --- Arrows at the screen edge pointing at items off screen ---
+  static const int maxItemArrows = 3;
+  static const double itemArrowLength = 22; // the arrow head...
+  static const double itemArrowWidth = 18;
+  static const double itemArrowIconScale = 0.55; // ...with a small drawing of the item beside it
+  static const double itemArrowPulsesPerSecond = 1.5; // it grows and shrinks a little
+  static const double itemArrowPulse = 0.15; // by this much
+
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
@@ -157,6 +169,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   double _shakeStrength = 0;
   double _shakeTime = 0;
   double _shakeLeft = 0;
+  Vector2 _shakeOffset = Vector2.zero(); // added on top of where the camera follows
+
+  /// Where the camera looks and how far it zooms (see follow_camera.dart).
+  final followCamera = FollowCamera(worldWidth: worldWidth, worldHeight: worldHeight);
+  int _roundsSeen = -1; // the camera snaps when a new round starts
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
   static String get versionLabel =>
@@ -167,12 +184,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   @override
   Future<void> onLoad() async {
-    camera.viewfinder.anchor = Anchor.topLeft;
+    camera.viewfinder.anchor = Anchor.center; // the camera's position is the middle of the screen
     unawaited(sounds.preload()); // loads in the background; the game doesn't wait
 
     world.add(RectangleComponent(
       position: Vector2(0, floorY),
-      size: Vector2(arenaWidth, arenaHeight - floorY),
+      size: Vector2(worldWidth, worldHeight - floorY),
       paint: Paint()..color = const Color(0xFF1F3A5F),
     ));
 
@@ -201,7 +218,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
     }
     world.addAll([p1, p2]);
-    world.add(_TitleBand(this)); // over the demo's fighters, under the title text
+    camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
     match = MatchController(p1, p2)
       ..onHit = (defender) {
         sounds.play(Sounds.hit);
@@ -233,12 +250,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
-    lab = TestLab(match, flow: flow, componentCount: () => world.descendants().length);
-    world.add(_Screens(this));
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount);
+    camera.viewport.add(_Screens(this));
 
     _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
-    world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    camera.viewport.add(_ItemArrows(this));
     world.add(_ArenaPieces(this));
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
@@ -267,14 +285,35 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
 
     if (!isProd) {
-      world.add(_LabOverlay(this)); // hitboxes and the yellow switch labels
-      world.add(_LabPanel(this));
+      world.add(_LabHitboxes(this)); // in the world, so they follow the camera
+      camera.viewport.add(_LabLabels(this)); // fixed on screen
+      camera.viewport.add(_LabPanel(this));
     }
 
     // Version in the bottom-right corner, e.g. "v0.2.0" (prod) or "v0.2.0 · 1a2b3c4" (QA/dev).
     _text(Vector2(arenaWidth - 16, arenaHeight - 16), 18, anchor: Anchor.bottomRight, color: grey).text =
         versionLabel;
   }
+
+  /// Follow the fighters with the camera (the shake goes on top). A new
+  /// round, the menus and the initials snap straight to the fighters instead
+  /// of gliding, so a round always starts from its start view.
+  void _updateCamera(double dt) {
+    final a = p1.body, b = p2.body;
+    if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
+      _roundsSeen = match.roundsStarted;
+      followCamera.snap(a, b);
+    } else {
+      followCamera.follow(dt, a, b);
+    }
+    final at = followCamera.shaken(Offset(_shakeOffset.x, _shakeOffset.y)); // never past the world's edges
+    camera.viewfinder
+      ..zoom = followCamera.zoom
+      ..position = Vector2(at.dx, at.dy);
+  }
+
+  /// Every component in the world and on the screen (Test Lab's "Demo stats" and the soak test).
+  int get componentCount => world.descendants().length + camera.viewport.descendants().length;
 
   /// Start a screen shake, unless a stronger one is already running.
   void _shake(double strength, double time) {
@@ -287,12 +326,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (_shakeLeft <= 0) return;
     _shakeLeft -= dt;
     if (_shakeLeft <= 0) {
-      camera.viewfinder.position = Vector2.zero(); // back to normal
+      _shakeOffset = Vector2.zero(); // back to normal
       return;
     }
     // Jump to a random offset each frame, getting gentler as the shake ends.
     final s = _shakeStrength * (_shakeLeft / _shakeTime);
-    camera.viewfinder.position = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
+    _shakeOffset = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
   }
 
   TextComponent _text(Vector2 pos, double fontSize,
@@ -303,7 +342,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       anchor: anchor,
       textRenderer: TextPaint(style: TextStyle(fontSize: fontSize, color: color, fontWeight: FontWeight.bold)),
     );
-    world.add(t);
+    camera.viewport.add(t); // on-screen text stays put while the camera moves
     return t;
   }
 
@@ -331,6 +370,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
     p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    _updateCamera(frozen ? 0 : gameDt);
     // The winner screen and the initials have their own big text; the demo shows the match's.
     _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
     _banner.position.y = demo ? demoBannerY : bannerY;
@@ -406,7 +446,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _clearEffects() {
     world.removeAll([...world.children.whereType<_Spark>(), ...world.children.whereType<_Burst>()]);
     _shakeLeft = 0;
-    camera.viewfinder.position = Vector2.zero();
+    _shakeOffset = Vector2.zero();
   }
 
   /// Send the keys to the fighters (not while the CPU plays both of them).
@@ -603,27 +643,37 @@ class _Screens extends PositionComponent {
   }
 }
 
-/// Test Lab: the thin outlines of every box the rules use (when hitboxes are
-/// on) and the small yellow labels for the switches that are on.
-class _LabOverlay extends PositionComponent {
-  _LabOverlay(this.game) : super(priority: 50); // over the fighters, under the panel
+/// Test Lab: the small yellow labels for the switches that are on (fixed on screen).
+class _LabLabels extends PositionComponent {
+  _LabLabels(this.game) : super(priority: 50); // over the HUD, under the panel
+  final FighterGame game;
+
+  static const Color labelColour = Color(0xFFFFEB3B);
+
+  @override
+  void render(Canvas canvas) {
+    final labels = game.lab.statusLabels;
+    if (labels.isEmpty) return;
+    TextPaint(style: const TextStyle(fontSize: 16, color: labelColour, fontWeight: FontWeight.bold))
+        .render(canvas, labels.join('    '), Vector2(16, 10));
+  }
+}
+
+/// Test Lab: the thin outlines of every box the rules use, when hitboxes are
+/// on. Drawn in the world, so they follow the camera with everything else.
+class _LabHitboxes extends PositionComponent {
+  _LabHitboxes(this.game) : super(priority: 50); // over the fighters
   final FighterGame game;
 
   static const Color bodyColour = Color(0xFF66FF99);
   static const Color attackColour = Color(0xFFFF5252);
   static const Color itemColour = Color(0xFF4DD0E1);
   static const Color arenaColour = Color(0xFFFFFFFF);
-  static const Color labelColour = Color(0xFFFFEB3B);
   static const double lineWidth = 1.5;
 
   @override
   void render(Canvas canvas) {
     final lab = game.lab;
-    final labels = lab.statusLabels;
-    if (labels.isNotEmpty) {
-      TextPaint(style: const TextStyle(fontSize: 16, color: labelColour, fontWeight: FontWeight.bold))
-          .render(canvas, labels.join('    '), Vector2(16, 10));
-    }
     if (!lab.showHitboxes) return;
 
     Paint outline(Color c, {double alpha = 1}) => Paint()
@@ -932,6 +982,64 @@ class _Scrap {
   final Offset velocity; // pixels per second
   final double angle; // radians
   final double spin; // radians per second
+}
+
+/// Small arrows at the screen edge pointing at items that lie off screen
+/// (on the floor or a ledge), in the item's colour, pulsing gently, with a
+/// tiny drawing of the item. An arrow goes as soon as its item comes into
+/// view or is picked up. (The maths is in follow_camera.dart.)
+class _ItemArrows extends PositionComponent {
+  _ItemArrows(this.game) : super(priority: 5); // over the world, under the text and menus
+  final FighterGame game;
+  double _clock = 0;
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final match = game.match;
+    if (!game.p1.isVisible) return; // only while the fight is on screen (the match or the demo)
+    final kinds = <(FloorPickup, Color, Color, void Function(Canvas))>[
+      (match.stick, stickPaper, stickLines, drawPaperStick),
+      (match.bombPickup, bombPaper, bombFolds, drawPaperBomb),
+      (match.dartPickup, dartPaper, dartFold, drawDartBundle),
+    ];
+    var drawn = 0;
+    final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);
+    for (final (item, fill, edge, draw) in kinds) {
+      if (!item.onFloor || drawn >= FighterGame.maxItemArrows) continue;
+      final at = Offset(item.x!, FighterGame.floorY - item.level - item.height / 2);
+      final arrow = game.followCamera.arrowTo(at, size: item.width);
+      if (arrow == null) continue;
+      drawn++;
+      canvas.save();
+      canvas.translate(arrow.position.dx, arrow.position.dy);
+      canvas.save();
+      canvas.rotate(arrow.angle);
+      canvas.scale(pulse);
+      const l = FighterGame.itemArrowLength, w = FighterGame.itemArrowWidth;
+      final head = Path()
+        ..moveTo(l / 2, 0)
+        ..lineTo(-l / 2, -w / 2)
+        ..lineTo(-l / 4, 0)
+        ..lineTo(-l / 2, w / 2)
+        ..close();
+      canvas.drawPath(head, Paint()..color = fill);
+      canvas.drawPath(
+          head,
+          Paint()
+            ..color = edge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+      canvas.restore();
+      // The item itself, just behind the arrow (towards the middle of the screen).
+      canvas.translate(-cos(arrow.angle) * (l + 14), -sin(arrow.angle) * (l + 14));
+      canvas.scale(FighterGame.itemArrowIconScale);
+      draw(canvas);
+      canvas.restore();
+    }
+  }
 }
 
 /// A soft dark band behind the title text, so it reads well over the demo's fight.

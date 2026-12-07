@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 
 import 'arena.dart';
 import 'env.dart';
-import 'fighter.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -200,23 +199,28 @@ class TestLab {
   // --- What the lines do ---
 
   /// Where an item can be dropped: the middle of the floor (beside the
-  /// barrier, if one stands there), the high ledges left and right, and the
-  /// lowest ledge (the step).
+  /// barrier, if one stands there), halfway from the middle to each wall, a
+  /// low ledge (the lowest one not over a barrier) and a top ledge (the
+  /// highest, on the left).
   List<(String, double, Ledge?)> get places {
     final arena = match.p1.arena;
-    var centre = (Fighter.minX + Fighter.maxX) / 2;
+    final middle = (arena.minX + arena.maxX) / 2;
+    var centre = middle;
     for (final b in arena.barriers) {
       const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
       if (centre > b.left - clear && centre < b.right + clear) centre = b.left - clear;
     }
-    final byHeight = [...arena.ledges]..sort((a, b) => a.height.compareTo(b.height));
-    final step = byHeight.isEmpty ? null : byHeight.first;
-    final high = [...arena.ledges.where((l) => l != step)]..sort((a, b) => a.centreX.compareTo(b.centreX));
+    bool overABarrier(Ledge l) => arena.barriers.any((b) => l.isOver(b.centreX));
+    int lowFirst(Ledge a, Ledge b) => a.height != b.height ? a.height.compareTo(b.height) : a.centreX.compareTo(b.centreX);
+    final byHeight = [...arena.ledges]..sort(lowFirst);
+    final low = byHeight.where((l) => !overABarrier(l)).firstOrNull ?? byHeight.firstOrNull;
+    final topLeft = byHeight.isEmpty ? null : byHeight.firstWhere((l) => l.height == byHeight.last.height); // the leftmost of the highest
     return [
       ('floor centre', centre, null),
-      if (high.isNotEmpty) ('left ledge', high.first.centreX, high.first),
-      if (high.length > 1) ('right ledge', high.last.centreX, high.last),
-      if (step != null) ('step', step.centreX, step),
+      ('floor left', (arena.minX + middle) / 2, null),
+      ('floor right', (middle + arena.maxX) / 2, null),
+      if (low != null) ('low ledge', low.centreX, low),
+      if (topLeft != null && topLeft != low) ('top ledge', topLeft.centreX, topLeft),
     ];
   }
 
