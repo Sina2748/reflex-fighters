@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.11.0 (7 Dec 2026)
 - Rounds now last 60 s instead of 30, in both modes and the demo.
 - Two new items. A paper-rocket jetpack: hold attack to fly (1.8 s of fuel, shown on the pack), steer as in a jump, and it falls off when empty; you can't punch while you wear it. A paper mine: attack sets it down at your feet, it arms after 0.8 s with a little blink, and once armed your opponent coming anywhere within its blast (as big as a bomb's) sets it off and is knocked out, so it can't be jumped over; anyone else that close is caught too (you can walk over your own, but don't stand next to it when they come); a bomb blast sets it off too. A mine stays until someone sets it off or the round ends, and with your mine still down you can't pick up another one (it stays on the floor). All items now drop about a third more often and anywhere in the world, on the floor or any ledge (at most 5 lie around at once), and the off-screen arrows show where. The CPU sets mines in your way and backs off out of their blast, flies the jetpack up to higher ledges and keeps clear of your mines. A double knock-out now says DOUBLE KO! DRAW instead of TIME! DRAW.
 - Smoother movement: being knocked back after a blocked punch, being pushed back by a blocked stick swing, and sliding off the other fighter's head or the top of a barrier now glide over a few frames instead of jumping sideways in one, which looked like the game skipping frames. Same distances, same stun times.
