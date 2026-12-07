@@ -62,6 +62,7 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jumpSpeed = 1490 * fighterScale; // pixels per second upwards at take-off
   static const double gravity = 4250 * fighterScale; // pixels per second, per second: ~0.70 s in the air, ~195 px high
   static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
+  static const double maxFallSpeed = 2300; // falls never get faster than this (38 px a frame); only a fall from jetpack height gets there
 
   // --- The rolled-paper stick (see pickup.dart) ---
   static const int stickUsesPerPickup = 3; // swings before it crumples
@@ -78,6 +79,20 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper water bomb (see pickup.dart and bomb.dart) ---
   static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
+
+  // --- The paper hand fan (see pickup.dart): swings like a punch, blows instead of knocking out ---
+  static const int fanUsesPerPickup = 2; // swings before it crumples
+  static const double fanReach = 90; // how far a swing reaches past the body
+  static const double fanHeightMargin = 30; // its wind covers the whole body height and this much above the head and below the feet
+  static const double fanPush = 260; // a hit blows the other fighter back this far...
+  static const double fanAirPush = 340; // ...further if they are in the air...
+  static const double fanPushTime = 0.25; // ...sliding there over this long, unable to act
+  static const double fanBlockPush = fanPush / 3; // a blocked swing still pushes the blocker back this far
+
+  // --- The paper jetpack: hold attack to fly ---
+  static const double jetFuelTime = 1.8; // seconds of thrust in a pack
+  static const double jetClimbSpeed = 900; // it climbs at up to this speed (pixels per second)...
+  static const double jetLift = gravity + 3000; // ...pushing up harder than gravity pulls down, so it gets there fast
 
   // --- The paper darts (see pickup.dart and dart.dart) ---
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
@@ -126,6 +141,29 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Set when a dart is thrown; the match takes it from here and sets it flying.
   bool threwDart = false;
+
+  /// Swings left with the paper fan (0 = no fan).
+  int fanUses = 0;
+  bool _swingingFan = false; // the current attack is a fan swing
+
+  /// Seconds of jetpack fuel left (0 = no jetpack).
+  double jetFuel = 0;
+
+  /// The jetpack is firing this frame (attack held).
+  bool thrusting = false;
+
+  /// Holding a paper mine (attack sets it down).
+  bool holdsMine = false;
+
+  /// Set when a mine is set down; the match takes it from here.
+  bool placedMine = false;
+
+  /// This fighter's mine lies on the ground (set and cleared by the match):
+  /// then a new mine pickup is refused (one mine each).
+  bool hasMineDown = false;
+
+  /// Seconds since a paper fan last blew this fighter back (to tell a fan push into a pit).
+  double sinceBlown = double.infinity;
   double _dartCooldownLeft = 0;
 
   /// How long the current throw lasts (a bomb's throw is a bit longer than a dart's).
@@ -150,14 +188,29 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter lands on the tacks of a pit ("POP!").
   void Function()? onPit;
 
+  /// Called when the paper fan is used up (it crumples like the stick).
+  void Function()? onFanBreak;
+
+  /// Called when the jetpack runs out of fuel (it falls off).
+  void Function()? onJetpackEmpty;
+
   /// Holding a stick: either swings left, or the last swing is still going.
   bool get holdsStick => stickUses > 0 || _swingingStick;
 
   /// The current attack is a stick swing (longer reach, slower, pushes a blocker back).
   bool get isStickSwing => state == FighterState.attacking && _swingingStick;
 
-  /// Holding a stick or a bomb (a fighter holds at most one item).
-  bool get holdsItem => holdsStick || holdsBomb || holdsDarts;
+  /// Holding a paper fan: either swings left, or the last swing is still going.
+  bool get holdsFan => fanUses > 0 || _swingingFan;
+
+  /// The current attack is a fan swing (blows the other back instead of knocking them out).
+  bool get isFanSwing => state == FighterState.attacking && _swingingFan;
+
+  /// Wearing a jetpack with fuel left.
+  bool get holdsJetpack => jetFuel > 0;
+
+  /// Holding any item (a fighter holds at most one).
+  bool get holdsItem => holdsStick || holdsBomb || holdsDarts || holdsFan || holdsJetpack || holdsMine;
 
   /// Holding at least one dart (attack throws one).
   bool get holdsDarts => dartsLeft > 0;
@@ -169,7 +222,7 @@ class Fighter extends PositionComponent with HasVisibility {
   double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
   double get attackActiveTime => _swingingStick ? stickActiveTime : activeTime;
   double get attackRecoveryTime => _swingingStick ? stickRecoveryTime : recoveryTime;
-  double get currentReach => _swingingStick ? stickReach : attackReach;
+  double get currentReach => _swingingStick ? stickReach : (_swingingFan ? fanReach : attackReach);
 
   /// In the air (from take-off until the feet touch the floor again).
   bool get isAirborne => _airborne;
@@ -203,8 +256,19 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
-  /// The area the attack covers while active (longer with a stick).
+  /// The area the attack covers while active (longer with a stick). A fan's
+  /// wind is a taller box over the whole body and [fanReach] past it: it
+  /// also catches someone touching or overlapping you (even slipping a little
+  /// behind you as the bodies push apart), or standing a step above or below.
   Rect get attackBox {
+    if (_swingingFan) {
+      final top = position.y - size.y - fanHeightMargin;
+      final h = size.y + 2 * fanHeightMargin;
+      final w = size.x + fanReach;
+      return facingRight
+          ? Rect.fromLTWH(position.x - size.x / 2, top, w, h)
+          : Rect.fromLTWH(position.x + size.x / 2 - w, top, w, h);
+    }
     final top = position.y - size.y * 0.75;
     final h = size.y * 0.25;
     final reach = currentReach;
@@ -233,6 +297,14 @@ class Fighter extends PositionComponent with HasVisibility {
     dartsLeft = 0;
     threwDart = false;
     _dartCooldownLeft = 0;
+    fanUses = 0;
+    _swingingFan = false;
+    jetFuel = 0;
+    thrusting = false;
+    holdsMine = false;
+    placedMine = false;
+    hasMineDown = false;
+    sinceBlown = double.infinity;
     fellInPit = false;
     input.clear();
   }
@@ -245,6 +317,15 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Picked up a bundle of darts from the floor.
   void pickUpDarts() => dartsLeft = dartsPerBundle;
+
+  /// Picked up a paper fan.
+  void pickUpFan() => fanUses = fanUsesPerPickup;
+
+  /// Picked up a jetpack (full of fuel).
+  void pickUpJetpack() => jetFuel = jetFuelTime;
+
+  /// Picked up a paper mine.
+  void pickUpMine() => holdsMine = true;
 
   /// The stick is gone (used up or knocked away).
   void _loseStick() {
@@ -264,12 +345,29 @@ class Fighter extends PositionComponent with HasVisibility {
     _loseStick(); // the stick is knocked away
     holdsBomb = false; // a bomb not yet thrown just disappears (no burst)
     dartsLeft = 0; // so do darts not yet thrown
+    fanUses = 0; // the fan, the jetpack and a mine in hand are lost too
+    _swingingFan = false;
+    jetFuel = 0;
+    thrusting = false;
+    holdsMine = false;
   }
 
-  /// Called on the blocker when a stick swing hits the shield: pushed back
-  /// (a short slide, see [step]).
-  void pushedBackBy(Fighter attacker) =>
-      _slide((attacker.position.x < position.x ? 1 : -1) * stickBlockPush, stickPushTime);
+  /// Called on the blocker when a stick (or fan) swing hits the shield:
+  /// pushed back (a short slide, see [step]).
+  void pushedBackBy(Fighter attacker) => attacker.isFanSwing
+      ? _slide((attacker.position.x < position.x ? 1 : -1) * fanBlockPush, fanPushTime)
+      : _slide((attacker.position.x < position.x ? 1 : -1) * stickBlockPush, stickPushTime);
+
+  /// Called when a paper fan swing lands: blown back (further in the air),
+  /// sliding over [fanPushTime] and unable to act until it ends. No KO.
+  void blownBackBy(Fighter attacker) {
+    final away = attacker.position.x < position.x ? 1 : -1;
+    _slide(away * (_airborne ? fanAirPush : fanPush), fanPushTime);
+    state = FighterState.stunned;
+    attackPhase = null;
+    _stateTimer = fanPushTime;
+    sinceBlown = 0;
+  }
 
   /// Called on the attacker when the other fighter blocks the attack.
   void getBlocked() {
@@ -293,6 +391,8 @@ class Fighter extends PositionComponent with HasVisibility {
     final startX = position.x;
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    sinceBlown += dt;
+    _thrust(dt);
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
@@ -307,7 +407,7 @@ class Fighter extends PositionComponent with HasVisibility {
         _stateTimer -= dt;
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.attacking:
-        _stepAttack(dt);
+        _stepAttack(dt, opponent);
       case FighterState.dashing:
         _stateTimer -= dt;
         position.x += (facingRight ? 1 : -1) * dashSpeed * dt;
@@ -362,9 +462,16 @@ class Fighter extends PositionComponent with HasVisibility {
       _verticalSpeed = 0;
     }
     final before = position.y;
-    // The exact formula for constant gravity, so a jump is the same height at any frame rate.
-    position.y += _verticalSpeed * dt + gravity * dt * dt / 2;
-    _verticalSpeed += gravity * dt;
+    // The exact formula for constant gravity (the average speed over the frame), so a jump is the
+    // same height at any frame rate; a very long fall stops speeding up at [maxFallSpeed].
+    final newSpeed = min(_verticalSpeed + gravity * dt, maxFallSpeed);
+    position.y += (_verticalSpeed + newSpeed) / 2 * dt;
+    _verticalSpeed = newSpeed;
+    final top = floorY - arena.ceiling + size.y; // the lowest the feet can be with the head at the top of the world
+    if (position.y < top) {
+      position.y = top; // (only a jetpack gets that high)
+      _verticalSpeed = max(0, _verticalSpeed);
+    }
     final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY) : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
@@ -372,6 +479,26 @@ class Fighter extends PositionComponent with HasVisibility {
       _verticalSpeed = 0;
       _airborne = false;
       if (state == FighterState.jumping) state = FighterState.idle; // landed
+    }
+  }
+
+  /// Attack held with a jetpack (and free to act, or in a jump): fly. It
+  /// takes off from the ground too, burns fuel while it fires, and falls
+  /// off when the fuel is gone. Gravity still pulls; steering is as in a jump.
+  void _thrust(double dt) {
+    thrusting = holdsJetpack && input.attack && (canAct || state == FighterState.jumping);
+    if (!thrusting) return;
+    if (!_airborne) {
+      _airborne = true; // lift off
+      _verticalSpeed = 0;
+      state = FighterState.jumping;
+    }
+    _verticalSpeed = max(_verticalSpeed - jetLift * dt, -jetClimbSpeed);
+    jetFuel -= dt;
+    if (jetFuel <= 0) {
+      jetFuel = 0;
+      thrusting = false;
+      onJetpackEmpty?.call(); // it falls off: hands free again
     }
   }
 
@@ -383,9 +510,11 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   void _startAttack() {
-    // With a stick, attack swings it (one use per swing, hit or miss).
+    // With a stick (or a fan), attack swings it (one use per swing, hit or miss).
     _swingingStick = stickUses > 0;
     if (_swingingStick) stickUses--;
+    _swingingFan = !_swingingStick && fanUses > 0;
+    if (_swingingFan) fanUses--;
     state = FighterState.attacking;
     attackPhase = AttackPhase.windup;
     _stateTimer = attackWindupTime;
@@ -411,13 +540,25 @@ class Fighter extends PositionComponent with HasVisibility {
     _dartCooldownLeft = dartThrowTime + dartCooldown;
   }
 
-  /// What attack does: throw the bomb, throw a dart (not before the cooldown is over), or punch / swing.
+  /// Set the paper mine down at the feet (the match places it).
+  void _startMinePlace() {
+    holdsMine = false;
+    placedMine = true;
+    state = FighterState.throwing;
+    _stateTimer = throwDuration = dartThrowTime;
+  }
+
+  /// What attack does: throw the bomb, throw a dart (not before the
+  /// cooldown is over), set a mine down, nothing with a jetpack (holding it
+  /// flies, see [_thrust]), or punch / swing the stick or fan.
   void _attack() {
     if (holdsBomb) return _startThrow();
     if (holdsDarts) {
       if (_dartCooldownLeft <= 0) _startDartThrow();
       return;
     }
+    if (holdsMine) return _startMinePlace();
+    if (holdsJetpack) return;
     _startAttack();
   }
 
@@ -448,11 +589,16 @@ class Fighter extends PositionComponent with HasVisibility {
     state = dir == 0 ? FighterState.idle : FighterState.walking;
   }
 
-  void _stepAttack(double dt) {
+  void _stepAttack(double dt, Fighter opponent) {
     _stateTimer -= dt;
     if (_stateTimer > 0) return;
     switch (attackPhase!) {
       case AttackPhase.windup:
+        // Bodies touching as a fan's wind comes out: it blows at them, even if
+        // pushing apart has just slid them round to your back.
+        if (_swingingFan && (opponent.position.x - position.x).abs() <= size.x + 1) {
+          facingRight = opponent.position.x > position.x;
+        }
         attackPhase = AttackPhase.active;
         _stateTimer = attackActiveTime;
       case AttackPhase.active:
@@ -465,6 +611,10 @@ class Fighter extends PositionComponent with HasVisibility {
           _loseStick(); // that was the last swing: it crumples
         } else {
           _swingingStick = false;
+        }
+        if (_swingingFan) {
+          _swingingFan = false;
+          if (fanUses == 0) onFanBreak?.call(); // the last swing: it crumples too
         }
     }
   }

@@ -150,6 +150,29 @@ void main() {
       expect(m.p1.position.x, greaterThan(w.right));
     });
 
+    test('a fan\'s wind blows over it: someone right behind it is blown away, the wall untouched', () {
+      final m = fight(leftWall.left - 30 - 2, leftWall.right + 30 + 2) // the wall between them, both touching it
+        ..hazards.pitsOn = false;
+      final start = m.p2.position.x;
+      m.p1.pickUpFan();
+      m.p1.input.attackPressed = true;
+      for (var t = 0.0; t < 0.7; t += dt) {
+        m.update(dt);
+      }
+      expect(m.p2.position.x - start, closeTo(Fighter.fanPush, 0.5));
+      expect(m.hazards.damageOf(leftWall), 0);
+    });
+
+    test('a fan swing with nobody behind it does 1, like a punch', () {
+      final m = fight(leftWall.left - 40, FighterGame.p2StartX);
+      m.p1.pickUpFan();
+      m.p1.input.attackPressed = true;
+      for (var t = 0.0; t < 0.7; t += dt) {
+        m.update(dt);
+      }
+      expect(m.hazards.damageOf(leftWall), 1);
+    });
+
     test('a stick swing does 2', () {
       final m = fight(leftWall.left - 40, FighterGame.p2StartX);
       m.p1.pickUpStick();
@@ -444,6 +467,7 @@ void main() {
         m.update(dt);
       }
       expect((m.lastRoundWinner, m.p1.fellInPit, m.p2.fellInPit), (0, true, true));
+      expect(m.banner, 'DOUBLE KO! DRAW'); // (not "TIME!": the clock didn't run out)
 
       final n = fight(520, 760, layout: layout);
       n.p1.input.left = true;

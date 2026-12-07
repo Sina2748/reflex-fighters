@@ -394,4 +394,22 @@ void main() {
       expect(m.hazards.standingWalls.length, arena.walls.length);
     });
   });
+
+  test('the jetpack and mine can be dropped and given too; the parked paper fan is not offered', () {
+    final (m, lab) = setup();
+    final drops = lab.lines.firstWhere((l) => l.title == 'Drop item').values;
+    final gives = lab.lines.firstWhere((l) => l.title == 'Give item').values;
+    for (final name in ['Jetpack', 'Mine']) {
+      expect(drops.any((v) => v.startsWith('$name at')), isTrue, reason: name);
+      expect(gives, containsAll(['$name to P1', '$name to P2']));
+    }
+    expect(MatchController.fanItemOn, isFalse);
+    expect([...drops, ...gives].any((v) => v.startsWith('Paper fan')), isFalse);
+    lab.dropItem(LabItem.jetpack, 'floor right');
+    expect(m.jetpackPickup.onFloor, isTrue);
+    lab.giveItem(1, LabItem.mine);
+    expect(m.p1.holdsMine, isTrue);
+    lab.giveItem(2, LabItem.jetpack);
+    expect(m.p2.holdsJetpack, isTrue);
+  });
 }

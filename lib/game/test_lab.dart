@@ -56,8 +56,8 @@ class LabLine {
   String get text => values.isEmpty ? title : '$title:  < ${values[choice]} >';
 }
 
-/// The three items, in the order the panel lists them.
-enum LabItem { stick, bomb, darts }
+/// The items, in the order the panel lists them.
+enum LabItem { stick, bomb, darts, fan, jetpack, mine }
 
 /// What a Test Lab key does (the game turns real keys into these, see [TestLab.keyFor]).
 enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, close }
@@ -240,6 +240,9 @@ class TestLab {
         LabItem.stick => match.stick,
         LabItem.bomb => match.bombPickup,
         LabItem.darts => match.dartPickup,
+        LabItem.fan => match.fanPickup,
+        LabItem.jetpack => match.jetpackPickup,
+        LabItem.mine => match.minePickup,
       };
 
   /// Put [item] on the floor (or a ledge) at the place named [place].
@@ -254,7 +257,10 @@ class TestLab {
     f
       ..stickUses = 0
       ..holdsBomb = false
-      ..dartsLeft = 0;
+      ..dartsLeft = 0
+      ..fanUses = 0
+      ..jetFuel = 0
+      ..holdsMine = false;
     switch (item) {
       case LabItem.stick:
         f.pickUpStick();
@@ -262,6 +268,12 @@ class TestLab {
         f.pickUpBomb();
       case LabItem.darts:
         f.pickUpDarts();
+      case LabItem.fan:
+        f.pickUpFan();
+      case LabItem.jetpack:
+        f.pickUpJetpack();
+      case LabItem.mine:
+        f.pickUpMine();
     }
   }
 
@@ -277,10 +289,17 @@ class TestLab {
     }
   }
 
+  /// The items the Test Lab can drop or give (not the parked paper fan, see [MatchController.fanItemOn]).
+  static List<LabItem> get offeredItems =>
+      [for (final item in LabItem.values) if (item != LabItem.fan || MatchController.fanItemOn) item];
+
   static String _name(LabItem item) => switch (item) {
         LabItem.stick => 'Stick',
         LabItem.bomb => 'Bomb',
         LabItem.darts => 'Darts',
+        LabItem.fan => 'Paper fan',
+        LabItem.jetpack => 'Jetpack',
+        LabItem.mine => 'Mine',
       };
 
   /// The panel's lines, top to bottom. To add one, add a [LabLine] here.
@@ -292,12 +311,12 @@ class TestLab {
       ],
     ];
     final drops = [
-      for (final item in LabItem.values)
+      for (final item in offeredItems)
         for (final place in places) (item, place.$1),
     ];
     final gives = [
       for (final player in [1, 2])
-        for (final item in LabItem.values) (player, item),
+        for (final item in offeredItems) (player, item),
     ];
     // A jump moves the match, then the screens follow it.
     void Function(int) jump(void Function(int) move) => (i) {

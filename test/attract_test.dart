@@ -130,8 +130,10 @@ void main() {
     expect(stats.pickups, greaterThan(0));
   });
 
-  test('no teleports: in 30 demo matches (all hazards on) no fighter ever moves more than 40 px in one frame', () {
-    const limit = 40.0; // a walk is ~7 px a frame, a dash ~24, a spring launch or a long fall ~36
+  test('no teleports: in 30 demo matches (all hazards on) no fighter ever moves more than 40 px sideways or up/down in one frame', () {
+    // A walk is ~7 px a frame, a dash ~24, a spring launch or a long fall ~36, a fan push in the air ~23.
+    // Sideways and up/down are checked on their own: a fall and a fan push at once can add up to ~41 px corner to corner.
+    const limit = 40.0;
     final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
         random: Random(11),
         cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(12)),
@@ -147,7 +149,8 @@ void main() {
       if (m.roundsStarted != rounds) continue; // a new round puts both back at the start: not a move
       for (var i = 0; i < 2; i++) {
         final f = i == 0 ? m.p1 : m.p2;
-        final moved = f.position.distanceTo(before[i]);
+        final d = f.position - before[i];
+        final moved = max(d.x.abs(), d.y.abs());
         if (moved > biggest) {
           biggest = moved;
           where = 'P${i + 1} at x ${before[i].x.toStringAsFixed(0)}, ${f.state.name}${f.isAirborne ? ' (in the air)' : ''}';
@@ -363,7 +366,7 @@ void main() {
 
 /// What happened over a run of demo matches (see [simulateDemo]).
 class DemoStats {
-  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0;
+  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0, fanPitEndings = 0, mineEndings = 0;
   double fightTime = 0; // seconds of fighting, countdowns and round-over pauses left out
   int pickups = 0, bombThrows = 0, dartThrows = 0, stickSwings = 0;
   int roundsWithItemUse = 0; // rounds in which someone threw a bomb or a dart, or swung a stick
@@ -376,7 +379,8 @@ class DemoStats {
       '(longest ${longest.toStringAsFixed(1)} s, $timeOuts timed out); items picked up $pickups times '
       '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
       '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
-      '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit';
+      '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit '
+      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan), ${(100 * mineEndings / rounds).round()}% by a mine';
 }
 
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
@@ -386,7 +390,7 @@ DemoStats simulateDemo(int matches, {required int seed}) {
       random: Random(seed),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)));
-  var usedThisRound = false, roundTime = 0.0;
+  var usedThisRound = false, roundTime = 0.0, mineThisRound = false;
   final swinging = {m.p1: false, m.p2: false};
   m
     ..onPickup = ((_) => stats.pickups++)
@@ -398,6 +402,7 @@ DemoStats simulateDemo(int matches, {required int seed}) {
       stats.dartThrows++;
       usedThisRound = true;
     });
+  m.onMineBurst = (_, caught) => mineThisRound |= caught.isNotEmpty;
   m.startDemo();
   while (m.demoMatchesPlayed < matches) {
     final wasFighting = m.phase == MatchPhase.fighting;
@@ -418,6 +423,9 @@ DemoStats simulateDemo(int matches, {required int seed}) {
           ..longest = max(stats.longest, roundTime);
         if (m.lastRoundWinner == 0 && !m.p1.fellInPit) stats.timeOuts++;
         if (m.p1.fellInPit || m.p2.fellInPit) stats.pitEndings++;
+        if ((m.p1.fellInPit && m.p1.sinceBlown < 1) || (m.p2.fellInPit && m.p2.sinceBlown < 1)) stats.fanPitEndings++;
+        if (mineThisRound) stats.mineEndings++;
+        mineThisRound = false;
         if (usedThisRound) stats.roundsWithItemUse++;
         usedThisRound = false;
         roundTime = 0;

@@ -5,6 +5,7 @@ import 'bomb.dart';
 import 'controls.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'items.dart';
 import 'ledge_graph.dart';
 import 'scale.dart';
 
@@ -52,12 +53,13 @@ class CpuLevel {
   /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
   /// every item and waits a moment before attacking, so a round lasts long
   /// enough to show off the moves and the items (about 6-10 s on average:
-  /// aggression went from 0.35 to 0.45 when the walls and pits came, which slowed rounds down).
+  /// aggression went from 0.35 to 0.45 when the walls and pits came, and to
+  /// 0.75 when items started dropping more often and all over the world, Task 4.5).
   static const demo = CpuLevel(
     reactionTime: 0.06,
     blockChance: 0.8,
     attackRange: 135 * fighterScale,
-    aggression: 0.45,
+    aggression: 0.75,
     alwaysFetchItems: true,
     firstAttackDelay: 1.5,
   );
@@ -116,6 +118,12 @@ class CpuBrain {
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
   static const double pitJumpDistance = 60; // walking towards a pit, jumps once this close to its edge
   static const double pitSafety = 4; // in the air, aims to come down at least this far outside a pit
+  static const double fanTroubleDistance = Fighter.fanPush; // a fan swing is extra tempting with trouble this close behind the player
+  static const double mineMinDistance = 150; // sets a mine down when the player walks towards it from this far...
+  static const double mineMaxDistance = 400; // ...up to this far
+  static const double mineHoldLimit = 4; // ...or after holding it this long anyway, so it never stands there for ever
+  static const double mineRetreatTime = 0.55; // then it backs away this long, out of its own blast before the player sets it off
+  static const double jetOvershoot = 40; // flying up to a ledge, stops thrusting this far above its top
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -133,6 +141,9 @@ class CpuBrain {
   final _sawDarts = <Dart>{}; // incoming darts it already decided about
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
+  List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
+  double _mineHeld = 0; // seconds it has been holding a mine
+  bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
@@ -149,15 +160,27 @@ class CpuBrain {
     _sawAttack = false;
     _sawDarts.clear();
     _airGoal = null;
+    _mineHeld = 0;
   }
 
-  /// Distance at which it attacks: further with a stick, because the stick reaches further.
+  /// Distance at which it attacks: further with a stick or a fan, because they reach further.
   double attackRangeFor(Fighter me) =>
-      level.attackRange + (me.holdsStick ? Fighter.stickReach - Fighter.attackReach : 0);
+      level.attackRange +
+      (me.holdsStick
+          ? Fighter.stickReach - Fighter.attackReach
+          : me.holdsFan
+              ? Fighter.fanReach - Fighter.attackReach
+              : 0);
 
-  /// Distance at which it stops walking in: throwing distance with a bomb or darts, attack range otherwise.
-  double _stopRangeFor(Fighter me) =>
-      me.holdsBomb ? throwMaxDistance : (me.holdsDarts ? dartMaxDistance : attackRangeFor(me));
+  /// Distance at which it stops walking in: throwing distance with a bomb or
+  /// darts, mine distance with a mine, attack range otherwise.
+  double _stopRangeFor(Fighter me) => me.holdsBomb
+      ? throwMaxDistance
+      : me.holdsDarts
+          ? dartMaxDistance
+          : me.holdsMine
+              ? mineMaxDistance
+              : attackRangeFor(me);
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
@@ -175,11 +198,21 @@ class CpuBrain {
   /// Called every frame of the fight, before the fighters move. [items] are
   /// where items lie (on the floor or a ledge); [ledgeItems] says which ledge
   /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
+  /// [mines] are the mines on the ground.
   void think(double dt, Fighter me, Fighter opponent,
-      {List<double> items = const [], Map<double, Ledge> ledgeItems = const {}, Bomb? bomb, List<Dart> darts = const []}) {
+      {List<double> items = const [],
+      Map<double, Ledge> ledgeItems = const {},
+      Bomb? bomb,
+      List<Dart> darts = const [],
+      List<Mine> mines = const []}) {
     _goalX = null;
+    _mines = mines;
+    me.input.attack = false; // held only while it flies a jetpack (see [travel])
+    _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
-    guardPits(me); // whatever it decided, never into a pit
+    if (!me.holdsJetpack) _burnJet = false;
+    if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
+    guardPits(me); // whatever it decided, never into a pit or onto the player's mine
   }
 
   void _think(double dt, Fighter me, Fighter opponent,
@@ -298,6 +331,19 @@ class CpuBrain {
   void travel(Fighter me, double targetX, Ledge? target) {
     final input = me.input;
     final x = me.position.x;
+    final targetHeight = target?.height ?? 0;
+    if (me.holdsJetpack && target != null && targetHeight > (me.standingLedge?.height ?? 0) + 0.5) {
+      // A jetpack and somewhere higher to go: get under it, fly up past its top, then steer onto it.
+      final aim = targetX.clamp(target.left + ledgeEdgeKeep + 10, target.right - ledgeEdgeKeep - 10);
+      _airGoal = aim;
+      _goalX = aim;
+      input.left = aim < x - airSteerSlack;
+      input.right = aim > x + airSteerSlack;
+      final low = me.heightAboveFloor < targetHeight + jetOvershoot;
+      input.attack = low && ((aim - x).abs() < 200 || me.isAirborne);
+      if (!me.isAirborne && !input.attack) _jumpBarrierOnTheWay(me, aim);
+      return;
+    }
     if (me.isAirborne) {
       final aim = _airGoal ?? targetX;
       input.left = aim < x - airSteerSlack;
@@ -357,23 +403,70 @@ class CpuBrain {
     if (gap <= 2) me.input.attackPressed = true;
   }
 
-  /// Keep out of the arena's pits, whatever the plan says. On the floor,
-  /// walking towards a pit: jump it once close if the goal is past it,
-  /// otherwise stop; and never dash into one. In the air, coming down over
-  /// a pit with nothing in between: steer to the side it can still reach
-  /// (the way it was going, if it can make it), so it lands clear.
-  /// (Public so the simulations' scripted players can use it too.)
-  void guardPits(Fighter me) {
-    final hazards = me.hazards;
-    if (hazards == null || !hazards.pitsOn || me.arena.pits.isEmpty) return;
+  /// Backing away from [opponent] is no use: the world's edge or a standing
+  /// wall is right behind it (then it throws darts even close up).
+  bool _backedIntoAWall(Fighter me, Fighter opponent) {
+    final awayRight = opponent.position.x < me.position.x;
+    final x = me.position.x;
+    if (awayRight ? x >= me.arena.maxX - edgeMargin : x <= me.arena.minX + edgeMargin) return true;
+    final wall = me.hazards?.wallBetween(x, x + (awayRight ? 60 : -60));
+    return wall != null && me.heightAboveFloor < wall.height;
+  }
+
+  /// Is there trouble right behind [opponent] for a fan swing to blow them
+  /// into: a pit's tacks, the end of the ledge they stand on, or a desk fan's
+  /// wind blowing the same way?
+  bool _troubleBehind(Fighter me, Fighter opponent) {
+    final away = opponent.position.x > me.position.x ? 1.0 : -1.0;
+    final x = opponent.position.x, reach = fanTroubleDistance;
+    final hazards = opponent.hazards;
+    final ledge = opponent.standingLedge;
+    if (ledge != null && (away > 0 ? ledge.right - x : x - ledge.left) < reach) return true; // off the ledge
+    if (hazards != null && ledge == null && !opponent.isAirborne) {
+      for (final pit in opponent.arena.pits) {
+        if (hazards.pitsOn && (away > 0 ? pit.left - x : x - pit.right).abs() < reach && (pit.centreX - x) * away > 0) return true;
+      }
+    }
+    final fan = hazards?.blowingFan;
+    return fan != null && (fan.blowsRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY));
+  }
+
+  /// What to keep its feet off: each pit's tacks (on the floor) and each of
+  /// the player's armed mines (on the floor or a ledge), as the range the
+  /// middle of its body must stay out of, and the ledge they lie on (null: the floor).
+  /// What to keep out of: (left, right, on which ledge, can it be jumped).
+  /// Pits can be jumped; the player's mines (armed or arming) can't: their
+  /// trigger circle is wider than a jump.
+  List<(double, double, Ledge?, bool)> _dangers(Fighter me) => [
+        if (me.hazards?.pitsOn ?? false)
+          for (final pit in me.arena.pits) (pit.left, pit.right, null, true),
+        for (final m in _mines)
+          if (m.owner != me) (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),
+      ];
+
+  /// Keep out of the arena's pits and away from the player's mines, whatever
+  /// the plan says. On its floor or ledge, walking towards one: jump a pit
+  /// once close if the goal is past it, otherwise stop (always stop at a
+  /// mine); standing inside a mine's circle before it arms: walk out the
+  /// nearer way; and never dash into one.
+  /// In the air, coming down over one with nothing in between: steer to the
+  /// side it can still reach (the way it was going, if it can make it), so
+  /// it lands clear. (Public so the simulations' scripted players can use it too.)
+  void guardPits(Fighter me, {List<Mine>? mines}) {
+    if (mines != null) _mines = mines;
+    final dangers = _dangers(me);
+    if (dangers.isEmpty) return;
     final input = me.input;
     final x = me.position.x;
     if (me.isAirborne) {
-      if (me.arena.groundBelow(x, me.position.y, me.floorY) < me.floorY - 0.001) return; // a ledge will catch it
-      for (final pit in me.arena.pits) {
+      final ground = me.arena.groundBelow(x, me.position.y, me.floorY);
+      final below = me.arena.ledgeUnder(x, ground, me.floorY); // where it will come down (null: the floor)
+      for (final (left, right, on, _) in dangers) {
+        if (on != below) continue;
+        final pit = (left: left, right: right);
         final toRight = pit.right + pitSafety - x, toLeft = x - (pit.left - pitSafety);
         if (toRight <= 0 || toLeft <= 0) continue; // not over this one
-        final up = -me.verticalSpeed, h = me.heightAboveFloor;
+        final up = -me.verticalSpeed, h = max(0.0, me.floorY - (below?.height ?? 0) - me.position.y); // above where it lands
         final reach = Fighter.airSpeed * (up + sqrt(max(0.0, up * up + 2 * Fighter.gravity * h))) / Fighter.gravity;
         final wantRight = input.right != input.left ? input.right : toRight < toLeft;
         final goRight = wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
@@ -382,15 +475,28 @@ class CpuBrain {
       }
       return;
     }
-    if (me.heightAboveFloor > 0.001) return; // on a ledge
+    final on = me.standingLedge;
+    if (on == null && me.heightAboveFloor > 0.001) return;
     final dir = input.right == input.left ? 0 : (input.right ? 1 : -1);
-    for (final pit in me.arena.pits) {
+    for (final (left, right, surface, jumpable) in dangers) {
+      if (surface != on) continue;
+      final pit = (left: left, right: right);
+      if (!jumpable && x > pit.left && x < pit.right) {
+        // Inside a mine's circle (it can't be armed yet, or it would have gone off): get out.
+        final goRight = pit.right - x < x - pit.left;
+        input
+          ..right = goRight
+          ..left = !goRight
+          ..jumpPressed = false
+          ..dashPressed = false;
+        continue;
+      }
       if (dir != 0) {
         final edge = dir > 0 ? pit.left - x : x - pit.right; // how far ahead its near edge is
         if (edge >= 0 && edge <= pitJumpDistance) {
           final goal = _goalX;
           final pastIt = goal != null && (dir > 0 ? goal > pit.right : goal < pit.left);
-          if (pastIt && me.canAct) {
+          if (jumpable && pastIt && me.canAct) {
             input.jumpPressed = true; // over it (it keeps steering, see above)
           } else {
             input.left = input.right = false; // nothing to go there for: stop at the edge
@@ -480,7 +586,7 @@ class CpuBrain {
       final inFront = me.facingRight == opponent.position.x > me.position.x;
       if (!canThrowDartAt(me, opponent)) {
         _plan = _Plan.approach; // get to the player's level, or past the barrier (see the approach plan)
-      } else if (distance < dartMinDistance) {
+      } else if (distance < dartMinDistance && !_backedIntoAWall(me, opponent)) {
         _plan = _Plan.backOff;
         _planLeft = tooCloseBackOffTime;
       } else if (distance > dartMaxDistance) {
@@ -491,7 +597,34 @@ class CpuBrain {
       }
       return;
     }
-    final keen = _random.nextDouble() < level.aggression;
+    if (me.holdsMine) {
+      // Set it down in the player's way: when they walk towards it from 150-400 px (or it has held it long enough).
+      final comingAtMe = opponent.position.x > me.position.x ? opponent.input.left : opponent.input.right;
+      final sameLevel = canPunchAcross(me, opponent);
+      if (!sameLevel && _mineHeld < mineHoldLimit) {
+        _plan = _Plan.approach;
+      } else if (distance < mineMinDistance && _mineHeld < mineHoldLimit) {
+        _plan = _Plan.backOff;
+        _planLeft = tooCloseBackOffTime;
+      } else if (distance > mineMaxDistance && _mineHeld < mineHoldLimit) {
+        _plan = _Plan.approach;
+      } else if (comingAtMe || _mineHeld >= mineHoldLimit) {
+        input.attackPressed = true; // sets it down at its feet...
+        _plan = _Plan.backOff; // ...and backs away, out of its own blast
+        _planLeft = mineRetreatTime;
+      } else {
+        _plan = _Plan.wait;
+      }
+      return;
+    }
+    if (me.holdsJetpack) {
+      _plan = _Plan.approach; // travel flies it up if the player is higher...
+      final higher = (_levelOf(opponent)?.height ?? 0) > (me.standingLedge?.height ?? 0) + 0.5;
+      _burnJet = !higher; // ...otherwise it burns the fuel off (it can't punch until the pack is gone)
+      return;
+    }
+    final keen = _random.nextDouble() < level.aggression ||
+        (me.holdsFan && distance <= attackRangeFor(me) && _troubleBehind(me, opponent)); // a fan and a pit behind them: go
     final inReach = distance <= attackRangeFor(me) && canPunchAcross(me, opponent);
     if (!keen) {
       _plan = _Plan.wait;

@@ -112,6 +112,7 @@ class ArenaLayout {
     this.pits = const [],
     this.width = 1280,
     this.edgeMargin = 60,
+    this.ceiling = double.infinity,
   });
 
   final List<Barrier> barriers;
@@ -128,6 +129,9 @@ class ArenaLayout {
 
   /// The middle of a body can come this close to a wall.
   final double edgeMargin;
+
+  /// How far above the floor the world goes (the top of a body stops there; only a jetpack gets that high).
+  final double ceiling;
 
   /// The furthest left and right the middle of a fighter can go.
   double get minX => edgeMargin;
@@ -153,6 +157,7 @@ class ArenaLayout {
   static const standard = ArenaLayout(
     width: worldWidth,
     edgeMargin: 30, // half a body: the body touches the wall
+    ceiling: worldFloorY, // the top of the world
     barriers: [
       // In the middle. 80 tall, not 60: a dart flies level at about 75 px (a
       // fighter's chest), so a 60 px screen would let close-range darts over it.

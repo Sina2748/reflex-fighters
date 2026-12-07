@@ -4,19 +4,22 @@ import 'menu.dart';
 
 /// What one player is pressing right now.
 ///
-/// [left], [right] and [block] are "held" buttons. [attackPressed],
+/// [left], [right], [block] and [attack] are "held" buttons. [attackPressed],
 /// [dashPressed] and [jumpPressed] are "just pressed" signals: the game sets them when the key
 /// goes down and the fighter clears them once it has used them.
 class PlayerInput {
   bool left = false;
   bool right = false;
   bool block = false;
+
+  /// The attack key is held down (the jetpack flies while it is).
+  bool attack = false;
   bool attackPressed = false;
   bool dashPressed = false;
   bool jumpPressed = false;
 
   void clear() {
-    left = right = block = attackPressed = dashPressed = jumpPressed = false;
+    left = right = block = attack = attackPressed = dashPressed = jumpPressed = false;
   }
 }
 
@@ -59,6 +62,7 @@ class KeyMap {
     input.left = any(left);
     input.right = any(right);
     input.block = any(block);
+    input.attack = any(attack);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;

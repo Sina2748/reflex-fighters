@@ -5,6 +5,7 @@ import 'dart:ui' as ui show Gradient;
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
@@ -21,6 +22,7 @@ import 'fighter.dart';
 import 'fighter_art.dart';
 import 'follow_camera.dart';
 import 'hazards.dart';
+import 'items.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -241,10 +243,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
     p1.onSpring = p2.onSpring = sounds.playJump;
     p1.onJump = p2.onJump = sounds.playJump;
     for (final f in [p1, p2]) {
-      f.onStickBreak = () {
+      f.onStickBreak = f.onFanBreak = () {
         sounds.playCrumple();
-        f.art.crumpleStick();
+        f.art.crumpleStick(); // (a used-up fan crumples the same way)
       };
+      f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
     }
     world.addAll([p1, p2]);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
@@ -262,6 +265,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onPickup = ((_) => sounds.playPickup())
       ..onThrow = ((_) => sounds.playThrow())
       ..onDartThrow = ((_) => sounds.playDart())
+      ..onFanHit = (blown) {
+        sounds.play(Sounds.dash); // a whoosh
+        _shake(blockShakeStrength, blockShakeTime);
+      }
+      ..onFanSwing = (swinger, what) {
+        if (!isProd) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // QA/dev only
+      }
+      ..onMineBurst = (mine, caught) {
+        sounds.playBurst();
+        world.add(_Burst(Vector2(mine.x, mine.surfaceY - Mine.height), radius: Mine.blastRadius));
+        for (final f in caught) {
+          f.flash();
+        }
+        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+      }
       ..onBurst = (bomb, caught) {
         sounds.playBurst();
         world.add(_Burst(Vector2(bomb.x, bomb.y)));
@@ -288,6 +306,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_ItemArrows(this));
     world.add(_ArenaPieces(this));
     world.add(_HazardPieces(this));
+    world.add(_Mines(this));
     world.add(_Wind(this));
     match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
     for (final f in [p1, p2]) {
@@ -488,6 +507,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ...world.children.whereType<_Spark>(),
       ...world.children.whereType<_Burst>(),
       ...world.children.whereType<_Pop>(),
+      ...world.children.whereType<_DroppedPack>(),
     ]);
     _shakeLeft = 0;
     _shakeOffset = Vector2.zero();
@@ -744,6 +764,9 @@ class _LabHitboxes extends PositionComponent {
     for (final d in match.darts) {
       canvas.drawRect(d.box, outline(d.dangerous ? attackColour : itemColour));
     }
+    for (final m in match.mines) {
+      canvas.drawCircle(m.centre, Mine.blastRadius, outline(attackColour, alpha: m.armed ? 1 : 0.35)); // its trigger area and blast
+    }
     final bomb = match.bomb;
     if (bomb != null) {
       canvas.drawCircle(bomb.centre, Bomb.blastRadius, outline(attackColour));
@@ -837,6 +860,9 @@ class _FloorItems extends PositionComponent {
     _drawItem(canvas, game.match.stick, StickPickup.stickHeight, drawPaperStick);
     _drawItem(canvas, game.match.bombPickup, BombPickup.size, drawPaperBomb);
     _drawItem(canvas, game.match.dartPickup, DartPickup.bundleHeight, drawDartBundle);
+    _drawItem(canvas, game.match.fanPickup, FanPickup.fanHeight, drawPaperFan);
+    _drawItem(canvas, game.match.jetpackPickup, JetpackPickup.packHeight, drawJetpack);
+    _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawPaperMine); // (easy to see until it's set down)
   }
 
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
@@ -1235,7 +1261,7 @@ class _Pop extends PositionComponent {
 /// A bomb bursting: a splash ring grows to the blast radius and fades, and
 /// paper scraps fly out and fall.
 class _Burst extends PositionComponent {
-  _Burst(Vector2 position) : super(position: position, priority: 10) {
+  _Burst(Vector2 position, {this.radius = Bomb.blastRadius}) : super(position: position, priority: 10) {
     final r = Random();
     for (var i = 0; i < FighterGame.scrapCount; i++) {
       final a = -pi * r.nextDouble(); // upwards, any angle from left to right
@@ -1245,6 +1271,7 @@ class _Burst extends PositionComponent {
   }
 
   static const double scrapGravity = 1500;
+  final double radius; // the splash ring grows to this (a mine's burst is smaller than a bomb's)
   final _scraps = <_Scrap>[];
   double _age = 0;
 
@@ -1261,7 +1288,7 @@ class _Burst extends PositionComponent {
       final grow = 1 - (1 - ring) * (1 - ring); // fast, then slowing
       canvas.drawCircle(
           Offset.zero,
-          Bomb.blastRadius * grow,
+          radius * grow,
           Paint()
             ..color = FighterGame.splashBlue.withValues(alpha: 1 - ring)
             ..style = PaintingStyle.stroke
@@ -1307,6 +1334,9 @@ class _ItemArrows extends PositionComponent {
       (match.stick, stickPaper, stickLines, drawPaperStick),
       (match.bombPickup, bombPaper, bombFolds, drawPaperBomb),
       (match.dartPickup, dartPaper, dartFold, drawDartBundle),
+      (match.fanPickup, fanPaper, fanEdge, drawPaperFan),
+      (match.jetpackPickup, jetPaper, stickLines, drawJetpack),
+      (match.minePickup, minePaper, stickLines, drawPaperMine),
     ];
     var drawn = 0;
     final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);
@@ -1342,6 +1372,59 @@ class _ItemArrows extends PositionComponent {
       draw(canvas);
       canvas.restore();
     }
+  }
+}
+
+/// Mines set down: flat and faint on purpose (hard to see, not invisible),
+/// flashing red for a moment as they arm.
+class _Mines extends PositionComponent {
+  _Mines(this.game) : super(priority: -1); // on the floor, behind the fighters
+  final FighterGame game;
+
+  static const double alpha = 0.35; // faint
+  static const double armFlashTime = 0.3; // the blink when it arms
+
+  @override
+  void render(Canvas canvas) {
+    for (final m in game.match.mines) {
+      final sinceArmed = m.age - Mine.armTime;
+      final blink = sinceArmed >= 0 && sinceArmed < armFlashTime ? (sin(sinceArmed * 40) > 0 ? 1.0 : 0.0) : 0.0;
+      canvas.save();
+      canvas.translate(m.x, m.surfaceY - Mine.height / 2);
+      canvas.scale(fighterScale, fighterScale * 0.7); // lying flat
+      drawPaperMine(canvas, alpha: blink > 0 ? 0.9 : (m.armed ? alpha : alpha + 0.2), blink: blink);
+      canvas.restore();
+    }
+  }
+}
+
+/// An empty jetpack falling off a fighter's back and fading out.
+class _DroppedPack extends PositionComponent {
+  _DroppedPack(Fighter f)
+      : _dir = f.facingRight ? -1 : 1,
+        super(
+            position: Vector2(f.position.x + (f.facingRight ? -1 : 1) * f.size.x / 2, f.position.y - f.size.y * 0.55),
+            priority: 4);
+  final double _dir;
+  double _age = 0;
+
+  static const double life = 0.6;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    position.y += (200 + 900 * _age) * dt; // drops away
+    position.x += _dir * 60 * dt;
+    if (_age >= life) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    canvas.save();
+    canvas.rotate(_dir * _age * 3);
+    canvas.scale(fighterScale);
+    drawJetpack(canvas, alpha: (1 - _age / life).clamp(0.0, 1.0));
+    canvas.restore();
   }
 }
 

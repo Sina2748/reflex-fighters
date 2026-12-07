@@ -116,6 +116,137 @@ void drawDartBundle(Canvas canvas) {
   }
 }
 
+const Color fanPaper = Color(0xFFF7E3C4); // warm cream folds...
+const Color fanEdge = Color(0xFFB98F5A); // ...with darker edges and a handle
+const double fanSize = 44; // across when it lies folded on the floor (FanPickup.fanWidth is this times fighterScale)
+
+/// A folded paper hand fan centred on (0, 0): a wedge of pleats opening
+/// upwards from a short handle. [open] (0..1) spreads it (1 = wide open, for
+/// a swing); [white] is the hit flash.
+void drawPaperFan(Canvas canvas,
+    {double open = 0.6, double alpha = 1, bool white = false, double length = 30, int pleats = 6, double? spread}) {
+  spread ??= 0.5 + 1.2 * open; // radians from one side to the other
+  final fill = Paint()..color = (white ? const Color(0xFFFFFFFF) : fanPaper).withValues(alpha: alpha);
+  final edge = Paint()
+    ..color = fanEdge.withValues(alpha: alpha)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  const pivot = Offset(0, 10);
+  final fan = Path()..moveTo(pivot.dx, pivot.dy);
+  for (var i = 0; i <= pleats; i++) {
+    final a = -pi / 2 - spread / 2 + spread * i / pleats;
+    fan.lineTo(pivot.dx + cos(a) * length, pivot.dy + sin(a) * length);
+  }
+  fan.close();
+  canvas.drawPath(fan, fill);
+  for (var i = 0; i <= pleats; i++) {
+    final a = -pi / 2 - spread / 2 + spread * i / pleats;
+    canvas.drawLine(pivot, pivot + Offset(cos(a), sin(a)) * length, edge); // the folds
+  }
+  canvas.drawLine(pivot, pivot + const Offset(0, 8), edge..strokeWidth = 4); // the handle
+}
+
+/// The paper fan wide open in a swing, as big as the area its wind covers
+/// (Fighter.attackBox for a fan): a half circle in front of the body, from
+/// [Fighter.fanHeightMargin] above the head to as far below the feet, reaching
+/// [Fighter.fanReach] past the front. Drawn in the fighter's feet space
+/// (unscaled design units, forward = +x); [grow] 0..1 opens it.
+const double _swingFront = Fighter.bodyWidth / 2 / fighterScale; // the body's front edge
+const double _swingRadius = Fighter.fanReach / fighterScale; // 120: forward to the box's front...
+const double _swingMiddle = -Fighter.bodyHeight / 2 / fighterScale; // ...and from mid-body up and down to its top and bottom
+
+/// Where the fully open swinging fan is drawn in the world (the rectangle
+/// around its half circle), for [f] facing as it does now.
+Rect swingingFanBounds(Fighter f) {
+  final dir = f.facingRight ? 1.0 : -1.0;
+  final pivot = Offset(f.position.x + dir * _swingFront * fighterScale, f.position.y + _swingMiddle * fighterScale);
+  final r = _swingRadius * fighterScale;
+  return Rect.fromPoints(pivot.translate(0, -r), pivot.translate(dir * r, r));
+}
+
+void drawSwingingFan(Canvas canvas, {double grow = 1, double alpha = 1, bool white = false}) {
+  const front = _swingFront, middle = _swingMiddle, radius = _swingRadius;
+  canvas.save();
+  canvas.translate(front, middle);
+  canvas.rotate(pi / 2); // drawPaperFan opens upwards: turn it to open forwards
+  canvas.translate(0, -10); // (its pivot sits 10 below the origin)
+  drawPaperFan(canvas, length: radius * grow, pleats: 12, spread: pi * (0.4 + 0.6 * grow), alpha: alpha, white: white);
+  canvas.restore();
+}
+
+const Color jetPaper = Color(0xFFEFE6D6);
+const Color jetFlame = Color(0xFFFF8A3D);
+const Color fuelGreen = Color(0xFF7BD389);
+
+/// A paper-rocket backpack centred on (0, 0), nose up: a rolled body with
+/// two fins, a fuel strip down its side ([fuel] 0..1, null: none shown) and,
+/// while it fires, a flickering paper flame ([flame] 0..1) out of the bottom.
+void drawJetpack(Canvas canvas, {double? fuel, double flame = 0, double alpha = 1, bool white = false}) {
+  final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : jetPaper).withValues(alpha: alpha);
+  final line = Paint()
+    ..color = stickLines.withValues(alpha: alpha)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-9, -20, 18, 36), const Radius.circular(8));
+  if (flame > 0) {
+    final h = 14 + 16 * flame;
+    final fire = Path()
+      ..moveTo(-7, 16)
+      ..lineTo(0, 16 + h)
+      ..lineTo(7, 16)
+      ..close();
+    canvas.drawPath(fire, Paint()..color = jetFlame.withValues(alpha: alpha * 0.9));
+    canvas.drawPath(
+        Path()
+          ..moveTo(-3, 16)
+          ..lineTo(0, 16 + h * 0.6)
+          ..lineTo(3, 16)
+          ..close(),
+        Paint()..color = const Color(0xFFFFE08A).withValues(alpha: alpha));
+  }
+  for (final side in [-1.0, 1.0]) {
+    canvas.drawPath(
+        Path()
+          ..moveTo(9 * side, 6)
+          ..lineTo(15 * side, 18)
+          ..lineTo(9 * side, 16)
+          ..close(),
+        paper); // a fin
+  }
+  canvas.drawRRect(body, paper);
+  canvas.drawRRect(body, line);
+  canvas.drawLine(const Offset(-9, -6), const Offset(9, -6), line); // a fold
+  if (fuel != null) {
+    canvas.drawRect(const Rect.fromLTWH(-4, -14, 8, 26), Paint()..color = const Color(0xFF3A3328).withValues(alpha: alpha * 0.6));
+    canvas.drawRect(Rect.fromLTWH(-4, -14 + 26 * (1 - fuel), 8, 26 * fuel), Paint()..color = fuelGreen.withValues(alpha: alpha));
+  }
+}
+
+const Color minePaper = Color(0xFFD8D2C4);
+
+/// A small folded paper pressure mine centred on (0, 0): a flat
+/// eight-pointed paper star on a disc. [alpha] fades it (once set down it
+/// lies flat and faint); [blink] (0..1) lights it up as it arms.
+void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
+  final c = Color.lerp(minePaper, bombFuseRed, blink)!;
+  canvas.drawOval(const Rect.fromLTWH(-20, -5, 40, 10), Paint()..color = c.withValues(alpha: alpha));
+  final star = Path();
+  for (var i = 0; i < 16; i++) {
+    final a = i * pi / 8;
+    final r = i.isEven ? 16.0 : 9.0;
+    final p = Offset(cos(a) * r, sin(a) * r * 0.3 - 3);
+    i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+  }
+  star.close();
+  canvas.drawPath(star, Paint()..color = c.withValues(alpha: alpha * 0.8));
+  canvas.drawPath(
+      star,
+      Paint()
+        ..color = stickLines.withValues(alpha: alpha * 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1);
+}
+
 /// How a fighter looks. Only drawing lives here: nothing in this file changes
 /// the hitboxes or the rules in fighter.dart.
 ///
@@ -251,6 +382,15 @@ abstract class FighterArt {
     final colors = _colors(f, alpha: 1 - defeat);
     final tip = Offset(front + pose.reach, fistY - pose.fistLift);
 
+    if (f.holdsJetpack) {
+      // The paper rocket on the back (behind the body), with its fuel strip and, while it fires, a flicker of flame.
+      canvas.save();
+      canvas.translate(-front - 4, fistY + 6);
+      final flicker = f.thrusting ? 0.6 + 0.4 * sin(_clock * 40) : 0.0;
+      drawJetpack(canvas, fuel: f.jetFuel / Fighter.jetFuelTime, flame: flicker, alpha: 1 - defeat, white: f.isFlashing);
+      canvas.restore();
+    }
+
     canvas.save();
     canvas.translate(0, pose.bob);
     canvas.rotate(pose.lean); // turns around the feet
@@ -268,11 +408,14 @@ abstract class FighterArt {
       if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
       if (f.holdsBomb) _drawHeldBomb(canvas, f, tip);
       if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
+      if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
+      if (f.holdsMine) _drawHeldMine(canvas, f, tip);
       canvas.restore();
     } else {
-      // While attacking, the fist (and stick) are drawn exactly where the attack hitbox is.
+      // While attacking, the fist (and stick or fan) are drawn exactly where the attack hitbox is.
       drawFist(canvas, tip, colors, drift);
       if (f.holdsStick) _drawHeldStick(canvas, f, tip, pose.stickAngle, 1 - defeat);
+      if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
     }
     _drawCrumple(canvas);
 
@@ -386,6 +529,39 @@ abstract class FighterArt {
     for (var i = 0; i < f.dartsLeft; i++) {
       canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
     }
+  }
+
+  /// The paper fan held up in the front hand: folded at rest, spread wide in a swing.
+  void _drawHeldFan(Canvas canvas, Fighter f, Offset tip, double alpha) {
+    if (f.isFanSwing) {
+      // Opens out over the wind-up, wide open while it can hit, folds back during the recovery.
+      final left = f.stateTimeLeft;
+      final grow = switch (f.attackPhase) {
+        AttackPhase.windup => 1 - left / f.attackWindupTime,
+        AttackPhase.recovery => left / f.attackRecoveryTime,
+        _ => 1.0,
+      };
+      if (grow > 0.15) {
+        drawSwingingFan(canvas, grow: grow.clamp(0.0, 1.0), alpha: alpha * 0.9, white: f.isFlashing);
+        _stickCentre = Offset(tip.dx + 14, tip.dy - 14);
+        return;
+      }
+    }
+    canvas.save();
+    canvas.translate(tip.dx + 6, tip.dy - 12);
+    canvas.rotate(f.isFanSwing ? 0.9 : 0.35); // tipped forward
+    drawPaperFan(canvas, open: f.isFanSwing ? 1 : 0.35, alpha: alpha, white: f.isFlashing);
+    canvas.restore();
+    _stickCentre = Offset(tip.dx + 14, tip.dy - 14); // a used-up fan crumples here (see [_drawCrumple])
+  }
+
+  /// The mine held in the front hand.
+  void _drawHeldMine(Canvas canvas, Fighter f, Offset tip) {
+    canvas.save();
+    canvas.translate(tip.dx + 4, tip.dy - 6);
+    canvas.scale(0.8);
+    drawPaperMine(canvas);
+    canvas.restore();
   }
 
   /// Where a held bomb's middle is in the world (standing still, no pose):

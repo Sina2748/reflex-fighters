@@ -222,10 +222,13 @@ void main() {
     expect(s.p2.position.x - s.p1.position.x, greaterThanOrEqualTo(Fighter.bodyWidth - 0.01));
   });
 
-  test('time running out is a draw and nobody scores', () {
+  test('a round lasts 60 s; time running out is a draw and nobody scores', () {
+    expect(MatchController.roundTime, 60);
     final s = setup(gap: 400);
     skipCountdown(s.m);
-    run(s.m, MatchController.roundTime + 0.1);
+    run(s.m, 59.9);
+    expect((s.m.phase, s.m.roundTimeLeft.ceil()), (MatchPhase.fighting, 1));
+    run(s.m, 0.2);
     expect(s.m.phase, MatchPhase.roundOver);
     expect(s.m.lastRoundWinner, 0);
     expect(s.m.p1Wins + s.m.p2Wins, 0);
