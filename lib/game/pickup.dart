@@ -6,8 +6,8 @@ import 'fighter.dart';
 import 'scale.dart';
 
 /// Something that now and then lands on the arena floor for a fighter to pick
-/// up: the rolled-paper [StickPickup], the paper [BombPickup] or the
-/// [DartPickup] bundle. Only rules
+/// up: the rolled-paper [StickPickup], the paper [BombPickup], the
+/// [DartPickup] bundle, the jetpack, the mine or the gas can. Only rules
 /// here (when it appears, where, for how long, who picks it up); the game
 /// draws it. Each kind has its own timer, and only one of each exists at a time.
 abstract class FloorPickup {
@@ -409,4 +409,35 @@ class MinePickup extends FloorPickup {
   /// One mine each: with your mine still down, a new one stays on the floor.
   @override
   bool canTake(Fighter f) => !f.hasMineDown;
+}
+
+/// The folded paper gas can (see gas.dart for the trail and its fire).
+class GasCanPickup extends FloorPickup {
+  GasCanPickup({super.random});
+
+  static const double minWait = 4; // seconds before the round's first gas can appears...
+  static const double maxWait = 7;
+  static const double laterMinWait = 6; // ...and each later one, after the last one's fire is out (or it went)
+  static const double laterMaxWait = 9;
+  static const double canWidth = 32 * fighterScale; // a boxy paper can (24 x 30)
+  static const double canHeight = 40 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => canWidth;
+  @override
+  double get height => canHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsGasCan || f.isPouring;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpGasCan();
 }

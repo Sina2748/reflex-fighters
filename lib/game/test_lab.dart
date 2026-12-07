@@ -57,7 +57,7 @@ class LabLine {
 }
 
 /// The items, in the order the panel lists them.
-enum LabItem { stick, bomb, darts, fan, jetpack, mine }
+enum LabItem { stick, bomb, darts, fan, jetpack, mine, gasCan }
 
 /// What a Test Lab key does (the game turns real keys into these, see [TestLab.keyFor]).
 enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, close }
@@ -243,6 +243,7 @@ class TestLab {
         LabItem.fan => match.fanPickup,
         LabItem.jetpack => match.jetpackPickup,
         LabItem.mine => match.minePickup,
+        LabItem.gasCan => match.gasCanPickup,
       };
 
   /// Put [item] on the floor (or a ledge) at the place named [place].
@@ -260,7 +261,9 @@ class TestLab {
       ..dartsLeft = 0
       ..fanUses = 0
       ..jetFuel = 0
-      ..holdsMine = false;
+      ..holdsMine = false
+      ..holdsGasCan = false
+      ..pourLeft = 0;
     switch (item) {
       case LabItem.stick:
         f.pickUpStick();
@@ -274,6 +277,8 @@ class TestLab {
         f.pickUpJetpack();
       case LabItem.mine:
         f.pickUpMine();
+      case LabItem.gasCan:
+        f.pickUpGasCan();
     }
   }
 
@@ -300,6 +305,7 @@ class TestLab {
         LabItem.fan => 'Paper fan',
         LabItem.jetpack => 'Jetpack',
         LabItem.mine => 'Mine',
+        LabItem.gasCan => 'Gas can',
       };
 
   /// The panel's lines, top to bottom. To add one, add a [LabLine] here.
@@ -363,6 +369,7 @@ class TestLab {
           run: (i) => match.hazards.fanMode = FanMode.values[i],
           shows: () => match.hazards.fanMode.index),
       LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
+      LabLine('Light all gasoline now', run: (_) => match.labLightAllGas()),
       LabLine('Add fake scores', run: (_) {
         final board = flow?.leaderboard;
         if (board != null) addFakeScores(board);

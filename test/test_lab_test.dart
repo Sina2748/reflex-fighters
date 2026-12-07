@@ -412,4 +412,28 @@ void main() {
     lab.giveItem(2, LabItem.jetpack);
     expect(m.p2.holdsJetpack, isTrue);
   });
+
+  test('the gas can can be dropped and given, and "Light all gasoline now" lights every trail', () {
+    final (m, lab) = setup();
+    final drops = lab.lines.firstWhere((l) => l.title == 'Drop item').values;
+    final gives = lab.lines.firstWhere((l) => l.title == 'Give item').values;
+    expect(drops.any((v) => v.startsWith('Gas can at')), isTrue);
+    expect(gives, containsAll(['Gas can to P1', 'Gas can to P2']));
+    runLine(lab, 'Go to 2 Players fight');
+    run(m, lab, MatchController.countdownTime + 0.1);
+    lab.dropItem(LabItem.gasCan, 'floor right');
+    expect(m.gasCanPickup.onFloor, isTrue);
+    lab.giveItem(1, LabItem.stick);
+    lab.giveItem(1, LabItem.gasCan); // instead of the stick
+    expect((m.p1.holdsGasCan, m.p1.holdsStick), (true, false));
+    m.p1.input.attackPressed = true;
+    run(m, lab, 0.5); // pours for a bit...
+    expect(m.trails.length, 1);
+    lab.giveItem(1, LabItem.mine); // (giving something else stops a pour)
+    expect((m.p1.isPouring, m.p1.holdsMine), (false, true));
+    run(m, lab, dt);
+    expect(m.trails.single.isLit, isFalse);
+    runLine(lab, 'Light all gasoline now');
+    expect(m.trails.single.isLit, isTrue);
+  });
 }

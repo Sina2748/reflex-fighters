@@ -247,6 +247,48 @@ void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
         ..strokeWidth = 1);
 }
 
+const Color canPaper = Color(0xFFE0574F); // red folded paper...
+const Color canFolds = Color(0xFF9E3A34); // ...with darker folds
+const Color canBand = Color(0xFFF3E9D2); // a cream band round the middle
+const Color gasDark = Color(0xFF2A2433); // spilled gasoline: a dark strip...
+const Color gasShine = Color(0xFFB7A8FF); // ...with a shiny streak
+const Color flameOrange = Color(0xFFFF8A3D);
+const Color flameYellow = Color(0xFFFFD25A);
+const Color ashGrey = Color(0xFF8C8680);
+
+/// A boxy folded paper gas can centred on (0, 0), about 32 x 40: a handle
+/// on top and a little spout at the front (the +x side). [white] for the hit flash.
+void drawGasCan(Canvas canvas, {double alpha = 1, bool white = false}) {
+  final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : canPaper).withValues(alpha: alpha);
+  final fold = Paint()
+    ..color = canFolds.withValues(alpha: alpha)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.6;
+  // The spout: a short tube up and forward from the top front corner.
+  final spout = Path()
+    ..moveTo(8, -12)
+    ..lineTo(17, -22)
+    ..lineTo(20, -19)
+    ..lineTo(12, -9)
+    ..close();
+  canvas.drawPath(spout, paper);
+  canvas.drawPath(spout, fold);
+  // The body, with a slanted top fold.
+  final body = Path()
+    ..moveTo(-13, -10)
+    ..lineTo(-6, -16)
+    ..lineTo(13, -16)
+    ..lineTo(13, 20)
+    ..lineTo(-13, 20)
+    ..close();
+  canvas.drawPath(body, paper);
+  canvas.drawRect(const Rect.fromLTWH(-13, 0, 26, 7), Paint()..color = canBand.withValues(alpha: alpha));
+  canvas.drawPath(body, fold);
+  canvas.drawLine(const Offset(-13, -10), const Offset(13, -10), fold); // the top fold
+  // The handle: an arch over the back of the top.
+  canvas.drawArc(const Rect.fromLTWH(-9, -24, 12, 14), pi, pi, false, fold..strokeWidth = 3);
+}
+
 /// How a fighter looks. Only drawing lives here: nothing in this file changes
 /// the hitboxes or the rules in fighter.dart.
 ///
@@ -410,6 +452,7 @@ abstract class FighterArt {
       if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
       if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
       if (f.holdsMine) _drawHeldMine(canvas, f, tip);
+      if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
       canvas.restore();
     } else {
       // While attacking, the fist (and stick or fan) are drawn exactly where the attack hitbox is.
@@ -553,6 +596,24 @@ abstract class FighterArt {
     drawPaperFan(canvas, open: f.isFanSwing ? 1 : 0.35, alpha: alpha, white: f.isFlashing);
     canvas.restore();
     _stickCentre = Offset(tip.dx + 14, tip.dy - 14); // a used-up fan crumples here (see [_drawCrumple])
+  }
+
+  /// The gas can held in the front hand: upright when full, tipped forward
+  /// with drips falling from the spout while it pours.
+  void _drawHeldGasCan(Canvas canvas, Fighter f, Offset tip) {
+    canvas.save();
+    canvas.translate(tip.dx + 6, tip.dy - 4);
+    if (f.isPouring) {
+      final drip = Paint()..color = gasDark.withValues(alpha: 0.85);
+      for (var i = 0; i < 3; i++) {
+        final fall = ((_clock * 3 + i / 3) % 1) * 45; // drops falling straight down from the tipped spout
+        canvas.drawCircle(Offset(22, 3 + fall), 2.5, drip);
+      }
+      canvas.rotate(0.9); // tipped forward
+    }
+    canvas.scale(0.8);
+    drawGasCan(canvas, white: f.isFlashing);
+    canvas.restore();
   }
 
   /// The mine held in the front hand.
