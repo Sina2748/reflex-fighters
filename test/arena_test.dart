@@ -141,6 +141,25 @@ void main() {
       }
     });
 
+    test('sliding off the top of it takes a few frames, never one jump', () {
+      final screenOnly = ArenaLayout(barriers: arena.barriers);
+      final f = make(400, layout: screenOnly);
+      f.input.jumpPressed = true;
+      run(f, dt);
+      while (f.verticalSpeed < 0) {
+        run(f, dt);
+      }
+      f.position.x = barrier.centreX + 1; // right above the middle: the furthest to slide (~42 px)
+      var biggestStep = 0.0;
+      for (var t = 0.0; t < 1; t += dt) {
+        final before = f.position.x;
+        run(f, dt, opponent: make(1200, layout: screenOnly));
+        biggestStep = max(biggestStep, (f.position.x - before).abs());
+      }
+      expect(f.position.x, barrier.centreX + barrier.width / 2 + Fighter.bodyWidth / 2);
+      expect(biggestStep, lessThanOrEqualTo(Fighter.unstickSpeed * dt + 1e-6));
+    });
+
     test('a dart stops at it and drops, so it cannot hit someone behind it', () {
       final m = fight(300, barrier.right + 40);
       m.p1.pickUpDarts();

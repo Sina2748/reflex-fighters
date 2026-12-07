@@ -181,6 +181,27 @@ void main() {
     expect(s.m.phase, MatchPhase.fighting);
   });
 
+  test('a blocked attacker slides back 30 px over 0.12 s, and is stunned exactly as long as before', () {
+    final s = setup();
+    skipCountdown(s.m);
+    s.p2.input.block = true;
+    s.p1.input.attackPressed = true;
+    final start = s.p1.position.x;
+    var stunnedFor = 0.0, slideTime = 0.0, biggestStep = 0.0;
+    for (var t = 0.0; t < 1; t += dt) {
+      final before = s.p1.position.x;
+      s.m.update(dt);
+      final step = (s.p1.position.x - before).abs();
+      if (step > 0.001) slideTime += dt;
+      if (step > biggestStep) biggestStep = step;
+      if (s.p1.state == FighterState.stunned) stunnedFor += dt;
+    }
+    expect(start - s.p1.position.x, closeTo(Fighter.blockedKnockBack, 0.01)); // the whole knock-back...
+    expect(slideTime, closeTo(Fighter.knockBackTime, 2 * dt)); // ...spread over about 0.12 s
+    expect(biggestStep, lessThan(Fighter.blockedKnockBack / 4));
+    expect(stunnedFor, closeTo(Fighter.blockedStunTime, 2 * dt));
+  });
+
   test('dash moves quickly, then has a cooldown', () {
     final s = setup(gap: 600);
     skipCountdown(s.m);

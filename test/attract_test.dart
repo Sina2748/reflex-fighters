@@ -130,6 +130,35 @@ void main() {
     expect(stats.pickups, greaterThan(0));
   });
 
+  test('no teleports: in 30 demo matches (all hazards on) no fighter ever moves more than 40 px in one frame', () {
+    const limit = 40.0; // a walk is ~7 px a frame, a dash ~24, a spring launch or a long fall ~36
+    final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
+        random: Random(11),
+        cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(12)),
+        p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(13)));
+    expect((m.hazards.wallsOn, m.hazards.springsOn, m.hazards.fansOn, m.hazards.pitsOn), (true, true, true, true));
+    m.startDemo();
+    var biggest = 0.0;
+    var where = '';
+    while (m.demoMatchesPlayed < 30) {
+      final before = [for (final f in [m.p1, m.p2]) f.position.clone()];
+      final rounds = m.roundsStarted;
+      m.update(dt);
+      if (m.roundsStarted != rounds) continue; // a new round puts both back at the start: not a move
+      for (var i = 0; i < 2; i++) {
+        final f = i == 0 ? m.p1 : m.p2;
+        final moved = f.position.distanceTo(before[i]);
+        if (moved > biggest) {
+          biggest = moved;
+          where = 'P${i + 1} at x ${before[i].x.toStringAsFixed(0)}, ${f.state.name}${f.isAirborne ? ' (in the air)' : ''}';
+        }
+        expect(moved, lessThanOrEqualTo(limit), reason: 'P${i + 1} jumped ${moved.toStringAsFixed(1)} px at x ${before[i].x}');
+      }
+    }
+    // ignore: avoid_print
+    print('no teleports: biggest one-frame move ${biggest.toStringAsFixed(1)} px ($where)');
+  });
+
   group('leaving the demo', () {
     test('a choose key goes to the main menu at once, and the next match starts clean', () {
       final flow = setup();
