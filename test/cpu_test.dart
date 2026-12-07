@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
@@ -186,5 +187,85 @@ void main() {
       ..block = true;
     m.restart();
     expect(m.p2.input.left || m.p2.input.block, isFalse);
+  });
+
+  group('the demo level', () {
+    test('its numbers: fast, blocks a lot, attacks rarely, grabs items, waits 1.5 s', () {
+      const d = CpuLevel.demo;
+      expect((d.reactionTime, d.blockChance, d.aggression), (0.06, 0.8, 0.35));
+      expect(d.attackRange, inInclusiveRange(CpuLevel.easy.attackRange, CpuLevel.hardest.attackRange)); // normal reach
+      expect((d.alwaysFetchItems, d.firstAttackDelay), (true, 1.5));
+      expect(d.reactionTime, lessThan(CpuLevel.blockLimit)); // fast enough to block in time
+    });
+
+    test('Survival opponents keep their old levels: no item rush, no wait', () {
+      for (var n = 1; n <= 12; n++) {
+        final l = CpuLevel.forOpponent(n);
+        expect((l.alwaysFetchItems, l.firstAttackDelay), (false, 0));
+      }
+      expect((CpuLevel.easy.reactionTime, CpuLevel.easy.blockChance, CpuLevel.easy.aggression), (0.07, 0.3, 0.5));
+      expect((CpuLevel.hardest.reactionTime, CpuLevel.hardest.blockChance, CpuLevel.hardest.aggression), (0.04, 0.7, 0.85));
+    });
+
+    test('never attacks in the first 1.5 s of a round, even right next to the other fighter', () {
+      const eager = CpuLevel(
+          reactionTime: 0.06, blockChance: 0, attackRange: 130 * fighterScale, aggression: 1, firstAttackDelay: 1.5);
+      final f = fighters();
+      final brain = CpuBrain(eager, random: Random(1));
+      var attacked = false;
+      for (var t = 0.0; t < 1.5 - dt; t += dt) {
+        brain.think(dt, f.cpu, f.human);
+        attacked |= f.cpu.input.attackPressed;
+        f.cpu.step(dt, f.human);
+      }
+      expect(attacked, isFalse);
+      for (var t = 0.0; t < 0.5; t += dt) {
+        brain.think(dt, f.cpu, f.human);
+        attacked |= f.cpu.input.attackPressed;
+        f.cpu.step(dt, f.human);
+      }
+      expect(attacked, isTrue); // and soon after, it does
+      brain.reset(); // a new round waits again
+      f.cpu.reset();
+      brain.think(dt, f.cpu, f.human);
+      expect(f.cpu.input.attackPressed, isFalse);
+    });
+
+    test('goes for an item even when it is nearer the other fighter (a Survival CPU leaves it)', () {
+      final items = [500.0]; // 100 from the human at 600, 190 from the CPU at 690
+      for (final (level, wantsIt) in [(CpuLevel.demo, true), (keen, false)]) {
+        final f = fighters();
+        final brain = CpuBrain(level, random: Random(1));
+        final start = f.cpu.position.x;
+        for (var t = 0.0; t < 0.5; t += dt) {
+          brain.think(dt, f.cpu, f.human, items: items);
+          f.cpu.step(dt, f.human);
+        }
+        expect(f.cpu.position.x < start - 20, wantsIt, reason: wantsIt ? 'walks left to the item' : 'stays to fight');
+      }
+    });
+
+    test('in a demo match, an item on a high ledge gets climbed to and picked up', () {
+      Fighter make(double x, bool right) => Fighter(
+          color: const Color(0xFF000000),
+          input: PlayerInput(),
+          facingRight: right,
+          startPosition: Vector2(x, 600),
+          arena: ArenaLayout.standard);
+      final m = MatchController(make(300, true), make(980, false),
+          random: Random(1), cpu: CpuBrain(CpuLevel.easy, random: Random(2)), p1Cpu: CpuBrain(CpuLevel.easy, random: Random(3)))
+        ..startDemo();
+      for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+        m.update(dt);
+      }
+      final high = ArenaLayout.standard.ledges.reduce((a, b) => a.height >= b.height ? a : b);
+      m.stick.place(high.centreX, ledge: high);
+      var t = 0.0;
+      while (!m.p1.holdsStick && !m.p2.holdsStick && t < 6) {
+        m.update(dt);
+        t += dt;
+      }
+      expect(m.p1.holdsStick || m.p2.holdsStick, isTrue, reason: 'nobody climbed up for the stick in 6 s');
+    });
   });
 }

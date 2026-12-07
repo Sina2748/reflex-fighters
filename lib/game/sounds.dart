@@ -54,8 +54,12 @@ class Sounds {
     return manifest.listAssets().contains('assets/audio/$file');
   }
 
+  /// The player's SOUND setting (M key, or the menu).
   bool muted = false;
   bool unlocked = false;
+
+  /// Quiet for a while without touching [muted]: the title screen's demo is silent.
+  bool silenced = false;
 
   /// Load every file now, so the first time a sound plays it isn't late.
   Future<void> preload() async {
@@ -104,7 +108,7 @@ class Sounds {
   void toggleMute() => muted = !muted;
 
   void play(String file, {double volume = Sounds.volume}) {
-    if (muted || !unlocked) return;
+    if (muted || silenced || !unlocked) return;
     try {
       // Playing happens in the background; catch errors that show up later too.
       unawaited(_player(file, volume).catchError((Object e) => debugPrint('Could not play $file: $e')));

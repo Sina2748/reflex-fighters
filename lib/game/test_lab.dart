@@ -67,7 +67,7 @@ enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, cl
 /// switches (slow motion, hitboxes, FPS). Only rules here; the game draws it.
 /// On prod ([enabled] false) it does nothing at all and ignores every key.
 class TestLab {
-  TestLab(this.match, {this.flow, bool? enabled}) : enabled = enabled ?? !isProd {
+  TestLab(this.match, {this.flow, this.componentCount, bool? enabled}) : enabled = enabled ?? !isProd {
     lines = _buildLines();
   }
 
@@ -84,12 +84,18 @@ class TestLab {
   /// False on prod: then nothing here ever runs.
   final bool enabled;
 
+  /// How many components the game has right now (for "Demo stats"; tests may leave it out).
+  final int Function()? componentCount;
+
   /// The panel is showing (the game is paused).
   bool open = false;
 
   bool slowMotion = false;
   bool showHitboxes = false;
   bool showFps = false;
+
+  /// "Demo stats": demo matches played and the component count, in the corner.
+  bool showDemoStats = false;
 
   /// The highlighted line.
   int selected = 0;
@@ -184,7 +190,12 @@ class TestLab {
         if (slowMotion) 'SLOW MOTION ON',
         if (showHitboxes) 'HITBOXES ON',
         if (showFps) 'FPS ${fps.round()}',
+        if (showDemoStats) demoStatsText,
       ];
+
+  /// e.g. "DEMO 12 matches, 41 components": left running for hours, both should stay small and steady.
+  String get demoStatsText =>
+      'DEMO ${match.demoMatchesPlayed} matches, ${componentCount?.call() ?? 0} components${match.demo ? '' : ' (not running)'}';
 
   // --- What the lines do ---
 
@@ -307,6 +318,7 @@ class TestLab {
       LabLine.toggle('CPU vs CPU', isOn: () => match.cpuVsCpu, turn: match.labSetCpuVsCpu),
       LabLine.toggle('CPU vs CPU loop', isOn: () => match.cpuLoop, turn: match.labSetCpuLoop),
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
+      LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine('Add fake scores', run: (_) {
         final board = flow?.leaderboard;
         if (board != null) addFakeScores(board);

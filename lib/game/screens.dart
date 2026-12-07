@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'attract.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -115,7 +116,20 @@ class ScreenFlow {
   /// The match stands still (nothing moves, no timer runs).
   bool get frozen => screen == Screen.paused || screen == Screen.stillThere;
 
-  /// The fighters and the arena are hidden (the title and the menu screens).
+  /// The title screen's demo is playing behind the title text.
+  bool get demoRunning => screen == Screen.title && match.demo;
+
+  /// The line under the logo on the title screen, changing every few seconds.
+  String get titleLine => TitleTicker.lineAt(
+      screenAge, TitleTicker.lines(top: leaderboard.entries.firstOrNull, streak: match.streak));
+
+  /// Tell the second-screen board what is happening. The demo is on the
+  /// title screen, so the board shows nothing playing.
+  void reportLive(LiveReporter live, DateTime now) =>
+      live.report(screen: screen.name, mode: match.mode.name, beaten: match.run.beaten, now: now);
+
+  /// The title and the menu screens (no match of the players' going on;
+  /// the title may show the demo).
   bool get onMenus =>
       screen == Screen.title || screen == Screen.mainMenu || screen == Screen.howToPlay || screen == Screen.leaderboard;
 
@@ -135,7 +149,8 @@ class ScreenFlow {
     syncToMatch();
     switch (screen) {
       case Screen.title:
-        break;
+        if (!match.demo) match.startDemo(); // the title always plays the demo (also after a Test Lab jump)
+        match.update(dt); // no idle timers: the demo just goes on
       case Screen.mainMenu:
       case Screen.howToPlay:
       case Screen.leaderboard:
@@ -171,6 +186,10 @@ class ScreenFlow {
   /// the match over shows the results; the match back on its title phase
   /// shows the title; a match started shows the play.
   void syncToMatch() {
+    if (match.demo) {
+      if (screen == Screen.title) return; // the demo's matches never show results or play screens
+      match.stopDemo(); // (a demo only runs on the title)
+    }
     final phase = match.phase;
     final inMatch = !onMenus;
     if (inMatch && phase == MatchPhase.title) {
@@ -191,7 +210,10 @@ class ScreenFlow {
     idle = 0; // any key, from either player
     switch (screen) {
       case Screen.title:
-        if (key == FlowKey.choose) _toMenu();
+        if (key == FlowKey.choose) {
+          match.stopDemo(); // clears the arena, so the players' match starts clean
+          _toMenu();
+        }
         return true;
       case Screen.mainMenu:
         switch (key) {
@@ -355,10 +377,13 @@ class ScreenFlow {
     idle = 0;
   }
 
+  /// Back to the title, which starts the demo again.
   void _toTitle() {
     screen = Screen.title;
     menuChoice = MenuItem.twoPlayer;
     idle = 0;
+    leaderboard.reload(); // for the "King of the Booth" line
+    match.startDemo();
   }
 
   // --- Test Lab (QA and dev builds only) ---
@@ -394,7 +419,9 @@ class ScreenFlow {
   /// Test Lab: pause a match (starting a 2 PLAYERS one first if none is going),
   /// as Esc does, or as the idle pause does when [stillThere].
   void labPause({bool stillThere = false}) {
-    if (match.phase == MatchPhase.title || match.phase == MatchPhase.matchOver) match.labStartMatch(GameMode.twoPlayer);
+    if (match.phase == MatchPhase.title || match.phase == MatchPhase.matchOver || match.demo) {
+      match.labStartMatch(GameMode.twoPlayer);
+    }
     screen = stillThere ? Screen.stillThere : Screen.paused;
     pauseChoice = PauseItem.resume;
     stillThereLeft = idleQuitTime;

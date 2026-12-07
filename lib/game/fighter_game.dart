@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui show Gradient;
 
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
@@ -48,6 +49,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double menuGap = 45; // ...and the space between its lines
   static const double menuControlsY = 490; // the controls for the highlighted mode, under the menu
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
+
+  // --- The title screen over the demo ---
+  static const double titleY = 130; // "REFLEX FIGHTERS" (also over the main menu)
+  static const double titleLineY = 205; // the changing line under it
+  static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
+  static const double demoBannerY = 290; // ...and lower in the demo, clear of the title
+  static const double titleBandTop = 20; // a soft dark band behind the title text...
+  static const double titleBandBottom = 245;
+  static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
 
   /// Player 2's corner hint in 2 PLAYERS: the full label (with the number pad
   /// keys) would run into the round timer, so the corner leaves those out.
@@ -125,6 +135,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
+  late final TextComponent _titleLine; // "One clean hit wins!", "King of the Booth: ..." over the demo
+  late final TextComponent _demoLabel;
   late final TextComponent _p1Controls;
   late final TextComponent _p2Controls;
 
@@ -133,10 +145,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _finalScore;
   late final TextComponent _streakLine;
   int _winnerColorFor = 0; // which player's colour _winner and _streakLine are drawn in
-
-  /// "Best streak: EMBER 5" and "Best survival run: 3" on the title screen.
-  late final TextComponent _bestStreak;
-  late final TextComponent _bestRun;
 
   /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
   late final TextComponent _prompt;
@@ -193,6 +201,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
     }
     world.addAll([p1, p2]);
+    world.add(_TitleBand(this)); // over the demo's fighters, under the title text
     match = MatchController(p1, p2)
       ..onHit = (defender) {
         sounds.play(Sounds.hit);
@@ -224,10 +233,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
-    lab = TestLab(match, flow: flow);
+    lab = TestLab(match, flow: flow, componentCount: () => world.descendants().length);
     world.add(_Screens(this));
 
-    _banner = _text(Vector2(arenaWidth / 2, 220), 56, anchor: Anchor.center);
+    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     world.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     world.add(_ArenaPieces(this));
@@ -240,15 +249,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _p1CornerAlt = _text(Vector2(40, 70), 22, color: blue);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
-    _title = _text(Vector2(arenaWidth / 2, 130), 96, anchor: Anchor.center);
+    _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center);
+    _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
+    _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
     _p1Controls = _text(Vector2(arenaWidth / 2, menuControlsY), 24, anchor: Anchor.center, color: blue);
     _p2Controls = _text(Vector2(arenaWidth / 2, menuControlsY + 37), 24, anchor: Anchor.center, color: orange);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
-    _bestStreak = _text(Vector2(arenaWidth / 2, 430), 22, anchor: Anchor.center, color: grey);
-    _bestRun = _text(Vector2(arenaWidth / 2, 458), 22, anchor: Anchor.center, color: grey);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
@@ -303,7 +312,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
     final gameDt = isProd ? dt : lab.gameTime(dt);
+    sounds.silenced = flow.demoRunning; // the demo is silent (the SOUND setting stays as it is)
+    final wasDemo = flow.demoRunning;
     flow.update(gameDt); // moves the match on, unless it is paused
+    sounds.silenced = flow.demoRunning;
+    if (wasDemo && !flow.demoRunning) _clearEffects();
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     super.update(frozen ? 0 : gameDt);
     _clock += dt;
@@ -314,10 +327,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final onMenu = screen == Screen.mainMenu;
     final onWinner = screen == Screen.results;
     final onEntry = screen == Screen.initials;
-    _live.report(screen: screen.name, mode: match.mode.name, beaten: match.run.beaten, now: DateTime.now());
-    p1.isVisible = p2.isVisible = !flow.onMenus && !onEntry; // no fighters on the title, menus and initials
-    // The winner screen and the initials have their own big text.
-    _banner.text = flow.onMenus || onWinner || onEntry ? '' : match.banner;
+    final demo = flow.demoRunning;
+    flow.reportLive(_live, DateTime.now());
+    // No fighters on the menus and the initials; on the title only in the demo.
+    p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    // The winner screen and the initials have their own big text; the demo shows the match's.
+    _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
+    _banner.position.y = demo ? demoBannerY : bannerY;
     // Only the match itself shows the timer and the corner labels.
     final inPlay = !flow.onMenus && !onWinner && !onEntry;
     _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
@@ -337,9 +353,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       _p2Corner.text = 'P2  $p2CornerLabel';
     }
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
-    _bestStreak.text = onTitle ? match.streak.bestText : '';
-    _bestRun.text = onTitle ? match.run.bestText : '';
-    _bestRun.position.y = _bestStreak.text.isEmpty ? 430 : 458; // no gap when there is no best streak yet
+    _titleLine.text = onTitle ? flow.titleLine : '';
+    _demoLabel.text = demo ? 'DEMO' : '';
     // Under the main menu, the controls for the highlighted mode: one line (between the two) for Survival.
     final mode = onMenu ? flow.highlightedMode : null;
     _p1Controls.text = switch (mode) {
@@ -376,7 +391,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
           TextPaint(style: TextStyle(fontSize: 32, color: colour, fontWeight: FontWeight.bold));
     }
 
-    _prompt.text = onTitle ? 'Press SPACE or ENTER' : ''; // the results have their own choices
+    _prompt.text = onTitle ? 'Press SPACE or ENTER to play' : ''; // the results have their own choices
     if (_prompt.text.isNotEmpty) {
       // Gentle blink: fade between 25% and 100% about once a second.
       final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
@@ -384,6 +399,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
         style: TextStyle(fontSize: 30, color: grey.withValues(alpha: alpha), fontWeight: FontWeight.bold),
       );
     }
+  }
+
+  /// The demo stopped (someone pressed a key): sparks, bursts and the shake
+  /// go at once, so nothing from the demo shows on the menu.
+  void _clearEffects() {
+    world.removeAll([...world.children.whereType<_Spark>(), ...world.children.whereType<_Burst>()]);
+    _shakeLeft = 0;
+    camera.viewfinder.position = Vector2.zero();
   }
 
   /// Send the keys to the fighters (not while the CPU plays both of them).
@@ -911,6 +934,23 @@ class _Scrap {
   final double spin; // radians per second
 }
 
+/// A soft dark band behind the title text, so it reads well over the demo's fight.
+class _TitleBand extends PositionComponent {
+  _TitleBand(this.game);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.flow.demoRunning) return;
+    const top = FighterGame.titleBandTop, bottom = FighterGame.titleBandBottom;
+    const clear = Color(0x00000000), dark = FighterGame.titleBandColour;
+    final paint = Paint()
+      ..shader = ui.Gradient.linear(
+          const Offset(0, top), const Offset(0, bottom), [clear, dark, dark, clear], [0, 0.2, 0.8, 1]); // soft edges
+    canvas.drawRect(const Rect.fromLTRB(0, top, FighterGame.arenaWidth, bottom), paint);
+  }
+}
+
 /// Round-win markers under the timer: filled circle = round won.
 class _ScorePips extends PositionComponent {
   _ScorePips(this.game);
@@ -921,6 +961,7 @@ class _ScorePips extends PositionComponent {
     // Only shown during 2 PLAYERS play (not on the title or winner screen, not in Survival).
     final phase = game.match.phase;
     if (phase == MatchPhase.title || phase == MatchPhase.matchOver || game.match.mode == GameMode.survival) return;
+    if (game.match.demo) return; // the demo keeps the title screen clean
 
     void pip(double x, bool won, Color c) {
       final paint = Paint()

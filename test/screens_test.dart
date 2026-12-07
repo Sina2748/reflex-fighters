@@ -316,7 +316,7 @@ void main() {
       run(idle, ScreenFlow.idleQuitTime - 0.5);
       expect(idle.screen, Screen.stillThere);
       run(idle, 0.5 + dt);
-      expect((idle.screen, idle.match.phase), (Screen.title, MatchPhase.title));
+      expect((idle.screen, idle.match.demo, idle.match.mode), (Screen.title, true, GameMode.twoPlayer)); // the demo plays again
     });
 
     test('never while the CPU plays both sides', () {

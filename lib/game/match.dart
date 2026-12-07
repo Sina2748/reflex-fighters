@@ -35,6 +35,10 @@ class MatchController {
   /// Test Lab's CPU vs CPU loop: the results show this long before the next match starts.
   static const double loopRestartTime = 3.0;
 
+  /// The title screen's demo: the winner banner shows this long before the next demo match.
+  static const double demoRestartTime = 2.0;
+
+
   /// "Hit stop": when an attack lands, the whole fight freezes for a moment so
   /// the hit feels heavy. Only delays things; it never changes who wins.
   static const double hitStopTime = 0.08;
@@ -57,8 +61,19 @@ class MatchController {
   /// Test Lab: CPU vs CPU, starting a new match by itself after each results screen.
   bool cpuLoop = false;
 
+  /// The title screen's demo ("attract mode"): both fighters are played by
+  /// the CPU at [CpuLevel.demo], with 2 PLAYERS rules, one match after another.
+  /// Nothing in it counts: no streak, no best run, no leaderboard.
+  bool demo = false;
+
+  /// Demo matches finished since the game was loaded (Test Lab's "Demo stats").
+  int demoMatchesPlayed = 0;
+
+  /// Is player 1 played by the CPU right now?
+  bool get p1IsCpu => cpuVsCpu || demo;
+
   /// Is player 2 played by the CPU right now?
-  bool get p2IsCpu => mode == GameMode.survival || cpuVsCpu;
+  bool get p2IsCpu => mode == GameMode.survival || p1IsCpu;
 
   /// How good Survival opponent n is (tests can swap in their own levels).
   final CpuLevel Function(int opponent) levelFor;
@@ -187,8 +202,9 @@ class MatchController {
       case MatchPhase.matchOver:
         // Nobody pressed anything for a while: back to the title screen.
         phaseTimer -= dt;
-        if (cpuLoop && cpuVsCpu && idleReturnTime - phaseTimer >= loopRestartTime) {
-          restart(); // Test Lab: the CPUs play on
+        final shown = idleReturnTime - phaseTimer; // how long the winner has been showing
+        if (demo ? shown >= demoRestartTime : cpuLoop && cpuVsCpu && shown >= loopRestartTime) {
+          restart(); // the demo (or the Test Lab's loop): the CPUs play on
         } else if (phaseTimer <= 0) {
           _backToTitle();
         }
@@ -196,13 +212,13 @@ class MatchController {
   }
 
   void _fight(double dt) {
-    // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU), unless it is frozen.
+    // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
       if (p2IsCpu) p2.input.clear();
-      if (cpuVsCpu) p1.input.clear();
+      if (p1IsCpu) p1.input.clear();
     } else {
       if (p2IsCpu) cpu.think(dt, p2, p1, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
-      if (cpuVsCpu) p1Cpu.think(dt, p1, p2, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
+      if (p1IsCpu) p1Cpu.think(dt, p1, p2, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
     }
     p1.step(dt, p2);
     p2.step(dt, p1);
@@ -351,7 +367,11 @@ class MatchController {
     matchWinner = winner;
     phase = MatchPhase.matchOver;
     phaseTimer = idleReturnTime;
-    streak.recordWin(matchWinner); // streaks are a 2 player thing for now
+    if (demo) {
+      demoMatchesPlayed++; // the demo never counts towards a streak
+    } else {
+      streak.recordWin(matchWinner); // streaks are a 2 player thing for now
+    }
     onMatchWon?.call();
   }
 
@@ -369,6 +389,7 @@ class MatchController {
     dartPickup.reset(); // ...and the darts
     darts.clear();
     if (mode == GameMode.survival) cpu.level = p1Cpu.level = levelFor(run.opponent);
+    if (demo) cpu.level = p1Cpu.level = CpuLevel.demo;
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
@@ -383,6 +404,7 @@ class MatchController {
   /// Leave the title screen and begin the round 1 countdown in [mode]
   /// (the highlighted menu choice if not given).
   void start([GameMode? mode]) {
+    stopDemo(); // (the screens stop it first anyway)
     if (phase != MatchPhase.title) return;
     this.mode = mode ?? menu.selected;
     cpuVsCpu = cpuLoop = false; // a new match from the menu is played by people again
@@ -396,7 +418,31 @@ class MatchController {
     _startRound();
   }
 
+  /// The title screen's demo: from the title phase, start an endless run of
+  /// CPU vs CPU matches with 2 PLAYERS rules (see [demo]).
+  void startDemo() {
+    if (phase != MatchPhase.title) return;
+    _levelBeforeDemo = cpu.level;
+    demo = true;
+    mode = GameMode.twoPlayer;
+    _clearScores();
+    _startRound();
+  }
+
+  /// Stop the demo and clear the arena (fighters back at the start, no
+  /// items, bombs or darts, scores 0 - 0), back on the title phase, so the
+  /// players' match starts clean. Does nothing if no demo is running.
+  void stopDemo() {
+    if (demo) _backToTitle();
+  }
+
+  CpuLevel? _levelBeforeDemo;
+
   void _backToTitle() {
+    if (demo) {
+      demo = false;
+      cpu.level = p1Cpu.level = _levelBeforeDemo ?? cpu.level; // the CPU plays as it did before the demo
+    }
     hitStopLeft = 0;
     streak.end(); // the players have left; the best streak stays
     menu.reset();
@@ -426,6 +472,7 @@ class MatchController {
 
   /// Test Lab: a fresh match in [mode] (Survival starting at [opponent]), from its countdown.
   void labStartMatch(GameMode mode, {int opponent = 1}) {
+    stopDemo();
     this.mode = mode;
     _clearScores();
     run.beaten = opponent - 1; // the opponents before it count as beaten
@@ -435,7 +482,7 @@ class MatchController {
   /// Test Lab: end the current round with [winner] (1 or 2) knocking the other out.
   /// From the title or a winner screen, a 2 PLAYERS match starts first.
   void labEndRound(int winner) {
-    if (phase == MatchPhase.title || phase == MatchPhase.matchOver) labStartMatch(GameMode.twoPlayer);
+    if (phase == MatchPhase.title || phase == MatchPhase.matchOver || demo) labStartMatch(GameMode.twoPlayer);
     hitStopLeft = 0;
     (winner == 1 ? p2 : p1).takeHit();
     _endRound(winner);

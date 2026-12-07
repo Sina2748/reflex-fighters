@@ -14,6 +14,8 @@ class CpuLevel {
     required this.blockChance,
     required this.attackRange,
     required this.aggression,
+    this.alwaysFetchItems = false,
+    this.firstAttackDelay = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -29,6 +31,15 @@ class CpuLevel {
   /// 0..1: each time it decides, the chance it walks in or attacks instead of waiting.
   final double aggression;
 
+  /// Goes for every item on the floor or a ledge (climbing if needed), even
+  /// one nearer the other fighter, before anything else but blocking and
+  /// running from a bomb. (Only the demo; the others fetch an item only when it's nearer to them.)
+  final bool alwaysFetchItems;
+
+  /// Seconds into a round before it attacks or throws at all, so the round
+  /// starts with some moving about. (Only the demo; 0 for the others.)
+  final double firstAttackDelay;
+
   /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
   /// punch (reactionTime under [blockLimit]); harder ones block more often.
   static const easy = CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5);
@@ -36,6 +47,18 @@ class CpuLevel {
   /// The hardest it gets, from opponent [maxOpponent] on.
   static const hardest =
       CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85);
+
+  /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
+  /// every item and waits a moment before attacking, so a round lasts long
+  /// enough to show off the moves and the items (about 6-10 s on average).
+  static const demo = CpuLevel(
+    reactionTime: 0.06,
+    blockChance: 0.8,
+    attackRange: 135 * fighterScale,
+    aggression: 0.35,
+    alwaysFetchItems: true,
+    firstAttackDelay: 1.5,
+  );
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
   /// and the CPU sees it one frame late, so slower reactions never block in time.
@@ -107,9 +130,14 @@ class CpuBrain {
   bool _sawAttack = false; // already reacted to the player's current attack
   final _sawDarts = <Dart>{}; // incoming darts it already decided about
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
+  double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
+
+  /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
+  bool get _holdingFire => _roundTime < level.firstAttackDelay;
 
   /// Forget everything (new round). The fighter's own reset clears its keys.
   void reset() {
+    _roundTime = 0;
     _plan = _Plan.wait;
     _planLeft = 0;
     _thinkLeft = 0;
@@ -135,7 +163,7 @@ class CpuBrain {
     double? best;
     for (final x in items) {
       final mine = (x - me.position.x).abs();
-      if (mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
+      if (!level.alwaysFetchItems && mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
       if (best == null || mine < (best - me.position.x).abs()) best = x;
     }
     return best;
@@ -149,6 +177,7 @@ class CpuBrain {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
+    _roundTime += dt;
 
     // 0. Its own bomb, or any bomb landing close by, is about to burst: get away (nothing else matters).
     if (bomb != null &&
@@ -361,6 +390,10 @@ class CpuBrain {
 
   void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
+    if (level.alwaysFetchItems && itemX != null) {
+      _plan = _Plan.fetchItem; // the demo: every item gets picked up and used
+      return;
+    }
     if (me.holdsBomb) {
       // Throw from a safe distance, with the player in front and not higher up; otherwise get there.
       final inFront = me.facingRight == opponent.position.x > me.position.x;
@@ -371,7 +404,7 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > throwMaxDistance) {
         _plan = _Plan.approach;
-      } else if (inFront) {
+      } else if (inFront && !_holdingFire) {
         input.attackPressed = true; // throws (then runs from it, see _flee)
         _plan = _Plan.wait;
       }
@@ -387,7 +420,7 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > dartMaxDistance) {
         _plan = _Plan.approach;
-      } else if (inFront && !opponent.isBlocking) {
+      } else if (inFront && !opponent.isBlocking && !_holdingFire) {
         input.attackPressed = true; // throws one dart (if the last throw's cooldown is over)
         _plan = _Plan.wait;
       }
@@ -402,6 +435,8 @@ class CpuBrain {
     } else if (!inReach) {
       _plan = _Plan.approach;
       if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;
+    } else if (_holdingFire) {
+      _plan = _Plan.wait; // in reach, but too early in the round to attack
     } else {
       input.attackPressed = true;
       _plan = _Plan.wait;
