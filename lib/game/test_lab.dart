@@ -1,0 +1,321 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+
+import 'arena.dart';
+import 'env.dart';
+import 'fighter.dart';
+import 'leaderboard.dart';
+import 'match.dart';
+import 'menu.dart';
+import 'pickup.dart';
+import 'screens.dart';
+
+/// One line of the Test Lab panel: a name, maybe a value to pick with
+/// Left/Right, and what Enter does with it. A switch (on/off) shows its real
+/// state and changes straight away.
+class LabLine {
+  LabLine(this.title, {this.values = const [], required this.run, this.shows});
+
+  /// A line with an on/off value that reads [isOn] and calls [turn].
+  LabLine.toggle(this.title, {required bool Function() isOn, required void Function(bool on) turn})
+      : values = const ['OFF', 'ON'],
+        run = ((choice) => turn(choice == 1)),
+        shows = (() => isOn() ? 1 : 0);
+
+  final String title;
+
+  /// What Left/Right choose between (empty: nothing to choose).
+  final List<String> values;
+
+  /// Runs the line with the chosen value (its index in [values]).
+  final void Function(int choice) run;
+
+  /// For a switch: its real state, so the line always shows the truth.
+  final int Function()? shows;
+
+  int _choice = 0;
+
+  bool get isSwitch => shows != null;
+
+  /// The value shown (and used by Enter).
+  int get choice => shows?.call() ?? _choice;
+
+  /// Left (-1) or Right (+1). A switch flips straight away.
+  void change(int step) {
+    if (values.isEmpty) return;
+    final next = (choice + step) % values.length;
+    if (isSwitch) {
+      run(next);
+    } else {
+      _choice = next;
+    }
+  }
+
+  /// What the panel shows, e.g. "Go to Survival at opponent:  < 7 >".
+  String get text => values.isEmpty ? title : '$title:  < ${values[choice]} >';
+}
+
+/// The three items, in the order the panel lists them.
+enum LabItem { stick, bomb, darts }
+
+/// What a Test Lab key does (the game turns real keys into these, see [TestLab.keyFor]).
+enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, close }
+
+/// The hidden testing panel for QA and dev builds: jump to any screen, drop
+/// or hand out items, let the CPU play both sides or stand still, and three
+/// switches (slow motion, hitboxes, FPS). Only rules here; the game draws it.
+/// On prod ([enabled] false) it does nothing at all and ignores every key.
+class TestLab {
+  TestLab(this.match, {this.flow, bool? enabled}) : enabled = enabled ?? !isProd {
+    lines = _buildLines();
+  }
+
+  // --- Tuning numbers ---
+  static const double slowMotionSpeed = 0.25; // the game runs at this speed in slow motion
+  static const int maxOpponent = 15; // "Go to Survival at opponent" goes up to this
+  static const double fpsWindow = 1.0; // the FPS counter averages over this many seconds
+
+  final MatchController match;
+
+  /// The screens (menus, pause...), so a jump shows the right one. Tests may leave it out.
+  final ScreenFlow? flow;
+
+  /// False on prod: then nothing here ever runs.
+  final bool enabled;
+
+  /// The panel is showing (the game is paused).
+  bool open = false;
+
+  bool slowMotion = false;
+  bool showHitboxes = false;
+  bool showFps = false;
+
+  /// The highlighted line.
+  int selected = 0;
+
+  late final List<LabLine> lines;
+
+  final _frames = <double>[]; // real seconds of the latest frames, newest last
+
+  /// The Test Lab key for [key], or null. ` opens the panel; 8, 9 and 0 are
+  /// the switches. (F-keys are avoided: Chrome uses F1, F3, F5 and F7.)
+  static LabKey? keyFor(LogicalKeyboardKey key) => {
+        LogicalKeyboardKey.backquote: LabKey.panel,
+        LogicalKeyboardKey.digit8: LabKey.slowMotion,
+        LogicalKeyboardKey.digit9: LabKey.hitboxes,
+        LogicalKeyboardKey.digit0: LabKey.fps,
+        LogicalKeyboardKey.arrowUp: LabKey.up,
+        LogicalKeyboardKey.arrowDown: LabKey.down,
+        LogicalKeyboardKey.arrowLeft: LabKey.left,
+        LogicalKeyboardKey.arrowRight: LabKey.right,
+        LogicalKeyboardKey.enter: LabKey.enter,
+        LogicalKeyboardKey.escape: LabKey.close,
+      }[key];
+
+  /// A key went down. Returns true if the Test Lab used it (then the game
+  /// must not pass it on). While the panel is open every key is the panel's.
+  bool handleKey(LogicalKeyboardKey key) {
+    if (!enabled) return false;
+    final lab = keyFor(key);
+    switch (lab) {
+      case LabKey.panel:
+        open = !open;
+        return true;
+      case LabKey.slowMotion:
+        slowMotion = !slowMotion;
+        return true;
+      case LabKey.hitboxes:
+        showHitboxes = !showHitboxes;
+        return true;
+      case LabKey.fps:
+        showFps = !showFps;
+        return true;
+      default:
+        break;
+    }
+    if (!open) return false;
+    switch (lab) {
+      case LabKey.close:
+        open = false;
+      case LabKey.up:
+        selected = (selected - 1) % lines.length;
+      case LabKey.down:
+        selected = (selected + 1) % lines.length;
+      case LabKey.left:
+        lines[selected].change(-1);
+      case LabKey.right:
+        lines[selected].change(1);
+      case LabKey.enter:
+        final line = lines[selected];
+        if (line.isSwitch) {
+          line.change(1);
+        } else {
+          line.run(line.choice);
+          open = false; // back to the game to see the result
+        }
+      default:
+        break; // any other key: swallowed while the panel is open
+    }
+    return true;
+  }
+
+  /// How many seconds of game time pass in a frame of [dt] real seconds:
+  /// none while the panel is open, a quarter in slow motion.
+  double gameTime(double dt) => open ? 0 : dt * (slowMotion ? slowMotionSpeed : 1);
+
+  /// Called every frame with the real time it took, for the FPS counter.
+  void noteFrame(double dt) {
+    _frames.add(dt);
+    var total = _frames.fold(0.0, (sum, f) => sum + f);
+    while (_frames.length > 1 && total - _frames.first >= fpsWindow) {
+      total -= _frames.removeAt(0); // keep only the last second
+    }
+  }
+
+  /// Frames per second, averaged over the last [fpsWindow] seconds.
+  double get fps {
+    final total = _frames.fold(0.0, (sum, f) => sum + f);
+    return total == 0 ? 0 : _frames.length / total;
+  }
+
+  /// The small yellow labels in the top-left corner for the switches that are on.
+  List<String> get statusLabels => [
+        if (slowMotion) 'SLOW MOTION ON',
+        if (showHitboxes) 'HITBOXES ON',
+        if (showFps) 'FPS ${fps.round()}',
+      ];
+
+  // --- What the lines do ---
+
+  /// Where an item can be dropped: the middle of the floor (beside the
+  /// barrier, if one stands there), the high ledges left and right, and the
+  /// lowest ledge (the step).
+  List<(String, double, Ledge?)> get places {
+    final arena = match.p1.arena;
+    var centre = (Fighter.minX + Fighter.maxX) / 2;
+    for (final b in arena.barriers) {
+      const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
+      if (centre > b.left - clear && centre < b.right + clear) centre = b.left - clear;
+    }
+    final byHeight = [...arena.ledges]..sort((a, b) => a.height.compareTo(b.height));
+    final step = byHeight.isEmpty ? null : byHeight.first;
+    final high = [...arena.ledges.where((l) => l != step)]..sort((a, b) => a.centreX.compareTo(b.centreX));
+    return [
+      ('floor centre', centre, null),
+      if (high.isNotEmpty) ('left ledge', high.first.centreX, high.first),
+      if (high.length > 1) ('right ledge', high.last.centreX, high.last),
+      if (step != null) ('step', step.centreX, step),
+    ];
+  }
+
+  FloorPickup _pickup(LabItem item) => switch (item) {
+        LabItem.stick => match.stick,
+        LabItem.bomb => match.bombPickup,
+        LabItem.darts => match.dartPickup,
+      };
+
+  /// Put [item] on the floor (or a ledge) at the place named [place].
+  void dropItem(LabItem item, String place) {
+    final (_, x, ledge) = places.firstWhere((p) => p.$1 == place);
+    _pickup(item).place(x, ledge: ledge);
+  }
+
+  /// Put [item] in [player]'s hand (1 or 2), instead of whatever they held.
+  void giveItem(int player, LabItem item) {
+    final f = player == 1 ? match.p1 : match.p2;
+    f
+      ..stickUses = 0
+      ..holdsBomb = false
+      ..dartsLeft = 0;
+    switch (item) {
+      case LabItem.stick:
+        f.pickUpStick();
+      case LabItem.bomb:
+        f.pickUpBomb();
+      case LabItem.darts:
+        f.pickUpDarts();
+    }
+  }
+
+  /// Fill [board] with [Leaderboard.size] made-up runs (random initials, 1 to 15 beaten).
+  static void addFakeScores(Leaderboard board, {Random? random}) {
+    final r = random ?? Random();
+    final now = DateTime.now();
+    board.reload(); // (the board window may have cleared it)
+    for (var i = 0; i < Leaderboard.size; i++) {
+      final initials = String.fromCharCodes([for (var c = 0; c < 3; c++) 65 + r.nextInt(26)]);
+      board.add(LeaderboardEntry(
+          initials: initials, beaten: 1 + r.nextInt(maxOpponent), when: now.subtract(Duration(minutes: 10 * i + 1))));
+    }
+  }
+
+  static String _name(LabItem item) => switch (item) {
+        LabItem.stick => 'Stick',
+        LabItem.bomb => 'Bomb',
+        LabItem.darts => 'Darts',
+      };
+
+  /// The panel's lines, top to bottom. To add one, add a [LabLine] here.
+  List<LabLine> _buildLines() {
+    final runOver = [
+      for (var n = 0; n <= maxOpponent; n++) ...[
+        if (n > 0) (n, true),
+        (n, false),
+      ],
+    ];
+    final drops = [
+      for (final item in LabItem.values)
+        for (final place in places) (item, place.$1),
+    ];
+    final gives = [
+      for (final player in [1, 2])
+        for (final item in LabItem.values) (player, item),
+    ];
+    // A jump moves the match, then the screens follow it.
+    void Function(int) jump(void Function(int) move) => (i) {
+          move(i);
+          flow?.labFollowMatch();
+        };
+    final screens = <(String, void Function())>[
+      ('Main menu', () => flow?.labShow(Screen.mainMenu)),
+      ('How to Play', () => flow?.labShow(Screen.howToPlay)),
+      ('Leaderboard', () => flow?.labShow(Screen.leaderboard)),
+      ('Initials entry (pretend 5 beaten)', () => flow?.labInitials(5)),
+      ('Paused', () => flow?.labPause()),
+      ('Still there?', () => flow?.labPause(stillThere: true)),
+    ];
+    return [
+      LabLine('Go to title', run: jump((_) => match.labGoToTitle())),
+      LabLine('Go to screen', values: [for (final s in screens) s.$1], run: (i) => screens[i].$2()),
+      LabLine('Go to 2 Players fight', run: jump((_) => match.labStartMatch(GameMode.twoPlayer))),
+      LabLine('Go to Survival at opponent',
+          values: [for (var n = 1; n <= maxOpponent; n++) '$n'],
+          run: jump((i) => match.labStartMatch(GameMode.survival, opponent: i + 1))),
+      LabLine('Go to round over', values: const ['P1 won', 'P2 won'], run: jump((i) => match.labEndRound(i + 1))),
+      LabLine('Go to winner screen',
+          values: const ['P1 won', 'P2 won'], run: jump((i) => match.labWinnerScreen(i + 1))),
+      LabLine('Go to run over',
+          values: [for (final (n, best) in runOver) '$n beaten, ${best ? 'new best' : 'not a new best'}'],
+          run: jump((i) => match.labRunOver(runOver[i].$1, newBest: runOver[i].$2))),
+      LabLine('Drop item',
+          values: [for (final (item, place) in drops) '${_name(item)} at $place'],
+          run: (i) => dropItem(drops[i].$1, drops[i].$2)),
+      LabLine('Give item',
+          values: [for (final (player, item) in gives) '${_name(item)} to P$player'],
+          run: (i) => giveItem(gives[i].$1, gives[i].$2)),
+      LabLine.toggle('CPU vs CPU', isOn: () => match.cpuVsCpu, turn: match.labSetCpuVsCpu),
+      LabLine.toggle('CPU vs CPU loop', isOn: () => match.cpuLoop, turn: match.labSetCpuLoop),
+      LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
+      LabLine('Add fake scores', run: (_) {
+        final board = flow?.leaderboard;
+        if (board != null) addFakeScores(board);
+      }),
+      LabLine('Clear leaderboard', run: (_) => flow?.leaderboard.clear()),
+      LabLine('Reset best streak and best survival run', run: (_) {
+        match.streak.resetBest();
+        match.run.resetBest();
+      }),
+    ];
+  }
+}

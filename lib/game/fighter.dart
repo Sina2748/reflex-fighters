@@ -22,8 +22,8 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
-/// How it looks is up to its [art].
-class Fighter extends PositionComponent {
+/// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
+class Fighter extends PositionComponent with HasVisibility {
   Fighter({
     required this.color,
     required this.input,

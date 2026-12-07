@@ -1,0 +1,346 @@
+import 'dart:math';
+
+import 'package:flame/components.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/controls.dart';
+import 'package:reflex_fighters/game/cpu.dart';
+import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/test_lab.dart';
+
+const dt = 1 / 60;
+const arena = ArenaLayout.standard;
+
+Fighter make(double x, {bool facingRight = true}) => Fighter(
+    color: const Color(0xFF000000),
+    input: PlayerInput(),
+    facingRight: facingRight,
+    startPosition: Vector2(x, 600),
+    arena: arena);
+
+/// A match on the title screen, with a Test Lab that is switched on (like QA and dev).
+(MatchController, TestLab) setup({bool enabled = true}) {
+  final m = MatchController(make(300), make(980, facingRight: false),
+      random: Random(1),
+      cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
+      p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
+  return (m, TestLab(m, enabled: enabled));
+}
+
+/// Step the match the way the game does, through the Test Lab's clock.
+void run(MatchController m, TestLab lab, double seconds) {
+  for (var t = 0.0; t < seconds; t += dt) {
+    m.update(lab.gameTime(dt));
+  }
+}
+
+/// Open the panel, choose the line called [title], move its value [steps] to the right, press Enter.
+void runLine(TestLab lab, String title, {int steps = 0}) {
+  if (!lab.open) lab.handleKey(LogicalKeyboardKey.backquote);
+  lab.selected = lab.lines.indexWhere((l) => l.title == title);
+  expect(lab.selected, isNot(-1), reason: 'no line called $title');
+  for (var i = 0; i < steps; i++) {
+    lab.handleKey(LogicalKeyboardKey.arrowRight);
+  }
+  lab.handleKey(LogicalKeyboardKey.enter);
+}
+
+void main() {
+  group('on prod', () {
+    test('the panel keys and the switches do nothing at all', () {
+      final (m, lab) = setup(enabled: false);
+      for (final key in [
+        LogicalKeyboardKey.backquote,
+        LogicalKeyboardKey.digit8,
+        LogicalKeyboardKey.digit9,
+        LogicalKeyboardKey.digit0,
+        LogicalKeyboardKey.escape,
+        LogicalKeyboardKey.enter,
+      ]) {
+        expect(lab.handleKey(key), isFalse, reason: '$key');
+      }
+      expect(lab.open, isFalse);
+      expect((lab.slowMotion, lab.showHitboxes, lab.showFps), (false, false, false));
+      expect(lab.statusLabels, isEmpty);
+      expect(lab.gameTime(1), 1); // full speed, never paused
+      expect(m.phase, MatchPhase.title);
+    });
+  });
+
+  group('keys', () {
+    test('` opens and closes the panel; 8, 9 and 0 are the switches (no F-keys)', () {
+      expect(TestLab.keyFor(LogicalKeyboardKey.backquote), LabKey.panel);
+      expect(TestLab.keyFor(LogicalKeyboardKey.digit8), LabKey.slowMotion);
+      expect(TestLab.keyFor(LogicalKeyboardKey.digit9), LabKey.hitboxes);
+      expect(TestLab.keyFor(LogicalKeyboardKey.digit0), LabKey.fps);
+      for (final f in [LogicalKeyboardKey.f1, LogicalKeyboardKey.f3, LogicalKeyboardKey.f5, LogicalKeyboardKey.f7]) {
+        expect(TestLab.keyFor(f), isNull);
+      }
+    });
+
+    test('the switches work with the panel closed too, and show a label while on', () {
+      final (_, lab) = setup();
+      expect(lab.handleKey(LogicalKeyboardKey.digit9), isTrue);
+      expect(lab.handleKey(LogicalKeyboardKey.digit0), isTrue);
+      expect(lab.open, isFalse);
+      expect(lab.showHitboxes, isTrue);
+      expect(lab.statusLabels, ['HITBOXES ON', 'FPS 0']);
+      lab.handleKey(LogicalKeyboardKey.digit9);
+      lab.handleKey(LogicalKeyboardKey.digit0);
+      expect(lab.statusLabels, isEmpty);
+    });
+
+    test("with the panel closed, game keys go to the game; with it open, every key is the panel's", () {
+      final (_, lab) = setup();
+      expect(lab.handleKey(LogicalKeyboardKey.keyA), isFalse);
+      expect(lab.handleKey(LogicalKeyboardKey.arrowUp), isFalse);
+      lab.handleKey(LogicalKeyboardKey.backquote);
+      expect(lab.handleKey(LogicalKeyboardKey.keyA), isTrue);
+      expect(lab.handleKey(LogicalKeyboardKey.space), isTrue);
+    });
+
+    test('Up/Down choose a line (wrapping round), Esc closes', () {
+      final (_, lab) = setup();
+      lab.handleKey(LogicalKeyboardKey.backquote);
+      lab.handleKey(LogicalKeyboardKey.arrowDown);
+      expect(lab.selected, 1);
+      lab
+        ..handleKey(LogicalKeyboardKey.arrowUp)
+        ..handleKey(LogicalKeyboardKey.arrowUp);
+      expect(lab.selected, lab.lines.length - 1);
+      lab.handleKey(LogicalKeyboardKey.escape);
+      expect(lab.open, isFalse);
+    });
+  });
+
+  test('the game is paused while the panel is open, and opening and closing it changes nothing', () {
+    final (m, lab) = setup();
+    m.labStartMatch(GameMode.twoPlayer);
+    run(m, lab, MatchController.countdownTime + dt);
+    m.p1.input.right = true;
+    run(m, lab, 0.2);
+    final before = (m.phase, m.roundTimeLeft, m.p1.position.x, m.p2.position.x, m.p1.state);
+
+    lab.handleKey(LogicalKeyboardKey.backquote);
+    run(m, lab, 2); // two seconds pass with the panel open...
+    lab.handleKey(LogicalKeyboardKey.backquote);
+    expect((m.phase, m.roundTimeLeft, m.p1.position.x, m.p2.position.x, m.p1.state), before); // ...and nothing moved
+  });
+
+  group('go to', () {
+    test('title', () {
+      final (m, lab) = setup();
+      m.labStartMatch(GameMode.survival);
+      runLine(lab, 'Go to title');
+      expect(m.phase, MatchPhase.title);
+      expect(lab.open, isFalse); // a "go to" closes the panel to show the result
+    });
+
+    test('2 Players fight: the countdown, then a normal fight', () {
+      final (m, lab) = setup();
+      runLine(lab, 'Go to 2 Players fight');
+      expect((m.phase, m.mode, m.round), (MatchPhase.countdown, GameMode.twoPlayer, 1));
+      run(m, lab, MatchController.countdownTime + dt);
+      expect(m.phase, MatchPhase.fighting);
+    });
+
+    test('Survival at opponent 7 gives the CPU the level of opponent 7, and carries on to 8', () {
+      final (m, lab) = setup();
+      runLine(lab, 'Go to Survival at opponent', steps: 6);
+      expect(m.mode, GameMode.survival);
+      expect(m.run.opponent, 7);
+      expect(m.run.beaten, 6);
+      expect(m.banner, 'OPPONENT 7');
+      final seven = CpuLevel.forOpponent(7);
+      expect((m.cpu.level.reactionTime, m.cpu.level.blockChance, m.cpu.level.attackRange, m.cpu.level.aggression),
+          (seven.reactionTime, seven.blockChance, seven.attackRange, seven.aggression));
+
+      run(m, lab, MatchController.countdownTime + dt);
+      m.labEndRound(1); // beat opponent 7
+      run(m, lab, MatchController.roundOverTime + dt);
+      expect(m.run.opponent, 8);
+      expect(m.cpu.level.blockChance, CpuLevel.forOpponent(8).blockChance);
+    });
+
+    test('round over: the round ends with that winner and the match goes on to round 2', () {
+      final (m, lab) = setup();
+      m.labStartMatch(GameMode.twoPlayer);
+      run(m, lab, MatchController.countdownTime + dt);
+      runLine(lab, 'Go to round over', steps: 1); // P2 won
+      expect(m.phase, MatchPhase.roundOver);
+      expect((m.lastRoundWinner, m.p1Wins, m.p2Wins), (2, 0, 1));
+      expect(m.p1.state, FighterState.defeated);
+      run(m, lab, MatchController.roundOverTime + dt);
+      expect((m.phase, m.round), (MatchPhase.countdown, 2));
+    });
+
+    test('winner screen: P1 won 2 - 1, then back to the title after the usual idle time', () {
+      final (m, lab) = setup();
+      runLine(lab, 'Go to winner screen'); // P1 won
+      expect(m.phase, MatchPhase.matchOver);
+      expect(m.matchWinner, 1);
+      expect(m.score, '2 - 1');
+      expect(m.banner, 'PRISM WINS!');
+      expect(m.streak.count, 1);
+      run(m, lab, MatchController.idleReturnTime - 0.5);
+      expect(m.phase, MatchPhase.matchOver);
+      run(m, lab, 0.5 + dt);
+      expect(m.phase, MatchPhase.title);
+    });
+
+    test('run over: N beaten, as a new best or not; play again starts a fresh run', () {
+      final (m, lab) = setup();
+      m.run.best = 5;
+      m.labRunOver(3, newBest: true);
+      expect((m.phase, m.mode, m.run.beaten, m.run.isNewBest, m.run.best), (MatchPhase.matchOver, GameMode.survival, 3, true, 3));
+      expect(m.run.resultText, 'YOU BEAT 3 OPPONENTS');
+      expect(m.celebrates, isTrue);
+
+      m.labRunOver(2, newBest: false);
+      expect((m.run.beaten, m.run.isNewBest), (2, false));
+      expect(m.run.bestLine, 'Best run: 3');
+
+      m.restart();
+      expect((m.phase, m.run.opponent), (MatchPhase.countdown, 1));
+    });
+
+    test('the run-over line lists every N with and without a new best', () {
+      final (m, lab) = setup();
+      final line = lab.lines.firstWhere((l) => l.title == 'Go to run over');
+      expect(line.values.first, '0 beaten, not a new best'); // nobody beats their best with 0
+      expect(line.values, contains('15 beaten, new best'));
+      runLine(lab, 'Go to run over', steps: 2); // "1 beaten, not a new best"
+      expect((m.run.beaten, m.run.isNewBest), (1, false));
+    });
+  });
+
+  group('items', () {
+    test('drop item puts it at the chosen place: floor centre (beside the screen), left, right, step', () {
+      final (m, lab) = setup();
+      expect([for (final p in lab.places) p.$1], ['floor centre', 'left ledge', 'right ledge', 'step']);
+      lab.dropItem(LabItem.darts, 'right ledge');
+      expect(m.dartPickup.onFloor, isTrue);
+      expect(m.dartPickup.ledge, arena.ledges[1]);
+      expect(m.dartPickup.x, arena.ledges[1].centreX);
+
+      lab.dropItem(LabItem.bomb, 'step');
+      expect(m.bombPickup.ledge, arena.ledges[2]);
+
+      lab.dropItem(LabItem.stick, 'floor centre');
+      final barrier = arena.barriers.single;
+      expect(m.stick.ledge, isNull);
+      expect(m.stick.rect(600).overlaps(barrier.rect(600)), isFalse); // never under the screen
+
+      runLine(lab, 'Drop item', steps: 1); // "Stick at left ledge"
+      expect(m.stick.ledge, arena.ledges[0]);
+    });
+
+    test('a dropped item can be picked up as usual', () {
+      final (m, lab) = setup();
+      m.labStartMatch(GameMode.twoPlayer);
+      run(m, lab, MatchController.countdownTime + dt);
+      lab.dropItem(LabItem.stick, 'floor centre');
+      m.p1.position.x = m.stick.x!;
+      run(m, lab, dt);
+      expect(m.p1.holdsStick, isTrue);
+      expect(m.stick.onFloor, isFalse);
+    });
+
+    test('give item puts it in the chosen hand, instead of what was there', () {
+      final (m, lab) = setup();
+      lab.giveItem(2, LabItem.bomb);
+      expect(m.p2.holdsBomb, isTrue);
+      lab.giveItem(2, LabItem.darts);
+      expect((m.p2.holdsBomb, m.p2.dartsLeft), (false, Fighter.dartsPerBundle));
+      runLine(lab, 'Give item'); // "Stick to P1"
+      expect(m.p1.holdsStick, isTrue);
+      expect(m.p2.holdsDarts, isTrue);
+    });
+  });
+
+  test('slow motion: the match advances at a quarter speed, and toggling again restores it', () {
+    final (m, lab) = setup();
+    m.labStartMatch(GameMode.twoPlayer);
+    run(m, lab, MatchController.countdownTime + dt);
+    final before = m.roundTimeLeft;
+    lab.handleKey(LogicalKeyboardKey.digit8);
+    expect(lab.statusLabels, ['SLOW MOTION ON']);
+    run(m, lab, 1);
+    expect(m.roundTimeLeft, closeTo(before - 0.25, 0.02));
+    lab.handleKey(LogicalKeyboardKey.digit8);
+    run(m, lab, 1);
+    expect(m.roundTimeLeft, closeTo(before - 1.25, 0.04));
+  });
+
+  test('the FPS counter averages over the last second', () {
+    final (_, lab) = setup();
+    for (var i = 0; i < 120; i++) {
+      lab.noteFrame(1 / 30); // 4 seconds at 30 fps...
+    }
+    for (var i = 0; i < 60; i++) {
+      lab.noteFrame(1 / 60); // ...then a second at 60
+    }
+    expect(lab.fps, closeTo(60, 1));
+  });
+
+  group('CPU', () {
+    test('CPU vs CPU plays both fighters, and switches off cleanly', () {
+      final (m, lab) = setup();
+      m.labStartMatch(GameMode.twoPlayer);
+      run(m, lab, MatchController.countdownTime + dt);
+      runLine(lab, 'CPU vs CPU');
+      expect(m.cpuVsCpu, isTrue);
+      expect(lab.open, isTrue); // a switch leaves the panel open
+      expect(lab.lines.firstWhere((l) => l.title == 'CPU vs CPU').text, 'CPU vs CPU:  < ON >');
+      lab.handleKey(LogicalKeyboardKey.escape);
+
+      final starts = (m.p1.position.x, m.p2.position.x);
+      var moved = (false, false);
+      for (var t = 0.0; t < 1; t += dt) {
+        m.update(lab.gameTime(dt));
+        moved = (moved.$1 || m.p1.position.x != starts.$1, moved.$2 || m.p2.position.x != starts.$2);
+      }
+      expect(moved, (true, true)); // nobody pressed a key, yet both moved
+
+      runLine(lab, 'CPU vs CPU'); // off again
+      expect(m.cpuVsCpu, isFalse);
+      expect((m.p1.input.left, m.p1.input.right, m.p2.input.left, m.p2.input.right), (false, false, false, false));
+    });
+
+    test('a new match from the menu turns CPU vs CPU off', () {
+      final (m, _) = setup();
+      m.labSetCpuVsCpu(true);
+      m.start(GameMode.twoPlayer);
+      expect(m.cpuVsCpu, isFalse);
+    });
+
+    test('Freeze CPU: the CPU stands still and does nothing; switched off, it plays again', () {
+      final (m, lab) = setup();
+      m.labStartMatch(GameMode.survival);
+      m.labSetCpuFrozen(true); // (frozen mid-move, it would first finish a dash it had started)
+      run(m, lab, MatchController.countdownTime + dt);
+      final start = m.p2.position.x;
+      run(m, lab, 2);
+      expect(m.p2.position.x, start);
+      expect(m.p2.state, FighterState.idle);
+
+      m.labSetCpuFrozen(false);
+      run(m, lab, 1);
+      expect(m.p2.position.x, isNot(start));
+    });
+  });
+
+  test('reset best streak and best survival run', () {
+    final (m, lab) = setup();
+    m.streak.recordWin(1);
+    m.run
+      ..recordWin()
+      ..end();
+    expect((m.streak.bestCount, m.run.best), (1, 1));
+    runLine(lab, 'Reset best streak and best survival run');
+    expect((m.streak.bestCount, m.streak.bestText, m.run.best, m.run.bestText), (0, '', 0, ''));
+  });
+}

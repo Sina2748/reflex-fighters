@@ -72,6 +72,14 @@ abstract class FloorPickup {
     _waitLeft = _rollWait(firstMinWait, firstMaxWait);
   }
 
+  /// Put one on the floor at [x] (or on [ledge]) right now, for its full [lifeTime] (Test Lab).
+  void place(double x, {Ledge? ledge}) {
+    this.x = x;
+    this.ledge = ledge;
+    timeLeft = lifeTime;
+    _waitLeft = null;
+  }
+
   double _rollWait(double lo, double hi) => lo + _random.nextDouble() * (hi - lo);
 
   /// Runs every frame of the fight (only then). Returns the fighter who

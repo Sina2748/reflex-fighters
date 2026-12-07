@@ -1,0 +1,403 @@
+import 'package:flutter/services.dart';
+
+import 'leaderboard.dart';
+import 'match.dart';
+import 'menu.dart';
+
+/// Which screen is showing. A match is going on in [playing], [paused],
+/// [stillThere], [initials] and [results]; on the others the match waits on its title phase.
+enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, stillThere, initials, results }
+
+/// What a key means for moving between screens (see [ScreenFlow.keyFor]).
+enum FlowKey { up, down, left, right, choose, back, other }
+
+/// The main menu's choices, top to bottom.
+enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound }
+
+/// The pause box's choices.
+enum PauseItem { resume, restart, mainMenu }
+
+/// The results screen's choices (under the winner or run-over text).
+enum ResultsItem { playAgain, mainMenu }
+
+/// Moves between the screens: title, main menu, How to Play, leaderboard,
+/// the match, pause, the idle "Still there?" pause and the results. Only
+/// rules here (which screen, what is highlighted, the idle timers); the game draws it.
+class ScreenFlow {
+  ScreenFlow(this.match,
+      {required this.isSoundOn, required this.toggleSound, Leaderboard? leaderboard, DateTime Function()? clock})
+      : leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
+        clock = clock ?? DateTime.now;
+
+  // --- Tuning numbers ---
+  static const double menuIdleTime = 20; // no key this long on a menu screen: back to the title
+  static const double idlePauseTime = 20; // no key this long during a match: "Still there?"
+  static const double idleQuitTime = 10; // ...and this much longer: back to the title
+  static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears
+
+  final MatchController match;
+
+  /// Sound is on (for the menu's "SOUND: ON|OFF").
+  final bool Function() isSoundOn;
+
+  /// Flip sound on or off.
+  final void Function() toggleSound;
+
+  /// The best Survival runs ("King of the Booth").
+  final Leaderboard leaderboard;
+
+  /// The time now (tests set their own).
+  final DateTime Function() clock;
+
+  /// Typing initials after a Survival run that made the board (null otherwise).
+  InitialsEntry? entry;
+
+  /// Where the last run landed on the board (null: it didn't, or it was 2 PLAYERS).
+  int? lastRank;
+
+  Screen _screen = Screen.title;
+
+  /// Seconds since the current screen appeared (the first title counts as long ago).
+  double screenAge = keyGuardTime;
+
+  Screen get screen => _screen;
+  set screen(Screen value) {
+    if (value == _screen) return;
+    _screen = value;
+    screenAge = 0;
+  }
+
+  /// True just after a menu or results screen appeared: keys do nothing yet,
+  /// so a player still mashing attack can't choose something by accident.
+  bool get ignoringKeys => (onMenus || screen == Screen.results) && screenAge < keyGuardTime;
+
+  /// The highlighted choice on the main menu, the pause box and the results screen.
+  MenuItem menuChoice = MenuItem.twoPlayer;
+  PauseItem pauseChoice = PauseItem.resume;
+  ResultsItem resultsChoice = ResultsItem.playAgain;
+
+  /// Seconds since the last key (on a menu screen, or during a match).
+  double idle = 0;
+
+  /// Seconds left on the "Still there?" countdown.
+  double stillThereLeft = 0;
+
+  /// The flow key for [key]: Up/Down are W/S or the arrows; Enter, Space
+  /// or either player's attack key chooses; Esc goes back.
+  static FlowKey keyFor(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.keyW || key == LogicalKeyboardKey.arrowUp) return FlowKey.up;
+    if (key == LogicalKeyboardKey.keyS || key == LogicalKeyboardKey.arrowDown) return FlowKey.down;
+    if (key == LogicalKeyboardKey.keyA || key == LogicalKeyboardKey.arrowLeft) return FlowKey.left;
+    if (key == LogicalKeyboardKey.keyD || key == LogicalKeyboardKey.arrowRight) return FlowKey.right;
+    if (key == LogicalKeyboardKey.escape) return FlowKey.back;
+    final choose = {
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.space,
+      LogicalKeyboardKey.keyF, // player 1's attack
+      LogicalKeyboardKey.comma, // player 2's attack...
+      LogicalKeyboardKey.numpad1,
+    };
+    return choose.contains(key) ? FlowKey.choose : FlowKey.other;
+  }
+
+  /// What each main menu line says.
+  String menuLabel(MenuItem item) => switch (item) {
+        MenuItem.twoPlayer => '2 PLAYERS',
+        MenuItem.survival => 'SURVIVAL',
+        MenuItem.howToPlay => 'HOW TO PLAY',
+        MenuItem.leaderboard => 'LEADERBOARD',
+        MenuItem.sound => 'SOUND: ${isSoundOn() ? 'ON' : 'OFF'}',
+      };
+
+  static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
+  static const resultsLabels = {ResultsItem.playAgain: 'PLAY AGAIN', ResultsItem.mainMenu: 'MAIN MENU'};
+
+  /// The match stands still (nothing moves, no timer runs).
+  bool get frozen => screen == Screen.paused || screen == Screen.stillThere;
+
+  /// The fighters and the arena are hidden (the title and the menu screens).
+  bool get onMenus =>
+      screen == Screen.title || screen == Screen.mainMenu || screen == Screen.howToPlay || screen == Screen.leaderboard;
+
+  /// The fighters get the keys only while the match is being played.
+  bool get fightersListen => screen == Screen.playing;
+
+  /// The mode whose controls show under the menu (null for the other lines).
+  GameMode? get highlightedMode => switch (menuChoice) {
+        MenuItem.twoPlayer => GameMode.twoPlayer,
+        MenuItem.survival => GameMode.survival,
+        _ => null,
+      };
+
+  /// Runs every frame (with game time: none while the Test Lab panel is open).
+  void update(double dt) {
+    screenAge += dt;
+    syncToMatch();
+    switch (screen) {
+      case Screen.title:
+        break;
+      case Screen.mainMenu:
+      case Screen.howToPlay:
+      case Screen.leaderboard:
+        idle += dt;
+        if (idle >= menuIdleTime) _toTitle();
+      case Screen.playing:
+        match.update(dt);
+        if (!match.cpuVsCpu) idle += dt; // nobody needs to press anything while the CPU plays both
+        if (idle >= idlePauseTime && screen == Screen.playing && match.phase != MatchPhase.matchOver) {
+          screen = Screen.stillThere;
+          stillThereLeft = idleQuitTime;
+        }
+        syncToMatch();
+      case Screen.initials:
+        // The match waits (its 8 s results idle starts only after this); the entry has its own 15 s idle.
+        entry!.update(dt);
+        if (entry!.done) _finishEntry();
+      case Screen.results:
+        match.update(dt); // its own 8 s idle return to the title (and the CPU vs CPU loop)
+        syncToMatch();
+      case Screen.paused:
+        break;
+      case Screen.stillThere:
+        stillThereLeft -= dt;
+        if (stillThereLeft <= 0) {
+          match.leave();
+          _toTitle();
+        }
+    }
+  }
+
+  /// Follow the match when it moved on by itself (or the Test Lab moved it):
+  /// the match over shows the results; the match back on its title phase
+  /// shows the title; a match started shows the play.
+  void syncToMatch() {
+    final phase = match.phase;
+    final inMatch = !onMenus;
+    if (inMatch && phase == MatchPhase.title) {
+      _toTitle();
+    } else if (phase == MatchPhase.matchOver && (screen == Screen.playing || onMenus)) {
+      _showMatchOver();
+    } else if (screen == Screen.results && phase != MatchPhase.matchOver && phase != MatchPhase.title) {
+      _toPlaying(); // a new match started (play again, or the CPU vs CPU loop)
+    } else if (onMenus && phase != MatchPhase.title && phase != MatchPhase.matchOver) {
+      _toPlaying();
+    }
+  }
+
+  /// A key went down. Returns true if it was used for the screens (then it
+  /// must not also reach the fighters).
+  bool handleKey(FlowKey key) {
+    if (ignoringKeys) return true; // too soon after the screen appeared: swallowed
+    idle = 0; // any key, from either player
+    switch (screen) {
+      case Screen.title:
+        if (key == FlowKey.choose) _toMenu();
+        return true;
+      case Screen.mainMenu:
+        switch (key) {
+          case FlowKey.up:
+            menuChoice = MenuItem.values[(menuChoice.index - 1) % MenuItem.values.length];
+          case FlowKey.down:
+            menuChoice = MenuItem.values[(menuChoice.index + 1) % MenuItem.values.length];
+          case FlowKey.back:
+            _toTitle();
+          case FlowKey.choose:
+            _chooseMenu();
+          default:
+            break; // Left/Right and other keys do nothing here
+        }
+        return true;
+      case Screen.howToPlay:
+      case Screen.leaderboard:
+        if (key == FlowKey.back || key == FlowKey.choose) screen = Screen.mainMenu;
+        return true;
+      case Screen.playing:
+        if (key != FlowKey.back) return false; // every other key is for the fighters
+        screen = Screen.paused;
+        pauseChoice = PauseItem.resume;
+        return true;
+      case Screen.paused:
+        switch (key) {
+          case FlowKey.up:
+            pauseChoice = PauseItem.values[(pauseChoice.index - 1) % PauseItem.values.length];
+          case FlowKey.down:
+            pauseChoice = PauseItem.values[(pauseChoice.index + 1) % PauseItem.values.length];
+          case FlowKey.back:
+            screen = Screen.playing; // Esc again: resume
+          case FlowKey.choose:
+            _choosePause();
+          default:
+            break; // Left/Right and other keys do nothing here
+        }
+        return true;
+      case Screen.stillThere:
+        if (key == FlowKey.back) {
+          _leaveToMenu();
+        } else {
+          screen = Screen.playing; // any other key: keep playing
+        }
+        return true;
+      case Screen.initials:
+        switch (key) {
+          case FlowKey.up:
+            entry!.change(1);
+          case FlowKey.down:
+            entry!.change(-1);
+          case FlowKey.left:
+            entry!.move(-1);
+          case FlowKey.right:
+            entry!.move(1);
+          case FlowKey.choose:
+            entry!.confirm();
+          default:
+            break; // Esc and the rest do nothing here: the run has to be saved first
+        }
+        if (entry!.done) _finishEntry();
+        return true;
+      case Screen.results:
+        match.noteInput(); // keeps the results up a while longer
+        switch (key) {
+          case FlowKey.up:
+          case FlowKey.down:
+            resultsChoice = resultsChoice == ResultsItem.playAgain ? ResultsItem.mainMenu : ResultsItem.playAgain;
+          case FlowKey.back:
+            _leaveToMenu();
+          case FlowKey.choose:
+            if (resultsChoice == ResultsItem.playAgain) {
+              match.restart();
+              _toPlaying();
+            } else {
+              _leaveToMenu();
+            }
+          default:
+            break; // Left/Right and other keys do nothing here
+        }
+        return true;
+    }
+  }
+
+  /// The match is over: a Survival run that makes the board asks for
+  /// initials first; anything else goes straight to the results.
+  void _showMatchOver() {
+    lastRank = null;
+    leaderboard.reload(); // the board window may have changed it
+    if (match.mode == GameMode.survival && leaderboard.qualifies(match.run.beaten)) {
+      _startEntry();
+    } else {
+      _showResults();
+    }
+  }
+
+  void _startEntry() {
+    entry = InitialsEntry();
+    screen = Screen.initials;
+  }
+
+  /// The initials are in: save the run, then the results (whose 8 s idle starts now).
+  void _finishEntry() {
+    leaderboard.reload();
+    lastRank = leaderboard.add(LeaderboardEntry(initials: entry!.initials, beaten: match.run.beaten, when: clock()));
+    entry = null;
+    match.noteInput();
+    _showResults();
+  }
+
+  void _showResults() {
+    screen = Screen.results;
+    resultsChoice = ResultsItem.playAgain;
+  }
+
+  void _chooseMenu() {
+    switch (menuChoice) {
+      case MenuItem.twoPlayer:
+        match.start(GameMode.twoPlayer);
+        _toPlaying();
+      case MenuItem.survival:
+        match.start(GameMode.survival);
+        _toPlaying();
+      case MenuItem.howToPlay:
+        screen = Screen.howToPlay;
+      case MenuItem.leaderboard:
+        leaderboard.reload();
+        screen = Screen.leaderboard;
+      case MenuItem.sound:
+        toggleSound(); // flips in place
+    }
+  }
+
+  void _choosePause() {
+    switch (pauseChoice) {
+      case PauseItem.resume:
+        screen = Screen.playing;
+      case PauseItem.restart:
+        match.restart(); // the same mode from the beginning (Survival: opponent 1 again)
+        _toPlaying();
+      case PauseItem.mainMenu:
+        _leaveToMenu();
+    }
+  }
+
+  /// End the match the way the idle return does (streaks end, a Survival run
+  /// ends without saving a best) and show the main menu.
+  void _leaveToMenu() {
+    match.leave();
+    _toMenu();
+  }
+
+  void _toPlaying() {
+    screen = Screen.playing;
+    idle = 0;
+    lastRank = null;
+  }
+
+  void _toMenu() {
+    screen = Screen.mainMenu;
+    idle = 0;
+  }
+
+  void _toTitle() {
+    screen = Screen.title;
+    menuChoice = MenuItem.twoPlayer;
+    idle = 0;
+  }
+
+  // --- Test Lab (QA and dev builds only) ---
+
+  /// Test Lab: after jumping the match somewhere, show the screen that goes with it.
+  void labFollowMatch() {
+    switch (match.phase) {
+      case MatchPhase.title:
+        _toTitle();
+      case MatchPhase.matchOver:
+        _showMatchOver();
+      default:
+        _toPlaying();
+    }
+  }
+
+  /// Test Lab: the initials screen, as after a Survival run that beat [beaten]
+  /// (even if that wouldn't make the board).
+  void labInitials(int beaten) {
+    match.labRunOver(beaten, newBest: match.run.best < beaten);
+    lastRank = null;
+    _startEntry();
+  }
+
+  /// Test Lab: show one of the menu screens (the match, if any, ends first).
+  void labShow(Screen menuScreen) {
+    if (match.phase != MatchPhase.title) match.leave();
+    leaderboard.reload();
+    screen = menuScreen;
+    idle = 0;
+  }
+
+  /// Test Lab: pause a match (starting a 2 PLAYERS one first if none is going),
+  /// as Esc does, or as the idle pause does when [stillThere].
+  void labPause({bool stillThere = false}) {
+    if (match.phase == MatchPhase.title || match.phase == MatchPhase.matchOver) match.labStartMatch(GameMode.twoPlayer);
+    screen = stillThere ? Screen.stillThere : Screen.paused;
+    pauseChoice = PauseItem.resume;
+    stillThereLeft = idleQuitTime;
+    idle = 0;
+  }
+}
