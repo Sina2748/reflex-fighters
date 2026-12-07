@@ -7,6 +7,7 @@ import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
@@ -347,5 +348,50 @@ void main() {
     expect((m.streak.bestCount, m.run.best), (1, 1));
     runLine(lab, 'Reset best streak and best survival run');
     expect((m.streak.bestCount, m.streak.bestText, m.run.best, m.run.bestText), (0, '', 0, ''));
+  });
+
+  group('hazards', () {
+    test('each hazard switch turns its hazard off and back on', () {
+      final (m, lab) = setup();
+      final h = m.hazards;
+      final switches = <String, bool Function()>{
+        'Hazards: walls': () => h.wallsOn,
+        'Hazards: springs': () => h.springsOn,
+        'Hazards: fans': () => h.fansOn,
+        'Hazards: pits': () => h.pitsOn,
+      };
+      for (final MapEntry(key: title, value: isOn) in switches.entries) {
+        expect(isOn(), isTrue, reason: '$title starts on');
+        runLine(lab, title);
+        expect(isOn(), isFalse, reason: '$title turns off');
+        runLine(lab, title);
+        expect(isOn(), isTrue, reason: '$title turns back on');
+      }
+      runLine(lab, 'Hazards: walls');
+      expect(h.standingWalls, isEmpty);
+      expect(h.isStanding(arena.walls.first), isFalse);
+    });
+
+    test('the fans can be set to the left one always, the right one always, or taking turns', () {
+      final (m, lab) = setup();
+      expect(m.hazards.fanMode, FanMode.normal);
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.alwaysLeft);
+      expect(m.hazards.blowingFan!.blowsRight, isTrue); // the left fan, blowing towards the middle
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.alwaysRight);
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.normal);
+    });
+
+    test('repair walls puts every wall back up', () {
+      final (m, lab) = setup();
+      for (final w in arena.walls) {
+        m.hazards.damageWall(w, Hazards.bombDamage);
+      }
+      expect(m.hazards.standingWalls, isEmpty);
+      runLine(lab, 'Repair walls');
+      expect(m.hazards.standingWalls.length, arena.walls.length);
+    });
   });
 }

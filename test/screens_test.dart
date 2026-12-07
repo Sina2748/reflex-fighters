@@ -23,7 +23,7 @@ Fighter make(double x, {bool facingRight = true}) => Fighter(
     startPosition: Vector2(x, 600),
     arena: ArenaLayout.standard);
 
-/// The screens over a match whose CPU never attacks (so nothing ends by itself),
+/// The screens over a match whose CPU never attacks and with no fans or pits (so nothing ends by itself),
 /// with a pretend sound switch.
 ScreenFlow setup() {
   const passive = CpuLevel(reactionTime: 1, blockChance: 0, attackRange: 100, aggression: 0);
@@ -32,6 +32,9 @@ ScreenFlow setup() {
       cpu: CpuBrain(passive, random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)),
       levelFor: (_) => passive);
+  m.hazards
+    ..fansOn = false // (hazards are tested in hazards_test.dart; here an idle fighter must stay put)
+    ..pitsOn = false;
   var soundOn = true;
   return ScreenFlow(m, isSoundOn: () => soundOn, toggleSound: () => soundOn = !soundOn);
 }

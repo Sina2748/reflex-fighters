@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'arena.dart';
 import 'env.dart';
+import 'hazards.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -205,9 +206,20 @@ class TestLab {
   List<(String, double, Ledge?)> get places {
     final arena = match.p1.arena;
     final middle = (arena.minX + arena.maxX) / 2;
+    const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
+    // Out of the way of barriers, walls and pits: moved towards the middle, past whatever is there.
+    double clearSpot(double x) {
+      for (final (left, right) in [
+        for (final b in [...arena.barriers, ...arena.walls]) (b.left, b.right),
+        for (final p in arena.pits) (p.left, p.right),
+      ]) {
+        if (x > left - clear && x < right + clear) x = x < middle ? right + clear : left - clear;
+      }
+      return x;
+    }
+
     var centre = middle;
     for (final b in arena.barriers) {
-      const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
       if (centre > b.left - clear && centre < b.right + clear) centre = b.left - clear;
     }
     bool overABarrier(Ledge l) => arena.barriers.any((b) => l.isOver(b.centreX));
@@ -217,8 +229,8 @@ class TestLab {
     final topLeft = byHeight.isEmpty ? null : byHeight.firstWhere((l) => l.height == byHeight.last.height); // the leftmost of the highest
     return [
       ('floor centre', centre, null),
-      ('floor left', (arena.minX + middle) / 2, null),
-      ('floor right', (middle + arena.maxX) / 2, null),
+      ('floor left', clearSpot((arena.minX + middle) / 2), null),
+      ('floor right', clearSpot((middle + arena.maxX) / 2), null),
       if (low != null) ('low ledge', low.centreX, low),
       if (topLeft != null && topLeft != low) ('top ledge', topLeft.centreX, topLeft),
     ];
@@ -323,6 +335,15 @@ class TestLab {
       LabLine.toggle('CPU vs CPU loop', isOn: () => match.cpuLoop, turn: match.labSetCpuLoop),
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
+      LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),
+      LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
+      LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),
+      LabLine.toggle('Hazards: pits', isOn: () => match.hazards.pitsOn, turn: (on) => match.hazards.pitsOn = on),
+      LabLine('Fans',
+          values: const ['normal (take turns)', 'left fan always blows', 'right fan always blows'],
+          run: (i) => match.hazards.fanMode = FanMode.values[i],
+          shows: () => match.hazards.fanMode.index),
+      LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
       LabLine('Add fake scores', run: (_) {
         final board = flow?.leaderboard;
         if (board != null) addFakeScores(board);

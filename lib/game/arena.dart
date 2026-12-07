@@ -46,14 +46,82 @@ class Ledge {
   bool isOver(double x) => x >= left && x <= right;
 }
 
+/// A folded paper spring lying on the floor: a fighter who walks or lands on
+/// it is thrown straight up (see hazards.dart for the cooldown).
+class Spring {
+  const Spring({required this.centreX, this.width = 60});
+
+  /// Launch speed upwards (pixels per second): with a jump's gravity it
+  /// rises about 720 px, so it reaches the high row (450) with time to steer.
+  static const double launchSpeed = 2140;
+  static const double height = 18; // how tall it stands (drawing, and the squash)
+
+  final double centreX;
+  final double width;
+
+  double get left => centreX - width / 2;
+  double get right => centreX + width / 2;
+
+  /// Is [x] (the middle of a body) on it?
+  bool isOver(double x) => x >= left && x <= right;
+}
+
+/// A desk fan standing on the floor, blowing along the floor (see
+/// hazards.dart for when it blows and how hard).
+class Fan {
+  const Fan({required this.x, required this.blowsRight});
+
+  static const double reach = 700; // the wind zone: this long from the fan...
+  static const double zoneHeight = 260; // ...and this tall from the floor
+
+  final double x;
+  final bool blowsRight;
+
+  /// The wind zone, for a floor at [floorY].
+  Rect zone(double floorY) =>
+      Rect.fromLTWH(blowsRight ? x : x - reach, floorY - zoneHeight, reach, zoneHeight);
+}
+
+/// A tray of cartoon paper thumbtacks set into the floor: feet touching
+/// them (the middle of the body over the tray) means a KO.
+class Pit {
+  const Pit({required this.centreX, this.width = 150});
+
+  static const double tackHeight = 14; // the tacks stick up this much (drawing)
+
+  final double centreX;
+  final double width;
+
+  double get left => centreX - width / 2;
+  double get right => centreX + width / 2;
+
+  /// Is [x] (the middle of a body) over the tacks?
+  bool isOver(double x) => x >= left && x <= right;
+}
+
 /// Where the barriers and ledges are, and how wide the world is (solid
 /// walls at x 0 and [width]). Move things around by editing the numbers in
 /// [standard]; add a new kind of thing as another list here.
 class ArenaLayout {
-  const ArenaLayout({this.barriers = const [], this.ledges = const [], this.width = 1280, this.edgeMargin = 60});
+  const ArenaLayout({
+    this.barriers = const [],
+    this.ledges = const [],
+    this.walls = const [],
+    this.springs = const [],
+    this.fans = const [],
+    this.pits = const [],
+    this.width = 1280,
+    this.edgeMargin = 60,
+  });
 
   final List<Barrier> barriers;
   final List<Ledge> ledges;
+
+  /// Tall paper walls that break after a few hits (they come back each round; see hazards.dart).
+  final List<Barrier> walls;
+  final List<Spring> springs;
+  final List<Fan> fans;
+  final List<Pit> pits;
 
   /// The world's width: walls at x 0 and here.
   final double width;
@@ -75,6 +143,8 @@ class ArenaLayout {
   static const double highRow = 450;
   static const double topRow = 600;
   static const double ledgeWidth = 240; // wide enough that a jump doesn't fly past one
+  static const double wallWidth = 30; // a breakable paper wall...
+  static const double wallHeight = 220; // ...too tall to jump over (a jump climbs ~170)
 
   /// The world the game is played in: [worldWidth] wide, mirrored left to
   /// right around the paper screen in the middle, so neither side has an
@@ -88,6 +158,19 @@ class ArenaLayout {
       // fighter's chest), so a 60 px screen would let close-range darts over it.
       Barrier(centreX: 1200, width: 24, height: 80),
     ],
+    // Between each start and its outer wall, closing off a corner with a spring
+    // in it, far enough out that the fan can blow you into the pit in front of it.
+    walls: [
+      Barrier(centreX: 250, width: wallWidth, height: wallHeight),
+      Barrier(centreX: 2150, width: wallWidth, height: wallHeight),
+    ],
+    // In the corners behind the walls: up to the high ledges over the low ones.
+    springs: [Spring(centreX: 120), Spring(centreX: 2280)],
+    // At the outer walls, blowing towards the middle (they take turns).
+    fans: [Fan(x: 40, blowsRight: true), Fan(x: 2360, blowsRight: false)],
+    // Under the low ledges, between each wall and start: nothing walks off a
+    // ledge end onto them, and a fan can blow you in.
+    pits: [Pit(centreX: 550), Pit(centreX: 1850)],
     ledges: [
       // The step over the paper screen.
       Ledge(centreX: 1200, width: 120, height: 120),

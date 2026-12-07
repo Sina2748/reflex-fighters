@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'arena.dart';
 import 'fighter.dart';
+import 'hazards.dart';
 import 'scale.dart';
 
 /// A thrown paper dart: it flies level for a moment, then drops in a curve
@@ -80,7 +81,7 @@ class Dart {
     }
     age += dt;
     final startY = y;
-    x += _speedX * dt;
+    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little)
     if (blocked || age > straightTime) {
       // The exact formula for constant gravity, like a jump or the bomb.
       y += _speedY * dt + gravity * dt * dt / 2;
@@ -92,12 +93,13 @@ class Dart {
       _speedX = 0; // ...and drops straight down
       _speedY = 0;
     }
-    for (final b in arena.barriers) {
+    for (final b in thrower.solidBarriers) {
       if (blocked || !box.overlaps(b.rect(floorY))) continue;
       x = goingRight ? b.left - width / 2 : b.right + width / 2; // stopped at its face...
       blocked = true;
       _speedX = 0; // ...and drops straight down
       _speedY = 0;
+      if (arena.walls.contains(b)) thrower.hazards?.damageWall(b, Hazards.dartDamage); // a breakable wall takes the hit
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
     final ledge = _speedY > 0 ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY) : null;

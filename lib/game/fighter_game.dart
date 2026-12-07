@@ -20,6 +20,7 @@ import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
 import 'follow_camera.dart';
+import 'hazards.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -116,6 +117,33 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double itemArrowPulsesPerSecond = 1.5; // it grows and shrinks a little
   static const double itemArrowPulse = 0.15; // by this much
 
+  // --- How the hazards look (rules in hazards.dart) ---
+  static const Color tackPin = Color(0xFF9E9E9E); // the grey pins of the thumbtacks
+  static const Color trayColour = Color(0xFF15253A); // the pit's tray, set into the floor
+  static const double tackSpacing = 15; // one tack every this many pixels
+  // The desk fan is drawn as tall as its wind zone (Fan.zoneHeight, 260), so the wind clearly comes out of it:
+  static const double fanHeadY = 130; // the middle of its round blade guard, this high above the floor...
+  static const double fanHeadRadius = 105; // ...this big: its bottom stays above the spring (Spring.height + plate)
+  static const double fanHeadInset = 75; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
+  static const double fanBaseWidth = 50; // a flat base by the wall, with a slanted neck up to the guard
+
+  /// The middle of [fan]'s round blade guard.
+  static Offset fanHeadCentre(Fan fan) =>
+      Offset(fan.x + (fan.blowsRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
+
+  /// Everything the fan drawing covers, base to the knob on top (it is only a drawing: nothing bumps into it).
+  static Rect fanDrawingBounds(Fan fan) {
+    final c = fanHeadCentre(fan);
+    final guard = Rect.fromCircle(center: c, radius: fanHeadRadius);
+    final knob = Rect.fromCircle(center: c - const Offset(0, fanHeadRadius + 7), radius: 7); // the knob on top
+    final base = Rect.fromCenter(center: Offset(fan.x, floorY - 5), width: fanBaseWidth, height: 10);
+    return guard.expandToInclude(knob).expandToInclude(base);
+  }
+  static const double fanSpinSpeed = 18; // radians per second while it spins
+  static const int windLines = 9; // faint lines drifting through a blowing fan's zone
+  static const double windLineSpeed = 520; // pixels per second
+  static const double popTime = 0.6; // the "POP!" stays this long
+
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
@@ -210,6 +238,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       arena: arena,
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
+    p1.onSpring = p2.onSpring = sounds.playJump;
     p1.onJump = p2.onJump = sounds.playJump;
     for (final f in [p1, p2]) {
       f.onStickBreak = () {
@@ -258,6 +287,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     camera.viewport.add(_ItemArrows(this));
     world.add(_ArenaPieces(this));
+    world.add(_HazardPieces(this));
+    world.add(_Wind(this));
+    match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
+    for (final f in [p1, p2]) {
+      f.onPit = () {
+        sounds.play(Sounds.hit);
+        f.flash();
+        world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
+        _shake(hitShakeStrength, hitShakeTime);
+      };
+    }
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_ThrownDarts(this));
@@ -444,7 +484,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The demo stopped (someone pressed a key): sparks, bursts and the shake
   /// go at once, so nothing from the demo shows on the menu.
   void _clearEffects() {
-    world.removeAll([...world.children.whereType<_Spark>(), ...world.children.whereType<_Burst>()]);
+    world.removeAll([
+      ...world.children.whereType<_Spark>(),
+      ...world.children.whereType<_Burst>(),
+      ...world.children.whereType<_Pop>(),
+    ]);
     _shakeLeft = 0;
     _shakeOffset = Vector2.zero();
   }
@@ -926,6 +970,265 @@ class _ThrownDarts extends PositionComponent {
       drawPaperDart(canvas, alpha: alpha);
       canvas.restore();
     }
+  }
+}
+
+/// The walls, springs, fans and pits (rules in hazards.dart), in the same
+/// folded-paper style as the screen and the ledges. Hidden where the arena is.
+class _HazardPieces extends PositionComponent {
+  _HazardPieces(this.game) : super(priority: -2); // behind the items and the fighters
+  final FighterGame game;
+  final _spin = <Fan, double>{};
+  double _clock = 0;
+
+  @override
+  void update(double dt) {
+    _clock += dt;
+    final h = game.match.hazards;
+    for (final fan in FighterGame.arena.fans) {
+      if (h.isSpinning(fan)) _spin[fan] = (_spin[fan] ?? 0) + FighterGame.fanSpinSpeed * dt * (h.isWarning(fan) ? 0.5 : 1);
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    final h = game.match.hazards;
+    const floor = FighterGame.floorY;
+    if (h.pitsOn) {
+      for (final pit in FighterGame.arena.pits) {
+        _pit(canvas, pit, floor);
+      }
+    }
+    if (h.fansOn) {
+      for (final fan in FighterGame.arena.fans) {
+        _fan(canvas, fan, floor, h); // first, so the spring and everything else is in front
+      }
+    }
+    if (h.springsOn) {
+      for (final s in FighterGame.arena.springs) {
+        _spring(canvas, s, floor, h.squash(s));
+      }
+    }
+    for (final w in FighterGame.arena.walls) {
+      if (h.isStanding(w)) {
+        _wall(canvas, w, floor, h.damageOf(w));
+      } else {
+        final age = h.crumbleAge(w);
+        if (age != null) _crumble(canvas, w, floor, age);
+      }
+    }
+  }
+
+  /// A dark tray set into the floor with a row of cream paper tacks, grey pins up.
+  void _pit(Canvas canvas, Pit pit, double floor) {
+    canvas.drawRect(Rect.fromLTWH(pit.left, floor - 3, pit.width, 12), Paint()..color = FighterGame.trayColour);
+    final n = (pit.width / FighterGame.tackSpacing).floor();
+    final step = pit.width / n;
+    for (var i = 0; i < n; i++) {
+      final cx = pit.left + step * (i + 0.5);
+      final tack = Path()
+        ..moveTo(cx - step * 0.4, floor)
+        ..lineTo(cx, floor - Pit.tackHeight)
+        ..lineTo(cx + step * 0.4, floor)
+        ..close();
+      canvas.drawPath(tack, Paint()..color = stickPaper);
+      canvas.drawLine(Offset(cx, floor - 2), Offset(cx, floor - Pit.tackHeight - 4),
+          Paint()
+            ..color = FighterGame.tackPin
+            ..strokeWidth = 2);
+    }
+  }
+
+  /// A zigzag of folded paper with a flat top, squashed for a moment when it fires.
+  void _spring(Canvas canvas, Spring s, double floor, double squash) {
+    final h = Spring.height * (1 - 0.6 * squash);
+    const folds = 4;
+    final zig = Path()..moveTo(s.left + 8, floor);
+    for (var i = 1; i <= folds; i++) {
+      zig.lineTo(i.isOdd ? s.right - 8 : s.left + 8, floor - h * i / folds);
+    }
+    canvas.drawPath(
+        zig,
+        Paint()
+          ..color = stickPaper
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..strokeJoin = StrokeJoin.round);
+    canvas.drawRect(Rect.fromLTWH(s.left, floor - h - 4, s.width, 5), Paint()..color = stickPaper); // the plate you land on
+    canvas.drawRect(Rect.fromLTWH(s.left, floor - h - 4, s.width, 5),
+        Paint()
+          ..color = stickLines
+          ..style = PaintingStyle.stroke);
+  }
+
+  /// A big desk fan, as tall as its wind: a flat base by the wall, a
+  /// slanted neck, and a round wire guard (centred [FighterGame.fanHeadY] up)
+  /// whose four blades spin up a second before it blows; paper scraps
+  /// flutter out of it into the wind.
+  void _fan(Canvas canvas, Fan fan, double floor, Hazards h) {
+    final dir = fan.blowsRight ? 1.0 : -1.0;
+    final head = FighterGame.fanHeadCentre(fan);
+    const r = FighterGame.fanHeadRadius;
+    final dark = Paint()..color = FighterGame.ledgeFace;
+    // Base and neck.
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(fan.x, floor - 5), width: FighterGame.fanBaseWidth, height: 10),
+            const Radius.circular(4)),
+        dark);
+    canvas.drawLine(Offset(fan.x, floor - 8), head, Paint()
+      ..color = FighterGame.ledgeFace
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round);
+    // The guard's back, the blades, then the wire front.
+    canvas.drawCircle(head, r, Paint()..color = FighterGame.paperShade.withValues(alpha: 0.55));
+    final spin = _spin[fan] ?? 0;
+    for (var i = 0; i < 4; i++) {
+      final a = spin + i * pi / 2;
+      final tip = head + Offset(cos(a), sin(a)) * (r - 12);
+      final side = Offset(-sin(a), cos(a)) * 18; // a wide paper blade, not a stick
+      final blade = Path()
+        ..moveTo(head.dx, head.dy)
+        ..quadraticBezierTo(head.dx + (tip.dx - head.dx) * 0.5 + side.dx, head.dy + (tip.dy - head.dy) * 0.5 + side.dy,
+            tip.dx, tip.dy)
+        ..quadraticBezierTo(head.dx + (tip.dx - head.dx) * 0.6 - side.dx * 0.4,
+            head.dy + (tip.dy - head.dy) * 0.6 - side.dy * 0.4, head.dx, head.dy)
+        ..close();
+      canvas.drawPath(blade, Paint()..color = stickPaper);
+      canvas.drawPath(blade, Paint()
+        ..color = stickLines
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5);
+    }
+    canvas.drawCircle(head, 14, dark); // the hub
+    final wire = Paint()
+      ..color = stickLines
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawCircle(head, r * 0.55, wire);
+    for (var i = 0; i < 12; i++) {
+      final a = i * pi / 6;
+      canvas.drawLine(head + Offset(cos(a), sin(a)) * 16, head + Offset(cos(a), sin(a)) * r, wire);
+    }
+    canvas.drawCircle(head, r, Paint()
+      ..color = FighterGame.ledgeFace
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6);
+    canvas.drawCircle(head - Offset(0, r + 7), 7, dark); // the knob on top
+    if (h.isSpinning(fan)) {
+      for (var i = 0; i < 6; i++) {
+        final t = (_clock * 1.5 + i / 6) % 1; // each scrap drifts out of the guard and starts again
+        final x = head.dx + dir * (r * 0.6 + t * 160);
+        final y = head.dy + sin(_clock * 8 + i * 2) * 18 + (i - 2.5) * 30;
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.rotate(_clock * 6 + i);
+        canvas.drawRect(const Rect.fromLTWH(-5, -3, 10, 6), Paint()..color = bombPaper.withValues(alpha: 1 - t));
+        canvas.restore();
+      }
+    }
+  }
+
+  /// A tall paper wall: two shades of panel and a fold, torn a little more with each hit.
+  void _wall(Canvas canvas, Barrier w, double floor, int damage) {
+    final r = w.rect(floor);
+    canvas.drawRect(Rect.fromLTRB(r.left, r.top, r.center.dx, r.bottom), Paint()..color = stickPaper);
+    canvas.drawRect(Rect.fromLTRB(r.center.dx, r.top, r.right, r.bottom), Paint()..color = FighterGame.paperShade);
+    canvas.drawRect(r, Paint()
+      ..color = stickLines
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
+    final tear = Paint()
+      ..color = const Color(0xFF3A3328)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    for (var i = 0; i < damage; i++) {
+      final y = r.top + r.height * (0.25 + 0.25 * i); // one jagged tear per hit, lower down each time
+      final crack = Path()..moveTo(r.left, y);
+      for (var k = 1; k <= 4; k++) {
+        crack.lineTo(r.left + r.width * k / 4, y + (k.isOdd ? -9 : 7) * (i.isEven ? 1 : -1));
+      }
+      canvas.drawPath(crack, tear);
+    }
+  }
+
+  /// A broken wall: a short pile of scraps that slump and fade out.
+  void _crumble(Canvas canvas, Barrier w, double floor, double age) {
+    final t = age / Hazards.crumbleTime;
+    final paint = Paint()..color = stickPaper.withValues(alpha: (1 - t).clamp(0.0, 1.0));
+    for (var i = 0; i < 9; i++) {
+      final spread = (i - 4) * 9.0 * (0.4 + t);
+      final x = w.centreX + spread;
+      final y = floor - 6 - (i % 3) * 7 * (1 - t);
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.rotate(i * 0.7 + t * 2);
+      canvas.drawRect(const Rect.fromLTWH(-7, -4, 14, 8), paint);
+      canvas.restore();
+    }
+  }
+}
+
+/// Faint lines drifting through the zone of the fan that is blowing.
+class _Wind extends PositionComponent {
+  _Wind(this.game) : super(priority: 6); // in front of the fighters, very faint
+  final FighterGame game;
+  double _clock = 0;
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    final fan = game.match.hazards.blowingFan;
+    if (fan == null) return;
+    final zone = fan.zone(FighterGame.floorY);
+    final paint = Paint()
+      ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < FighterGame.windLines; i++) {
+      final along = (_clock * FighterGame.windLineSpeed + i * Fan.reach / FighterGame.windLines) % Fan.reach;
+      final x = fan.blowsRight ? zone.left + along : zone.right - along;
+      final y = zone.bottom - 20 - ((i * 53) % (zone.height - 30)); // spread over the zone's height
+      final len = 30 + (i % 3) * 14;
+      canvas.drawLine(Offset(x, y), Offset(x - (fan.blowsRight ? len : -len), y), paint);
+    }
+  }
+}
+
+/// "POP!" where a fighter landed on the tacks: a little star of lines and the word, fading.
+class _Pop extends PositionComponent {
+  _Pop(Vector2 position) : super(position: position, priority: 10);
+  double _age = 0;
+
+  static final _text = TextPaint(
+      style: const TextStyle(fontSize: 34, color: Color(0xFFFFEB3B), fontWeight: FontWeight.bold));
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.popTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.popTime).clamp(0.0, 1.0);
+    final paint = Paint()
+      ..color = const Color(0xFFFFEB3B).withValues(alpha: 1 - t)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 10; i++) {
+      final a = i * pi / 5;
+      final d = Offset(cos(a), sin(a));
+      canvas.drawLine(d * (10 + 30 * t), d * (24 + 40 * t), paint);
+    }
+    canvas.save();
+    canvas.scale(1 + 0.3 * t);
+    _text.render(canvas, 'POP!', Vector2(0, -40 - 30 * t), anchor: Anchor.center);
+    canvas.restore();
   }
 }
 

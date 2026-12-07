@@ -80,7 +80,10 @@ class Bomb {
   bool update(double dt) {
     if (burst) return false;
     age += dt;
-    if (!landed) _fly(dt);
+    if (!landed) {
+      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little
+      _fly(dt);
+    }
     // A tiny allowance, because adding up 1/60 s sixty times isn't exactly 1.0.
     if (age >= fuseTime - 1e-6) {
       burst = true;
@@ -100,7 +103,7 @@ class Bomb {
       x = x.clamp(arena.minX, arena.maxX); // hit a wall: stops going sideways...
       _speedX = 0; // ...and drops straight down
     }
-    for (final b in arena.barriers) {
+    for (final b in thrower.solidBarriers) {
       if (!Rect.fromCenter(center: centre, width: BombPickup.size, height: BombPickup.size).overlaps(b.rect(floorY))) continue;
       final fromASide = startX + half <= b.left || startX - half >= b.right;
       final goLeft = fromASide ? startX < b.centreX : x < b.centreX;
@@ -119,8 +122,10 @@ class Bomb {
 
   /// Does the blast circle touch [f]'s body? (Closest point of the body
   /// rectangle to the bomb's middle, closer than [blastRadius].)
-  bool catches(Fighter f) {
-    final b = f.body;
+  bool catches(Fighter f) => reaches(f.body);
+
+  /// Does the blast circle touch the rectangle [b] (a body, or a wall)?
+  bool reaches(Rect b) {
     final nearestX = x.clamp(b.left, b.right);
     final nearestY = y.clamp(b.top, b.bottom);
     final dx = x - nearestX, dy = y - nearestY;

@@ -129,15 +129,21 @@ abstract class FloorPickup {
       final x = spawnX(a, b, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
       if (x != null) return (x, ledge);
     }
-    final x = spawnX(a, b, others: others, from: arena.minX, to: arena.maxX, barriers: arena.barriers);
+    final x = spawnX(a, b,
+        others: others, from: arena.minX, to: arena.maxX, barriers: [...arena.barriers, ...arena.walls], pits: arena.pits);
     return x == null ? null : (x, null);
   }
 
   /// A random spot between [from] and [to] (the arena edges if not given)
   /// at least [minDistance] from both fighters ([a] and [b]), [itemGap] from
-  /// the other items at [others] and clear of the [barriers]. Null if there is no such spot.
+  /// the other items at [others], clear of the [barriers] (and walls) and
+  /// never over a pit's tacks. Null if there is no such spot.
   double? spawnX(double a, double b,
-      {List<double> others = const [], double from = Fighter.minX, double to = Fighter.maxX, List<Barrier> barriers = const []}) {
+      {List<double> others = const [],
+      double from = Fighter.minX,
+      double to = Fighter.maxX,
+      List<Barrier> barriers = const [],
+      List<Pit> pits = const []}) {
     // The allowed stretches of floor: the whole arena minus a gap around each fighter (and item, and barrier).
     var free = [(from, to)];
     void cut(double centre, double gap) {
@@ -156,6 +162,9 @@ abstract class FloorPickup {
     }
     for (final barrier in barriers) {
       cut(barrier.centreX, barrier.width / 2 + width / 2); // never under a barrier
+    }
+    for (final pit in pits) {
+      cut(pit.centreX, pit.width / 2 + width / 2); // never on the tacks
     }
     final total = free.fold(0.0, (sum, s) => sum + s.$2 - s.$1);
     if (total <= 0) return null;

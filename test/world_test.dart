@@ -92,7 +92,7 @@ void main() {
 
     test('every ledge can be reached from the floor by jumps alone, and left by walking off ends alone', () {
       for (final l in world.ledges) {
-        final up = graph.route(null, l);
+        final up = graph.route(null, l, skipSprings: world.springs.toSet()); // (springs are tested in hazards_test.dart)
         expect(up, isNotNull, reason: 'no way up to the ledge at x ${l.centreX}, ${l.height} high');
         expect(up!.every((m) => m.isJump), isTrue);
         final down = graph.route(l, null);
@@ -143,8 +143,8 @@ void main() {
 
     test('the CPU finds a chain of jumps to a top ledge and climbs it to the player', () {
       final top = world.ledges.firstWhere((l) => l.height == ArenaLayout.topRow);
-      final path = graph.route(null, top)!;
-      expect(path.length, 4); // floor -> low -> middle -> high -> top
+      final path = graph.route(null, top, skipSprings: world.springs.toSet())!;
+      expect(path.length, 4); // floor -> low -> middle -> high -> top (without a spring)
       Ledge? at;
       for (final move in path) {
         expect(graph.canJump(at, move.to!), isTrue);

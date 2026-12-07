@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'arena.dart';
 import 'controls.dart';
 import 'fighter_art.dart';
+import 'hazards.dart';
 import 'scale.dart';
 
 /// What a fighter is doing at this moment.
@@ -81,6 +82,13 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// The barriers and ledges this fighter moves around (bombs and darts it throws use it too).
   final ArenaLayout arena;
+
+  /// What the arena's walls, springs, fans and pits are doing (the match sets
+  /// this; without it, as in most tests, there are no hazards).
+  Hazards? hazards;
+
+  /// This round ended with the fighter on the tacks of a pit.
+  bool fellInPit = false;
   final PlayerInput input;
   final Vector2 _start;
   final bool _startFacingRight;
@@ -126,6 +134,12 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Called when the stick is used up or knocked away (the game plays a sound).
   void Function()? onStickBreak;
+
+  /// Called when a spring throws this fighter up.
+  void Function()? onSpring;
+
+  /// Called when this fighter lands on the tacks of a pit ("POP!").
+  void Function()? onPit;
 
   /// Holding a stick: either swings left, or the last swing is still going.
   bool get holdsStick => stickUses > 0 || _swingingStick;
@@ -174,6 +188,9 @@ class Fighter extends PositionComponent with HasVisibility {
   double get stateTimeLeft => _stateTimer;
   bool get canAct => state == FighterState.idle || state == FighterState.walking || state == FighterState.blocking;
 
+  /// What stops a body, a dart or a bomb: the barriers, and the walls still standing.
+  List<Barrier> get solidBarriers => [...arena.barriers, ...?hazards?.standingWalls];
+
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
 
@@ -206,6 +223,7 @@ class Fighter extends PositionComponent with HasVisibility {
     dartsLeft = 0;
     threwDart = false;
     _dartCooldownLeft = 0;
+    fellInPit = false;
     input.clear();
   }
 
@@ -288,13 +306,21 @@ class Fighter extends PositionComponent with HasVisibility {
         }
     }
 
+    // A fan's wind pushes (harder in the air).
+    position.x += (hazards?.windOn(body, floorY, airborne: _airborne) ?? 0) * dt;
+
     // Never leave the arena (the walls), walk through the opponent or through a barrier.
     position.x = position.x.clamp(arena.minX, arena.maxX);
     _pushApart(opponent);
     _stayOutOfBarriers(startX);
 
-    // Always face the opponent, unless mid-attack or mid-dash.
-    if (canAct || state == FighterState.jumping) facingRight = opponent.position.x > position.x;
+    // Always face the opponent, unless mid-attack or mid-dash, or walking
+    // into a breakable wall (then face it, to punch it down).
+    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
+    if (canAct || state == FighterState.jumping) facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
+
+    _touchHazards(dt);
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
@@ -420,11 +446,41 @@ class Fighter extends PositionComponent with HasVisibility {
     }
   }
 
+  /// Is a standing breakable wall right against the body on that side?
+  bool _wallAhead(bool right) {
+    final edge = Rect.fromLTWH(right ? body.right : body.left - 2, body.top, 2, body.height);
+    return hazards?.standingWalls.any((w) => edge.overlaps(w.rect(floorY))) ?? false;
+  }
+
+  /// Feet on the floor over a pit's tacks: knocked out. Feet on a spring
+  /// (and free to act): thrown straight up, steering as in a jump.
+  void _touchHazards(double dt) {
+    final h = hazards;
+    if (h == null || state == FighterState.defeated) return;
+    if (!_airborne) h.groundTime(this, dt);
+    final onFloor = !_airborne && position.y >= floorY - 0.001;
+    if (!onFloor) return;
+    if (h.pitUnder(position.x) != null) {
+      takeHit();
+      fellInPit = true;
+      onPit?.call();
+      return;
+    }
+    final spring = canAct ? h.springUnder(position.x) : null;
+    if (spring != null && h.tryLaunch(this, spring)) {
+      state = FighterState.jumping;
+      attackPhase = null;
+      _airborne = true;
+      _verticalSpeed = -Spring.launchSpeed;
+      onSpring?.call();
+    }
+  }
+
   /// A barrier is solid: a body that ends up inside one goes back to the
   /// side it came from ([startX] is where it was at the start of the frame).
   /// One that comes down on top of it slides off to the nearer side.
   void _stayOutOfBarriers(double startX) {
-    for (final b in arena.barriers) {
+    for (final b in solidBarriers) {
       if (!body.overlaps(b.rect(floorY))) continue;
       final half = size.x / 2;
       final cameFromASide = startX + half <= b.left || startX - half >= b.right;

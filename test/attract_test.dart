@@ -334,7 +334,7 @@ void main() {
 
 /// What happened over a run of demo matches (see [simulateDemo]).
 class DemoStats {
-  int matches = 0, rounds = 0, timeOuts = 0;
+  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0;
   double fightTime = 0; // seconds of fighting, countdowns and round-over pauses left out
   int pickups = 0, bombThrows = 0, dartThrows = 0, stickSwings = 0;
   int roundsWithItemUse = 0; // rounds in which someone threw a bomb or a dart, or swung a stick
@@ -346,7 +346,8 @@ class DemoStats {
   String toString() => '$matches matches, $rounds rounds, average round ${averageRound.toStringAsFixed(1)} s '
       '(longest ${longest.toStringAsFixed(1)} s, $timeOuts timed out); items picked up $pickups times '
       '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
-      '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds';
+      '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
+      '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit';
 }
 
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
@@ -386,7 +387,8 @@ DemoStats simulateDemo(int matches, {required int seed}) {
           ..rounds += 1
           ..fightTime += roundTime
           ..longest = max(stats.longest, roundTime);
-        if (m.lastRoundWinner == 0) stats.timeOuts++;
+        if (m.lastRoundWinner == 0 && !m.p1.fellInPit) stats.timeOuts++;
+        if (m.p1.fellInPit || m.p2.fellInPit) stats.pitEndings++;
         if (usedThisRound) stats.roundsWithItemUse++;
         usedThisRound = false;
         roundTime = 0;

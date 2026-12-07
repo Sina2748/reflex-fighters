@@ -6,6 +6,7 @@ import 'bomb.dart';
 import 'cpu.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'hazards.dart';
 import 'menu.dart';
 import 'pickup.dart';
 import 'streak.dart';
@@ -23,7 +24,10 @@ class MatchController {
         p1Cpu = p1Cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
         bombPickup = BombPickup(random: random),
-        dartPickup = DartPickup(random: random);
+        dartPickup = DartPickup(random: random),
+        hazards = Hazards(p1.arena) {
+    p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
+  }
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
@@ -46,6 +50,9 @@ class MatchController {
 
   final Fighter p1;
   final Fighter p2;
+
+  /// The arena's breakable walls, springs, fans and pits (see hazards.dart).
+  final Hazards hazards;
 
   /// Plays player 2 in Survival.
   final CpuBrain cpu;
@@ -216,6 +223,7 @@ class MatchController {
   }
 
   void _fight(double dt) {
+    hazards.update(dt);
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
       if (p2IsCpu) p2.input.clear();
@@ -271,6 +279,9 @@ class MatchController {
     final b = bomb;
     if (b == null || !b.update(dt)) return;
     bomb = null;
+    for (final wall in hazards.standingWalls) {
+      if (b.reaches(wall.rect(p1.floorY))) hazards.damageWall(wall, Hazards.bombDamage); // a blast breaks a wall it reaches
+    }
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
     for (final f in caught) {
       f.takeHit();
@@ -305,12 +316,20 @@ class MatchController {
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
     if (!attacker.isAttackActive || attacker.attackResolved) return;
-    if (!attacker.attackBox.overlaps(defender.body)) return;
+    final box = attacker.attackBox;
+    final hitsDefender = box.overlaps(defender.body);
+    // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
+    final wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x);
+    if (wall != null && (!hitsDefender || hazards.wallBetween(attacker.position.x, defender.position.x) == wall)) {
+      attacker.attackResolved = true;
+      hazards.damageWall(wall, attacker.isStickSwing ? Hazards.stickDamage : Hazards.punchDamage);
+      return;
+    }
+    if (!hitsDefender) return;
     attacker.attackResolved = true;
     final defenderFacesAttacker = defender.facingRight == (attacker.position.x > defender.position.x);
     if (defender.isBlocking && defenderFacesAttacker) {
       // The shield is on the side of the defender's body facing the attacker.
-      final box = attacker.attackBox;
       final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, box.center.dy);
       if (attacker.isStickSwing) {
         defender.pushedBackBy(attacker); // a stick is stronger: the blocker slides back, the swinger isn't stunned
@@ -382,6 +401,7 @@ class MatchController {
   void _startRound() {
     roundsStarted++;
     hitStopLeft = 0;
+    hazards.startRound(); // walls whole again, fans calm, springs ready
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
     cpu.reset();

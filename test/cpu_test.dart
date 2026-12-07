@@ -192,7 +192,7 @@ void main() {
   group('the demo level', () {
     test('its numbers: fast, blocks a lot, attacks rarely, grabs items, waits 1.5 s', () {
       const d = CpuLevel.demo;
-      expect((d.reactionTime, d.blockChance, d.aggression), (0.06, 0.8, 0.35));
+      expect((d.reactionTime, d.blockChance, d.aggression), (0.06, 0.8, 0.45)); // (0.35 until the walls and pits came in, Task 4.4)
       expect(d.attackRange, inInclusiveRange(CpuLevel.easy.attackRange, CpuLevel.hardest.attackRange)); // normal reach
       expect((d.alwaysFetchItems, d.firstAttackDelay), (true, 1.5));
       expect(d.reactionTime, lessThan(CpuLevel.blockLimit)); // fast enough to block in time

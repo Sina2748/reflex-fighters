@@ -5,19 +5,30 @@ import 'arena.dart';
 import 'fighter.dart';
 
 /// One move on the way from one level to another (a level is a ledge, or
-/// null for the floor): a jump up onto [to], or walking off one end of the
-/// ledge you stand on (then [to] is where you land).
+/// null for the floor): a jump up onto [to], walking off one end of the
+/// ledge you stand on (then [to] is where you land), or stepping on a
+/// [spring] on the floor and steering onto [to] on the way down.
 class LevelMove {
-  const LevelMove.jump(this.to) : walkOffLeft = null;
-  const LevelMove.walkOff({required bool left, required this.to}) : walkOffLeft = left;
+  const LevelMove.jump(this.to)
+      : walkOffLeft = null,
+        spring = null;
+  const LevelMove.walkOff({required bool left, required this.to})
+      : walkOffLeft = left,
+        spring = null;
+  const LevelMove.spring(Spring this.spring, Ledge this.to) : walkOffLeft = null;
 
   /// Where the move ends up (null: the floor).
   final Ledge? to;
 
-  /// For a walk-off: off the left end (true) or the right end (false). Null for a jump.
+  /// For a walk-off: off the left end (true) or the right end (false). Null otherwise.
   final bool? walkOffLeft;
 
-  bool get isJump => walkOffLeft == null;
+  /// For a spring move: the spring to step on. Null otherwise.
+  final Spring? spring;
+
+  bool get isJump => walkOffLeft == null && spring == null;
+  bool get isWalkOff => walkOffLeft != null;
+  bool get isSpring => spring != null;
 }
 
 /// Which ledge can be reached from which, using the real jump numbers
@@ -67,6 +78,27 @@ class LedgeGraph {
     return gap <= jumpReach(rise) - reachMargin;
   }
 
+  /// The top of a spring's throw: about 720 px above the floor.
+  static double get springPeak => Spring.launchSpeed * Spring.launchSpeed / (2 * Fighter.gravity);
+
+  /// How far sideways a spring's throw carries (steering all the way) before
+  /// it comes back down through [rise] above the floor.
+  static double springReach(double rise) {
+    const v = Spring.launchSpeed, g = Fighter.gravity;
+    final d = v * v - 2 * g * rise;
+    if (d < 0) return 0;
+    return Fighter.airSpeed * (v + sqrt(d)) / g;
+  }
+
+  /// Can stepping on [spring] (on the floor) land you on [to]? Like a jump
+  /// from the floor, with a much higher throw: it must clear the top by
+  /// [headroom] and be close enough sideways.
+  bool canSpring(Spring spring, Ledge to) {
+    if (to.height > springPeak - headroom) return false;
+    final gap = max(0.0, max(to.left - spring.centreX, spring.centreX - to.right));
+    return gap <= springReach(to.height) - reachMargin;
+  }
+
   /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way?
   bool canWalkOff(Ledge ledge, {required bool left}) => left ? ledge.left > arena.minX : ledge.right < arena.maxX;
 
@@ -82,17 +114,26 @@ class LedgeGraph {
   }
 
   /// Every move from [from], the ones heading towards [towardsX] first.
-  List<LevelMove> movesFrom(Ledge? from, {double? towardsX}) {
+  /// Springs in [skipSprings] are left out (switched off, or a wall in the way).
+  List<LevelMove> movesFrom(Ledge? from, {double? towardsX, Set<Spring> skipSprings = const {}}) {
     final moves = <LevelMove>[
       for (final l in arena.ledges)
         if (l != from && canJump(from, l)) LevelMove.jump(l),
+      if (from == null)
+        for (final s in arena.springs)
+          if (!skipSprings.contains(s))
+            for (final l in arena.ledges)
+              if (canSpring(s, l)) LevelMove.spring(s, l),
       if (from != null)
         for (final left in [true, false])
           if (canWalkOff(from, left: left)) LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left)),
     ];
     if (towardsX != null) {
-      double where(LevelMove m) =>
-          m.isJump ? m.to!.centreX : (m.walkOffLeft! ? from!.left : from!.right); // a jump's ledge, or the end walked off
+      double where(LevelMove m) => m.isSpring
+          ? m.spring!.centreX
+          : m.isJump
+              ? m.to!.centreX
+              : (m.walkOffLeft! ? from!.left : from!.right); // the spring, a jump's ledge, or the end walked off
       moves.sort((a, b) => (where(a) - towardsX).abs().compareTo((where(b) - towardsX).abs()));
     }
     return moves;
@@ -104,27 +145,27 @@ class LedgeGraph {
   /// other end if a wall is in the way), then think again from wherever it
   /// lands. Anything else (up, or across to another ledge) follows the
   /// shortest [route].
-  LevelMove? nextMove(Ledge? from, Ledge? to, {required double towardsX}) {
+  LevelMove? nextMove(Ledge? from, Ledge? to, {required double towardsX, Set<Spring> skipSprings = const {}}) {
     if (from == to) return null;
     if (from != null && _height(to) < from.height) {
       var left = from.isOver(towardsX) ? towardsX - from.left < from.right - towardsX : towardsX < from.left;
       if (!canWalkOff(from, left: left)) left = !left;
       if (canWalkOff(from, left: left)) return LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left));
     }
-    return route(from, to, towardsX: towardsX)?.firstOrNull;
+    return route(from, to, towardsX: towardsX, skipSprings: skipSprings)?.firstOrNull;
   }
 
   /// The shortest chain of moves from [from] to [to] (each null for the
   /// floor), found breadth-first: [] if already there, null if there is no
   /// way. On a tie, moves heading towards [towardsX] win.
-  List<LevelMove>? route(Ledge? from, Ledge? to, {double? towardsX}) {
+  List<LevelMove>? route(Ledge? from, Ledge? to, {double? towardsX, Set<Spring> skipSprings = const {}}) {
     if (from == to) return const [];
     final cameBy = HashMap<Ledge?, (Ledge?, LevelMove)>(); // how each level was first reached
     final seen = <Ledge?>{from};
     final queue = Queue<Ledge?>()..add(from);
     while (queue.isNotEmpty) {
       final level = queue.removeFirst();
-      for (final move in movesFrom(level, towardsX: towardsX)) {
+      for (final move in movesFrom(level, towardsX: towardsX, skipSprings: skipSprings)) {
         if (!seen.add(move.to)) continue;
         cameBy[move.to] = (level, move);
         if (move.to == to) {
