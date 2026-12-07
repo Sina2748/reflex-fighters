@@ -46,6 +46,11 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double dashSpeed = 1430;
   static const double dashTime = 0.14; // seconds
   static const double dashCooldown = 0.6;
+
+  // --- The shove: dashing into the other fighter pushes them back ---
+  static const double shoveDistance = 250; // they slide this far away (a bit more than the dash's own ~200)...
+  static const double shoveTime = 0.17; // ...over this long (about 25 px a frame, never a jump)...
+  static const double shoveRecovery = 0.1; // ...then this long before they can act again
   static const double windupTime = 0.10;
   static const double activeTime = 0.08;
   static const double recoveryTime = 0.28;
@@ -176,6 +181,21 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter starts a dash (the game plays a sound).
   void Function()? onDash;
 
+  /// Called when this fighter's dash shoves [shoved] (the game plays a thump and flashes them).
+  void Function(Fighter shoved)? onShove;
+
+  /// This dash has already shoved someone (one shove per dash).
+  bool _shovedThisDash = false;
+
+  /// Seconds since this fighter was last shoved (to tell a shove into a pit).
+  double sinceShoved = double.infinity;
+
+  /// Still being shoved, or in the short recovery after it: can't act or pick anything up.
+  bool get isShoved => sinceShoved < shoveTime + shoveRecovery;
+
+  /// The dash's cooldown is over (a dash can start once it can act).
+  bool get canDash => _dashCooldownLeft == 0;
+
   /// Called when this fighter jumps (the game plays a sound).
   void Function()? onJump;
 
@@ -216,7 +236,7 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get holdsDarts => dartsLeft > 0;
 
   /// Can pick an item up: standing on the floor, not knocked out, hands free.
-  bool get canPickUp => !_airborne && state != FighterState.defeated && !holdsItem;
+  bool get canPickUp => !_airborne && state != FighterState.defeated && !holdsItem && !isShoved;
 
   /// Timings and reach of the current attack (a punch, or a stick swing).
   double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
@@ -305,6 +325,8 @@ class Fighter extends PositionComponent with HasVisibility {
     placedMine = false;
     hasMineDown = false;
     sinceBlown = double.infinity;
+    sinceShoved = double.infinity;
+    _shovedThisDash = false;
     fellInPit = false;
     input.clear();
   }
@@ -369,6 +391,30 @@ class Fighter extends PositionComponent with HasVisibility {
     sinceBlown = 0;
   }
 
+  /// Mid-dash: the moment the bodies touch, on the same floor or ledge (both
+  /// on the ground), the other fighter is shoved, shield or not. Once per dash.
+  void _tryShove(Fighter other) {
+    if (_shovedThisDash || _airborne || other.isAirborne || other.state == FighterState.defeated) return;
+    if (standingLedge != other.standingLedge || !body.overlaps(other.body)) return;
+    _shovedThisDash = true;
+    other.shovedBy(this);
+    onShove?.call(other);
+  }
+
+  /// Called when the other fighter's dash runs into this one: a [shoveDistance]
+  /// slide away from them over [shoveTime], then [shoveRecovery] more before it
+  /// can act. A blocked shove is still a shove, an attack winding up is
+  /// cancelled, held items stay held, and it never knocks anyone out by itself
+  /// (only what it pushes them into: tacks, a mine, off a ledge).
+  void shovedBy(Fighter shover) {
+    final away = shover.position.x < position.x ? 1 : -1;
+    _slide(away * shoveDistance, shoveTime);
+    state = FighterState.stunned;
+    attackPhase = null;
+    _stateTimer = shoveTime + shoveRecovery;
+    sinceShoved = 0;
+  }
+
   /// Called on the attacker when the other fighter blocks the attack.
   void getBlocked() {
     state = FighterState.stunned;
@@ -392,6 +438,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     sinceBlown += dt;
+    sinceShoved += dt;
     _thrust(dt);
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
@@ -411,6 +458,7 @@ class Fighter extends PositionComponent with HasVisibility {
       case FighterState.dashing:
         _stateTimer -= dt;
         position.x += (facingRight ? 1 : -1) * dashSpeed * dt;
+        _tryShove(opponent);
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.idle:
       case FighterState.walking:
@@ -576,6 +624,7 @@ class Fighter extends PositionComponent with HasVisibility {
       facingRight = dir > 0;
       state = FighterState.dashing;
       _stateTimer = dashTime;
+      _shovedThisDash = false;
       _dashCooldownLeft = dashCooldown;
       onDash?.call();
       return;

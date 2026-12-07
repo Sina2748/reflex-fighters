@@ -78,7 +78,7 @@ final player1Keys = KeyMap(
   block: {LogicalKeyboardKey.keyG},
   dash: {LogicalKeyboardKey.keyH},
   jump: {LogicalKeyboardKey.keyW},
-  label: 'A D move   W jump   F attack   G block   H dash',
+  label: 'A D move  W jump  F attack  G block  H dash: shove!',
 );
 
 final player2Keys = KeyMap(
@@ -88,11 +88,11 @@ final player2Keys = KeyMap(
   block: {LogicalKeyboardKey.numpad2, LogicalKeyboardKey.period},
   dash: {LogicalKeyboardKey.numpad3, LogicalKeyboardKey.slash},
   jump: {LogicalKeyboardKey.arrowUp},
-  label: 'Arrows move   Up jump   1 or , attack   2 or . block   3 or / dash',
+  label: 'Arrows move   Up jump   1 or , attack   2 or . block   3 or / dash: shove!',
 );
 
 /// Survival: one player can use either key set.
-final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W or Up jump   F or , attack   G or . block   H or / dash');
+final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W or Up jump   F or , attack   G or . block   H or / dash: shove!');
 
 /// Send a key press to the right player's input for this mode.
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.

@@ -18,6 +18,7 @@ class CpuLevel {
     required this.aggression,
     this.alwaysFetchItems = false,
     this.firstAttackDelay = 0,
+    this.shoveChance = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -42,13 +43,19 @@ class CpuLevel {
   /// starts with some moving about. (Only the demo; 0 for the others.)
   final double firstAttackDelay;
 
+  /// 0..1: each time it decides, the chance it shoves (dashes into) a player
+  /// who has been blocking a while in dash range; twice as likely with a pit,
+  /// a ledge end or a mine right behind them.
+  final double shoveChance;
+
   /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
   /// punch (reactionTime under [blockLimit]); harder ones block more often.
-  static const easy = CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5);
+  static const easy =
+      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   static const hardest =
-      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85);
+      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4);
 
   /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
   /// every item and waits a moment before attacking, so a round lasts long
@@ -62,6 +69,7 @@ class CpuLevel {
     aggression: 0.75,
     alwaysFetchItems: true,
     firstAttackDelay: 1.5,
+    shoveChance: 0.15,
   );
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
@@ -81,6 +89,7 @@ class CpuLevel {
       blockChance: steps(easy.blockChance, hardest.blockChance, maxOpponent),
       attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
+      shoveChance: steps(easy.shoveChance, hardest.shoveChance, maxOpponent),
     );
   }
 }
@@ -102,6 +111,8 @@ class CpuBrain {
   static const double backOffTime = 0.35; // seconds of walking away (after the attack ends)
   static const double dashDistance = 450; // only dashes in from further than this
   static const double dashChance = 0.25; // chance to dash in when it decides to approach from far
+  static const double shoveRange = Fighter.bodyWidth + 150; // shoves from this close (centre to centre): the dash reaches them early
+  static const double shoveBlockTime = 0.4; // the player has held the shield this long: worth a shove
   static const double throwMinDistance = 250; // throws a bomb when the player is this far...
   static const double throwMaxDistance = 500; // ...up to this far (it lands ~384 px ahead)
   static const double tooCloseBackOffTime = 0.3; // seconds it steps back when too close to throw
@@ -118,6 +129,7 @@ class CpuBrain {
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
   static const double pitJumpDistance = 60; // walking towards a pit, jumps once this close to its edge
   static const double pitSafety = 4; // in the air, aims to come down at least this far outside a pit
+  static const double dashGuard = Fighter.dashSpeed * Fighter.dashTime + 30; // never dashes with a pit or mine closer ahead than this (a dash carries ~215 px)
   static const double fanTroubleDistance = Fighter.fanPush; // a fan swing is extra tempting with trouble this close behind the player
   static const double mineMinDistance = 150; // sets a mine down when the player walks towards it from this far...
   static const double mineMaxDistance = 400; // ...up to this far
@@ -143,6 +155,7 @@ class CpuBrain {
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
   List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
   double _mineHeld = 0; // seconds it has been holding a mine
+  double _playerBlocking = 0; // seconds the player has been holding the shield up
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
 
@@ -209,6 +222,7 @@ class CpuBrain {
     _mines = mines;
     me.input.attack = false; // held only while it flies a jetpack (see [travel])
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
+    _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
     if (!me.holdsJetpack) _burnJet = false;
     if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
@@ -416,9 +430,9 @@ class CpuBrain {
   /// Is there trouble right behind [opponent] for a fan swing to blow them
   /// into: a pit's tacks, the end of the ledge they stand on, or a desk fan's
   /// wind blowing the same way?
-  bool _troubleBehind(Fighter me, Fighter opponent) {
+  bool _troubleBehind(Fighter me, Fighter opponent, {double reach = fanTroubleDistance}) {
     final away = opponent.position.x > me.position.x ? 1.0 : -1.0;
-    final x = opponent.position.x, reach = fanTroubleDistance;
+    final x = opponent.position.x;
     final hazards = opponent.hazards;
     final ledge = opponent.standingLedge;
     if (ledge != null && (away > 0 ? ledge.right - x : x - ledge.left) < reach) return true; // off the ledge
@@ -427,8 +441,27 @@ class CpuBrain {
         if (hazards.pitsOn && (away > 0 ? pit.left - x : x - pit.right).abs() < reach && (pit.centreX - x) * away > 0) return true;
       }
     }
+    for (final m in _mines) {
+      // A mine the player doesn't own, on their floor or ledge, that a push this far would carry them into.
+      if (!m.armed || m.owner == opponent || m.ledge != opponent.standingLedge || (m.x - x) * away <= 0) continue;
+      if ((m.x - x).abs() - Mine.triggerHalfWidth(opponent) < reach) return true;
+    }
     final fan = hazards?.blowingFan;
     return fan != null && (fan.blowsRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY));
+  }
+
+  /// Shove now? Both on the same floor or ledge, the player in front within
+  /// [shoveRange], the dash ready, and either the player has been blocking
+  /// for [shoveBlockTime] or there's trouble right behind them (then twice as
+  /// likely). A small chance each decision ([CpuLevel.shoveChance]), so it never spams it.
+  bool _wantsToShove(Fighter me, Fighter opponent, double distance) {
+    if (!me.canDash || _holdingFire || me.isAirborne || opponent.isAirborne) return false;
+    if (me.standingLedge != opponent.standingLedge || distance > shoveRange) return false;
+    if (me.facingRight != opponent.position.x > me.position.x) return false; // (it dashes the way it faces)
+    if (opponent.state == FighterState.defeated || opponent.isShoved) return false;
+    final trouble = _troubleBehind(me, opponent, reach: Fighter.shoveDistance);
+    if (!trouble && _playerBlocking < shoveBlockTime) return false;
+    return _random.nextDouble() < level.shoveChance * (trouble ? 2 : 1);
   }
 
   /// What to keep its feet off: each pit's tacks (on the floor) and each of
@@ -506,7 +539,7 @@ class CpuBrain {
       if (input.dashPressed) {
         final dashRight = input.left == input.right ? me.facingRight : input.right;
         final edge = dashRight ? pit.left - x : x - pit.right;
-        if (edge >= -me.size.x && edge <= Fighter.dashSpeed * Fighter.dashTime + pitJumpDistance) input.dashPressed = false;
+        if (edge >= -me.size.x && edge <= dashGuard) input.dashPressed = false;
       }
     }
   }
@@ -621,6 +654,11 @@ class CpuBrain {
       _plan = _Plan.approach; // travel flies it up if the player is higher...
       final higher = (_levelOf(opponent)?.height ?? 0) > (me.standingLedge?.height ?? 0) + 0.5;
       _burnJet = !higher; // ...otherwise it burns the fuel off (it can't punch until the pack is gone)
+      return;
+    }
+    if (_wantsToShove(me, opponent, distance)) {
+      input.dashPressed = true; // dashes the way it faces, into the player: a shove
+      _plan = _Plan.wait;
       return;
     }
     final keen = _random.nextDouble() < level.aggression ||

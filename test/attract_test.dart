@@ -366,7 +366,7 @@ void main() {
 
 /// What happened over a run of demo matches (see [simulateDemo]).
 class DemoStats {
-  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0, fanPitEndings = 0, mineEndings = 0;
+  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0, fanPitEndings = 0, shovePitEndings = 0, mineEndings = 0;
   double fightTime = 0; // seconds of fighting, countdowns and round-over pauses left out
   int pickups = 0, bombThrows = 0, dartThrows = 0, stickSwings = 0;
   int roundsWithItemUse = 0; // rounds in which someone threw a bomb or a dart, or swung a stick
@@ -380,7 +380,7 @@ class DemoStats {
       '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
       '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
       '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit '
-      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan), ${(100 * mineEndings / rounds).round()}% by a mine';
+      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan, ${(100 * shovePitEndings / rounds).round()}% shoved in), ${(100 * mineEndings / rounds).round()}% by a mine';
 }
 
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
@@ -424,6 +424,7 @@ DemoStats simulateDemo(int matches, {required int seed}) {
         if (m.lastRoundWinner == 0 && !m.p1.fellInPit) stats.timeOuts++;
         if (m.p1.fellInPit || m.p2.fellInPit) stats.pitEndings++;
         if ((m.p1.fellInPit && m.p1.sinceBlown < 1) || (m.p2.fellInPit && m.p2.sinceBlown < 1)) stats.fanPitEndings++;
+        if ((m.p1.fellInPit && m.p1.sinceShoved < 1) || (m.p2.fellInPit && m.p2.sinceShoved < 1)) stats.shovePitEndings++;
         if (mineThisRound) stats.mineEndings++;
         mineThisRound = false;
         if (usedThisRound) stats.roundsWithItemUse++;

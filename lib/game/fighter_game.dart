@@ -69,10 +69,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Player 2's corner hint in 2 PLAYERS: the full label (with the number pad
   /// keys) would run into the round timer, so the corner leaves those out.
   /// The title screen still shows the full keys.
-  static const String p2CornerLabel = 'Arrows move   Up jump   , attack   . block   / dash';
+  static const String p2CornerLabel = 'Arrows move  Up jump  , attack  . block  / dash: shove!';
 
   /// Survival's second corner line: the other key set, short enough to stay clear of the timer.
-  static const String soloAltLabel = 'or  Arrows move  Up jump  , attack  . block  / dash';
+  static const String soloAltLabel = 'or  Arrows move  Up jump  , attack  . block  / dash: shove!';
 
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
@@ -240,6 +240,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       arena: arena,
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
+    p1.onShove = p2.onShove = (shoved) {
+      sounds.playThump(); // a soft paper thump (the dash sound already played)
+      shoved.flash();
+    };
     p1.onSpring = p2.onSpring = sounds.playJump;
     p1.onJump = p2.onJump = sounds.playJump;
     for (final f in [p1, p2]) {
@@ -669,7 +673,7 @@ class _Screens extends PositionComponent {
       ('Jump', 'W', 'Up'),
       ('Attack', 'F', ',  or  1'),
       ('Block', 'G', '.  or  2'),
-      ('Dash', 'H', '/  or  3'),
+      ('Dash: shove!', 'H', '/  or  3'),
       ('Pause', 'Esc', 'Esc'),
     ];
     for (var i = 0; i < moves.length; i++) {
