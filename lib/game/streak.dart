@@ -29,6 +29,12 @@ class WinStreak {
     }
   }
 
+  /// Forget the best streak (Test Lab).
+  void resetBest() {
+    bestSide = 0;
+    bestCount = 0;
+  }
+
   /// The players have left: the current streak ends, the best stays.
   void end() {
     side = 0;

@@ -19,6 +19,9 @@ class SurvivalRun {
     isNewBest = false;
   }
 
+  /// Forget the best run (Test Lab).
+  void resetBest() => best = 0;
+
   /// The player beat the current opponent.
   void recordWin() => beaten++;
 

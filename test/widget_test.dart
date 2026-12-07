@@ -3,6 +3,7 @@ import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 void main() {
@@ -18,6 +19,8 @@ void main() {
     () => FighterGame(sounds: Sounds(player: (file, volume) async => played.add(file), loader: (_) async {})..unlock()),
     (game) async {
       await game.ready();
+      game.flow.handleKey(FlowKey.choose); // leave the title's silent demo
+      game.update(0);
       final m = game.match..mode = GameMode.survival;
       m.run.isNewBest = false;
       m.onMatchWon!();
