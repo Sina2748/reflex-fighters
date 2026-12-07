@@ -1,0 +1,427 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flame_test/flame_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/bomb.dart';
+import 'package:reflex_fighters/game/controls.dart';
+import 'package:reflex_fighters/game/cpu.dart';
+import 'package:reflex_fighters/game/dart.dart';
+import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/fighter_game.dart';
+import 'package:reflex_fighters/game/follow_camera.dart';
+import 'package:reflex_fighters/game/ledge_graph.dart';
+import 'package:reflex_fighters/game/pickup.dart';
+import 'package:reflex_fighters/game/screens.dart';
+import 'package:reflex_fighters/game/sounds.dart';
+
+const dt = 1 / 60;
+const world = ArenaLayout.standard;
+const floor = worldFloorY;
+final graph = LedgeGraph.of(world);
+
+/// A fighter in the real world, on the floor at [x] (or standing on [on]).
+Fighter make(double x, {Ledge? on, bool facingRight = true}) {
+  final f = Fighter(
+      color: const Color(0xFF000000),
+      input: PlayerInput(),
+      facingRight: facingRight,
+      startPosition: Vector2(x, floor),
+      arena: world);
+  if (on != null) f.position.setValues(x, floor - on.height); // standing on top of it
+  return f;
+}
+
+/// A keen CPU level, so tests don't wait on dice rolls.
+const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 1);
+
+/// Somewhere on the floor far from [x], for a fighter who should stay out of the way.
+double farFrom(double x) => x < worldWidth / 2 ? world.maxX : world.minX;
+
+/// Let [brain] walk [me] towards [x] on [target] until it stands there (or [seconds] run out).
+bool travelTo(CpuBrain brain, Fighter me, double x, Ledge? target, {double seconds = 8}) {
+  final other = make(farFrom(me.position.x));
+  for (var t = 0.0; t < seconds; t += dt) {
+    if (!me.isAirborne && me.standingLedge == target && (me.position.x - x).abs() < 40) return true;
+    brain.travel(me, x, target);
+    me.step(dt, other);
+  }
+  return false;
+}
+
+void main() {
+  group('the world', () {
+    test('2400 x 1350 (the screen\'s shape), the floor 120 from the bottom, walls at both sides', () {
+      expect((worldWidth, worldHeight, worldFloorY), (2400, 1350, 1230));
+      expect(worldWidth / worldHeight, closeTo(FollowCamera.viewWidth / FollowCamera.viewHeight, 1e-9));
+      expect((world.width, world.minX, world.maxX), (2400, Fighter.bodyWidth / 2, 2400 - Fighter.bodyWidth / 2));
+    });
+
+    test('the layout is the same mirrored left to right, so neither side has an advantage', () {
+      bool mirrored(Ledge l) =>
+          world.ledges.any((m) => m.centreX == worldWidth - l.centreX && m.width == l.width && m.height == l.height);
+      expect(world.ledges.every(mirrored), isTrue);
+      expect(world.barriers.single.centreX, worldWidth / 2);
+    });
+
+    test('ledges go up to 600 px above the floor and spread across the whole width', () {
+      final heights = world.ledges.map((l) => l.height).toSet();
+      expect(heights.reduce(max), ArenaLayout.topRow);
+      expect(ArenaLayout.topRow, 600);
+      expect(world.ledges.map((l) => l.left).reduce(min), lessThan(worldWidth * 0.15));
+      expect(world.ledges.map((l) => l.right).reduce(max), greaterThan(worldWidth * 0.85));
+      for (final l in world.ledges) {
+        expect((l.left >= 0, l.right <= worldWidth), (true, true), reason: 'inside the walls');
+      }
+    });
+
+    test('the fighters start 700 apart around the middle of the floor', () {
+      expect(FighterGame.p2StartX - FighterGame.p1StartX, 700);
+      expect((FighterGame.p1StartX + FighterGame.p2StartX) / 2, worldWidth / 2);
+    });
+  });
+
+  group('reachability', () {
+    test('a jump reaches about 195 px; the highest ledge it lands on is ~170 above', () {
+      expect(LedgeGraph.jumpPeak, closeTo(195, 2));
+      expect(LedgeGraph.climbHeight, closeTo(170, 2));
+      expect(LedgeGraph.jumpReach(0), closeTo(280, 2)); // across the air at the same height
+    });
+
+    test('every ledge can be reached from the floor by jumps alone, and left by walking off ends alone', () {
+      for (final l in world.ledges) {
+        final up = graph.route(null, l, skipSprings: world.springs.toSet()); // (springs are tested in hazards_test.dart)
+        expect(up, isNotNull, reason: 'no way up to the ledge at x ${l.centreX}, ${l.height} high');
+        expect(up!.every((m) => m.isJump), isTrue);
+        final down = graph.route(l, null);
+        expect(down, isNotNull, reason: 'no way down from the ledge at x ${l.centreX}');
+        expect(down!.every((m) => !m.isJump), isTrue);
+      }
+    });
+
+    test('every jump the graph allows works for a real fighter (the CPU makes it)', () {
+      final starts = <Ledge?>[null, ...world.ledges];
+      var jumps = 0;
+      for (final from in starts) {
+        for (final to in world.ledges) {
+          if (!graph.canJump(from, to)) continue;
+          jumps++;
+          final x = from == null ? (to.centreX + 300).clamp(world.minX, world.maxX) : from.centreX;
+          final me = make(x, on: from);
+          final ok = travelTo(CpuBrain(keen, random: Random(1)), me, to.centreX, to, seconds: 4);
+          expect(ok, isTrue,
+              reason: 'from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} to x ${to.centreX} h ${to.height}');
+        }
+      }
+      expect(jumps, greaterThan(world.ledges.length)); // several ways up
+    });
+
+    test('walking off an end lands where the graph says', () {
+      for (final l in world.ledges) {
+        for (final left in [true, false]) {
+          if (!graph.canWalkOff(l, left: left)) continue;
+          final me = make(l.centreX, on: l);
+          final other = make(farFrom(l.centreX));
+          me.input.left = left;
+          me.input.right = !left;
+          var wasAirborne = false;
+          for (var t = 0.0; t < 3; t += dt) {
+            me.step(dt, other);
+            if (me.isAirborne) {
+              wasAirborne = true;
+              me.input.left = me.input.right = false; // drop straight down
+            } else if (wasAirborne) {
+              break;
+            }
+          }
+          expect(me.standingLedge, graph.landingAfterWalkOff(l, left: left));
+        }
+      }
+    });
+
+    test('the CPU finds a chain of jumps to a top ledge and climbs it to the player', () {
+      final top = world.ledges.firstWhere((l) => l.height == ArenaLayout.topRow);
+      final path = graph.route(null, top, skipSprings: world.springs.toSet())!;
+      expect(path.length, 4); // floor -> low -> middle -> high -> top (without a spring)
+      Ledge? at;
+      for (final move in path) {
+        expect(graph.canJump(at, move.to!), isTrue);
+        at = move.to;
+      }
+
+      final cpu = make(FighterGame.p2StartX, facingRight: false);
+      final player = make(top.centreX, on: top);
+      final brain = CpuBrain(const CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 1),
+          random: Random(3));
+      var t = 0.0;
+      while (cpu.standingLedge != top && t < 15) {
+        brain.think(dt, cpu, player);
+        cpu.step(dt, player);
+        player.step(dt, cpu);
+        t += dt;
+      }
+      expect(cpu.standingLedge, top, reason: 'did not get up there in 15 s');
+    });
+
+    test('coming down, it walks off the end towards the target', () {
+      final high = world.ledges.firstWhere((l) => l.height == ArenaLayout.highRow && l.centreX == 600);
+      final towardsRight = graph.nextMove(high, null, towardsX: 2000)!;
+      final towardsLeft = graph.nextMove(high, null, towardsX: 100)!;
+      expect((towardsRight.walkOffLeft, towardsLeft.walkOffLeft), (false, true));
+      expect(towardsLeft.to, isNotNull); // (off the left end it lands on the low ledge first: it walks off again from there)
+      final underIt = graph.nextMove(high, null, towardsX: high.left + 20)!;
+      expect(underIt.walkOffLeft, isTrue); // the spot is right under the ledge: the nearer end
+    });
+  });
+
+  group('the walls', () {
+    test('a fighter stops at each wall', () {
+      final f = make(200), other = make(2000);
+      f.input.left = true;
+      for (var t = 0.0; t < 2; t += dt) {
+        f.step(dt, other);
+      }
+      expect(f.position.x, world.minX);
+      expect(f.body.left, closeTo(0, 0.001)); // touching the wall
+      final g = make(2200);
+      g.input.right = true;
+      for (var t = 0.0; t < 2; t += dt) {
+        g.step(dt, other..position.x = 200);
+      }
+      expect(g.body.right, closeTo(worldWidth, 0.001));
+    });
+
+    test('a dart stops at the wall and drops', () {
+      final thrower = make(world.maxX - 50)..facingRight = true;
+      final d = Dart.thrownBy(thrower);
+      for (var t = 0.0; t < 1 && !d.landed; t += dt) {
+        d.update(dt);
+      }
+      expect(d.landed, isTrue);
+      expect(d.x, lessThanOrEqualTo(worldWidth - Dart.width / 2));
+    });
+
+    test('a bomb stops at the wall and drops', () {
+      final thrower = make(world.minX + 40)..facingRight = false;
+      final b = Bomb.thrownBy(thrower);
+      for (var t = 0.0; t < Bomb.fuseTime && !b.landed; t += dt) {
+        b.update(dt);
+      }
+      expect(b.landed, isTrue);
+      expect(b.x, world.minX);
+    });
+  });
+
+  test('items appear across the whole world: on the floor and on many different ledges', () {
+    final xs = <double>[];
+    final ledges = <Ledge>{};
+    final p1 = make(FighterGame.p1StartX), p2 = make(FighterGame.p2StartX);
+    for (var seed = 0; seed < 300; seed++) {
+      final s = StickPickup(random: Random(seed));
+      for (var t = 0.0; t < 5 && !s.onFloor; t += dt) {
+        s.update(dt, p1, p2, arena: world);
+      }
+      expect(s.onFloor, isTrue);
+      xs.add(s.x!);
+      if (s.ledge != null) ledges.add(s.ledge!);
+      expect((s.x! >= world.minX, s.x! <= world.maxX), (true, true));
+      for (final f in [p1, p2]) {
+        expect((s.x! - f.position.x).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));
+      }
+    }
+    expect(xs.reduce(min), lessThan(400));
+    expect(xs.reduce(max), greaterThan(2000));
+    expect(ledges.length, greaterThan(world.ledges.length / 2));
+  });
+
+  group('the follow camera', () {
+    FollowCamera cam() => FollowCamera(worldWidth: worldWidth, worldHeight: worldHeight);
+    Rect body(double x, double feetY) => make(x).body.shift(Offset(0, feetY - floor));
+    bool inWorld(Rect r) => r.left >= -1e-6 && r.top >= -1e-6 && r.right <= worldWidth + 1e-6 && r.bottom <= worldHeight + 1e-6;
+    bool shows(Rect visible, Rect r) => visible.inflate(1e-6).contains(r.topLeft) && visible.inflate(1e-6).contains(r.bottomRight);
+
+    test('close together: zoomed right in (1.0), both fighters and the room around them on screen', () {
+      final c = cam();
+      final a = body(1100, floor), b = body(1300, floor);
+      c.snap(a, b);
+      expect(c.zoom, FollowCamera.maxZoom);
+      expect((shows(c.visible, a), shows(c.visible, b)), (true, true));
+    });
+
+    test('far apart: zooms out, never past the limit, and both fighters stay on screen', () {
+      final c = cam();
+      final a = body(300, floor), b = body(2100, floor - ArenaLayout.topRow); // the far middle ledges, one on the top row
+      c.snap(a, b);
+      expect(c.zoom, inInclusiveRange(FollowCamera.minZoom, 0.6)); // well zoomed out, not past the limit
+      expect((shows(c.visible, a), shows(c.visible, b)), (true, true));
+    });
+
+    test('at min zoom the whole world fits exactly, so fighters at both walls are fully on screen', () {
+      expect(FollowCamera.minZoom, closeTo(0.5333, 1e-4));
+      final c = cam();
+      expect(c.lowestZoom, FollowCamera.minZoom);
+      final a = body(world.minX, floor), b = body(world.maxX, floor - ArenaLayout.topRow);
+      c.snap(a, b);
+      expect(c.zoom, closeTo(FollowCamera.minZoom, 1e-9));
+      expect(c.visible.width, closeTo(worldWidth, 1e-6));
+      expect(c.visible.height, closeTo(worldHeight, 1e-6));
+      expect((shows(c.visible, a), shows(c.visible, b)), (true, true));
+    });
+
+    test('never shows outside the world, wherever the fighters go', () {
+      final c = cam();
+      final r = Random(4);
+      c.snap(body(850, floor), body(1550, floor));
+      for (var i = 0; i < 2000; i++) {
+        final ax = world.minX + r.nextDouble() * (world.maxX - world.minX);
+        final bx = world.minX + r.nextDouble() * (world.maxX - world.minX);
+        final a = body(ax, floor - r.nextDouble() * 800), b = body(bx, floor - r.nextDouble() * 800);
+        for (var k = 0; k < 5; k++) {
+          c.follow(dt, a, b);
+          expect(inWorld(c.visible), isTrue, reason: 'showed ${c.visible}');
+          expect(c.zoom, inInclusiveRange(FollowCamera.minZoom, FollowCamera.maxZoom));
+        }
+      }
+    });
+
+    test('glides towards a new view instead of jumping, and snaps when told to', () {
+      final c = cam();
+      final a = body(850, floor), b = body(1550, floor);
+      c.snap(a, b);
+      final far = body(100, floor);
+      c.follow(dt, far, b);
+      final (target, targetZoom) = c.target(far, b);
+      expect(c.zoom, lessThan(1)); // started zooming out...
+      expect(c.zoom, greaterThan(targetZoom)); // ...but only a little way
+      c.snap(far, b);
+      expect((c.centre, c.zoom), (target, targetZoom));
+    });
+
+    test('a screen shake never shows past the world edges (fully zoomed out it cannot shake at all)', () {
+      final c = cam();
+      final r = Random(5);
+      for (var i = 0; i < 500; i++) {
+        final ax = world.minX + r.nextDouble() * (world.maxX - world.minX);
+        c.snap(body(ax, floor), body(ax + 200 * r.nextDouble(), floor));
+        final shake = Offset((r.nextDouble() * 2 - 1) * 12, (r.nextDouble() * 2 - 1) * 12);
+        final seen = Rect.fromCenter(center: c.shaken(shake), width: c.visible.width, height: c.visible.height);
+        expect(inWorld(seen), isTrue, reason: 'shake showed $seen');
+      }
+      c.snap(body(world.minX, floor), body(world.maxX, floor)); // zoomed right out
+      expect(c.shaken(const Offset(12, -12)), c.centre);
+    });
+
+    group('off-screen item arrows', () {
+      FollowCamera atStart() => cam()..snap(body(FighterGame.p1StartX, floor), body(FighterGame.p2StartX, floor));
+      const inset = FollowCamera.arrowInset;
+      bool onInsetEdge(Offset p) {
+        const right = FollowCamera.viewWidth - inset, bottom = FollowCamera.viewHeight - inset;
+        final onSide = ((p.dx - inset).abs() < 1e-6 || (p.dx - right).abs() < 1e-6) && p.dy >= inset - 1e-6 && p.dy <= bottom + 1e-6;
+        final onTopOrBottom =
+            ((p.dy - inset).abs() < 1e-6 || (p.dy - bottom).abs() < 1e-6) && p.dx >= inset - 1e-6 && p.dx <= right + 1e-6;
+        return onSide || onTopOrBottom;
+      }
+
+      test('none for something on screen, or partly on screen', () {
+        final c = atStart();
+        expect(c.arrowTo(c.centre), isNull);
+        final justOff = Offset(c.visible.right + 10, c.centre.dy);
+        expect(c.arrowTo(justOff), isNotNull);
+        expect(c.arrowTo(justOff, size: 40), isNull); // 20 of its 40 px width still show
+      });
+
+      test('straight to the right: at the right edge, level with the middle, pointing right', () {
+        final c = atStart();
+        final a = c.arrowTo(Offset(c.visible.right + 500, c.centre.dy))!;
+        expect(a.position.dx, closeTo(FollowCamera.viewWidth - inset, 1e-6));
+        expect(a.position.dy, closeTo(FollowCamera.viewHeight / 2, 1e-6));
+        expect(a.angle, closeTo(0, 1e-9));
+      });
+
+      test('up and to the left: on the top or left edge, pointing up-left', () {
+        final c = atStart();
+        final a = c.arrowTo(c.visible.topLeft - const Offset(300, 800))!;
+        expect(onInsetEdge(a.position), isTrue);
+        expect(a.angle, inExclusiveRange(-pi, -pi / 2)); // up-left (y grows downwards)
+      });
+
+      test('anywhere off screen: on the edge rectangle, on the line from the middle towards the item', () {
+        final c = atStart();
+        final r = Random(6);
+        var arrows = 0;
+        for (var i = 0; i < 1000; i++) {
+          final p = Offset(r.nextDouble() * worldWidth, r.nextDouble() * worldHeight);
+          final a = c.arrowTo(p);
+          expect(a == null, c.visible.contains(p));
+          if (a == null) continue;
+          arrows++;
+          expect(onInsetEdge(a.position), isTrue, reason: '${a.position}');
+          final towards = c.toScreen(p) - const Offset(FollowCamera.viewWidth / 2, FollowCamera.viewHeight / 2);
+          expect(a.angle, closeTo(atan2(towards.dy, towards.dx), 1e-9));
+          final along = a.position - const Offset(FollowCamera.viewWidth / 2, FollowCamera.viewHeight / 2);
+          expect(atan2(along.dy, along.dx), closeTo(a.angle, 1e-9));
+        }
+        expect(arrows, greaterThan(100));
+      });
+    });
+
+    test('paused (no time passing): it does not move', () {
+      final c = cam();
+      c.snap(body(850, floor), body(1550, floor));
+      final before = (c.centre, c.zoom);
+      c.follow(0, body(100, floor), body(2300, floor));
+      expect((c.centre, c.zoom), before);
+    });
+  });
+
+  group('in the game', () {
+    testWithGame<FighterGame>(
+      'the HUD, title and menus are drawn on the screen, not in the world, so the camera never moves them',
+      () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
+      (game) async {
+        await game.ready();
+        expect(game.world.children.whereType<TextComponent>(), isEmpty);
+        final hud = game.camera.viewport.children.whereType<TextComponent>().toList();
+        expect(hud, isNotEmpty);
+        // Start a match, then pull the fighters far apart: the camera zooms out and moves.
+        game.flow.handleKey(FlowKey.choose);
+        game.flow.handleKey(FlowKey.choose);
+        game.update(dt);
+        final before = [for (final t in hud) t.absolutePosition.clone()];
+        final zoomAtStart = game.camera.viewfinder.zoom;
+        game.p1.position.x = world.minX;
+        game.p2.position.x = world.maxX;
+        for (var i = 0; i < 120; i++) {
+          game.update(dt);
+        }
+        expect(game.camera.viewfinder.zoom, lessThan(zoomAtStart));
+        expect([for (final t in hud) t.absolutePosition], before);
+      },
+    );
+
+    testWithGame<FighterGame>(
+      'a new round snaps the camera back to the start view',
+      () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
+      (game) async {
+        await game.ready();
+        game.flow.handleKey(FlowKey.choose);
+        game.flow.handleKey(FlowKey.choose);
+        game.update(dt);
+        final start = (game.followCamera.centre, game.followCamera.zoom);
+        game.p1.position.x = world.minX;
+        for (var i = 0; i < 60; i++) {
+          game.update(dt);
+        }
+        expect(game.followCamera.zoom, isNot(start.$2));
+        game.match.labEndRound(2);
+        for (var t = 0.0; t < 3 && game.match.roundsStarted < 2; t += dt) {
+          game.update(dt);
+        }
+        game.update(dt);
+        expect((game.followCamera.centre, game.followCamera.zoom), start);
+      },
+    );
+  });
+}

@@ -20,7 +20,10 @@ abstract class FloorPickup {
   static const double blinkTime = 2; // it blinks for the last seconds before it goes
   static const double minDistance = 200; // appears at least this far from both fighters
   static const double itemGap = 150; // ...and at least this far from another item on the floor
-  static const double ledgeSpawnChance = 0.4; // chance it appears on top of a ledge (if there is room) instead of the floor
+  static const double ledgeSpawnChance = 0.6; // chance it appears on top of a ledge (any row, if there is room) instead of the floor
+  static const int spotTries = 6; // a new one tries this many random spots and takes the one furthest from the other items
+  static const double fanClearance = 40; // ...never on a desk fan's base
+  static const int maxOnFloor = 5; // no more than this many items lie around at once (all kinds together)
 
   // --- Each kind sets its own ---
   double get firstMinWait; // seconds before the round's first one appears...
@@ -35,6 +38,10 @@ abstract class FloorPickup {
 
   /// [f] walked over it: put it in their hand.
   void giveTo(Fighter f);
+
+  /// May [f] pick it up now (besides having free hands)? Yes, unless a kind
+  /// says otherwise (a mine: not while their own mine is still down).
+  bool canTake(Fighter f) => true;
 
   final Random _random;
 
@@ -88,13 +95,20 @@ abstract class FloorPickup {
   /// distance). [inUse] says one is still in play somewhere else (a thrown
   /// bomb), so no new one may appear yet. [arena] has the ledges it may
   /// appear on and the barriers it keeps clear of.
+  /// [otherSpots] are the other items as (x, height above the floor): the
+  /// new one prefers a spot far from them. [full] says [maxOnFloor] items
+  /// already lie around: then it waits.
   Fighter? update(double dt, Fighter p1, Fighter p2,
-      {List<double> others = const [], bool inUse = false, ArenaLayout arena = ArenaLayout.empty}) {
+      {List<double> others = const [],
+      List<Offset> otherSpots = const [],
+      bool inUse = false,
+      bool full = false,
+      ArenaLayout arena = ArenaLayout.empty}) {
     if (onFloor) {
       // Picked up? Body touching it, standing on the same floor or ledge, hands free.
       final r = rect(p1.floorY);
       for (final f in [p1, p2]) {
-        if (f.canPickUp && f.standingLedge == ledge && f.body.overlaps(r)) {
+        if (f.canPickUp && canTake(f) && f.standingLedge == ledge && f.body.overlaps(r)) {
           giveTo(f);
           x = ledge = null;
           return f;
@@ -110,8 +124,8 @@ abstract class FloorPickup {
     }
     _waitLeft ??= _rollWait(nextMinWait, nextMaxWait); // the last one is gone: a longer wait
     _waitLeft = _waitLeft! - dt;
-    if (_waitLeft! <= 0) {
-      final spot = _spawnSpot(p1.position.x, p2.position.x, others, arena);
+    if (_waitLeft! <= 0 && !full) {
+      final spot = _spawnSpot(p1.position.x, p2.position.x, others, otherSpots, arena);
       if (spot == null) return null; // no room right now: try again next frame
       _waitLeft = null;
       x = spot.$1;
@@ -121,23 +135,58 @@ abstract class FloorPickup {
     return null;
   }
 
-  /// Where a new one appears: on a ledge now and then ([ledgeSpawnChance],
-  /// if that ledge has room), otherwise on the floor.
-  (double, Ledge?)? _spawnSpot(double a, double b, List<double> others, ArenaLayout arena) {
+  /// Where a new one appears: anywhere across the world, on a ledge
+  /// ([ledgeSpawnChance], any ledge with room) or on the floor. It tries
+  /// [spotTries] random spots and takes the one furthest from the other items.
+  (double, Ledge?)? _spawnSpot(double a, double b, List<double> others, List<Offset> otherSpots, ArenaLayout arena) {
+    (double, Ledge?)? best;
+    var bestScore = -1.0;
+    for (var i = 0; i < spotTries; i++) {
+      final spot = _randomSpot(a, b, others, arena);
+      if (spot == null) continue;
+      final at = Offset(spot.$1, spot.$2?.height ?? 0);
+      var score = double.infinity; // no other items: any spot will do
+      for (final o in otherSpots) {
+        score = min(score, (o - at).distance);
+      }
+      if (best == null || score > bestScore) {
+        best = spot;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  (double, Ledge?)? _randomSpot(double a, double b, List<double> others, ArenaLayout arena) {
     if (arena.ledges.isNotEmpty && _random.nextDouble() < ledgeSpawnChance) {
       final ledge = arena.ledges[_random.nextInt(arena.ledges.length)];
       final x = spawnX(a, b, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
       if (x != null) return (x, ledge);
     }
-    final x = spawnX(a, b, others: others, barriers: arena.barriers);
+    final x = spawnX(a, b,
+        others: others,
+        from: arena.minX,
+        to: arena.maxX,
+        barriers: [
+          ...arena.barriers,
+          ...arena.walls,
+          for (final s in arena.springs) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
+          for (final f in arena.fans) Barrier(centreX: f.x, width: 2 * fanClearance, height: 1), // nor a fan's base
+        ],
+        pits: arena.pits);
     return x == null ? null : (x, null);
   }
 
   /// A random spot between [from] and [to] (the arena edges if not given)
   /// at least [minDistance] from both fighters ([a] and [b]), [itemGap] from
-  /// the other items at [others] and clear of the [barriers]. Null if there is no such spot.
+  /// the other items at [others], clear of the [barriers] (and walls) and
+  /// never over a pit's tacks. Null if there is no such spot.
   double? spawnX(double a, double b,
-      {List<double> others = const [], double from = Fighter.minX, double to = Fighter.maxX, List<Barrier> barriers = const []}) {
+      {List<double> others = const [],
+      double from = Fighter.minX,
+      double to = Fighter.maxX,
+      List<Barrier> barriers = const [],
+      List<Pit> pits = const []}) {
     // The allowed stretches of floor: the whole arena minus a gap around each fighter (and item, and barrier).
     var free = [(from, to)];
     void cut(double centre, double gap) {
@@ -157,6 +206,9 @@ abstract class FloorPickup {
     for (final barrier in barriers) {
       cut(barrier.centreX, barrier.width / 2 + width / 2); // never under a barrier
     }
+    for (final pit in pits) {
+      cut(pit.centreX, pit.width / 2 + width / 2); // never on the tacks
+    }
     final total = free.fold(0.0, (sum, s) => sum + s.$2 - s.$1);
     if (total <= 0) return null;
     // Pick a point along the free stretches, as if they were laid end to end.
@@ -173,10 +225,11 @@ abstract class FloorPickup {
 class StickPickup extends FloorPickup {
   StickPickup({super.random});
 
-  static const double minWait = 1; // seconds before the round's first stick appears...
-  static const double maxWait = 3; // ...picked at random in between
-  static const double laterMinWait = 3; // seconds before each later stick in the same round...
-  static const double laterMaxWait = 6; // ...after the last one is gone
+  // (Every item's waits were cut by about a third in Task 4.5: items drop more often.)
+  static const double minWait = 0.7; // seconds before the round's first stick appears...
+  static const double maxWait = 2; // ...picked at random in between
+  static const double laterMinWait = 2; // seconds before each later stick in the same round...
+  static const double laterMaxWait = 4; // ...after the last one is gone
   static const double stickWidth = 90 * fighterScale; // size on the floor (scale.dart)
   static const double stickHeight = 14 * fighterScale;
 
@@ -204,10 +257,10 @@ class StickPickup extends FloorPickup {
 class BombPickup extends FloorPickup {
   BombPickup({super.random});
 
-  static const double minWait = 2; // seconds before the round's first bomb appears...
-  static const double maxWait = 4;
-  static const double laterMinWait = 4; // seconds before each later bomb, after the last one burst or went...
-  static const double laterMaxWait = 7;
+  static const double minWait = 1.3; // seconds before the round's first bomb appears...
+  static const double maxWait = 2.7;
+  static const double laterMinWait = 2.7; // seconds before each later bomb, after the last one burst or went...
+  static const double laterMaxWait = 4.7;
   static const double size = 36 * fighterScale; // a puffy paper balloon about this wide and tall (27)
 
   @override
@@ -234,10 +287,10 @@ class BombPickup extends FloorPickup {
 class DartPickup extends FloorPickup {
   DartPickup({super.random});
 
-  static const double minWait = 3; // seconds before the round's first bundle appears...
-  static const double maxWait = 5;
-  static const double laterMinWait = 4; // seconds before each later bundle, after the last was used up or went...
-  static const double laterMaxWait = 7;
+  static const double minWait = 2; // seconds before the round's first bundle appears...
+  static const double maxWait = 3.3;
+  static const double laterMinWait = 2.7; // seconds before each later bundle, after the last was used up or went...
+  static const double laterMaxWait = 4.7;
   static const double bundleWidth = 40 * fighterScale; // three darts in a little fan
   static const double bundleHeight = 22 * fighterScale;
 
@@ -259,4 +312,101 @@ class DartPickup extends FloorPickup {
 
   @override
   void giveTo(Fighter f) => f.pickUpDarts();
+}
+
+/// The folded paper hand fan (see the fan numbers in fighter.dart).
+class FanPickup extends FloorPickup {
+  FanPickup({super.random});
+
+  static const double minWait = 3; // seconds before the round's first fan appears...
+  static const double maxWait = 5;
+  static const double laterMinWait = 5; // ...and each later one, after the last is used up or gone
+  static const double laterMaxWait = 8;
+  static const double fanWidth = 44 * fighterScale; // lying folded on the floor
+  static const double fanHeight = 18 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => fanWidth;
+  @override
+  double get height => fanHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsFan;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpFan();
+}
+
+/// The paper-rocket jetpack (see the jetpack numbers in fighter.dart).
+class JetpackPickup extends FloorPickup {
+  JetpackPickup({super.random});
+
+  static const double minWait = 3; // seconds before the round's first jetpack appears...
+  static const double maxWait = 6;
+  static const double laterMinWait = 5; // ...and each later one, after the last burned out or went
+  static const double laterMaxWait = 8;
+  static const double packWidth = 30 * fighterScale;
+  static const double packHeight = 44 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => packWidth;
+  @override
+  double get height => packHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsJetpack;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpJetpack();
+}
+
+/// The folded paper pressure mine (see items.dart).
+class MinePickup extends FloorPickup {
+  MinePickup({super.random});
+
+  static const double minWait = 3; // seconds before the round's first mine appears...
+  static const double maxWait = 5;
+  static const double laterMinWait = 5; // ...and each later one, after the last was set down or went
+  static const double laterMaxWait = 8;
+  static const double pickupWidth = 40 * fighterScale; // in the open it's easy to see; once set down it lies flat and faint
+  static const double pickupHeight = 14 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => pickupWidth;
+  @override
+  double get height => pickupHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsMine;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpMine();
+
+  /// One mine each: with your mine still down, a new one stays on the floor.
+  @override
+  bool canTake(Fighter f) => !f.hasMineDown;
 }

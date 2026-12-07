@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'arena.dart';
 import 'env.dart';
-import 'fighter.dart';
+import 'hazards.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -56,8 +56,8 @@ class LabLine {
   String get text => values.isEmpty ? title : '$title:  < ${values[choice]} >';
 }
 
-/// The three items, in the order the panel lists them.
-enum LabItem { stick, bomb, darts }
+/// The items, in the order the panel lists them.
+enum LabItem { stick, bomb, darts, fan, jetpack, mine }
 
 /// What a Test Lab key does (the game turns real keys into these, see [TestLab.keyFor]).
 enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, close }
@@ -200,23 +200,39 @@ class TestLab {
   // --- What the lines do ---
 
   /// Where an item can be dropped: the middle of the floor (beside the
-  /// barrier, if one stands there), the high ledges left and right, and the
-  /// lowest ledge (the step).
+  /// barrier, if one stands there), halfway from the middle to each wall, a
+  /// low ledge (the lowest one not over a barrier) and a top ledge (the
+  /// highest, on the left).
   List<(String, double, Ledge?)> get places {
     final arena = match.p1.arena;
-    var centre = (Fighter.minX + Fighter.maxX) / 2;
+    final middle = (arena.minX + arena.maxX) / 2;
+    const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
+    // Out of the way of barriers, walls and pits: moved towards the middle, past whatever is there.
+    double clearSpot(double x) {
+      for (final (left, right) in [
+        for (final b in [...arena.barriers, ...arena.walls]) (b.left, b.right),
+        for (final p in arena.pits) (p.left, p.right),
+      ]) {
+        if (x > left - clear && x < right + clear) x = x < middle ? right + clear : left - clear;
+      }
+      return x;
+    }
+
+    var centre = middle;
     for (final b in arena.barriers) {
-      const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
       if (centre > b.left - clear && centre < b.right + clear) centre = b.left - clear;
     }
-    final byHeight = [...arena.ledges]..sort((a, b) => a.height.compareTo(b.height));
-    final step = byHeight.isEmpty ? null : byHeight.first;
-    final high = [...arena.ledges.where((l) => l != step)]..sort((a, b) => a.centreX.compareTo(b.centreX));
+    bool overABarrier(Ledge l) => arena.barriers.any((b) => l.isOver(b.centreX));
+    int lowFirst(Ledge a, Ledge b) => a.height != b.height ? a.height.compareTo(b.height) : a.centreX.compareTo(b.centreX);
+    final byHeight = [...arena.ledges]..sort(lowFirst);
+    final low = byHeight.where((l) => !overABarrier(l)).firstOrNull ?? byHeight.firstOrNull;
+    final topLeft = byHeight.isEmpty ? null : byHeight.firstWhere((l) => l.height == byHeight.last.height); // the leftmost of the highest
     return [
       ('floor centre', centre, null),
-      if (high.isNotEmpty) ('left ledge', high.first.centreX, high.first),
-      if (high.length > 1) ('right ledge', high.last.centreX, high.last),
-      if (step != null) ('step', step.centreX, step),
+      ('floor left', clearSpot((arena.minX + middle) / 2), null),
+      ('floor right', clearSpot((middle + arena.maxX) / 2), null),
+      if (low != null) ('low ledge', low.centreX, low),
+      if (topLeft != null && topLeft != low) ('top ledge', topLeft.centreX, topLeft),
     ];
   }
 
@@ -224,6 +240,9 @@ class TestLab {
         LabItem.stick => match.stick,
         LabItem.bomb => match.bombPickup,
         LabItem.darts => match.dartPickup,
+        LabItem.fan => match.fanPickup,
+        LabItem.jetpack => match.jetpackPickup,
+        LabItem.mine => match.minePickup,
       };
 
   /// Put [item] on the floor (or a ledge) at the place named [place].
@@ -238,7 +257,10 @@ class TestLab {
     f
       ..stickUses = 0
       ..holdsBomb = false
-      ..dartsLeft = 0;
+      ..dartsLeft = 0
+      ..fanUses = 0
+      ..jetFuel = 0
+      ..holdsMine = false;
     switch (item) {
       case LabItem.stick:
         f.pickUpStick();
@@ -246,6 +268,12 @@ class TestLab {
         f.pickUpBomb();
       case LabItem.darts:
         f.pickUpDarts();
+      case LabItem.fan:
+        f.pickUpFan();
+      case LabItem.jetpack:
+        f.pickUpJetpack();
+      case LabItem.mine:
+        f.pickUpMine();
     }
   }
 
@@ -261,10 +289,17 @@ class TestLab {
     }
   }
 
+  /// The items the Test Lab can drop or give (not the parked paper fan, see [MatchController.fanItemOn]).
+  static List<LabItem> get offeredItems =>
+      [for (final item in LabItem.values) if (item != LabItem.fan || MatchController.fanItemOn) item];
+
   static String _name(LabItem item) => switch (item) {
         LabItem.stick => 'Stick',
         LabItem.bomb => 'Bomb',
         LabItem.darts => 'Darts',
+        LabItem.fan => 'Paper fan',
+        LabItem.jetpack => 'Jetpack',
+        LabItem.mine => 'Mine',
       };
 
   /// The panel's lines, top to bottom. To add one, add a [LabLine] here.
@@ -276,12 +311,12 @@ class TestLab {
       ],
     ];
     final drops = [
-      for (final item in LabItem.values)
+      for (final item in offeredItems)
         for (final place in places) (item, place.$1),
     ];
     final gives = [
       for (final player in [1, 2])
-        for (final item in LabItem.values) (player, item),
+        for (final item in offeredItems) (player, item),
     ];
     // A jump moves the match, then the screens follow it.
     void Function(int) jump(void Function(int) move) => (i) {
@@ -319,6 +354,15 @@ class TestLab {
       LabLine.toggle('CPU vs CPU loop', isOn: () => match.cpuLoop, turn: match.labSetCpuLoop),
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
+      LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),
+      LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
+      LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),
+      LabLine.toggle('Hazards: pits', isOn: () => match.hazards.pitsOn, turn: (on) => match.hazards.pitsOn = on),
+      LabLine('Fans',
+          values: const ['normal (take turns)', 'left fan always blows', 'right fan always blows'],
+          run: (i) => match.hazards.fanMode = FanMode.values[i],
+          shows: () => match.hazards.fanMode.index),
+      LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
       LabLine('Add fake scores', run: (_) {
         final board = flow?.leaderboard;
         if (board != null) addFakeScores(board);

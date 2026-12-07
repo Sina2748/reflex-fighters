@@ -4,19 +4,22 @@ import 'menu.dart';
 
 /// What one player is pressing right now.
 ///
-/// [left], [right] and [block] are "held" buttons. [attackPressed],
+/// [left], [right], [block] and [attack] are "held" buttons. [attackPressed],
 /// [dashPressed] and [jumpPressed] are "just pressed" signals: the game sets them when the key
 /// goes down and the fighter clears them once it has used them.
 class PlayerInput {
   bool left = false;
   bool right = false;
   bool block = false;
+
+  /// The attack key is held down (the jetpack flies while it is).
+  bool attack = false;
   bool attackPressed = false;
   bool dashPressed = false;
   bool jumpPressed = false;
 
   void clear() {
-    left = right = block = attackPressed = dashPressed = jumpPressed = false;
+    left = right = block = attack = attackPressed = dashPressed = jumpPressed = false;
   }
 }
 
@@ -59,6 +62,7 @@ class KeyMap {
     input.left = any(left);
     input.right = any(right);
     input.block = any(block);
+    input.attack = any(attack);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;
@@ -74,7 +78,7 @@ final player1Keys = KeyMap(
   block: {LogicalKeyboardKey.keyG},
   dash: {LogicalKeyboardKey.keyH},
   jump: {LogicalKeyboardKey.keyW},
-  label: 'A D move   W jump   F attack   G block   H dash',
+  label: 'A D move  W jump  F attack  G block  H dash: shove!',
 );
 
 final player2Keys = KeyMap(
@@ -84,11 +88,11 @@ final player2Keys = KeyMap(
   block: {LogicalKeyboardKey.numpad2, LogicalKeyboardKey.period},
   dash: {LogicalKeyboardKey.numpad3, LogicalKeyboardKey.slash},
   jump: {LogicalKeyboardKey.arrowUp},
-  label: 'Arrows move   Up jump   1 or , attack   2 or . block   3 or / dash',
+  label: 'Arrows move   Up jump   1 or , attack   2 or . block   3 or / dash: shove!',
 );
 
 /// Survival: one player can use either key set.
-final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W or Up jump   F or , attack   G or . block   H or / dash');
+final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W or Up jump   F or , attack   G or . block   H or / dash: shove!');
 
 /// Send a key press to the right player's input for this mode.
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.

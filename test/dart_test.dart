@@ -204,12 +204,18 @@ void main() {
       }
     });
 
-    test('a dart that reaches the screen edge disappears', () {
-      final d = Dart.thrownBy(make(1150));
+    test('a dart that reaches the world wall stops there, drops harmlessly and fades', () {
+      final thrower = make(1150);
+      final d = Dart.thrownBy(thrower);
       for (var t = 0.0; t < 0.2; t += dt) {
         d.update(dt);
       }
-      expect(d.done, isTrue);
+      expect(d.x, closeTo(thrower.arena.width - Dart.width / 2, 0.001)); // at the wall, not past it
+      expect(d.dangerous, isFalse);
+      for (var t = 0.0; t < 3 && !d.done; t += dt) {
+        d.update(dt);
+      }
+      expect((d.landed, d.done), (true, true));
     });
   });
 

@@ -1,0 +1,221 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'arena.dart';
+
+/// Which way the Test Lab makes the fans blow.
+enum FanMode { normal, alwaysLeft, alwaysRight }
+
+/// What the hazards in an [ArenaLayout] are doing right now: how damaged
+/// each breakable wall is, which springs just fired (and who may not use
+/// them again yet), and which fan is blowing. The match owns one and hands
+/// it to both fighters (and through them to bombs and darts). Only rules
+/// here; the game draws them.
+class Hazards {
+  Hazards(this.arena);
+
+  final ArenaLayout arena;
+
+  // --- Test Lab switches (all on in the real game) ---
+  bool wallsOn = true;
+  bool springsOn = true;
+  bool fansOn = true;
+  bool pitsOn = true;
+  FanMode fanMode = FanMode.normal;
+
+  // --- Breakable walls ---
+  static const int wallStrength = 3; // damage that breaks a wall
+  static const int punchDamage = 1;
+  static const int stickDamage = 2;
+  static const int dartDamage = 1;
+  static const int bombDamage = 3; // a blast that reaches it breaks it at once
+  static const double crumbleTime = 0.5; // a broken wall's scraps fade out over this long
+
+  final _damage = <Barrier, int>{};
+  final _brokenAge = <Barrier, double>{};
+
+  /// Called when a wall takes damage (with whether that broke it), so the game can play a sound.
+  void Function(Barrier wall, bool broke)? onWallHit;
+
+  /// How much damage [wall] has taken (0 to [wallStrength]).
+  int damageOf(Barrier wall) => _damage[wall] ?? 0;
+
+  /// Is [wall] still standing (and walls switched on)?
+  bool isStanding(Barrier wall) => wallsOn && damageOf(wall) < wallStrength;
+
+  /// The walls that block fighters, darts and bombs right now.
+  List<Barrier> get standingWalls => [for (final w in arena.walls) if (isStanding(w)) w];
+
+  /// Seconds since [wall] broke, while its scraps are still fading (null otherwise).
+  double? crumbleAge(Barrier wall) {
+    final age = _brokenAge[wall];
+    return age != null && age < crumbleTime && wallsOn ? age : null;
+  }
+
+  /// Hit [wall] for [amount]. Returns true if that broke it.
+  bool damageWall(Barrier wall, int amount) {
+    if (!isStanding(wall)) return false;
+    final now = min(wallStrength, damageOf(wall) + amount);
+    _damage[wall] = now;
+    final broke = now >= wallStrength;
+    if (broke) _brokenAge[wall] = 0;
+    onWallHit?.call(wall, broke);
+    return broke;
+  }
+
+  /// Every wall whole again (each round, and the Test Lab's "Repair walls").
+  void repairWalls() {
+    _damage.clear();
+    _brokenAge.clear();
+  }
+
+  /// The standing wall the box [r] touches nearest to [fromX], if any.
+  Barrier? wallTouching(Rect r, double floorY, {required double fromX}) {
+    Barrier? best;
+    for (final w in standingWalls) {
+      if (!r.overlaps(w.rect(floorY))) continue;
+      if (best == null || (w.centreX - fromX).abs() < (best.centreX - fromX).abs()) best = w;
+    }
+    return best;
+  }
+
+  /// A standing wall between [a] and [b] (x positions), the one nearest [a].
+  Barrier? wallBetween(double a, double b) {
+    Barrier? best;
+    final lo = min(a, b), hi = max(a, b);
+    for (final w in standingWalls) {
+      if (w.right <= lo || w.left >= hi) continue;
+      if (best == null || (w.centreX - a).abs() < (best.centreX - a).abs()) best = w;
+    }
+    return best;
+  }
+
+  // --- Springs ---
+  static const double springCooldown = 0.5; // seconds on the ground before the same spring throws you again
+  static const double squashTime = 0.25; // a spring that fired squashes flat and springs back over this long
+
+  final _cooldowns = <(Object, Spring), double>{};
+  final _squashAge = <Spring, double>{};
+
+  /// The spring under [x], if springs are on.
+  Spring? springUnder(double x) {
+    if (!springsOn) return null;
+    for (final s in arena.springs) {
+      if (s.isOver(x)) return s;
+    }
+    return null;
+  }
+
+  /// [who] stands on [s]: may it throw them now? If so it fires (squashes)
+  /// and they can't use it again until they've been back on the ground for [springCooldown].
+  bool tryLaunch(Object who, Spring s) {
+    if ((_cooldowns[(who, s)] ?? 0) > 0) return false;
+    _cooldowns[(who, s)] = springCooldown;
+    _squashAge[s] = 0;
+    return true;
+  }
+
+  /// [who] spent [dt] seconds on the ground: their spring cooldowns run down.
+  void groundTime(Object who, double dt) {
+    for (final key in _cooldowns.keys.where((k) => k.$1 == who).toList()) {
+      _cooldowns[key] = _cooldowns[key]! - dt;
+    }
+  }
+
+  /// How squashed [s] is: 1 just after it fired, back to 0 after [squashTime].
+  double squash(Spring s) {
+    final age = _squashAge[s];
+    return age == null ? 0 : (1 - age / squashTime).clamp(0.0, 1.0);
+  }
+
+  // --- Fans ---
+  static const double blowTime = 3; // a fan blows this long...
+  static const double pauseTime = 2; // ...then both are still this long, then the other fan blows
+  static const double warnTime = 1; // the blades spin up this long before a fan starts
+  static const double cycleTime = 2 * (blowTime + pauseTime);
+  static const double firstBlowAt = 2; // a round starts calm: the left fan warns at 1 s and blows at 2 s
+  static const double groundPush = 220; // wind on a fighter on the ground (half of walking: you can walk against it)
+  static const double airPush = 380; // ...and in the air
+  static const double thrownNudge = 60; // ...and on a flying bomb or dart: a gentle nudge
+
+  /// Seconds of fighting this round (the fans' clock).
+  double fanClock = 0;
+
+  /// Where in the left-right cycle the fans are: 0-3 left blows, 3-5 still, 5-8 right blows, 8-10 still.
+  double get _cyclePos => (fanClock - firstBlowAt) % cycleTime;
+
+  Fan? _fan(bool blowsRight) => arena.fans.where((f) => f.blowsRight == blowsRight).firstOrNull;
+
+  /// The fan blowing right now (null while both are still, or fans are off).
+  Fan? get blowingFan {
+    if (!fansOn) return null;
+    switch (fanMode) {
+      case FanMode.alwaysLeft:
+        return _fan(true);
+      case FanMode.alwaysRight:
+        return _fan(false);
+      case FanMode.normal:
+        final p = _cyclePos;
+        if (p < blowTime) return _fan(true); // the left fan blows right
+        if (p >= blowTime + pauseTime && p < 2 * blowTime + pauseTime) return _fan(false);
+        return null;
+    }
+  }
+
+  /// Is [fan] spinning up (the second before it blows)?
+  bool isWarning(Fan fan) {
+    if (!fansOn || fanMode != FanMode.normal) return false;
+    final starts = fan.blowsRight ? 0.0 : blowTime + pauseTime; // where it starts in the cycle
+    final untilStart = (starts - _cyclePos) % cycleTime;
+    return untilStart > 0 && untilStart <= warnTime;
+  }
+
+  /// Are [fan]'s blades turning (warning or blowing)?
+  bool isSpinning(Fan fan) => blowingFan == fan || isWarning(fan);
+
+  /// Wind speed (pixels per second, + = right) on a body [body] for a floor at [floorY].
+  double windOn(Rect body, double floorY, {required bool airborne}) {
+    final fan = blowingFan;
+    if (fan == null || !body.overlaps(fan.zone(floorY))) return 0;
+    return (fan.blowsRight ? 1 : -1) * (airborne ? airPush : groundPush);
+  }
+
+  /// Wind speed on a thrown bomb or dart at [p].
+  double nudgeAt(Offset p, double floorY) {
+    final fan = blowingFan;
+    if (fan == null || !fan.zone(floorY).contains(p)) return 0;
+    return (fan.blowsRight ? 1 : -1) * thrownNudge;
+  }
+
+  // --- Pits ---
+
+  /// The pit whose tacks are under [x], if pits are on.
+  Pit? pitUnder(double x) {
+    if (!pitsOn) return null;
+    for (final p in arena.pits) {
+      if (p.isOver(x)) return p;
+    }
+    return null;
+  }
+
+  // --- Time ---
+
+  /// Runs every frame of the fight.
+  void update(double dt) {
+    fanClock += dt;
+    for (final s in _squashAge.keys.toList()) {
+      _squashAge[s] = _squashAge[s]! + dt;
+    }
+    for (final w in _brokenAge.keys.toList()) {
+      _brokenAge[w] = _brokenAge[w]! + dt;
+    }
+  }
+
+  /// A new round: walls whole, springs ready, fans back to the calm start.
+  void startRound() {
+    repairWalls();
+    _cooldowns.clear();
+    _squashAge.clear();
+    fanClock = 0;
+  }
+}

@@ -231,14 +231,16 @@ void main() {
       m.p2.input.block = true;
       run(m, dt);
       m.p1.input.attackPressed = true;
-      var pushed = false;
-      for (var i = 0; i < 20; i++) {
+      final start = m.p2.position.x;
+      var biggestStep = 0.0;
+      for (var i = 0; i < 40; i++) {
         final before = m.p2.position.x;
         m.update(dt);
-        if (m.p2.position.x - before >= Fighter.stickBlockPush - 1) pushed = true;
+        biggestStep = max(biggestStep, (m.p2.position.x - before).abs());
         expect(m.p1.state, isNot(FighterState.stunned));
       }
-      expect(pushed, isTrue);
+      expect(m.p2.position.x - start, closeTo(Fighter.stickBlockPush, 0.01)); // the whole push...
+      expect(biggestStep, lessThan(Fighter.stickBlockPush / 4)); // ...as a slide over ~0.15 s, not one jump
       expect(m.phase, MatchPhase.fighting);
       expect(m.p2.state, FighterState.blocking);
     });

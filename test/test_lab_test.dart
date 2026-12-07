@@ -7,6 +7,7 @@ import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
@@ -218,24 +219,29 @@ void main() {
   });
 
   group('items', () {
-    test('drop item puts it at the chosen place: floor centre (beside the screen), left, right, step', () {
+    test('drop item puts it at the chosen place: floor centre (beside the screen), floor left and right, a low and a top ledge', () {
       final (m, lab) = setup();
-      expect([for (final p in lab.places) p.$1], ['floor centre', 'left ledge', 'right ledge', 'step']);
-      lab.dropItem(LabItem.darts, 'right ledge');
+      expect([for (final p in lab.places) p.$1], ['floor centre', 'floor left', 'floor right', 'low ledge', 'top ledge']);
+      final lowest = [...arena.ledges.where((l) => !l.isOver(arena.barriers.single.centreX))]
+        ..sort((a, b) => a.height.compareTo(b.height));
+      lab.dropItem(LabItem.darts, 'low ledge');
       expect(m.dartPickup.onFloor, isTrue);
-      expect(m.dartPickup.ledge, arena.ledges[1]);
-      expect(m.dartPickup.x, arena.ledges[1].centreX);
+      expect(m.dartPickup.ledge, lowest.first);
+      expect(m.dartPickup.ledge!.isOver(arena.barriers.single.centreX), isFalse); // not the step over the screen
 
-      lab.dropItem(LabItem.bomb, 'step');
-      expect(m.bombPickup.ledge, arena.ledges[2]);
+      lab.dropItem(LabItem.bomb, 'top ledge');
+      final topHeight = arena.ledges.map((l) => l.height).reduce(max);
+      expect(m.bombPickup.ledge!.height, topHeight);
 
       lab.dropItem(LabItem.stick, 'floor centre');
       final barrier = arena.barriers.single;
       expect(m.stick.ledge, isNull);
       expect(m.stick.rect(600).overlaps(barrier.rect(600)), isFalse); // never under the screen
 
-      runLine(lab, 'Drop item', steps: 1); // "Stick at left ledge"
-      expect(m.stick.ledge, arena.ledges[0]);
+      runLine(lab, 'Drop item', steps: 1); // "Stick at floor left"
+      expect((m.stick.ledge, m.stick.x! < arena.width / 2), (null, true));
+      runLine(lab, 'Drop item', steps: 1); // one more: "Stick at floor right"
+      expect((m.stick.ledge, m.stick.x! > arena.width / 2), (null, true));
     });
 
     test('a dropped item can be picked up as usual', () {
@@ -342,5 +348,68 @@ void main() {
     expect((m.streak.bestCount, m.run.best), (1, 1));
     runLine(lab, 'Reset best streak and best survival run');
     expect((m.streak.bestCount, m.streak.bestText, m.run.best, m.run.bestText), (0, '', 0, ''));
+  });
+
+  group('hazards', () {
+    test('each hazard switch turns its hazard off and back on', () {
+      final (m, lab) = setup();
+      final h = m.hazards;
+      final switches = <String, bool Function()>{
+        'Hazards: walls': () => h.wallsOn,
+        'Hazards: springs': () => h.springsOn,
+        'Hazards: fans': () => h.fansOn,
+        'Hazards: pits': () => h.pitsOn,
+      };
+      for (final MapEntry(key: title, value: isOn) in switches.entries) {
+        expect(isOn(), isTrue, reason: '$title starts on');
+        runLine(lab, title);
+        expect(isOn(), isFalse, reason: '$title turns off');
+        runLine(lab, title);
+        expect(isOn(), isTrue, reason: '$title turns back on');
+      }
+      runLine(lab, 'Hazards: walls');
+      expect(h.standingWalls, isEmpty);
+      expect(h.isStanding(arena.walls.first), isFalse);
+    });
+
+    test('the fans can be set to the left one always, the right one always, or taking turns', () {
+      final (m, lab) = setup();
+      expect(m.hazards.fanMode, FanMode.normal);
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.alwaysLeft);
+      expect(m.hazards.blowingFan!.blowsRight, isTrue); // the left fan, blowing towards the middle
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.alwaysRight);
+      runLine(lab, 'Fans');
+      expect(m.hazards.fanMode, FanMode.normal);
+    });
+
+    test('repair walls puts every wall back up', () {
+      final (m, lab) = setup();
+      for (final w in arena.walls) {
+        m.hazards.damageWall(w, Hazards.bombDamage);
+      }
+      expect(m.hazards.standingWalls, isEmpty);
+      runLine(lab, 'Repair walls');
+      expect(m.hazards.standingWalls.length, arena.walls.length);
+    });
+  });
+
+  test('the jetpack and mine can be dropped and given too; the parked paper fan is not offered', () {
+    final (m, lab) = setup();
+    final drops = lab.lines.firstWhere((l) => l.title == 'Drop item').values;
+    final gives = lab.lines.firstWhere((l) => l.title == 'Give item').values;
+    for (final name in ['Jetpack', 'Mine']) {
+      expect(drops.any((v) => v.startsWith('$name at')), isTrue, reason: name);
+      expect(gives, containsAll(['$name to P1', '$name to P2']));
+    }
+    expect(MatchController.fanItemOn, isFalse);
+    expect([...drops, ...gives].any((v) => v.startsWith('Paper fan')), isFalse);
+    lab.dropItem(LabItem.jetpack, 'floor right');
+    expect(m.jetpackPickup.onFloor, isTrue);
+    lab.giveItem(1, LabItem.mine);
+    expect(m.p1.holdsMine, isTrue);
+    lab.giveItem(2, LabItem.jetpack);
+    expect(m.p2.holdsJetpack, isTrue);
   });
 }

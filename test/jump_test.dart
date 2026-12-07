@@ -241,6 +241,26 @@ void main() {
     }
   });
 
+  test('landing on the other\'s head slides you off over a few frames (at most ~12 px a frame), apart within 0.15 s', () {
+    for (final offset in [3.0, -3.0, 20.0]) {
+      final stander = make(600, facingRight: false);
+      final jumper = make(300);
+      toTop(jumper, opponent: stander);
+      jumper.position.x = 600 + offset; // right above the other's head
+      var overlapTime = 0.0, biggestStep = 0.0;
+      for (var t = 0.0; t < 1.5; t += dt) {
+        final before = jumper.position.x;
+        runBoth(jumper, stander, dt);
+        biggestStep = max(biggestStep, (jumper.position.x - before).abs());
+        if (jumper.body.overlaps(stander.body)) overlapTime += dt;
+      }
+      expect(biggestStep, lessThanOrEqualTo((Fighter.unstickSpeed + Fighter.airSpeed) * dt + 1e-6), reason: 'offset $offset');
+      expect(overlapTime, lessThanOrEqualTo(0.15 + 1e-9), reason: 'offset $offset');
+      expect(jumper.body.overlaps(stander.body), isFalse);
+      expect(stander.position.x, 600); // the one on the ground doesn't move
+    }
+  });
+
   test('a round reset puts an airborne fighter back on the floor', () {
     final f = make(400);
     f.input.jumpPressed = true;

@@ -192,7 +192,7 @@ void main() {
   group('the demo level', () {
     test('its numbers: fast, blocks a lot, attacks rarely, grabs items, waits 1.5 s', () {
       const d = CpuLevel.demo;
-      expect((d.reactionTime, d.blockChance, d.aggression), (0.06, 0.8, 0.35));
+      expect((d.reactionTime, d.blockChance, d.aggression), (0.06, 0.8, 0.75)); // (0.35, then 0.45 with the hazards, 0.75 with the Task 4.5 items)
       expect(d.attackRange, inInclusiveRange(CpuLevel.easy.attackRange, CpuLevel.hardest.attackRange)); // normal reach
       expect((d.alwaysFetchItems, d.firstAttackDelay), (true, 1.5));
       expect(d.reactionTime, lessThan(CpuLevel.blockLimit)); // fast enough to block in time
@@ -262,6 +262,9 @@ void main() {
       m.stick.place(high.centreX, ledge: high);
       var t = 0.0;
       while (!m.p1.holdsStick && !m.p2.holdsStick && t < 6) {
+        for (final other in m.items.where((i) => i != m.stick && i.onFloor)) {
+          other.reset(); // only the stick, so it's the one they go for
+        }
         m.update(dt);
         t += dt;
       }

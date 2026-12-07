@@ -1,10 +1,13 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'arena.dart';
 import 'bomb.dart';
 import 'cpu.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'hazards.dart';
+import 'items.dart';
 import 'menu.dart';
 import 'pickup.dart';
 import 'streak.dart';
@@ -22,12 +25,22 @@ class MatchController {
         p1Cpu = p1Cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
         bombPickup = BombPickup(random: random),
-        dartPickup = DartPickup(random: random);
+        dartPickup = DartPickup(random: random),
+        fanPickup = FanPickup(random: random),
+        jetpackPickup = JetpackPickup(random: random),
+        minePickup = MinePickup(random: random),
+        hazards = Hazards(p1.arena) {
+    p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
+  }
 
   static const int roundsToWin = 2; // best of 3
   static const double countdownTime = 2.0;
-  static const double roundTime = 30.0;
+  static const double roundTime = 60.0; // seconds per round (both modes and the demo)
   static const double roundOverTime = 1.6;
+
+  /// The paper hand fan is parked for now: it never drops, and the Test Lab
+  /// doesn't offer it. Its rules, drawing and tests stay, ready to switch back on.
+  static const bool fanItemOn = false;
 
   /// How long the winner screen waits for a key before going back to the title.
   static const double idleReturnTime = 8.0;
@@ -45,6 +58,9 @@ class MatchController {
 
   final Fighter p1;
   final Fighter p2;
+
+  /// The arena's breakable walls, springs, fans and pits (see hazards.dart).
+  final Hazards hazards;
 
   /// Plays player 2 in Survival.
   final CpuBrain cpu;
@@ -93,17 +109,44 @@ class MatchController {
   /// The bundle of paper darts that now and then lands on the floor (its own timer).
   final DartPickup dartPickup;
 
+  /// The paper hand fan, the jetpack and the paper mine, each on its own timer too.
+  final FanPickup fanPickup;
+  final JetpackPickup jetpackPickup;
+  final MinePickup minePickup;
+
+  /// Mines set down: arming, or armed and waiting for the other fighter's feet.
+  final mines = <Mine>[];
+
+  /// Called when a mine goes off, with the fighters it caught (maybe none).
+  void Function(Mine mine, List<Fighter> caught)? onMineBurst;
+
+  /// Called when a paper fan swing blows a fighter back.
+  void Function(Fighter blown)? onFanHit;
+
+  /// Called once per paper fan swing with what happened to it ("hit",
+  /// "blocked", "missed: too far (40 px short)", ...). The game prints it
+  /// on QA and dev builds, to find swings that seem to do nothing.
+  void Function(Fighter swinger, String what)? onFanSwing;
+
+  /// For each fighter whose fan swing is out and hasn't hit anything yet:
+  /// why it is missing so far (reported when the swing ends).
+  final _fanMissing = <Fighter, String>{};
+
   /// Thrown darts: flying, or lying on the floor until they fade.
   final darts = <Dart>[];
 
   /// Every kind of item that lands on the floor.
-  List<FloorPickup> get items => [stick, bombPickup, dartPickup];
+  List<FloorPickup> get items => [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup];
 
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
 
-  /// Where the items lying on top of a ledge are (also in [itemsOnFloor]).
-  List<double> get itemsOnLedges => [for (final item in items) if (item.ledge != null) item.x!];
+  /// The items [f] could pick up (the CPU fetches only these): not a mine
+  /// while its own mine is still down.
+  List<double> itemsFor(Fighter f) => [for (final item in items) if (item.canTake(f)) ?item.x];
+
+  /// The items lying on top of a ledge: where each one is (also in [itemsOnFloor]) and on which ledge.
+  Map<double, Ledge> get itemsOnLedges => {for (final item in items) if (item.ledge != null) item.x!: item.ledge!};
 
   /// Called when a fighter picks up the stick or a bomb.
   void Function(Fighter picker)? onPickup;
@@ -136,6 +179,9 @@ class MatchController {
 
   /// Matches won in a row, and the best run this session.
   final streak = WinStreak();
+
+  /// Counts every round started (the game snaps its camera to the new round's start).
+  int roundsStarted = 0;
 
   /// Seconds of hit stop still to go (0 when the game is running normally).
   double hitStopLeft = 0;
@@ -172,7 +218,8 @@ class MatchController {
         return '';
       case MatchPhase.roundOver:
         if (survival && lastRoundWinner == 1) return 'KO! NEXT OPPONENT'; // the run goes on
-        return lastRoundWinner == 0 ? 'TIME! DRAW' : '${fighterNames[lastRoundWinner]} WINS THE ROUND';
+        if (lastRoundWinner == 0) return roundTimeLeft <= 0 ? 'TIME! DRAW' : 'DOUBLE KO! DRAW'; // (both down at once: a mine, two pits...)
+        return '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
         return survival ? 'RUN OVER' : '${fighterNames[matchWinner]} WINS!';
     }
@@ -212,24 +259,36 @@ class MatchController {
   }
 
   void _fight(double dt) {
+    hazards.update(dt);
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
       if (p2IsCpu) p2.input.clear();
       if (p1IsCpu) p1.input.clear();
     } else {
-      if (p2IsCpu) cpu.think(dt, p2, p1, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
-      if (p1IsCpu) p1Cpu.think(dt, p1, p2, items: itemsOnFloor, ledgeItems: itemsOnLedges, bomb: bomb, darts: darts);
+      if (p2IsCpu) cpu.think(dt, p2, p1, items: itemsFor(p2), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines);
+      if (p1IsCpu) p1Cpu.think(dt, p1, p2, items: itemsFor(p1), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines);
     }
     p1.step(dt, p2);
     p2.step(dt, p1);
     // Each item on its own timer; a fighter with full hands walks over the others.
+    final lying = items.where((i) => i.onFloor).length;
     for (final item in items) {
       final others = [for (final other in items) if (other != item) ?other.x];
-      final picker = item.update(dt, p1, p2, others: others, inUse: item == bombPickup && bomb != null, arena: p1.arena);
+      final otherSpots = [
+        for (final other in items)
+          if (other != item && other.onFloor) Offset(other.x!, other.level),
+      ];
+      final picker = item.update(dt, p1, p2,
+          others: others,
+          otherSpots: otherSpots,
+          inUse: item == bombPickup && bomb != null,
+          full: lying >= FloorPickup.maxOnFloor, // (at most 5 lie around at once)
+          arena: p1.arena);
       if (picker != null) onPickup?.call(picker);
     }
     _updateBomb(dt);
     _updateDarts(dt);
+    _updateMines(dt);
     for (final f in [p1, p2]) {
       // Thrown things start moving next frame, so a bomb bursts exactly fuseTime after the throw.
       if (f.threwBomb) {
@@ -241,6 +300,11 @@ class MatchController {
         f.threwDart = false;
         darts.add(Dart.thrownBy(f));
         onDartThrow?.call(f);
+      }
+      if (f.placedMine) {
+        f.placedMine = false;
+        mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
+        f.hasMineDown = true; // one mine each: no new mine pickup until this one is gone
       }
     }
     _resolveAttack(p1, p2);
@@ -267,12 +331,39 @@ class MatchController {
     final b = bomb;
     if (b == null || !b.update(dt)) return;
     bomb = null;
+    for (final wall in hazards.standingWalls) {
+      if (b.reaches(wall.rect(p1.floorY))) hazards.damageWall(wall, Hazards.bombDamage); // a blast breaks a wall it reaches
+    }
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
     for (final f in caught) {
       f.takeHit();
     }
     if (caught.isNotEmpty) hitStopLeft = hitStopTime;
     onBurst?.call(b, caught);
+    for (final m in [...mines]) {
+      if (b.reaches(m.rect)) _burstMine(m); // a blast that reaches a mine sets it off
+    }
+  }
+
+  /// Mines arm; an armed one goes off when the other fighter's feet touch it.
+  void _updateMines(double dt) {
+    for (final m in [...mines]) {
+      m.update(dt);
+      final other = m.owner == p1 ? p2 : p1;
+      if (m.setOffBy(other)) _burstMine(m);
+    }
+  }
+
+  /// [m] goes off: everyone its small burst reaches is knocked out (no blocking it).
+  void _burstMine(Mine m) {
+    if (!mines.remove(m)) return;
+    m.owner.hasMineDown = false;
+    final caught = [p1, p2].where((f) => f.state != FighterState.defeated && m.reaches(f.body)).toList();
+    for (final f in caught) {
+      f.takeHit();
+    }
+    if (caught.isNotEmpty) hitStopLeft = hitStopTime;
+    onMineBurst?.call(m, caught);
   }
 
   /// Move the darts. A flying dart that touches the other fighter knocks
@@ -300,20 +391,46 @@ class MatchController {
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
+    final missing = _fanMissing[attacker];
+    if (missing != null && !(attacker.isFanSwing && attacker.isAttackActive && !attacker.attackResolved)) {
+      _fanMissing.remove(attacker); // the swing ended without touching anything
+      onFanSwing?.call(attacker, missing);
+    }
     if (!attacker.isAttackActive || attacker.attackResolved) return;
-    if (!attacker.attackBox.overlaps(defender.body)) return;
+    final box = attacker.attackBox;
+    final hitsDefender = box.overlaps(defender.body);
+    // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
+    // A fan's wind blows over a paper wall: it reaches someone right behind it.
+    final wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x);
+    final wallInTheWay = hitsDefender && !attacker.isFanSwing
+        ? hazards.wallBetween(attacker.position.x, defender.position.x) == wall
+        : !hitsDefender;
+    if (wall != null && wallInTheWay) {
+      attacker.attackResolved = true;
+      hazards.damageWall(wall, attacker.isStickSwing ? Hazards.stickDamage : Hazards.punchDamage);
+      if (attacker.isFanSwing) _reportFan(attacker, 'stopped by wall', defender);
+      return;
+    }
+    if (!hitsDefender) {
+      if (attacker.isFanSwing) _fanMissing[attacker] = fanMissReason(attacker, defender);
+      return;
+    }
     attacker.attackResolved = true;
     final defenderFacesAttacker = defender.facingRight == (attacker.position.x > defender.position.x);
     if (defender.isBlocking && defenderFacesAttacker) {
       // The shield is on the side of the defender's body facing the attacker.
-      final box = attacker.attackBox;
       final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, box.center.dy);
-      if (attacker.isStickSwing) {
-        defender.pushedBackBy(attacker); // a stick is stronger: the blocker slides back, the swinger isn't stunned
+      if (attacker.isFanSwing) _reportFan(attacker, 'blocked', defender);
+      if (attacker.isStickSwing || attacker.isFanSwing) {
+        defender.pushedBackBy(attacker); // a stick (or fan) is stronger: the blocker slides back, the swinger isn't stunned
       } else {
         attacker.getBlocked();
       }
       onBlock?.call(contact);
+    } else if (attacker.isFanSwing) {
+      _reportFan(attacker, 'hit', defender);
+      defender.blownBackBy(attacker); // a fan never knocks out: it blows the other fighter away
+      onFanHit?.call(defender);
     } else {
       defender.takeHit();
       hitStopLeft = hitStopTime;
@@ -321,10 +438,36 @@ class MatchController {
     }
   }
 
+  void _clearMines() {
+    mines.clear();
+    p1.hasMineDown = p2.hasMineDown = false;
+  }
+
+  void _reportFan(Fighter attacker, String what, Fighter defender) {
+    _fanMissing.remove(attacker);
+    onFanSwing?.call(attacker, '$what ${_fanWhere(attacker, defender)}');
+  }
+
+  /// Why [attacker]'s fan swing doesn't touch [defender] (checked while it is out).
+  static String fanMissReason(Fighter attacker, Fighter defender) {
+    final box = attacker.attackBox, body = defender.body;
+    final where = _fanWhere(attacker, defender);
+    if (defender.state == FighterState.defeated) return 'missed: already down $where';
+    if (attacker.facingRight != (defender.position.x > attacker.position.x)) return 'missed: facing away $where';
+    if (box.bottom <= body.top || box.top >= body.bottom) return 'missed: different height $where';
+    final short = attacker.facingRight ? body.left - box.right : box.left - body.right;
+    return 'missed: too far (${short.round()} px short) $where';
+  }
+
+  static String _fanWhere(Fighter a, Fighter d) =>
+      '[dx ${(d.position.x - a.position.x).round()}, dy ${(d.position.y - a.position.y).round()}, '
+      'facing ${a.facingRight ? 'right' : 'left'}, ${a.isAirborne ? 'in air' : 'on ground'}, other ${d.state.name}]';
+
   void _endRound(int winner) {
     lastRoundWinner = winner;
     bomb = null; // a bomb still flying or waiting to burst just goes away
     darts.clear(); // so do darts still in the air
+    _clearMines(); // and mines set down
     if (mode == GameMode.survival) {
       if (winner == 1) run.recordWin(); // each CPU opponent is one round
     } else {
@@ -376,7 +519,9 @@ class MatchController {
   }
 
   void _startRound() {
+    roundsStarted++;
     hitStopLeft = 0;
+    hazards.startRound(); // walls whole again, fans calm, springs ready
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
     cpu.reset();
@@ -388,6 +533,10 @@ class MatchController {
     bomb = null;
     dartPickup.reset(); // ...and the darts
     darts.clear();
+    fanPickup.reset(); // ...and the fan, jetpack and mine
+    jetpackPickup.reset();
+    minePickup.reset();
+    _clearMines();
     if (mode == GameMode.survival) cpu.level = p1Cpu.level = levelFor(run.opponent);
     if (demo) cpu.level = p1Cpu.level = CpuLevel.demo;
     roundTimeLeft = roundTime;
@@ -454,6 +603,10 @@ class MatchController {
     bomb = null;
     dartPickup.reset();
     darts.clear();
+    fanPickup.reset();
+    jetpackPickup.reset();
+    minePickup.reset();
+    _clearMines();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }

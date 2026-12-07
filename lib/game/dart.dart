@@ -3,13 +3,14 @@ import 'dart:ui';
 
 import 'arena.dart';
 import 'fighter.dart';
+import 'hazards.dart';
 import 'scale.dart';
 
 /// A thrown paper dart: it flies level for a moment, then drops in a curve
 /// and lands on the floor (or a ledge it comes down onto), where it lies
 /// harmless for a bit and fades. Touching the other fighter while flying
 /// knocks them out (unless they block facing it: then it bounces off). A
-/// barrier stops it: it drops and can't hit anyone. Only rules here; the game draws it.
+/// barrier or a world wall stops it: it drops and can't hit anyone. Only rules here; the game draws it.
 class Dart {
   /// Thrown by [thrower] from the front hand at chest height (the middle of
   /// the punch box), towards the way they face.
@@ -31,8 +32,6 @@ class Dart {
   static const double height = 8 * fighterScale;
   static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
   static const double bounceSpeedUp = 250; // ...and up, then falls
-  static const double leftEdge = 0; // a dart that reaches the screen edge disappears
-  static const double rightEdge = 1280;
 
   final Fighter thrower;
   final double floorY;
@@ -55,7 +54,7 @@ class Dart {
   /// Bounced off a shield or stopped by a barrier: it falls and can't hit anyone any more.
   bool blocked = false;
 
-  /// Gone (faded, or flew off the screen): the match removes it.
+  /// Gone (faded away): the match removes it.
   bool done = false;
 
   /// Flying and able to hit someone.
@@ -82,22 +81,25 @@ class Dart {
     }
     age += dt;
     final startY = y;
-    x += _speedX * dt;
+    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little)
     if (blocked || age > straightTime) {
       // The exact formula for constant gravity, like a jump or the bomb.
       y += _speedY * dt + gravity * dt * dt / 2;
       _speedY += gravity * dt;
     }
-    if (x < leftEdge || x > rightEdge) {
-      done = true; // off the screen
-      return;
+    if (!blocked && (x - width / 2 <= 0 || x + width / 2 >= arena.width)) {
+      x = x.clamp(width / 2, arena.width - width / 2); // stopped by a wall...
+      blocked = true;
+      _speedX = 0; // ...and drops straight down
+      _speedY = 0;
     }
-    for (final b in arena.barriers) {
+    for (final b in thrower.solidBarriers) {
       if (blocked || !box.overlaps(b.rect(floorY))) continue;
       x = goingRight ? b.left - width / 2 : b.right + width / 2; // stopped at its face...
       blocked = true;
       _speedX = 0; // ...and drops straight down
       _speedY = 0;
+      if (arena.walls.contains(b)) thrower.hazards?.damageWall(b, Hazards.dartDamage); // a breakable wall takes the hit
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
     final ledge = _speedY > 0 ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY) : null;

@@ -25,12 +25,12 @@ Fighter make(double x, {bool facingRight = true}) => Fighter(
     color: const Color(0xFF000000),
     input: PlayerInput(),
     facingRight: facingRight,
-    startPosition: Vector2(x, 600),
+    startPosition: Vector2(x, worldFloorY), // the real world
     arena: ArenaLayout.standard);
 
 /// The screens over a match with the real CPU brains (seeded, so every run is the same).
 ScreenFlow setup({ScoreStore? store}) {
-  final m = MatchController(make(300), make(980, facingRight: false),
+  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
       random: Random(1),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
@@ -130,6 +130,38 @@ void main() {
     expect(stats.pickups, greaterThan(0));
   });
 
+  test('no teleports: in 30 demo matches (all hazards on) no fighter ever moves more than 40 px sideways or up/down in one frame', () {
+    // A walk is ~7 px a frame, a dash ~24, a spring launch or a long fall ~36, a fan push in the air ~23.
+    // Sideways and up/down are checked on their own: a fall and a fan push at once can add up to ~41 px corner to corner.
+    const limit = 40.0;
+    final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
+        random: Random(11),
+        cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(12)),
+        p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(13)));
+    expect((m.hazards.wallsOn, m.hazards.springsOn, m.hazards.fansOn, m.hazards.pitsOn), (true, true, true, true));
+    m.startDemo();
+    var biggest = 0.0;
+    var where = '';
+    while (m.demoMatchesPlayed < 30) {
+      final before = [for (final f in [m.p1, m.p2]) f.position.clone()];
+      final rounds = m.roundsStarted;
+      m.update(dt);
+      if (m.roundsStarted != rounds) continue; // a new round puts both back at the start: not a move
+      for (var i = 0; i < 2; i++) {
+        final f = i == 0 ? m.p1 : m.p2;
+        final d = f.position - before[i];
+        final moved = max(d.x.abs(), d.y.abs());
+        if (moved > biggest) {
+          biggest = moved;
+          where = 'P${i + 1} at x ${before[i].x.toStringAsFixed(0)}, ${f.state.name}${f.isAirborne ? ' (in the air)' : ''}';
+        }
+        expect(moved, lessThanOrEqualTo(limit), reason: 'P${i + 1} jumped ${moved.toStringAsFixed(1)} px at x ${before[i].x}');
+      }
+    }
+    // ignore: avoid_print
+    print('no teleports: biggest one-frame move ${biggest.toStringAsFixed(1)} px ($where)');
+  });
+
   group('leaving the demo', () {
     test('a choose key goes to the main menu at once, and the next match starts clean', () {
       final flow = setup();
@@ -144,12 +176,12 @@ void main() {
       expect((flow.screen, m.demo, m.phase), (Screen.mainMenu, false, MatchPhase.title));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect((m.bomb, m.p1.holdsItem), (null, false));
-      expect((m.p1.position.x, m.p2.position.x), (300, 980));
+      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
 
       press(flow, [FlowKey.choose]); // 2 PLAYERS
       expect((flow.screen, m.phase, m.mode, m.score), (Screen.playing, MatchPhase.countdown, GameMode.twoPlayer, '0 - 0'));
       expect((m.p1IsCpu, m.p2IsCpu), (false, false)); // people play now
-      expect((m.p1.position.x, m.p2.position.x), (300, 980));
+      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect(m.bomb, isNull);
       expect((m.p1.input.left, m.p1.input.right, m.p2.input.left, m.p2.input.right), (false, false, false, false));
@@ -307,19 +339,19 @@ void main() {
       const itemLimit = 3 + Fighter.dartsPerBundle * 2 + 1; // items on the floor, darts, one bomb
       final m = game.match;
       game.update(dt);
-      final atStart = game.world.descendants().length;
+      final atStart = game.componentCount;
       var mostComponents = atStart, mostItems = 0, frames = 0;
       while (m.demoMatchesPlayed < matches) {
         game.update(dt);
         frames++;
-        mostComponents = max(mostComponents, game.world.descendants().length);
+        mostComponents = max(mostComponents, game.componentCount);
         mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.length + (m.bomb == null ? 0 : 1));
         expect(game.flow.screen, Screen.title);
         expect(frames, lessThan(matches * 300 * 60), reason: 'demo matches should keep ending');
       }
       expect(mostComponents, lessThanOrEqualTo(atStart + componentLimit));
       expect(mostItems, lessThanOrEqualTo(itemLimit));
-      expect(game.world.descendants().length, lessThanOrEqualTo(atStart + componentLimit));
+      expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
       expect(played, isEmpty); // silent...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched
       expect((m.streak.bestCount, m.run.best), (0, 0));
@@ -334,7 +366,7 @@ void main() {
 
 /// What happened over a run of demo matches (see [simulateDemo]).
 class DemoStats {
-  int matches = 0, rounds = 0, timeOuts = 0;
+  int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0, fanPitEndings = 0, shovePitEndings = 0, mineEndings = 0;
   double fightTime = 0; // seconds of fighting, countdowns and round-over pauses left out
   int pickups = 0, bombThrows = 0, dartThrows = 0, stickSwings = 0;
   int roundsWithItemUse = 0; // rounds in which someone threw a bomb or a dart, or swung a stick
@@ -346,17 +378,19 @@ class DemoStats {
   String toString() => '$matches matches, $rounds rounds, average round ${averageRound.toStringAsFixed(1)} s '
       '(longest ${longest.toStringAsFixed(1)} s, $timeOuts timed out); items picked up $pickups times '
       '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
-      '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds';
+      '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
+      '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit '
+      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan, ${(100 * shovePitEndings / rounds).round()}% shoved in), ${(100 * mineEndings / rounds).round()}% by a mine';
 }
 
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
 DemoStats simulateDemo(int matches, {required int seed}) {
   final stats = DemoStats();
-  final m = MatchController(make(300), make(980, facingRight: false),
+  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
       random: Random(seed),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)));
-  var usedThisRound = false, roundTime = 0.0;
+  var usedThisRound = false, roundTime = 0.0, mineThisRound = false;
   final swinging = {m.p1: false, m.p2: false};
   m
     ..onPickup = ((_) => stats.pickups++)
@@ -368,6 +402,7 @@ DemoStats simulateDemo(int matches, {required int seed}) {
       stats.dartThrows++;
       usedThisRound = true;
     });
+  m.onMineBurst = (_, caught) => mineThisRound |= caught.isNotEmpty;
   m.startDemo();
   while (m.demoMatchesPlayed < matches) {
     final wasFighting = m.phase == MatchPhase.fighting;
@@ -386,7 +421,12 @@ DemoStats simulateDemo(int matches, {required int seed}) {
           ..rounds += 1
           ..fightTime += roundTime
           ..longest = max(stats.longest, roundTime);
-        if (m.lastRoundWinner == 0) stats.timeOuts++;
+        if (m.lastRoundWinner == 0 && !m.p1.fellInPit) stats.timeOuts++;
+        if (m.p1.fellInPit || m.p2.fellInPit) stats.pitEndings++;
+        if ((m.p1.fellInPit && m.p1.sinceBlown < 1) || (m.p2.fellInPit && m.p2.sinceBlown < 1)) stats.fanPitEndings++;
+        if ((m.p1.fellInPit && m.p1.sinceShoved < 1) || (m.p2.fellInPit && m.p2.sinceShoved < 1)) stats.shovePitEndings++;
+        if (mineThisRound) stats.mineEndings++;
+        mineThisRound = false;
         if (usedThisRound) stats.roundsWithItemUse++;
         usedThisRound = false;
         roundTime = 0;

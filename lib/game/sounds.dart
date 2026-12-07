@@ -96,6 +96,9 @@ class Sounds {
   /// Throwing a bomb: the dash sound, played quietly.
   void playThrow() => play(dash, volume: quietVolume);
 
+  /// A dash shoving the other fighter: a soft paper thump (the block sound, quietly).
+  void playThump() => play(block, volume: quietVolume);
+
   /// A bomb bursting: burst.wav, or the hit sound.
   void playBurst() => _playOptional(burst, hit, volume);
 
