@@ -211,7 +211,7 @@ void main() {
       expect(flow.screen, Screen.paused);
       expect(flow.frozen, isTrue);
       expect(flow.fightersListen, isFalse);
-      run(flow, 30); // long enough for the idle pause too: it never comes while paused
+      run(flow, 15); // ("Still there?" never comes while paused; after 20 s the pause times out, see below)
       expect(flow.screen, Screen.paused);
       expect((m.roundTimeLeft, m.p1.position.x, m.p2.position.x, m.bomb!.age, m.bomb!.x), before);
 
@@ -533,6 +533,52 @@ void main() {
       final menu = setup();
       press(menu, [FlowKey.choose, FlowKey.controls]);
       expect((menu.screen, menu.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
+    });
+  });
+
+  group('the pause and controls boxes time out (booth)', () {
+    test('pause or the Tab box left alone for 20 s: back to the title, the demo playing, the arena clean', () {
+      for (final open in [FlowKey.back, FlowKey.controls]) {
+        final flow = fighting(GameMode.twoPlayer);
+        press(flow, [open]);
+        expect(flow.screen, open == FlowKey.back ? Screen.paused : Screen.controls);
+        run(flow, ScreenFlow.menuIdleTime - 0.5);
+        expect(flow.screen, isNot(Screen.title));
+        run(flow, 0.5 + dt);
+        expect(flow.screen, Screen.title, reason: '$open');
+        run(flow, dt);
+        expect((flow.match.demo, flow.match.p1Wins, flow.match.p2Wins), (true, 0, 0));
+      }
+    });
+
+    test('a key at 19 s starts the 20 s again', () {
+      for (final open in [FlowKey.back, FlowKey.controls]) {
+        final flow = fighting(GameMode.twoPlayer);
+        press(flow, [open]);
+        run(flow, 19);
+        press(flow, [open == FlowKey.back ? FlowKey.down : FlowKey.up]); // a key that keeps the box open
+        expect(flow.screen, open == FlowKey.back ? Screen.paused : Screen.controls);
+        run(flow, 19);
+        expect(flow.screen, isNot(Screen.title));
+        run(flow, 1 + dt);
+        expect(flow.screen, Screen.title);
+      }
+    });
+
+    test('nothing is recorded: no streak, no best run, no leaderboard entry', () {
+      for (final open in [FlowKey.back, FlowKey.controls]) {
+        final flow = setup();
+        flow.match.labStartMatch(GameMode.survival, opponent: 4); // 3 beaten so far
+        flow.syncToMatch();
+        run(flow, MatchController.countdownTime + dt);
+        expect((flow.screen, flow.match.run.beaten), (Screen.playing, 3));
+        press(flow, [open]);
+        run(flow, ScreenFlow.menuIdleTime + dt);
+        expect(flow.screen, Screen.title);
+        expect((flow.match.run.best, flow.match.streak.bestCount), (0, 0));
+        expect(flow.leaderboard.entries, isEmpty);
+        expect(flow.entry, isNull); // no initials asked for
+      }
     });
   });
 }
