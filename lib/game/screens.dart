@@ -32,7 +32,7 @@ class ScreenFlow {
         clock = clock ?? DateTime.now;
 
   // --- Tuning numbers ---
-  static const double menuIdleTime = 20; // no key this long on a menu screen: back to the title
+  static const double menuIdleTime = 20; // no key this long on a menu screen, the pause box or the controls box: back to the title
   static const double idlePauseTime = 20; // no key this long during a match: "Still there?"
   static const double idleQuitTime = 10; // ...and this much longer: back to the title
   static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears...
@@ -172,7 +172,13 @@ class ScreenFlow {
         syncToMatch();
       case Screen.paused:
       case Screen.controls:
-        break;
+        // Someone pressed Esc or Tab and walked away: after a while, leave the match
+        // (nothing recorded, as with MAIN MENU from the pause box) and play the demo again.
+        idle += dt;
+        if (idle >= menuIdleTime) {
+          match.leave();
+          _toTitle();
+        }
       case Screen.stillThere:
         stillThereLeft -= dt;
         if (stillThereLeft <= 0) {
