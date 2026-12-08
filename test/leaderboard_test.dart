@@ -286,6 +286,7 @@ void main() {
     test('NOW PLAYING follows the live state: a run, a 2 player match, or nothing', () {
       expect(BoardView.nowPlaying(live('playing', 'survival', 3), t0), 'NOW PLAYING: SURVIVAL - BEATEN 3');
       expect(BoardView.nowPlaying(live('paused', 'twoPlayer', 0), t0), 'NOW PLAYING: 2 PLAYERS');
+      expect(BoardView.nowPlaying(live('controls', 'twoPlayer', 0), t0), 'NOW PLAYING: 2 PLAYERS'); // (Tab: the controls box)
       expect(BoardView.nowPlaying(live('mainMenu', 'survival', 0), t0), '');
       expect(BoardView.nowPlaying(null, t0), '');
     });

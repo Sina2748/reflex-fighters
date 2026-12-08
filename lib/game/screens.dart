@@ -6,11 +6,12 @@ import 'match.dart';
 import 'menu.dart';
 
 /// Which screen is showing. A match is going on in [playing], [paused],
-/// [stillThere], [initials] and [results]; on the others the match waits on its title phase.
-enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, stillThere, initials, results }
+/// [controls] (the keys, over the frozen match), [stillThere], [initials]
+/// and [results]; on the others the match waits on its title phase.
+enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls, stillThere, initials, results }
 
 /// What a key means for moving between screens (see [ScreenFlow.keyFor]).
-enum FlowKey { up, down, left, right, choose, back, other }
+enum FlowKey { up, down, left, right, choose, back, controls, other }
 
 /// The main menu's choices, top to bottom.
 enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound }
@@ -88,13 +89,14 @@ class ScreenFlow {
   double stillThereLeft = 0;
 
   /// The flow key for [key]: Up/Down are W/S or the arrows; Enter, Space
-  /// or either player's attack key chooses; Esc goes back.
+  /// or either player's attack key chooses; Esc goes back; Tab shows the controls.
   static FlowKey keyFor(LogicalKeyboardKey key) {
     if (key == LogicalKeyboardKey.keyW || key == LogicalKeyboardKey.arrowUp) return FlowKey.up;
     if (key == LogicalKeyboardKey.keyS || key == LogicalKeyboardKey.arrowDown) return FlowKey.down;
     if (key == LogicalKeyboardKey.keyA || key == LogicalKeyboardKey.arrowLeft) return FlowKey.left;
     if (key == LogicalKeyboardKey.keyD || key == LogicalKeyboardKey.arrowRight) return FlowKey.right;
     if (key == LogicalKeyboardKey.escape) return FlowKey.back;
+    if (key == LogicalKeyboardKey.tab) return FlowKey.controls;
     final choose = {
       LogicalKeyboardKey.enter,
       LogicalKeyboardKey.space,
@@ -118,7 +120,7 @@ class ScreenFlow {
   static const resultsLabels = {ResultsItem.playAgain: 'PLAY AGAIN', ResultsItem.mainMenu: 'MAIN MENU'};
 
   /// The match stands still (nothing moves, no timer runs).
-  bool get frozen => screen == Screen.paused || screen == Screen.stillThere;
+  bool get frozen => screen == Screen.paused || screen == Screen.controls || screen == Screen.stillThere;
 
   /// The title screen's demo is playing behind the title text.
   bool get demoRunning => screen == Screen.title && match.demo;
@@ -169,6 +171,7 @@ class ScreenFlow {
         match.update(dt); // its own 8 s idle return to the title (and the CPU vs CPU loop)
         syncToMatch();
       case Screen.paused:
+      case Screen.controls:
         break;
       case Screen.stillThere:
         stillThereLeft -= dt;
@@ -231,9 +234,16 @@ class ScreenFlow {
         if (key == FlowKey.back || key == FlowKey.choose) screen = Screen.mainMenu; // (the cursor stays on the item you came from)
         return true;
       case Screen.playing:
+        if (key == FlowKey.controls) {
+          screen = Screen.controls; // the keys, over the frozen match
+          return true;
+        }
         if (key != FlowKey.back) return false; // every other key is for the fighters
         screen = Screen.paused;
         pauseChoice = PauseItem.resume;
+        return true;
+      case Screen.controls:
+        if (key == FlowKey.controls || key == FlowKey.back || key == FlowKey.choose) screen = Screen.playing; // Tab again, Esc or Enter: back to the fight
         return true;
       case Screen.paused:
         switch (key) {

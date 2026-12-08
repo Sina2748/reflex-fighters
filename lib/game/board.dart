@@ -56,7 +56,7 @@ class BoardView {
   /// the game window was closed or the game sat still).
   static String nowPlaying(LiveState? live, DateTime now) {
     if (live == null || now.difference(live.updated) > staleAfter) return '';
-    const matchScreens = {'playing', 'paused', 'stillThere'};
+    const matchScreens = {'playing', 'paused', 'controls', 'stillThere'};
     if (!matchScreens.contains(live.screen)) return '';
     return live.mode == 'survival' ? 'NOW PLAYING: SURVIVAL - BEATEN ${live.beaten}' : 'NOW PLAYING: 2 PLAYERS';
   }

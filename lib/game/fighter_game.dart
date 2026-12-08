@@ -68,6 +68,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
 
 
+  // --- "Tab  controls" during a match ---
+  static const double controlsHintSize = 20; // (before UiText.scale)
+  static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
+
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
   static const double hitShakeTime = 0.2; // seconds
@@ -174,6 +178,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final TextComponent _p1Corner; // "PRISM"
   late final TextComponent _p2Corner; // "EMBER" or "EMBER (CPU)"
+  late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
@@ -335,6 +340,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 30, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: orange);
+    _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
@@ -449,9 +455,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
-    // During play: a short name in each corner (the controls are on How to Play).
+    // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
     _p1Corner.text = inPlay ? 'PRISM' : '';
     _p2Corner.text = inPlay ? (match.p2IsCpu ? 'EMBER (CPU)' : 'EMBER') : '';
+    _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : '';
@@ -620,6 +627,8 @@ class _Screens extends PositionComponent {
         _box(canvas, 480, 320);
         _write(canvas, 'PAUSED', cx, 250, 56);
         _choices(canvas, ScreenFlow.pauseLabels.values.toList(), flow.pauseChoice.index, 340, 52, 34);
+      case Screen.controls:
+        _controlsBox(canvas);
       case Screen.stillThere:
         _box(canvas, 620, 340);
         _write(canvas, 'STILL THERE?', cx, 235, 56);
@@ -629,6 +638,43 @@ class _Screens extends PositionComponent {
         _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
             FighterGame.resultsChoicesY, 44, 30);
     }
+  }
+
+  /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
+  static const moves = [
+    ('Move', 'A  D', 'Arrows'),
+    ('Jump', 'W', 'Up'),
+    ('Attack', 'F', ',  or  1'),
+    ('Block', 'G', '.  or  2'),
+    ('Dash: shove!', 'H', '/  or  3'),
+    ('Pause', 'Esc', 'Esc'),
+    ('Controls', 'Tab', 'Tab'),
+  ];
+
+  /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
+  /// In Survival one player uses either set of keys, so the headers say so.
+  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
+    final p1X = left + 170, p2X = left + 300;
+    _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
+    _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
+    _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
+        colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+    for (var i = 0; i < moves.length; i++) {
+      final (move, p1, p2) = moves[i];
+      final y = topY + i * gap;
+      _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
+      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
+      _write(canvas, p2, p2X, y, 26, colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+    }
+  }
+
+  /// Tab during a match: the keys in a box over the frozen fight.
+  void _controlsBox(Canvas canvas) {
+    const cx = FighterGame.arenaWidth / 2;
+    _box(canvas, 560, 520);
+    _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
+    _movesTable(canvas, cx - 210, 255, 46, survival: game.match.mode == GameMode.survival);
+    _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
   }
 
   /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
@@ -661,25 +707,7 @@ class _Screens extends PositionComponent {
     _write(canvas, 'HOW TO PLAY', cx, 70, 56);
 
     // Left: the moves, with each player's keys.
-    const p1X = left + 170, p2X = left + 300;
-    _write(canvas, 'MOVES', left, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    _write(canvas, 'P1', p1X, 150, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-    _write(canvas, 'P2', p2X, 150, 26, colour: FighterGame.orange, anchor: Anchor.centerLeft);
-    const moves = [
-      ('Move', 'A  D', 'Arrows'),
-      ('Jump', 'W', 'Up'),
-      ('Attack', 'F', ',  or  1'),
-      ('Block', 'G', '.  or  2'),
-      ('Dash: shove!', 'H', '/  or  3'),
-      ('Pause', 'Esc', 'Esc'),
-    ];
-    for (var i = 0; i < moves.length; i++) {
-      final (move, p1, p2) = moves[i];
-      final y = 205 + i * 50.0;
-      _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
-      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-      _write(canvas, p2, p2X, y, 26, colour: FighterGame.orange, anchor: Anchor.centerLeft);
-    }
+    _movesTable(canvas, left, 205, 50, survival: false);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);

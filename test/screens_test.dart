@@ -506,4 +506,33 @@ void main() {
       expect(flow.screen, Screen.mainMenu);
     });
   });
+
+  group('Tab: the controls', () {
+    test('Tab is the controls key', () {
+      expect(ScreenFlow.keyFor(LogicalKeyboardKey.tab), FlowKey.controls);
+    });
+
+    test('in a match, Tab shows the controls over the frozen fight; Tab, Esc or Enter go back to it', () {
+      for (final close in [FlowKey.controls, FlowKey.back, FlowKey.choose]) {
+        final flow = fighting(GameMode.twoPlayer);
+        final timeLeft = flow.match.roundTimeLeft;
+        expect(flow.handleKey(FlowKey.controls), isTrue); // (never reaches the fighters)
+        expect((flow.screen, flow.frozen), (Screen.controls, true));
+        run(flow, 2);
+        expect(flow.match.roundTimeLeft, timeLeft); // nothing moves
+        expect(flow.fightersListen, isFalse);
+        press(flow, [close]);
+        expect((flow.screen, flow.match.phase), (Screen.playing, MatchPhase.fighting));
+      }
+    });
+
+    test('other keys do nothing while the controls show; Tab does nothing on the menus', () {
+      final flow = fighting(GameMode.survival);
+      press(flow, [FlowKey.controls, FlowKey.up, FlowKey.other]);
+      expect(flow.screen, Screen.controls);
+      final menu = setup();
+      press(menu, [FlowKey.choose, FlowKey.controls]);
+      expect((menu.screen, menu.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
+    });
+  });
 }
