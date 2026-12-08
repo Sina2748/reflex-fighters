@@ -5,6 +5,7 @@ import 'package:flame_test/flame_test.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/attract.dart';
 import 'package:reflex_fighters/game/board.dart';
 import 'package:reflex_fighters/game/controls.dart';
@@ -30,7 +31,7 @@ Fighter make(double x, {bool facingRight = true}) => Fighter(
 
 /// The screens over a match with the real CPU brains (seeded, so every run is the same).
 ScreenFlow setup({ScoreStore? store}) {
-  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
+  final m = MatchController(make(Arena.desk.p1StartX), make(Arena.desk.p2StartX, facingRight: false),
       random: Random(1),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
@@ -134,7 +135,7 @@ void main() {
     // A walk is ~7 px a frame, a dash ~24, a spring launch or a long fall ~36, a fan push in the air ~23.
     // Sideways and up/down are checked on their own: a fall and a fan push at once can add up to ~41 px corner to corner.
     const limit = 40.0;
-    final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
+    final m = MatchController(make(Arena.desk.p1StartX), make(Arena.desk.p2StartX, facingRight: false),
         random: Random(11),
         cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(12)),
         p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(13)));
@@ -176,12 +177,12 @@ void main() {
       expect((flow.screen, m.demo, m.phase), (Screen.mainMenu, false, MatchPhase.title));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect((m.bomb, m.p1.holdsItem), (null, false));
-      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
+      expect((m.p1.position.x, m.p2.position.x), (Arena.desk.p1StartX, Arena.desk.p2StartX));
 
       press(flow, [FlowKey.choose]); // 2 PLAYERS
       expect((flow.screen, m.phase, m.mode, m.score), (Screen.playing, MatchPhase.countdown, GameMode.twoPlayer, '0 - 0'));
       expect((m.p1IsCpu, m.p2IsCpu), (false, false)); // people play now
-      expect((m.p1.position.x, m.p2.position.x), (FighterGame.p1StartX, FighterGame.p2StartX));
+      expect((m.p1.position.x, m.p2.position.x), (Arena.desk.p1StartX, Arena.desk.p2StartX));
       expect([...m.itemsOnFloor, ...m.darts], isEmpty);
       expect(m.bomb, isNull);
       expect((m.p1.input.left, m.p1.input.right, m.p2.input.left, m.p2.input.right), (false, false, false, false));
@@ -342,12 +343,14 @@ void main() {
       final atStart = game.componentCount;
       const segmentLimit = 60; // gasoline stretches on the ground at once (one can pours at most ~25-40; a new round clears them)
       var mostComponents = atStart, mostItems = 0, frames = 0, mostSegments = 0;
+      final arenasSeen = <String>{};
       while (m.demoMatchesPlayed < matches) {
         game.update(dt);
         frames++;
         mostComponents = max(mostComponents, game.componentCount);
         mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.length + (m.bomb == null ? 0 : 1));
         mostSegments = max(mostSegments, m.trails.fold(0, (n, t) => n + t.segments.length));
+        arenasSeen.add(game.arena.id); // (each demo match is in the next arena)
         if (m.phase == MatchPhase.countdown) expect(m.trails, isEmpty); // every round starts clean
         expect(game.flow.screen, Screen.title);
         expect(frames, lessThan(matches * 300 * 60), reason: 'demo matches should keep ending');
@@ -355,6 +358,7 @@ void main() {
       expect(mostComponents, lessThanOrEqualTo(atStart + componentLimit));
       expect(mostItems, lessThanOrEqualTo(itemLimit));
       expect(mostSegments, lessThanOrEqualTo(segmentLimit));
+      expect(arenasSeen, {for (final a in Arenas.all) a.id}); // across every arena
       expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
       expect(played, isEmpty); // silent...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched
@@ -362,7 +366,7 @@ void main() {
       expect(game.leaderboard.entries, isEmpty);
       // ignore: avoid_print
       print('soak: $matches matches in ${(frames * dt / 60).toStringAsFixed(0)} min of game time, '
-          'components $atStart at start, at most $mostComponents; at most $mostItems items; at most $mostSegments gasoline stretches');
+          'components $atStart at start, at most $mostComponents; at most $mostItems items; at most $mostSegments gasoline stretches; arenas: ${arenasSeen.join(', ')}');
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );
@@ -392,7 +396,7 @@ class DemoStats {
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
 DemoStats simulateDemo(int matches, {required int seed}) {
   final stats = DemoStats();
-  final m = MatchController(make(FighterGame.p1StartX), make(FighterGame.p2StartX, facingRight: false),
+  final m = MatchController(make(Arena.desk.p1StartX), make(Arena.desk.p2StartX, facingRight: false),
       random: Random(seed),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)));

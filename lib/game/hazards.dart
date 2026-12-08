@@ -14,7 +14,15 @@ enum FanMode { normal, alwaysLeft, alwaysRight }
 class Hazards {
   Hazards(this.arena);
 
-  final ArenaLayout arena;
+  /// The arena whose walls, springs, fans and pits these are (see [useArena]).
+  ArenaLayout arena;
+
+  /// A new arena (between matches only): every wall whole, springs ready, fans calm.
+  /// The Test Lab's on/off switches stay as they are.
+  void useArena(ArenaLayout layout) {
+    arena = layout;
+    startRound();
+  }
 
   // --- Test Lab switches (all on in the real game) ---
   bool wallsOn = true;
@@ -177,14 +185,14 @@ class Hazards {
   double windOn(Rect body, double floorY, {required bool airborne}) {
     final fan = blowingFan;
     if (fan == null || !body.overlaps(fan.zone(floorY))) return 0;
-    return (fan.blowsRight ? 1 : -1) * (airborne ? airPush : groundPush);
+    return (fan.blowsRight ? 1 : -1) * (airborne ? airPush : groundPush) * arena.windScale;
   }
 
   /// Wind speed on a thrown bomb or dart at [p].
   double nudgeAt(Offset p, double floorY) {
     final fan = blowingFan;
     if (fan == null || !fan.zone(floorY).contains(p)) return 0;
-    return (fan.blowsRight ? 1 : -1) * thrownNudge;
+    return (fan.blowsRight ? 1 : -1) * thrownNudge * arena.windScale;
   }
 
   // --- Pits ---

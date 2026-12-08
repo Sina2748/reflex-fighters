@@ -9,7 +9,7 @@ import 'package:reflex_fighters/game/sounds.dart';
 void main() {
   testWithGame<FighterGame>('arena loads with two fighters', FighterGame.new, (game) async {
     await game.ready();
-    expect(game.world.children.whereType<RectangleComponent>().length, 1); // floor
+    expect(game.world.children.whereType<RectangleComponent>().length, 2); // the floor, and the arena's background above it
     expect(game.p1.position.x < game.p2.position.x, isTrue);
   });
 

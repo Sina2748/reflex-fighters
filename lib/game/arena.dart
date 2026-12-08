@@ -1,9 +1,11 @@
 import 'dart:ui';
 
-// --- The world the game is played in (the screen shows part of it, see follow_camera.dart) ---
+import 'arenas.dart';
+
+// --- The Desk's world (the first arena, see arenas.dart; the screen shows part of it, see follow_camera.dart) ---
 const double worldWidth = 2400;
 const double worldHeight = 1350; // 2400 x 1350 is the screen's shape (16:9), so zoomed right out it fits exactly
-const double worldFloorY = worldHeight - 120; // the floor line, near the bottom (y grows downwards)
+const double worldFloorY = worldHeight - Arena.floorFromBottom; // the floor line, near the bottom (y grows downwards)
 
 /// A short folded-paper screen standing on the floor. Fighters can't walk or
 /// dash through it (they jump over it), darts stop at it and bombs bounce
@@ -100,8 +102,8 @@ class Pit {
 }
 
 /// Where the barriers and ledges are, and how wide the world is (solid
-/// walls at x 0 and [width]). Move things around by editing the numbers in
-/// [standard]; add a new kind of thing as another list here.
+/// walls at x 0 and [width]). Each arena's recipe in arenas.dart has one;
+/// add a new kind of thing as another list here.
 class ArenaLayout {
   const ArenaLayout({
     this.barriers = const [],
@@ -113,6 +115,7 @@ class ArenaLayout {
     this.width = 1280,
     this.edgeMargin = 60,
     this.ceiling = double.infinity,
+    this.windScale = 1,
   });
 
   final List<Barrier> barriers;
@@ -133,6 +136,9 @@ class ArenaLayout {
   /// How far above the floor the world goes (the top of a body stops there; only a jetpack gets that high).
   final double ceiling;
 
+  /// How hard the desk fans blow here: 1 normal, more for a windier arena (the Ship's sea wind).
+  final double windScale;
+
   /// The furthest left and right the middle of a fighter can go.
   double get minX => edgeMargin;
   double get maxX => width - edgeMargin;
@@ -141,7 +147,7 @@ class ArenaLayout {
   /// edge (most tests use this, so only the arena tests deal with the layout).
   static const empty = ArenaLayout();
 
-  // --- The standard world's ledges: four rows, each one jump (under ~170 px) above the last ---
+  // --- The Desk's ledges: four rows, each one jump (under ~170 px) above the last ---
   static const double lowRow = 150;
   static const double midRow = 300;
   static const double highRow = 450;
@@ -150,52 +156,8 @@ class ArenaLayout {
   static const double wallWidth = 30; // a breakable paper wall...
   static const double wallHeight = 220; // ...too tall to jump over (a jump climbs ~170)
 
-  /// The world the game is played in: [worldWidth] wide, mirrored left to
-  /// right around the paper screen in the middle, so neither side has an
-  /// advantage. Every ledge can be reached from the floor with normal jumps
-  /// and left by walking off an end (see ledge_graph.dart and its test).
-  static const standard = ArenaLayout(
-    width: worldWidth,
-    edgeMargin: 30, // half a body: the body touches the wall
-    ceiling: worldFloorY, // the top of the world
-    barriers: [
-      // In the middle. 80 tall, not 60: a dart flies level at about 75 px (a
-      // fighter's chest), so a 60 px screen would let close-range darts over it.
-      Barrier(centreX: 1200, width: 24, height: 80),
-    ],
-    // Between each start and its outer wall, closing off a corner with a spring
-    // in it, far enough out that the fan can blow you into the pit in front of it.
-    walls: [
-      Barrier(centreX: 250, width: wallWidth, height: wallHeight),
-      Barrier(centreX: 2150, width: wallWidth, height: wallHeight),
-    ],
-    // In the corners behind the walls: up to the high ledges over the low ones.
-    springs: [Spring(centreX: 120), Spring(centreX: 2280)],
-    // At the outer walls, blowing towards the middle (they take turns).
-    fans: [Fan(x: 40, blowsRight: true), Fan(x: 2360, blowsRight: false)],
-    // Under the low ledges, between each wall and start: nothing walks off a
-    // ledge end onto them, and a fan can blow you in.
-    pits: [Pit(centreX: 550), Pit(centreX: 1850)],
-    ledges: [
-      // The step over the paper screen.
-      Ledge(centreX: 1200, width: 120, height: 120),
-      // Low: one on each side, straight up from the floor.
-      Ledge(centreX: 560, width: ledgeWidth, height: lowRow),
-      Ledge(centreX: 1840, width: ledgeWidth, height: lowRow),
-      // Middle: two on each side, either side of each low one.
-      Ledge(centreX: 300, width: ledgeWidth, height: midRow),
-      Ledge(centreX: 900, width: ledgeWidth, height: midRow),
-      Ledge(centreX: 1500, width: ledgeWidth, height: midRow),
-      Ledge(centreX: 2100, width: ledgeWidth, height: midRow),
-      // High: over each low one, and one over the middle.
-      Ledge(centreX: 600, width: ledgeWidth, height: highRow),
-      Ledge(centreX: 1200, width: ledgeWidth, height: highRow),
-      Ledge(centreX: 1800, width: ledgeWidth, height: highRow),
-      // Top: one on each side of the middle.
-      Ledge(centreX: 900, width: ledgeWidth, height: topRow),
-      Ledge(centreX: 1500, width: ledgeWidth, height: topRow),
-    ],
-  );
+  /// The Desk's layout (the first arena; its recipe is [Arena.desk] in arenas.dart).
+  static const standard = deskLayout;
 
   /// The ledge that something at [x] lands on when it falls from [fromY] to
   /// [toY] this frame (its bottom edge), or null. One-way: only something

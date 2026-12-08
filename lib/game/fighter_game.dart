@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
+import 'arenas.dart';
 import 'board_art.dart';
 import 'bomb.dart';
 import 'browser_store.dart';
@@ -39,15 +40,13 @@ import 'ui_text.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds})
+  FighterGame({Sounds? sounds, Arena arena = Arena.desk})
       : sounds = sounds ?? Sounds(),
+        _arena = arena, // ignore: prefer_initializing_formals (a private field: the public getter is [arena])
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280; // the screen (the world is bigger, see arena.dart)
   static const double arenaHeight = 720;
-  static const double floorY = worldFloorY; // in the world
-  static const double p1StartX = 850; // where the fighters stand at the start of a round: 700 apart
-  static const double p2StartX = 1550; // either side of the middle, so a round doesn't start with a long walk
 
   static const Color blue = Color(0xFF29B6F6);
   static const Color orange = Color(0xFFFF7043);
@@ -56,6 +55,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double menuFontSize = 38;
   static const double menuTopY = 235; // the main menu's first line...
   static const double menuGap = 45; // ...and the space between its lines
+  static const double arenaLineRoom = 34; // room kept under 2 PLAYERS for the ARENA line (shown while it is highlighted)...
+  static const double arenaLineSize = 26; // ...in this size (before UiText.scale)
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
@@ -63,6 +64,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double titleLineY = 205; // the changing line under it
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
   static const double demoBannerY = 290; // ...and lower in the demo, clear of the title
+  static const double arenaLabelGap = 58; // the arena's name sits this far under the banner
   static const double titleBandTop = 20; // a soft dark band behind the title text...
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
@@ -104,8 +106,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double flameShrinkTime = 0.4; // ...and dies down over the last of its burn
   static const double gasWarnFlashes = 12; // flickers per second in the warning before it lights
 
-  /// The barriers and ledges (see arena.dart).
-  static const ArenaLayout arena = ArenaLayout.standard;
 
   // --- How the paper screen and the card ledges look ---
   static const int screenPanels = 3; // the barrier is a little folding screen of this many panels...
@@ -134,13 +134,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double fanHeadInset = 75; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
   static const double fanBaseWidth = 50; // a flat base by the wall, with a slanted neck up to the guard
 
-  /// The middle of [fan]'s round blade guard.
-  static Offset fanHeadCentre(Fan fan) =>
+  /// The middle of [fan]'s round blade guard, for a floor at [floorY].
+  static Offset fanHeadCentre(Fan fan, double floorY) =>
       Offset(fan.x + (fan.blowsRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
 
   /// Everything the fan drawing covers, base to the knob on top (it is only a drawing: nothing bumps into it).
-  static Rect fanDrawingBounds(Fan fan) {
-    final c = fanHeadCentre(fan);
+  static Rect fanDrawingBounds(Fan fan, double floorY) {
+    final c = fanHeadCentre(fan, floorY);
     final guard = Rect.fromCircle(center: c, radius: fanHeadRadius);
     final knob = Rect.fromCircle(center: c - const Offset(0, fanHeadRadius + 7), radius: 7); // the knob on top
     final base = Rect.fromCenter(center: Offset(fan.x, floorY - 5), width: fanBaseWidth, height: 10);
@@ -174,6 +174,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TestLab lab;
 
   late final TextComponent _banner;
+  late final TextComponent _arenaLabel; // the arena's name under the banner at the start of a round
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final TextComponent _p1Corner; // "PRISM"
@@ -204,8 +205,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
   double _shakeLeft = 0;
   Vector2 _shakeOffset = Vector2.zero(); // added on top of where the camera follows
 
+  /// The arena being played (see arenas.dart and [setArena]).
+  Arena _arena;
+  Arena get arena => _arena;
+
+  /// The floor line in the world.
+  double get floorY => _arena.floorY;
+
+  /// The floor band under the floor line, and the arena's own background
+  /// above it (resized and recoloured for a new arena; outside the world the
+  /// game's background shows, so you can see where an arena ends).
+  late final RectangleComponent _floor;
+  late final RectangleComponent _sky;
+
   /// Where the camera looks and how far it zooms (see follow_camera.dart).
-  final followCamera = FollowCamera(worldWidth: worldWidth, worldHeight: worldHeight);
+  late final followCamera = FollowCamera(worldWidth: _arena.width, worldHeight: _arena.height);
   int _roundsSeen = -1; // the camera snaps when a new round starts
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
@@ -213,34 +227,68 @@ class FighterGame extends FlameGame with KeyboardEvents {
       isProd || buildCommit.isEmpty ? 'v$appVersion' : 'v$appVersion · $buildCommit';
 
   @override
-  Color backgroundColor() => const Color(0xFF0E1A2B);
+  Color backgroundColor() => Arena.desk.backgroundColour; // (each arena paints its own world, see [_sky])
+
+  /// Play in [a] from the next match: only between matches (see
+  /// [MatchController.canChangeArena]). The fighters, hazards and items start
+  /// afresh there and the camera snaps to the new world. Returns false if refused.
+  bool setArena(Arena a) {
+    if (!match.setArena(a)) return false;
+    _followArena();
+    return true;
+  }
+
+  /// The match moved to another arena (a new round, the demo's next match,
+  /// the Test Lab): move the floor, the background and the camera's world
+  /// there, and snap the camera to it.
+  void _followArena() {
+    final a = match.arena;
+    if (a == null || a == _arena) return;
+    _arena = a;
+    _floor
+      ..position = Vector2(0, a.floorY)
+      ..size = Vector2(a.width, a.height - a.floorY)
+      ..paint = (Paint()..color = a.floorColour);
+    _sky
+      ..size = Vector2(a.width, a.floorY)
+      ..paint = (Paint()..color = a.backgroundColour);
+    followCamera.resize(a.width, a.height);
+    _roundsSeen = -1; // the camera snaps next frame
+  }
 
   @override
   Future<void> onLoad() async {
     camera.viewfinder.anchor = Anchor.center; // the camera's position is the middle of the screen
     unawaited(sounds.preload()); // loads in the background; the game doesn't wait
 
-    world.add(RectangleComponent(
+    _floor = RectangleComponent(
       position: Vector2(0, floorY),
-      size: Vector2(worldWidth, worldHeight - floorY),
-      paint: Paint()..color = const Color(0xFF1F3A5F),
-    ));
+      size: Vector2(_arena.width, _arena.height - floorY),
+      paint: Paint()..color = _arena.floorColour,
+    );
+    world.add(_floor);
+    _sky = RectangleComponent(
+      size: Vector2(_arena.width, floorY),
+      paint: Paint()..color = _arena.backgroundColour,
+      priority: -100, // behind everything
+    );
+    world.add(_sky);
 
     p1 = Fighter(
       color: blue,
       art: PrismArt(),
       input: p1Input,
       facingRight: true,
-      startPosition: Vector2(p1StartX, floorY),
-      arena: arena,
+      startPosition: Vector2(_arena.p1StartX, floorY),
+      arena: _arena.layout,
     );
     p2 = Fighter(
       color: orange,
       art: EmberArt(),
       input: p2Input,
       facingRight: false,
-      startPosition: Vector2(p2StartX, floorY),
-      arena: arena,
+      startPosition: Vector2(_arena.p2StartX, floorY),
+      arena: _arena.layout,
     );
     p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
     p1.onShove = p2.onShove = (shoved) {
@@ -312,10 +360,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
-    lab = TestLab(match, flow: flow, componentCount: () => componentCount);
+    match.useArenas(); // the arenas rotate: 2 PLAYERS by the menu's choice, Survival by opponent, the demo by match
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store);
     camera.viewport.add(_Screens(this));
 
     _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
+    _arenaLabel = _text(Vector2(arenaWidth / 2, bannerY + arenaLabelGap), 30, anchor: Anchor.center, color: grey);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     camera.viewport.add(_ItemArrows(this));
@@ -361,6 +411,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!isProd) {
       world.add(_LabHitboxes(this)); // in the world, so they follow the camera
       camera.viewport.add(_LabLabels(this)); // fixed on screen
+      camera.viewport.add(_LabBrowser(this));
       camera.viewport.add(_LabPanel(this));
     }
 
@@ -374,7 +425,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// of gliding, so a round always starts from its start view.
   void _updateCamera(double dt) {
     final a = p1.body, b = p2.body;
-    if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
+    if (!isProd && lab.browserOpen) {
+      followCamera.showAll(); // the arena browser: the whole world, all the time
+    } else if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b);
     } else {
@@ -426,6 +479,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
     final gameDt = isProd ? dt : lab.gameTime(dt);
+    if (!isProd) lab.update(gameDt); // (the arena browser counts how the rounds go)
     sounds.silenced = flow.demoRunning; // the demo is silent (the SOUND setting stays as it is)
     final wasDemo = flow.demoRunning;
     flow.update(gameDt); // moves the match on, unless it is paused
@@ -445,10 +499,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
     p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    _followArena();
     _updateCamera(frozen ? 0 : gameDt);
     // The winner screen and the initials have their own big text; the demo shows the match's.
     _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
     _banner.position.y = demo ? demoBannerY : bannerY;
+    _arenaLabel.text = _banner.text.isEmpty ? '' : match.arenaLine; // the arena's name, small, under "ROUND n" / "FIGHT!"
+    _arenaLabel.position.y = _banner.position.y + arenaLabelGap;
     // Only the match itself shows the timer and the corner labels.
     final inPlay = !flow.onMenus && !onWinner && !onEntry;
     _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
@@ -469,7 +526,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _finalScore.text = !onWinner
         ? ''
         : survival
-            ? match.run.resultText
+            ? match.runOverText
             : match.score;
     _streakLine.text = !onWinner
         ? ''
@@ -574,9 +631,11 @@ class _Screens extends PositionComponent {
   }
 
   /// A list of choices down the middle: the highlighted one white with a ">" in front, the others grey.
-  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size) {
+  /// [roomAfterFirst]: extra space under the first choice (the main menu's ARENA line).
+  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size,
+      {double roomAfterFirst = 0}) {
     for (var i = 0; i < labels.length; i++) {
-      final y = topY + i * gap;
+      final y = topY + i * gap + (i > 0 ? roomAfterFirst : 0);
       final chosen = i == selected;
       _write(canvas, labels[i], FighterGame.arenaWidth / 2, y, size, colour: chosen ? FighterGame.white : FighterGame.grey);
       if (chosen) {
@@ -610,7 +669,13 @@ class _Screens extends PositionComponent {
         break;
       case Screen.mainMenu:
         _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
-            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
+            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize,
+            roomAfterFirst: FighterGame.arenaLineRoom);
+        if (flow.showsArenaLine) {
+          // Under 2 PLAYERS (in the room kept for it): the arena to play in, changed with Left/Right.
+          _write(canvas, flow.arenaLabel, cx, FighterGame.menuTopY + FighterGame.menuGap * 0.5 + FighterGame.arenaLineRoom * 0.5 + 4,
+              FighterGame.arenaLineSize, colour: FighterGame.grey);
+        }
       case Screen.howToPlay:
         _howToPlay(canvas);
       case Screen.leaderboard:
@@ -777,12 +842,12 @@ class _LabHitboxes extends PositionComponent {
       ..color = c.withValues(alpha: alpha)
       ..style = PaintingStyle.stroke
       ..strokeWidth = lineWidth;
-    const floor = FighterGame.floorY;
+    final floor = game.floorY;
     final match = game.match;
-    for (final b in FighterGame.arena.barriers) {
+    for (final b in game.arena.layout.barriers) {
       canvas.drawRect(b.rect(floor), outline(arenaColour));
     }
-    for (final l in FighterGame.arena.ledges) {
+    for (final l in game.arena.layout.ledges) {
       canvas.drawRect(Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight),
           outline(arenaColour));
     }
@@ -909,7 +974,7 @@ class _FloorItems extends PositionComponent {
     if (item.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
     final bob = FighterGame.stickBobHeight * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
     canvas.save();
-    canvas.translate(item.x!, FighterGame.floorY - item.level - height / 2 - bob); // on the floor or its ledge
+    canvas.translate(item.x!, game.floorY - item.level - height / 2 - bob); // on the floor or its ledge
     canvas.rotate(FighterGame.stickWobble * sin(2 * pi * 1.2 * _clock));
     canvas.scale(fighterScale); // drawn at the first version's size, like the fighters
     draw(canvas);
@@ -930,14 +995,14 @@ class _ArenaPieces extends PositionComponent {
     if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return; // the letters need the room
     final faded = game.match.phase == MatchPhase.matchOver;
     if (faded) canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner));
-    const floor = FighterGame.floorY;
+    final floor = game.floorY;
     final fold = Paint()
       ..color = stickLines
       ..strokeWidth = 1.5;
     final crease = Paint()
       ..color = stickLines.withValues(alpha: 0.5)
       ..strokeWidth = 1;
-    for (final l in FighterGame.arena.ledges) {
+    for (final l in game.arena.layout.ledges) {
       final top = l.top(floor);
       const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
       canvas.drawRect(Rect.fromLTWH(l.left, top + t, l.width, face), Paint()..color = FighterGame.ledgeFace);
@@ -945,7 +1010,7 @@ class _ArenaPieces extends PositionComponent {
       canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold); // the fold between top and face
       canvas.drawLine(Offset(l.left + 3, top + t + face * 0.6), Offset(l.right - 3, top + t + face * 0.6), crease);
     }
-    for (final b in FighterGame.arena.barriers) {
+    for (final b in game.arena.layout.barriers) {
       final r = b.rect(floor);
       const n = FighterGame.screenPanels, zig = FighterGame.screenZigZag;
       final w = r.width / n;
@@ -1050,7 +1115,7 @@ class _HazardPieces extends PositionComponent {
   void update(double dt) {
     _clock += dt;
     final h = game.match.hazards;
-    for (final fan in FighterGame.arena.fans) {
+    for (final fan in game.arena.layout.fans) {
       if (h.isSpinning(fan)) _spin[fan] = (_spin[fan] ?? 0) + FighterGame.fanSpinSpeed * dt * (h.isWarning(fan) ? 0.5 : 1);
     }
   }
@@ -1059,23 +1124,23 @@ class _HazardPieces extends PositionComponent {
   void render(Canvas canvas) {
     if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
     final h = game.match.hazards;
-    const floor = FighterGame.floorY;
+    final floor = game.floorY;
     if (h.pitsOn) {
-      for (final pit in FighterGame.arena.pits) {
+      for (final pit in game.arena.layout.pits) {
         _pit(canvas, pit, floor);
       }
     }
     if (h.fansOn) {
-      for (final fan in FighterGame.arena.fans) {
+      for (final fan in game.arena.layout.fans) {
         _fan(canvas, fan, floor, h); // first, so the spring and everything else is in front
       }
     }
     if (h.springsOn) {
-      for (final s in FighterGame.arena.springs) {
+      for (final s in game.arena.layout.springs) {
         _spring(canvas, s, floor, h.squash(s));
       }
     }
-    for (final w in FighterGame.arena.walls) {
+    for (final w in game.arena.layout.walls) {
       if (h.isStanding(w)) {
         _wall(canvas, w, floor, h.damageOf(w));
       } else {
@@ -1133,7 +1198,7 @@ class _HazardPieces extends PositionComponent {
   /// flutter out of it into the wind.
   void _fan(Canvas canvas, Fan fan, double floor, Hazards h) {
     final dir = fan.blowsRight ? 1.0 : -1.0;
-    final head = FighterGame.fanHeadCentre(fan);
+    final head = FighterGame.fanHeadCentre(fan, floor);
     const r = FighterGame.fanHeadRadius;
     final dark = Paint()..color = FighterGame.ledgeFace;
     // Base and neck.
@@ -1249,7 +1314,7 @@ class _Wind extends PositionComponent {
     if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
     final fan = game.match.hazards.blowingFan;
     if (fan == null) return;
-    final zone = fan.zone(FighterGame.floorY);
+    final zone = fan.zone(game.floorY);
     final paint = Paint()
       ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18)
       ..strokeWidth = 2
@@ -1381,7 +1446,7 @@ class _ItemArrows extends PositionComponent {
     final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);
     for (final (item, fill, edge, draw) in kinds) {
       if (!item.onFloor || drawn >= FighterGame.maxItemArrows) continue;
-      final at = Offset(item.x!, FighterGame.floorY - item.level - item.height / 2);
+      final at = Offset(item.x!, game.floorY - item.level - item.height / 2);
       final arrow = game.followCamera.arrowTo(at, size: item.width);
       if (arrow == null) continue;
       drawn++;
@@ -1639,5 +1704,27 @@ class _Whoosh extends PositionComponent {
     canvas.scale(1 + 0.3 * t);
     _text.render(canvas, 'WHOOSH!', Vector2(0, -120 - 30 * t), anchor: Anchor.center);
     canvas.restore();
+  }
+}
+
+/// Test Lab: the arena browser's labels over the zoomed-out arena: the theme,
+/// seed and size, how the CPU vs CPU rounds are going, and the keys.
+class _LabBrowser extends PositionComponent {
+  _LabBrowser(this.game) : super(priority: 60); // over the HUD, under the panel
+  final FighterGame game;
+
+  static const double bandHeight = 92;
+  static const Color bandColour = Color(0xCC081018);
+  static const Color labelColour = Color(0xFFFFEB3B);
+
+  @override
+  void render(Canvas canvas) {
+    final b = game.lab.browser;
+    if (!b.open) return;
+    canvas.drawRect(const Rect.fromLTWH(0, 0, FighterGame.arenaWidth, bandHeight), Paint()..color = bandColour);
+    UiText.paint(26, labelColour, title: true).render(canvas, 'ARENA BROWSER   ${b.title}', Vector2(16, 10));
+    UiText.paint(20, FighterGame.white).render(canvas, b.statsLine, Vector2(16, 44));
+    UiText.paint(18, FighterGame.grey).render(canvas,
+        'Left/Right theme   Up/Down seed   Enter keep (${b.keptCount} kept)   Esc close', Vector2(16, 70));
   }
 }

@@ -5,6 +5,9 @@ import 'arena.dart';
 import 'fighter.dart';
 import 'scale.dart';
 
+/// The kinds of item (an arena can make each drop more or less often, see arenas.dart).
+enum ItemKind { stick, bomb, darts, fan, jetpack, mine, gasCan }
+
 /// Something that now and then lands on the arena floor for a fighter to pick
 /// up: the rolled-paper [StickPickup], the paper [BombPickup], the
 /// [DartPickup] bundle, the jetpack, the mine or the gas can. Only rules
@@ -26,6 +29,7 @@ abstract class FloorPickup {
   static const int maxOnFloor = 5; // no more than this many items lie around at once (all kinds together)
 
   // --- Each kind sets its own ---
+  ItemKind get kind;
   double get firstMinWait; // seconds before the round's first one appears...
   double get firstMaxWait; // ...picked at random in between
   double get nextMinWait; // seconds before the next one, after the last is used up or gone...
@@ -44,6 +48,10 @@ abstract class FloorPickup {
   bool canTake(Fighter f) => true;
 
   final Random _random;
+
+  /// How often it drops in this arena: 1 normal, 2 twice as often (waits
+  /// halved), 0 never (see [Arena.itemWeights]). Takes effect from the next wait.
+  double dropWeight = 1;
 
   /// Where the middle of the item is on the floor, or null when there is none.
   double? x;
@@ -76,7 +84,7 @@ abstract class FloorPickup {
     x = null;
     ledge = null;
     timeLeft = 0;
-    _waitLeft = _rollWait(firstMinWait, firstMaxWait);
+    _waitLeft = dropWeight > 0 ? _rollWait(firstMinWait, firstMaxWait) : null;
   }
 
   /// Put one on the floor at [x] (or on [ledge]) right now, for its full [lifeTime] (Test Lab).
@@ -87,7 +95,7 @@ abstract class FloorPickup {
     _waitLeft = null;
   }
 
-  double _rollWait(double lo, double hi) => lo + _random.nextDouble() * (hi - lo);
+  double _rollWait(double lo, double hi) => (lo + _random.nextDouble() * (hi - lo)) / dropWeight;
 
   /// Runs every frame of the fight (only then). Returns the fighter who
   /// picked the item up this frame, or null. Player 1 ([p1]) wins a tie.
@@ -118,6 +126,7 @@ abstract class FloorPickup {
       if (timeLeft <= 0) x = ledge = null; // gone
       return null;
     }
+    if (dropWeight <= 0) return null; // never drops in this arena
     if (inUse || heldBy(p1) || heldBy(p2)) {
       _waitLeft = null; // one is still in play: no new one until it's gone
       return null;
@@ -225,6 +234,9 @@ abstract class FloorPickup {
 class StickPickup extends FloorPickup {
   StickPickup({super.random});
 
+  @override
+  ItemKind get kind => ItemKind.stick;
+
   // (Every item's waits were cut by about a third in Task 4.5: items drop more often.)
   static const double minWait = 0.7; // seconds before the round's first stick appears...
   static const double maxWait = 2; // ...picked at random in between
@@ -257,6 +269,9 @@ class StickPickup extends FloorPickup {
 class BombPickup extends FloorPickup {
   BombPickup({super.random});
 
+  @override
+  ItemKind get kind => ItemKind.bomb;
+
   static const double minWait = 1.3; // seconds before the round's first bomb appears...
   static const double maxWait = 2.7;
   static const double laterMinWait = 2.7; // seconds before each later bomb, after the last one burst or went...
@@ -286,6 +301,9 @@ class BombPickup extends FloorPickup {
 /// A bundle of folded paper darts (see dart.dart for how they fly).
 class DartPickup extends FloorPickup {
   DartPickup({super.random});
+
+  @override
+  ItemKind get kind => ItemKind.darts;
 
   static const double minWait = 2; // seconds before the round's first bundle appears...
   static const double maxWait = 3.3;
@@ -318,6 +336,9 @@ class DartPickup extends FloorPickup {
 class FanPickup extends FloorPickup {
   FanPickup({super.random});
 
+  @override
+  ItemKind get kind => ItemKind.fan;
+
   static const double minWait = 3; // seconds before the round's first fan appears...
   static const double maxWait = 5;
   static const double laterMinWait = 5; // ...and each later one, after the last is used up or gone
@@ -349,6 +370,9 @@ class FanPickup extends FloorPickup {
 class JetpackPickup extends FloorPickup {
   JetpackPickup({super.random});
 
+  @override
+  ItemKind get kind => ItemKind.jetpack;
+
   static const double minWait = 3; // seconds before the round's first jetpack appears...
   static const double maxWait = 6;
   static const double laterMinWait = 5; // ...and each later one, after the last burned out or went
@@ -379,6 +403,9 @@ class JetpackPickup extends FloorPickup {
 /// The folded paper pressure mine (see items.dart).
 class MinePickup extends FloorPickup {
   MinePickup({super.random});
+
+  @override
+  ItemKind get kind => ItemKind.mine;
 
   static const double minWait = 3; // seconds before the round's first mine appears...
   static const double maxWait = 5;
@@ -414,6 +441,9 @@ class MinePickup extends FloorPickup {
 /// The folded paper gas can (see gas.dart for the trail and its fire).
 class GasCanPickup extends FloorPickup {
   GasCanPickup({super.random});
+
+  @override
+  ItemKind get kind => ItemKind.gasCan;
 
   static const double minWait = 4; // seconds before the round's first gas can appears...
   static const double maxWait = 7;

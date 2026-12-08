@@ -25,13 +25,19 @@ class FollowCamera {
   static const double padSide = 260; // room kept left and right of the fighters...
   static const double padAbove = 220; // ...above them (a jump is ~195 px)...
   static const double padBelow = 120; // ...and below their feet
-  static const double minZoom = viewWidth / 2400; // 0.533: the furthest it zooms out, where the whole 2400 wide world fits exactly
   static const double maxZoom = 1.0; // the closest it zooms in (the old screen size)
   static const double followRate = 6; // how quickly it catches up: about 6 times the gap per second, so smooth
   static const double arrowInset = 40; // an off-screen arrow sits this far in from the screen edge
 
-  final double worldWidth;
-  final double worldHeight;
+  /// The size of the arena's world (see [resize]).
+  double worldWidth;
+  double worldHeight;
+
+  /// A new arena: its world's size (call [snap] after).
+  void resize(double width, double height) {
+    worldWidth = width;
+    worldHeight = height;
+  }
 
   /// The middle of what the screen shows, in world coordinates.
   Offset centre = Offset.zero;
@@ -39,9 +45,11 @@ class FollowCamera {
   /// How big things are drawn: 1 = like the old fixed screen, smaller = zoomed out.
   double zoom = maxZoom;
 
-  /// The least zoom allowed: [minZoom], or more if that would show past the
-  /// world's edges (the world is only just bigger than the view at [minZoom]).
-  double get lowestZoom => max(minZoom, max(viewWidth / worldWidth, viewHeight / worldHeight));
+  /// The furthest it zooms out: just far enough that the whole world fits
+  /// on screen, worked out from the arena's size (0.533 for the 2400 x 1350
+  /// Desk, where it fits exactly; a taller or narrower world still fits, with
+  /// space beside or above it). Never closer than [maxZoom].
+  double get lowestZoom => min(maxZoom, min(viewWidth / worldWidth, viewHeight / worldHeight));
 
   /// The part of the world on screen right now.
   Rect get visible => Rect.fromCenter(center: centre, width: viewWidth / zoom, height: viewHeight / zoom);
@@ -97,6 +105,12 @@ class FollowCamera {
     final k = 1 - exp(-followRate * dt); // the same feel at any frame rate
     zoom += (z - zoom) * k;
     centre = _clamped(Offset.lerp(centre, c, k)!, zoom); // still inside the world while zooming
+  }
+
+  /// Zoom right out, the whole world on screen (the Test Lab's arena browser).
+  void showAll() {
+    zoom = lowestZoom;
+    centre = Offset(worldWidth / 2, worldHeight / 2);
   }
 
   /// Jump straight to the target (a new round, or the first frame).
