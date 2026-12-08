@@ -8,6 +8,21 @@ import 'fighter.dart';
 import 'ledge_graph.dart';
 import 'pickup.dart';
 
+/// Where a theme puts sea (or lava) on the floor.
+enum SeaPlan {
+  none,
+
+  /// The whole floor is sea except a wide deck in the middle (both starts on
+  /// it) and a crate island at each wall, with a low bridge ledge over each stretch of water.
+  ship,
+
+  /// One stretch from one wall (a random side), so the layout isn't mirrored.
+  oneSide,
+
+  /// One stretch from each wall, of different widths, about as far from each start.
+  bothSides,
+}
+
 /// A kind of place an arena can be (all folded from paper in the art later):
 /// the rules a layout is made from, the mix of hazards, and placeholder
 /// colours. The generator turns a theme and a seed into an [Arena] recipe.
@@ -39,6 +54,9 @@ class ArenaTheme {
     this.bigBreakInMiddle = false,
     this.centreScreen = true,
     this.itemWeights = const {},
+    this.sea = SeaPlan.none,
+    this.seaWidth = (400, 600),
+    this.lava = false,
     required this.backgroundColour,
     required this.floorColour,
   });
@@ -109,6 +127,11 @@ class ArenaTheme {
   /// Items that drop more (or less) here (see [Arena.itemWeights]).
   final Map<ItemKind, double> itemWeights;
 
+  /// Sea on the floor (see [SeaPlan]), how wide each stretch from a wall is (min, max), and whether it is lava.
+  final SeaPlan sea;
+  final (double, double) seaWidth;
+  final bool lava;
+
   /// Placeholder colours until the art.
   final Color backgroundColour;
   final Color floorColour;
@@ -143,7 +166,7 @@ class ArenaTheme {
   static const temple = ArenaTheme(
     id: 'temple',
     name: 'Paper Temple',
-    width: 1800,
+    width: 2200, // (was 1800: the sea on one side takes 400-600 of it, so the solid floor stays about as wide)
     height: 1800,
     firstRow: (120, 150),
     rowGap: (135, 160),
@@ -155,14 +178,18 @@ class ArenaTheme {
     pits: (0, 2),
     cornerSprings: 0.6,
     updrafts: (1, 2),
+    sea: SeaPlan.oneSide,
+    seaWidth: (400, 600),
     // (More to fight with: stick, bomb and darts drop more, so rounds don't drag.)
     itemWeights: {ItemKind.jetpack: 2.5, ItemKind.stick: 1.3, ItemKind.bomb: 1.3, ItemKind.darts: 1.3},
     backgroundColour: Color(0xFF0E2C28), // jade
     floorColour: Color(0xFF2F6B5D),
   );
 
-  /// A wide deck: masts and crates, holes in the deck, a strong sideways sea
-  /// wind, and one big break in the middle up top. Bombs drop more.
+  /// A wide deck at sea: the floor is water except the deck (both starts on
+  /// it) and a crate island at each wall, with a low gangplank over each
+  /// stretch of water; a strong sea wind blows from the crates towards the
+  /// deck, and one big break in the middle up top. Bombs drop more.
   static const ship = ArenaTheme(
     id: 'ship',
     name: 'Paper Ship',
@@ -174,17 +201,18 @@ class ArenaTheme {
     minRows: 3,
     ledgesPerRow: (2, 4),
     ledgeWidth: (180, 260),
-    pits: (2, 3),
     sideFans: true,
     windScale: 1.4,
     bigBreakInMiddle: true,
+    sea: SeaPlan.ship,
     itemWeights: {ItemKind.bomb: 2},
     backgroundColour: Color(0xFF0A2540), // sea blue
     floorColour: Color(0xFF2B5B79),
   );
 
-  /// Dangerous and hot: lava pits with hot air rising out of some (updrafts),
-  /// walls and big breaks. The gas can drops more.
+  /// Dangerous and hot: a lava lake by each wall (the sea's rules, drawn as
+  /// lava), lava pits with hot air rising out of some (updrafts), walls and big
+  /// breaks. The gas can drops more.
   static const volcano = ArenaTheme(
     id: 'volcano',
     name: 'Paper Volcano',
@@ -201,6 +229,9 @@ class ArenaTheme {
     pitWidth: 130,
     updrafts: (1, 2),
     updraftsOverPits: true,
+    sea: SeaPlan.bothSides,
+    seaWidth: (350, 520),
+    lava: true,
     bigBreakChance: 0.4,
     itemWeights: {ItemKind.gasCan: 2},
     backgroundColour: Color(0xFF2A0E0E), // dark red
@@ -233,6 +264,17 @@ class ArenaGenerator {
   static const double shaftClear = 30; // nothing below an updraft's target stands this close to its wind
   static const double updraftTopBelowLedge = 60; // an updraft's wind stops this far below its target ledge's top
   static const double hangingHeight = 600; // a down fan with no ledge above it hangs this high (on a cord)
+  static const double shipStartOffset = 300; // on the Ship, each start is 300-420 px from the middle...
+  static const double shipStartSpread = 120;
+  static const (double, double) deckBeyondStart = (230, 330); // ...the deck reaches this far past each start...
+  static const (double, double) shipSea = (350, 520); // ...then this much water (no jump crosses it)...
+  static const (double, double) crateIsland = (Sea.minIsland, 600); // ...and the rest, to the wall, is a crate island
+  static const (double, double) bridgeOverlap = (60, 120); // a bridge ledge reaches this far over the land each side
+  static const double oneSideExtra = 300; // with the sea on one side, the start there is 210-510 px from the water
+  static const double bothSidesExtra = 400; // with a lake by each wall, each start is 210-610 px from its own (room for a lava pit between)
+  static const double seaKeepOut = 120;
+  static const double updraftFromStart = Fan.verticalWidth / 2 + Fighter.bodyWidth + 20; // an updraft's middle at least this far from each start (180)
+  static const double updraftSpotHalf = 60; // an updraft on the floor needs this much room each side (plus the gaps freeSpot keeps) // springs, walls and fans on the floor stay this far from the water
 
   /// The first seed from [seed] up whose layout passes (the arena records which seed that was). Throws if none of [maxTries] do.
   static Arena make(ArenaTheme theme, int seed, {bool simulate = true}) {
@@ -285,10 +327,74 @@ class ArenaGenerator {
       }
     }
 
-    // Corner springs (each corner on its own), side fans, the paper screen between the starts.
+    // The sea (or lava): it may move the starts, to keep them [Sea.startClearance] from the water.
+    final sea = <Sea>[];
+    final startKeep = Sea.startClearance + 10;
+    switch (theme.sea) {
+      case SeaPlan.none:
+        break;
+      case SeaPlan.ship:
+        p1 = (w / 2 - shipStartOffset - r.nextDouble() * shipStartSpread).roundToDouble();
+        p2 = (w / 2 + shipStartOffset + r.nextDouble() * shipStartSpread).roundToDouble();
+        // (About as far past each start: the danger check.)
+        final beyond = between(deckBeyondStart);
+        final deckLeft = p1 - beyond, deckRight = (p2 + beyond * (0.92 + r.nextDouble() * 0.16)).roundToDouble();
+        // The water between: [shipSea] wide, narrower only if the crate island would be under [Sea.minIsland].
+        final leftSea = min(between(shipSea), deckLeft - crateIsland.$1), rightSea = min(between(shipSea), w - deckRight - crateIsland.$1);
+        sea.add(Sea(fromX: deckLeft - leftSea, toX: deckLeft));
+        sea.add(Sea(fromX: deckRight, toX: deckRight + rightSea));
+      case SeaPlan.oneSide:
+        final reach = between(theme.seaWidth);
+        final shore = (startKeep + r.nextDouble() * oneSideExtra).roundToDouble(); // (sometimes room for an updraft on the shore)
+        if (r.nextBool()) {
+          sea.add(Sea(fromX: 0, toX: reach));
+          p1 = max(p1, reach + shore);
+          p2 = max(p2, p1 + minStartGap);
+        } else {
+          sea.add(Sea(fromX: w - reach, toX: w));
+          p2 = min(p2, w - reach - shore);
+          p1 = min(p1, p2 - minStartGap);
+        }
+      case SeaPlan.bothSides:
+        // Each start about as far from its own lake (the danger check), and the starts far enough apart.
+        var (left, right) = (theme.seaWidth.$1, theme.seaWidth.$1);
+        for (var i = 0; i < 20; i++) {
+          left = between(theme.seaWidth);
+          right = between(theme.seaWidth);
+          final d = startKeep + r.nextDouble() * bothSidesExtra;
+          p1 = (left + d).roundToDouble();
+          p2 = (w - right - d * (0.92 + r.nextDouble() * 0.16)).roundToDouble();
+          if (p2 - p1 >= minStartGap) break;
+        }
+        sea.add(Sea(fromX: 0, toX: left));
+        sea.add(Sea(fromX: w - right, toX: w));
+    }
+    // How far [x] is from the nearest water (negative: in it; infinity with no sea).
+    double toWater(double x) => sea.isEmpty
+        ? double.infinity
+        : sea.map((s) => s.isOver(x) ? -1.0 : (x <= s.left ? s.left - x : x - s.right)).reduce(min);
+
+    // One-sided sea: a pit just outside the other start, about as far from it as the water is from the near
+    // start (the danger check). The far start moves in to make room if it has to.
+    final pw = theme.pitWidth;
+    final seaPits = <Pit>[];
+    if (theme.sea == SeaPlan.oneSide && sea.isNotEmpty) {
+      final water = sea.first, leftSea = water.left <= 0;
+      final d = ((leftSea ? p1 - water.right : water.left - p2) * (0.92 + r.nextDouble() * 0.16)).roundToDouble();
+      if (leftSea) {
+        p2 = min(p2, maxX - 20 - pw - d);
+        seaPits.add(Pit(centreX: p2 + d + pw / 2, width: pw));
+      } else {
+        p1 = max(p1, minX + 20 + pw + d);
+        seaPits.add(Pit(centreX: p1 - d - pw / 2, width: pw));
+      }
+    }
+    bool clearOfSeaPits(double x) => seaPits.every((p) => (p.centreX - x).abs() >= ArenaChecks.startClearance + 10);
+
+    // Corner springs (each corner on its own; not by the water), side fans, the paper screen between the starts.
     final springs = <Spring>[
-      if (chance(theme.cornerSprings)) const Spring(centreX: cornerSpring),
-      if (chance(theme.cornerSprings)) Spring(centreX: w - cornerSpring),
+      if (chance(theme.cornerSprings) && toWater(cornerSpring) > seaKeepOut && clearOfSeaPits(cornerSpring)) const Spring(centreX: cornerSpring),
+      if (chance(theme.cornerSprings) && toWater(w - cornerSpring) > seaKeepOut && clearOfSeaPits(w - cornerSpring)) Spring(centreX: w - cornerSpring),
     ];
     final fans = <Fan>[
       if (theme.sideFans) const Fan(x: cornerFan, blowsRight: true),
@@ -297,6 +403,10 @@ class ArenaGenerator {
     final mid = ((p1 + p2) / 2).roundToDouble();
     final barriers = theme.centreScreen ? [Barrier(centreX: mid, width: 24, height: 80)] : <Barrier>[];
     final ledges = <Ledge>[if (theme.centreScreen) Ledge(centreX: mid, width: ArenaChecks.minLedgeWidth, height: 120)];
+
+    // Would walking off an end of [l] (one not against a wall) drop into the water, or land right at its edge, with no ledge below?
+    bool endsInSea(Ledge l) => [if (l.left > minX) l.left - 1, if (l.right < maxX) l.right + 1].any((x) =>
+        toWater(x) < ArenaChecks.walkOffClearance + 10 && !ledges.any((o) => o != l && o.height < l.height && o.isOver(x)));
 
     // Paper walls, each outside one of the starts (never between the fighters).
     final walls = <Barrier>[];
@@ -307,14 +417,14 @@ class ArenaGenerator {
       final hi = left ? p1 - 250 : w - (springThere ? cornerSpring + 130 : 180.0);
       if (hi <= lo) continue;
       final x = (lo + r.nextDouble() * (hi - lo)).roundToDouble();
-      if (walls.any((o) => (o.centreX - x).abs() < 200)) continue;
+      if (walls.any((o) => (o.centreX - x).abs() < 200) || toWater(x) < seaKeepOut) continue;
+      if (seaPits.any((p) => (p.centreX - x).abs() < p.width / 2 + 100)) continue;
       walls.add(Barrier(centreX: x, width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight));
     }
 
     // Pits in the floor left over (clear of the starts, springs, walls, the screen and each other).
-    final pw = theme.pitWidth;
-    final pits = <Pit>[];
-    double? freeSpot(double halfWidth, {double clearOfPits = 0}) {
+    final pits = <Pit>[...seaPits];
+    double? freeSpot(double halfWidth, {double clearOfPits = 0, double startGap = ArenaChecks.startClearance + 10}) {
       var free = [(minX + halfWidth + 20, maxX - halfWidth - 20)];
       void cut(double centre, double gap) {
         free = [
@@ -326,7 +436,7 @@ class ArenaGenerator {
       }
 
       for (final x in [p1, p2]) {
-        cut(x, ArenaChecks.startClearance + 10);
+        cut(x, startGap);
       }
       for (final s in springs) {
         cut(s.centreX, ArenaChecks.startClearance + 10);
@@ -337,6 +447,9 @@ class ArenaGenerator {
       if (theme.centreScreen) cut(mid, ArenaChecks.minLedgeWidth / 2 + halfWidth + ArenaChecks.walkOffClearance + 10); // (the step ledge's ends)
       for (final p in pits) {
         cut(p.centreX, p.width / 2 + halfWidth + clearOfPits);
+      }
+      for (final s in sea) {
+        cut((s.left + s.right) / 2, s.width / 2 + halfWidth + max(clearOfPits, seaKeepOut));
       }
       final total = free.fold(0.0, (sum, s) => sum + s.$2 - s.$1);
       if (total <= 0) return null;
@@ -357,12 +470,16 @@ class ArenaGenerator {
         [...walls, ...barriers].every((b) => (b.centreX - x).abs() >= b.width / 2 + pw / 2 + 50) &&
         // (clear of where you land walking off the screen's step ledge)
         (!theme.centreScreen || (x - mid).abs() >= ArenaChecks.minLedgeWidth / 2 + pw / 2 + ArenaChecks.walkOffClearance + 10) &&
-        pits.every((p) => (p.centreX - x).abs() >= p.width / 2 + pw / 2 + 160);
+        pits.every((p) => (p.centreX - x).abs() >= p.width / 2 + pw / 2 + 160) &&
+        toWater(x) >= pw / 2 + 160; // (room to land between it and the water)
     final wantedPits = count(theme.pits);
     for (var tries = 0; pits.length + 1 < wantedPits && tries < 80; tries++) {
       // From each start to the near edge of its pit, about the same for both; each pit outside its start
       // if there is room, otherwise between the starts (less than a third of the way, so it stays nearest to its own).
-      final leftRoom = p1 - minX - pw - 40, rightRoom = maxX - p2 - pw - 40, innerRoom = (p2 - p1) / 3 - pw / 2;
+      // (The solid floor outside each start ends at the wall, or short of the water.)
+      final solidLeft = sea.where((x) => x.right <= p1).fold(minX, (m, x) => max(m, x.right + 160));
+      final solidRight = sea.where((x) => x.left >= p2).fold(maxX, (m, x) => min(m, x.left - 160));
+      final leftRoom = p1 - solidLeft - pw - 40, rightRoom = solidRight - p2 - pw - 40, innerRoom = (p2 - p1) / 3 - pw / 2;
       // (The nearest a pit's edge may be: its middle [ArenaChecks.startClearance] from the start.)
       final nearest = ArenaChecks.startClearance + 10 - pw / 2;
       // (Outside whenever there is room: a pit between the fighters, where they fight, ends far too many rounds.)
@@ -402,6 +519,21 @@ class ArenaGenerator {
       heights.add(h);
     }
 
+    // A bridge ledge over each stretch of water between two islands (the Ship's gangplanks), on the first row.
+    for (final s in sea) {
+      if (heights.isEmpty || s.left <= 0 || s.right >= w) continue;
+      for (final overlap in [between(bridgeOverlap), bridgeOverlap.$1]) {
+        final b = Ledge(centreX: ((s.left + s.right) / 2).roundToDouble(), width: (s.width + 2 * overlap).roundToDouble(), height: heights.first);
+        if (fans.any((f) => ArenaChecks.cutsFan(f, b, floorY))) continue; // (the side fans' drawings) try a shorter one
+        ledges.add(b);
+        break;
+      }
+    }
+
+    // Would walking off an end of [l] onto the floor land on a pit (or right by one)?
+    bool endsOnPit(Ledge l) => pits.any((p) => [l.left - 1, l.right + 1]
+        .any((x) => x > p.left - ArenaChecks.walkOffClearance - 10 && x < p.right + ArenaChecks.walkOffClearance + 10));
+
     // Updraft shafts: an up fan (blowing all the time) under a ledge too high to jump
     // to; nothing lower may stand in its wind. Over a pit when the theme says so.
     final shafts = <(double, double)>[]; // (x, height of its target ledge)
@@ -413,8 +545,8 @@ class ArenaGenerator {
         final open = pits.where((p) => !shafts.any((s) => (s.$1 - p.centreX).abs() < 300)).toList();
         if (open.isNotEmpty) x = open[r.nextInt(open.length)].centreX;
       } else {
-        final spot = freeSpot(Fan.verticalWidth / 2 + 40, clearOfPits: 60);
-        if (spot != null && !shafts.any((s) => (s.$1 - spot).abs() < 300) && (spot - p1).abs() > 250 && (spot - p2).abs() > 250) {
+        final spot = freeSpot(updraftSpotHalf, clearOfPits: 60, startGap: updraftFromStart); // (the wind stays out of the starts)
+        if (spot != null && !shafts.any((s) => (s.$1 - spot).abs() < 300)) {
           x = spot;
         }
       }
@@ -426,6 +558,7 @@ class ArenaGenerator {
       if (target.right < w && w - target.right < ArenaChecks.minGap) target = Ledge(centreX: w - lw / 2, width: lw, height: h);
       final windLeft = x - Fan.verticalWidth / 2 - shaftClear, windRight = x + Fan.verticalWidth / 2 + shaftClear;
       if (!target.isOver(x) || ledges.any((l) => l.height < h && l.right > windLeft && l.left < windRight)) continue;
+      if (endsInSea(target) || endsOnPit(target)) continue;
       if (ledges.any((l) => (l.height - h).abs() < ArenaChecks.sameRow && ArenaChecks.badGap(target.left, target.right, l.left, l.right))) {
         continue;
       }
@@ -452,7 +585,7 @@ class ArenaGenerator {
       final rise = k == 0 ? h : h - heights[k - 1];
       final reach = max(60.0, LedgeGraph.jumpReach(rise) - LedgeGraph.reachMargin - 10);
       final banks = <double>[if (band != null) band.$1, if (band != null) band.$2];
-      for (var tries = 0; row.length < wanted && tries < 90; tries++) {
+      for (var tries = 0; row.length < wanted && tries < (sea.isEmpty ? 90 : 160); tries++) { // (more tries by the water: more are refused)
         final lw = between(theme.ledgeWidth);
         double x;
         if (banks.isNotEmpty && tries % 3 == 0) {
@@ -508,9 +641,8 @@ class ArenaGenerator {
           ledges.addAll(merged);
           continue;
         }
-        // (Walking off an end onto the floor must not land on a pit: keep both ends clear of them.)
-        final endOnPit = pits.any((p) => [l.left - 1, l.right + 1]
-            .any((x) => x > p.left - ArenaChecks.walkOffClearance - 10 && x < p.right + ArenaChecks.walkOffClearance + 10));
+        // (Walking off an end onto the floor must not land on a pit, nor in the sea or right at its edge: keep both ends clear.)
+        final endOnPit = endsOnPit(l) || endsInSea(l);
         if (endOnPit) {
           row.addAll(merged); // (put back what it would have joined)
           ledges.addAll(merged);
@@ -563,6 +695,8 @@ class ArenaGenerator {
         springs: springs,
         fans: fans,
         pits: pits,
+        sea: sea,
+        lava: theme.lava,
         ledges: ledges,
       ),
       p1StartX: p1,
@@ -615,6 +749,8 @@ class ArenaCode {
       ..writeln('    springs: [${[for (final x in l.springs) 'Spring(centreX: ${_n(x.centreX)})'].join(', ')}],')
       ..writeln('    fans: [${[for (final x in l.fans) _fan(x)].join(', ')}],')
       ..writeln('    pits: [${[for (final x in l.pits) 'Pit(centreX: ${_n(x.centreX)}, width: ${_n(x.width)})'].join(', ')}],')
+      ..writeln('    sea: [${[for (final x in l.sea) 'Sea(fromX: ${_n(x.fromX)}, toX: ${_n(x.toX)})'].join(', ')}],')
+      ..writeln('    lava: ${l.lava},')
       ..writeln('    ledges: [')
       ..writeAll([for (final x in l.ledges) '      Ledge(centreX: ${_n(x.centreX)}, width: ${_n(x.width)}, height: ${_n(x.height)}),\n'])
       ..writeln('    ],')

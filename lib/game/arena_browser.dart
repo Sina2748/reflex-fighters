@@ -148,7 +148,7 @@ class ArenaBrowser {
         ending = 'time-out';
       } else {
         final down = [match.p1, match.p2].where((f) => f.state == FighterState.defeated);
-        ending = down.isEmpty ? 'time-out' : (down.first.koCause?.name ?? 'punch');
+        ending = down.isEmpty ? 'time-out' : ArenaPlaytest.endingName(down.first.koCause, match.p1.arena);
       }
       endings[ending] = (endings[ending] ?? 0) + 1;
     }

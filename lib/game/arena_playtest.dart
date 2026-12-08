@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
+import 'arena.dart';
 import 'arenas.dart';
 import 'controls.dart';
 import 'cpu.dart';
@@ -23,9 +24,13 @@ class ArenaPlaytest {
     return won == 0 ? (0.5, 0.5) : (leftWins / won, rightWins / won);
   }
   double fightTime = 0;
-  final endings = <String, int>{}; // how rounds ended: punch, stick, dart, bomb, mine, pit, fire, time-out
+  final endings = <String, int>{}; // how rounds ended: punch, stick, dart, bomb, mine, pit, fire, sea, lava, time-out
 
   double get averageRound => fightTime / rounds;
+
+  /// How a round ended, in a word: the KO's cause ('lava' for the Volcano's sea).
+  static String endingName(KoCause? cause, ArenaLayout layout) =>
+      cause == KoCause.sea && layout.lava ? 'lava' : (cause?.name ?? 'punch');
   double share(String ending) => (endings[ending] ?? 0) / rounds;
 
   /// The most common way a round ended, and how often.
@@ -104,7 +109,7 @@ class PlaytestRun {
         ending = 'time-out';
       } else {
         final down = [m.p1, m.p2].firstWhere((f) => f.state == FighterState.defeated);
-        ending = down.koCause?.name ?? 'punch';
+        ending = ArenaPlaytest.endingName(down.koCause, m.p1.arena);
       }
       stats.endings[ending] = (stats.endings[ending] ?? 0) + 1;
     }

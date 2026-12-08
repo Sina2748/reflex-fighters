@@ -127,11 +127,15 @@ class ArenaChecks {
     } else if ((there - back).abs() > routeSlack) {
       out.add('reaching the other fighter takes $there moves from the left and $back from the right');
     }
-    if (world.pits.isNotEmpty) {
-      double nearest(double x) => world.pits.map((p) => max(0.0, (p.centreX - x).abs() - p.width / 2)).reduce(min);
+    if (world.pits.isNotEmpty || world.sea.isNotEmpty) {
+      // (The sea counts like a pit: the nearest edge of either.)
+      double nearest(double x) => [
+            for (final p in world.pits) max(0.0, (p.centreX - x).abs() - p.width / 2),
+            for (final w in world.sea) x < w.left ? w.left - x : (x > w.right ? x - w.right : 0.0),
+          ].reduce(min);
       final l = nearest(arena.p1StartX), r = nearest(arena.p2StartX);
       if ((l - r).abs() > dangerSlack * max(l, r)) {
-        out.add('the nearest pit is ${l.round()} px from the left start and ${r.round()} px from the right');
+        out.add('the nearest pit or sea is ${l.round()} px from the left start and ${r.round()} px from the right');
       }
     }
     return out;
@@ -145,7 +149,13 @@ class ArenaChecks {
     final world = arena.layout;
     final graph = LedgeGraph(world);
     final wallXs = [for (final w in world.walls) w.centreX]..sort();
-    int segment(double x) => wallXs.where((w) => w < x).length; // which stretch of floor (between walls) x is on
+    // Which stretch of floor x is on: between walls, and with sea, on which island.
+    int island(double x) {
+      final i = graph.islandAt(x);
+      return i == null ? 0 : graph.islands.indexOf(i);
+    }
+    int segment(double x) => wallXs.where((w) => w < x).length + 1000 * island(x);
+    Ledge? islandOf(int level) => graph.islands.isEmpty ? null : graph.islands[level ~/ 1000];
     final goal = segment(to);
     // Levels: a stretch of floor (an int) or a ledge.
     final seen = <Object>{segment(from)};
@@ -162,7 +172,7 @@ class ArenaChecks {
           bool onStretch(double x) => segment(x) == level;
           for (final l in world.ledges) {
             final overStretch = onStretch(l.left) || onStretch(l.right) || onStretch(l.centreX);
-            if (overStretch && graph.canJump(null, l)) reach(l);
+            if (overStretch && graph.canJump(islandOf(level), l)) reach(l);
           }
           for (final s in world.springs) {
             if (!onStretch(s.centreX)) continue;
@@ -173,12 +183,12 @@ class ArenaChecks {
           for (final f in world.fans) {
             if (!onStretch(f.x)) continue;
             for (final l in world.ledges) {
-              if (graph.canUpdraft(f, null, l)) reach(l);
+              if (graph.canUpdraft(f, islandOf(level), l)) reach(l);
             }
           }
         } else if (level is Ledge) {
           for (final move in graph.movesFrom(level)) {
-            if (move.isWalkOff && move.to == null) {
+            if (move.isWalkOff && graph.isFloor(move.to)) {
               reach(segment(move.walkOffLeft! ? level.left - 1 : level.right + 1));
             } else if (move.to != null) {
               reach(move.to!);
@@ -212,6 +222,59 @@ class ArenaChecks {
     ];
   }
 
+  /// The sea's rules (nothing for an arena without sea): every solid stretch
+  /// of floor at least [Sea.minIsland] wide; the starts on solid floor at
+  /// least [Sea.startClearance] from the water; no ledge end you can walk off
+  /// that drops straight into the sea (and none landing within
+  /// [walkOffClearance] of the water's edge); and every island and ledge
+  /// reachable from both starts without touching the water.
+  static List<String> seaProblems(Arena arena, [LedgeGraph? g]) {
+    final world = arena.layout;
+    if (world.sea.isEmpty) return const [];
+    final graph = g ?? LedgeGraph(world);
+    final out = <String>[];
+    for (final i in graph.islands) {
+      if (i.width < Sea.minIsland - 1e-6) out.add('the solid floor from ${i.left} to ${i.right} is only ${i.width} wide');
+    }
+    for (final x in [arena.p1StartX, arena.p2StartX]) {
+      for (final w in world.sea) {
+        final d = x < w.left ? w.left - x : (x > w.right ? x - w.right : -1.0);
+        if (d < Sea.startClearance) out.add('start $x is ${d < 0 ? 'in' : 'only ${d.round()} px from'} the sea at ${w.left}-${w.right}');
+      }
+    }
+    for (final l in world.ledges) {
+      for (final left in [true, false]) {
+        final x = left ? l.left - 1 : l.right + 1;
+        final wallInTheWay = left ? l.left <= world.minX : l.right >= world.maxX;
+        if (wallInTheWay) continue;
+        if (graph.walkOffIntoSea(l, left: left)) {
+          out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} drops into the sea');
+        } else if (graph.isFloor(graph.landingAfterWalkOff(l, left: left)) &&
+            world.sea.any((w) => x > w.left - walkOffClearance && x < w.right + walkOffClearance)) {
+          out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands right at the water');
+        }
+      }
+    }
+    // Everything solid, reached from each start's island by the moves the graph knows (they never touch the water).
+    final everything = <Ledge>{...graph.islands, ...world.ledges};
+    for (final x in [arena.p1StartX, arena.p2StartX]) {
+      final start = graph.islandAt(x);
+      if (start == null) continue; // (in the sea: said above)
+      final seen = <Ledge?>{start};
+      final queue = [start];
+      while (queue.isNotEmpty) {
+        final at = queue.removeLast();
+        for (final m in graph.movesFrom(at)) {
+          if (m.to != null && seen.add(m.to)) queue.add(m.to!);
+        }
+      }
+      for (final l in everything.where((l) => !seen.contains(l))) {
+        out.add('from start $x there is no way to ${l.height == 0 ? 'the island at ${l.left}-${l.right}' : 'the ledge at x ${l.centreX} h ${l.height}'}');
+      }
+    }
+    return out;
+  }
+
   static const _cpu = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 1);
 
   /// Everything wrong with [arena] ([simulate]: also make every jump and
@@ -230,18 +293,20 @@ class ArenaChecks {
       out.add('the world does not fit on screen zoomed right out');
     }
 
-    // Every ledge can be reached from the floor and left again.
+    // Every ledge can be reached from the floor and left again (with sea: from an island, and back down to one).
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
     for (final l in world.ledges) {
       if (l.left < -1 || l.right > arena.width + 1) out.add('ledge at x ${l.centreX} pokes through the side of the world');
       if (l.height + Fighter.bodyHeight > world.ceiling) out.add('ledge at x ${l.centreX} is too close to the top');
-      if (graph.route(null, l) == null) out.add('no way up to the ledge at x ${l.centreX}, ${l.height} high');
-      if (graph.route(l, null) == null) out.add('no way down from the ledge at x ${l.centreX}');
+      if (floors.every((f) => graph.route(f, l) == null)) out.add('no way up to the ledge at x ${l.centreX}, ${l.height} high');
+      if (floors.every((f) => graph.route(l, f) == null)) out.add('no way down from the ledge at x ${l.centreX}');
     }
+    out.addAll(seaProblems(arena, graph));
 
     // Walking off a ledge end never lands on a pit.
     for (final l in world.ledges) {
       for (final left in [true, false]) {
-        if (!graph.canWalkOff(l, left: left) || graph.landingAfterWalkOff(l, left: left) != null) continue;
+        if (!graph.canWalkOff(l, left: left) || !graph.isFloor(graph.landingAfterWalkOff(l, left: left))) continue;
         final x = left ? l.left - 1 : l.right + 1;
         for (final p in world.pits) {
           if (x > p.left - walkOffClearance && x < p.right + walkOffClearance) {
@@ -320,16 +385,20 @@ class ArenaChecks {
     for (final l in world.ledges) {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left)) continue;
-        final landed = _walkOff(arena, l, left: left);
+        final landed = graph.levelAt(_walkOff(arena, l, left: left), left ? l.left - 1 : l.right + 1);
         if (landed != graph.landingAfterWalkOff(l, left: left)) {
           out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands somewhere else than the graph says');
         }
       }
     }
-    for (final from in <Ledge?>[null, ...world.ledges]) {
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
+    for (final from in <Ledge?>[...floors, ...world.ledges]) {
       for (final to in world.ledges) {
         if (!graph.canJump(from, to)) continue;
-        final x = from == null ? (to.centreX + 300).clamp(world.minX, world.maxX) : from.centreX;
+        var x = graph.isFloor(from) ? (to.centreX + 300).clamp(world.minX, world.maxX) : from!.centreX;
+        if (from != null && graph.isFloor(from)) {
+          x = x.clamp(from.left + LedgeGraph.islandEdgeKeep, from.right - LedgeGraph.islandEdgeKeep); // (on its island)
+        }
         if (!_travel(arena, x, from, to, jumpTime)) {
           out.add('the jump from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} to x ${to.centreX} h ${to.height} fails');
         }
@@ -338,19 +407,24 @@ class ArenaChecks {
     for (final s in world.springs) {
       for (final to in world.ledges) {
         if (!graph.canSpring(s, to)) continue;
-        final x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
-        if (!_travel(arena, x, null, to, springTime, springs: true)) {
+        var x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
+        final island = graph.islandAt(s.centreX);
+        if (island != null) x = x.clamp(island.left + LedgeGraph.islandEdgeKeep, island.right - LedgeGraph.islandEdgeKeep);
+        if (!_travel(arena, x, island, to, springTime, springs: true)) {
           out.add('the spring at ${s.centreX} to x ${to.centreX} h ${to.height} fails');
         }
       }
     }
     for (final f in world.fans) {
-      for (final from in <Ledge?>[null, ...world.ledges]) {
+      for (final from in <Ledge?>[...floors, ...world.ledges]) {
         for (final to in world.ledges) {
           if (!graph.canUpdraft(f, from, to)) continue;
           // From a step or two beside the fan on what it stands on.
           var x = f.x + (f.x < arena.width / 2 ? 1 : -1) * (Fan.verticalWidth / 2 + 80);
-          if (from != null) x = x.clamp(from.left + 10, from.right - 10);
+          if (from != null) {
+            final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : 10.0;
+            x = x.clamp(from.left + keep, from.right - keep);
+          }
           if (!_travel(arena, x, from, to, springTime)) out.add('riding the updraft at ${f.x} to x ${to.centreX} h ${to.height} fails');
         }
       }

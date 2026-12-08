@@ -311,11 +311,12 @@ class TestLab {
     final arena = match.p1.arena;
     final middle = (arena.minX + arena.maxX) / 2;
     const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
-    // Out of the way of barriers, walls and pits: moved towards the middle, past whatever is there.
+    // Out of the way of barriers, walls, pits and the sea: moved towards the middle, past whatever is there.
     double clearSpot(double x) {
       for (final (left, right) in [
         for (final b in [...arena.barriers, ...arena.walls]) (b.left, b.right),
         for (final p in arena.pits) (p.left, p.right),
+        for (final w in arena.sea) (w.left, w.right),
       ]) {
         if (x > left - clear && x < right + clear) x = x < middle ? right + clear : left - clear;
       }
@@ -468,6 +469,7 @@ class TestLab {
       LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
       LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),
       LabLine.toggle('Hazards: pits', isOn: () => match.hazards.pitsOn, turn: (on) => match.hazards.pitsOn = on),
+      LabLine.toggle('Hazards: sea', isOn: () => match.hazards.seaOn, turn: (on) => match.hazards.seaOn = on),
       LabLine('Fans',
           values: const ['normal (take turns)', 'left fan always blows', 'right fan always blows'],
           run: (i) => match.hazards.fanMode = FanMode.values[i],

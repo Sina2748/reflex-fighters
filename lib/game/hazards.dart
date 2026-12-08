@@ -29,6 +29,7 @@ class Hazards {
   bool springsOn = true;
   bool fansOn = true;
   bool pitsOn = true;
+  bool seaOn = true; // the sea (or lava) on the floor
   FanMode fanMode = FanMode.normal;
 
   // --- Breakable walls ---
@@ -256,6 +257,11 @@ class Hazards {
     }
     return null;
   }
+
+  // --- Sea ---
+
+  /// The stretch of sea (or lava) under [x], if the sea is on.
+  Sea? seaUnder(double x) => seaOn ? arena.seaUnder(x) : null;
 
   // --- Time ---
 

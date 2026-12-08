@@ -48,6 +48,11 @@ class LevelMove {
 /// from ledge to a higher ledge when it is close enough sideways, and down by
 /// walking off an end. Used by the CPU to find its way around, and by the
 /// tests to check that every ledge of a layout can be reached. Only rules here.
+///
+/// With sea on the floor, the floor isn't one level any more: each solid
+/// stretch (an island, or a shore by a wall) is a level of its own, an
+/// [islands] entry (a "ledge" at height 0), and null isn't used. Crossing
+/// the water means going over ledges, springs or updrafts.
 class LedgeGraph {
   LedgeGraph(this.arena);
 
@@ -58,6 +63,7 @@ class LedgeGraph {
   // --- Tuning numbers ---
   static const double headroom = 25; // a jump onto a ledge has to clear its top by this much...
   static const double reachMargin = 40; // ...and land this far short of the furthest it could carry sideways
+  static const double islandEdgeKeep = 70; // on an island, jumps from at least this far from the water (the CPU stops short of it)
 
   /// The top of a jump: about 195 px above take-off.
   static double get jumpPeak => Fighter.jumpSpeed * Fighter.jumpSpeed / (2 * Fighter.gravity);
@@ -76,6 +82,25 @@ class LedgeGraph {
 
   final ArenaLayout arena;
 
+  /// The solid stretches of floor, as levels at height 0, when the floor has sea (empty without: then null is the floor).
+  late final List<Ledge> islands = arena.sea.isEmpty
+      ? const []
+      : [for (final (l, r) in arena.solidFloor) Ledge(centreX: (l + r) / 2, width: r - l, height: 0)];
+
+  /// Is [level] the floor (null, or an island)?
+  bool isFloor(Ledge? level) => level == null || (level.height == 0 && islands.contains(level));
+
+  /// The island at [x] (null with no sea, or over the water).
+  Ledge? islandAt(double x) {
+    for (final i in islands) {
+      if (x >= i.left && x <= i.right) return i;
+    }
+    return null;
+  }
+
+  /// The level of something on [ledge] (null: the floor) at [x]: the ledge, or with sea the island there.
+  Ledge? levelAt(Ledge? ledge, double x) => ledge ?? islandAt(x);
+
   static double _height(Ledge? level) => level?.height ?? 0;
 
   /// Can a jump from [from] (null: the floor) land on [to]? It has to be
@@ -86,7 +111,8 @@ class LedgeGraph {
     final rise = to.height - _height(from);
     if (rise <= 0 || rise > climbHeight) return false;
     if (from == null) return true;
-    final gap = max(0.0, max(to.left - from.right, from.left - to.right)); // 0 if one is over the other
+    final keep = isFloor(from) ? islandEdgeKeep : 0.0; // (from an island: not from right at the water's edge)
+    final gap = max(0.0, max(to.left - (from.right - keep), (from.left + keep) - to.right)); // 0 if one is over the other
     return gap <= jumpReach(rise) - reachMargin;
   }
 
@@ -114,9 +140,9 @@ class LedgeGraph {
   /// How far above an updraft's top a fighter carries on rising (its speed runs out under gravity): about 127 px.
   static double get updraftCarry => Fan.upSpeed * Fan.upSpeed / (2 * Fighter.gravity);
 
-  /// The level an up fan stands on (null: the floor), or [_none] if it stands on nothing the graph knows.
+  /// The level an up fan stands on (null or an island: the floor), or [_none] if it stands on nothing the graph knows.
   Object? _base(Fan fan) {
-    if (fan.height == 0) return null;
+    if (fan.height == 0) return islands.isEmpty ? null : (islandAt(fan.x) ?? _none);
     for (final l in arena.ledges) {
       if ((l.height - fan.height).abs() < 0.5 && l.isOver(fan.x)) return l;
     }
@@ -136,18 +162,28 @@ class LedgeGraph {
     return to.height >= top && to.height <= top + updraftCarry - headroom && to.isOver(fan.x);
   }
 
-  /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way?
-  bool canWalkOff(Ledge ledge, {required bool left}) => left ? ledge.left > arena.minX : ledge.right < arena.maxX;
+  /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way
+  /// (or the sea below, with nothing to land on)?
+  bool canWalkOff(Ledge ledge, {required bool left}) =>
+      (left ? ledge.left > arena.minX : ledge.right < arena.maxX) && !walkOffIntoSea(ledge, left: left);
+
+  /// Does walking off [ledge]'s left (or right) end drop you straight into the sea (no ledge or island below)?
+  bool walkOffIntoSea(Ledge ledge, {required bool left}) {
+    if (islands.isEmpty) return false;
+    final x = left ? ledge.left - 1 : ledge.right + 1;
+    return arena.seaUnder(x) != null && !arena.ledges.any((l) => l.height < ledge.height && l.isOver(x));
+  }
 
   /// Where you land after walking off [ledge]'s left (or right) end and
-  /// dropping straight down: the highest ledge below that spot, or null for the floor.
+  /// dropping straight down: the highest ledge below that spot, or the floor
+  /// (null, or with sea the island there; null over the water).
   Ledge? landingAfterWalkOff(Ledge ledge, {required bool left}) {
     final x = left ? ledge.left - 1 : ledge.right + 1;
     Ledge? best;
     for (final l in arena.ledges) {
       if (l.height < ledge.height && l.isOver(x) && (best == null || l.height > best.height)) best = l;
     }
-    return best;
+    return best ?? islandAt(x);
   }
 
   /// Every move from [from], the ones heading towards [towardsX] first.
@@ -157,16 +193,16 @@ class LedgeGraph {
     final moves = <LevelMove>[
       for (final l in arena.ledges)
         if (l != from && canJump(from, l)) LevelMove.jump(l),
-      if (from == null)
+      if (isFloor(from))
         for (final s in arena.springs)
-          if (!skipSprings.contains(s))
+          if (!skipSprings.contains(s) && (from == null || (s.centreX >= from.left && s.centreX <= from.right)))
             for (final l in arena.ledges)
               if (canSpring(s, l)) LevelMove.spring(s, l),
       if (updrafts)
         for (final f in arena.fans)
           for (final l in arena.ledges)
             if (canUpdraft(f, from, l)) LevelMove.updraft(f, l),
-      if (from != null)
+      if (from != null && !isFloor(from))
         for (final left in [true, false])
           if (canWalkOff(from, left: left)) LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left)),
     ];
@@ -192,7 +228,7 @@ class LedgeGraph {
   LevelMove? nextMove(Ledge? from, Ledge? to,
       {required double towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
     if (from == to) return null;
-    if (from != null && _height(to) < from.height) {
+    if (islands.isEmpty && from != null && _height(to) < from.height) { // (with sea, the route: the end you'd walk off may be over the wrong island)
       var left = from.isOver(towardsX) ? towardsX - from.left < from.right - towardsX : towardsX < from.left;
       if (!canWalkOff(from, left: left)) left = !left;
       if (canWalkOff(from, left: left)) return LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left));

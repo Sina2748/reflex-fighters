@@ -41,7 +41,7 @@ void main() {
     test('four generated places, each with its own world size that fits the camera fully zoomed out', () {
       expect(ArenaThemes.generated.map((t) => t.id), ['dungeon', 'temple', 'ship', 'volcano']);
       expect([for (final t in ArenaThemes.generated) (t.width, t.height)],
-          [(2000.0, 1350.0), (1800.0, 1800.0), (2800.0, 1100.0), (2400.0, 1350.0)]);
+          [(2000.0, 1350.0), (2200.0, 1800.0), (2800.0, 1100.0), (2400.0, 1350.0)]);
       for (final t in ArenaThemes.generated) {
         final cam = FollowCamera(worldWidth: t.width, worldHeight: t.height);
         expect(cam.lowestZoom * t.width, lessThanOrEqualTo(FollowCamera.viewWidth + 1e-6), reason: t.id);
@@ -221,7 +221,7 @@ void main() {
       expect(rules, contains('too close to the wall at 500.0')); // (the ledge at 380 ends 105 px from it)
       final fair = ArenaChecks.fairness(bad).join(' | ');
       expect(fair, contains('only 500.0 px apart'));
-      expect(fair, contains('the nearest pit is')); // 125 px from the left start, 225 from the right
+      expect(fair, contains('the nearest pit or sea is')); // 125 px from the left start, 225 from the right
     });
 
     test('every arena in the game passes the checks, The Desk included', () {

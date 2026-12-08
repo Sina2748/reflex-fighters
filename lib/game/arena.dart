@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'arenas.dart';
@@ -204,6 +205,29 @@ class Pit {
   bool isOver(double x) => x >= left && x <= right;
 }
 
+/// A stretch of the floor that is water (or lava, see [ArenaLayout.lava])
+/// instead of solid ground, from [fromX] to [toX]. Feet reaching its surface
+/// is a KO, like a pit; a fight over it happens on ledges and islands (the
+/// solid stretches left between, see [ArenaLayout.solidFloor]).
+class Sea {
+  const Sea({required this.fromX, required this.toX});
+
+  // --- Tuning numbers ---
+  static const double surfaceDrop = 30; // the water is drawn this far below the floor line
+  static const double minIsland = 300; // every solid stretch of floor in a sea arena is at least this wide
+  static const double startClearance = 200; // the starts are at least this far from the water's edge
+
+  final double fromX;
+  final double toX;
+
+  double get left => fromX;
+  double get right => toX;
+  double get width => toX - fromX;
+
+  /// Is [x] (the middle of a body or an item) over the water?
+  bool isOver(double x) => x > fromX && x < toX;
+}
+
 /// Where the barriers and ledges are, and how wide the world is (solid
 /// walls at x 0 and [width]). Each arena's recipe in arenas.dart has one;
 /// add a new kind of thing as another list here.
@@ -215,6 +239,8 @@ class ArenaLayout {
     this.springs = const [],
     this.fans = const [],
     this.pits = const [],
+    this.sea = const [],
+    this.lava = false,
     this.width = 1280,
     this.edgeMargin = 60,
     this.ceiling = double.infinity,
@@ -230,6 +256,12 @@ class ArenaLayout {
   final List<Fan> fans;
   final List<Pit> pits;
 
+  /// Stretches of the floor that are water: falling in is a KO.
+  final List<Sea> sea;
+
+  /// The sea is lava instead (the same rules, only drawn red-orange and bubbling).
+  final bool lava;
+
   /// The world's width: walls at x 0 and here.
   final double width;
 
@@ -241,6 +273,27 @@ class ArenaLayout {
 
   /// How hard the desk fans blow here: 1 normal, more for a windier arena (the Ship's sea wind).
   final double windScale;
+
+  /// The stretch of sea under [x], or null (solid floor there).
+  Sea? seaUnder(double x) {
+    for (final s in sea) {
+      if (s.isOver(x)) return s;
+    }
+    return null;
+  }
+
+  /// The solid stretches of floor (left, right), left to right: the whole
+  /// width with no sea, otherwise the islands and the shores by the walls.
+  List<(double, double)> get solidFloor {
+    final out = <(double, double)>[];
+    var from = 0.0;
+    for (final s in [...sea]..sort((a, b) => a.fromX.compareTo(b.fromX))) {
+      if (s.fromX > from) out.add((from, s.fromX));
+      from = max(from, s.toX);
+    }
+    if (from < width) out.add((from, width));
+    return out;
+  }
 
   /// The furthest left and right the middle of a fighter can go.
   double get minX => edgeMargin;

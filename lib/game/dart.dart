@@ -32,6 +32,8 @@ class Dart {
   static const double height = 8 * fighterScale;
   static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
   static const double bounceSpeedUp = 250; // ...and up, then falls
+  static const double floatTime = 1; // one that lands in the sea floats this long...
+  static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
 
   final Fighter thrower;
   final double floorY;
@@ -50,6 +52,12 @@ class Dart {
   double landedAge = 0;
 
   bool landed = false;
+
+  /// It landed in the sea (or lava): it floats, then sinks (see [floatTime]).
+  bool inSea = false;
+
+  /// How far it has sunk: 0 while it floats, up to 1 when it is gone.
+  double get sunk => inSea ? ((landedAge - floatTime) / sinkTime).clamp(0.0, 1.0) : 0;
 
   /// Bounced off a shield or stopped by a barrier: it falls and can't hit anyone any more.
   bool blocked = false;
@@ -76,7 +84,7 @@ class Dart {
     if (done) return;
     if (landed) {
       landedAge += dt;
-      if (landedAge >= landedTime + fadeTime) done = true;
+      if (landedAge >= (inSea ? floatTime + sinkTime : landedTime + fadeTime)) done = true;
       return;
     }
     age += dt;
@@ -108,6 +116,7 @@ class Dart {
     if (y >= ground - height / 2) {
       y = ground - height / 2; // lands, lying flat
       landed = true;
+      inSea = ledge == null && arena.seaUnder(x) != null; // (on the water: it floats, then sinks)
     }
   }
 

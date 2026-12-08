@@ -467,7 +467,11 @@ class MatchController {
   /// (blocking doesn't help, and the thrower can be caught too).
   void _updateBomb(double dt) {
     final b = bomb;
-    if (b == null || !b.update(dt)) return;
+    if (b == null) return;
+    if (!b.update(dt)) {
+      if (b.sunkAway) bomb = null; // it fizzled in the sea and sank
+      return;
+    }
     bomb = null;
     for (final wall in hazards.standingWalls) {
       if (b.reaches(wall.rect(p1.floorY))) hazards.damageWall(wall, Hazards.bombDamage); // a blast breaks a wall it reaches

@@ -148,6 +148,22 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double windLineSpeed = 520; // pixels per second
   static const double popTime = 0.6; // the "POP!" stays this long
 
+  // --- The sea (rules in arena.dart: Sea) ---
+  static const Color seaDeep = Color(0xFF1B4F80); // folded blue paper waves...
+  static const Color seaLight = Color(0xFF4E9BD6); // ...a lighter row behind
+  static const Color seaFold = Color(0xFF123A60); // the creases
+  static const Color lavaDeep = Color(0xFFB8320F); // the Volcano's lava: red-orange...
+  static const Color lavaLight = Color(0xFFFF7A1A);
+  static const Color lavaFold = Color(0xFF7A1E08);
+  static const Color lavaBubble = Color(0xFFFFC94A);
+  static const double waveLength = 48; // one fold of a wave is this wide...
+  static const double waveHeight = 9; // ...its peaks this tall...
+  static const double waveBob = 4; // ...bobbing up and down this much...
+  static const double waveBobSpeed = 2.2; // ...this fast (radians per second)
+  static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
+  static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
+  static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
+
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
@@ -372,6 +388,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_GasStrips(this));
     world.add(_Flames(this));
     world.add(_Wind(this));
+    world.add(_SeaWater(this));
     match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
     for (final f in [p1, p2]) {
       f.onPit = () {
@@ -380,6 +397,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
         _shake(hitShakeStrength, hitShakeTime);
       };
+      f.onSea = () {
+        sounds.play(Sounds.hit);
+        world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.lava));
+        _shake(hitShakeStrength, hitShakeTime);
+      };
+      f.onMineRefused = () => sounds.play(Sounds.block);
     }
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
@@ -484,6 +507,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (wasDemo && !flow.demoRunning) _clearEffects();
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     super.update(frozen ? 0 : gameDt);
+    for (final f in [p1, p2]) {
+      if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
+    }
     _clock += dt;
     _updateShake(frozen ? 0 : gameDt);
 
@@ -557,6 +583,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ...world.children.whereType<_Burst>(),
       ...world.children.whereType<_Pop>(),
       ...world.children.whereType<_DroppedPack>(),
+      ...world.children.whereType<_Splash>(),
       ...world.children.whereType<_Whoosh>(),
     ]);
     _shakeLeft = 0;
@@ -1043,6 +1070,17 @@ class _ThrownBomb extends PositionComponent {
     var at = bomb.centre;
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
     if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(bomb.thrower), at, leaving)!;
+    if (bomb.inSea) {
+      // Fizzled: it floats on the waves, then sinks and fades (no fuse, no danger circle).
+      canvas.save();
+      canvas.translate(at.dx, at.dy + Sea.surfaceDrop + bomb.sunk * 20);
+      canvas.scale(fighterScale);
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - bomb.sunk));
+      drawPaperBomb(canvas, red: 0);
+      canvas.restore();
+      canvas.restore();
+      return;
+    }
 
     if (bomb.fuseLeft <= FighterGame.dangerCircleTime) {
       final k = 1 - bomb.fuseLeft / FighterGame.dangerCircleTime; // 0 -> 1: stronger as the burst nears
@@ -1079,10 +1117,14 @@ class _ThrownDarts extends PositionComponent {
   @override
   void render(Canvas canvas) {
     for (final dart in game.match.darts) {
-      final fade = dart.landedAge <= Dart.landedTime ? 1.0 : 1 - (dart.landedAge - Dart.landedTime) / Dart.fadeTime;
+      final fade = dart.inSea
+          ? 1 - dart.sunk // floating on the waves, then sinking
+          : dart.landedAge <= Dart.landedTime
+              ? 1.0
+              : 1 - (dart.landedAge - Dart.landedTime) / Dart.fadeTime;
       final alpha = fade.clamp(0.0, 1.0);
       canvas.save();
-      canvas.translate(dart.x, dart.y);
+      canvas.translate(dart.x, dart.y + (dart.inSea ? Sea.surfaceDrop + dart.sunk * 16 : 0));
       canvas.rotate(dart.angle);
       canvas.scale(fighterScale); // the dart and its trail, drawn at the first version's size
       if (dart.flyingStraight) {
@@ -1785,5 +1827,123 @@ class _LabBrowser extends PositionComponent {
     if (b.notice.isNotEmpty) {
       UiText.paint(18, b.notice.startsWith('WARNING') ? warningColour : labelColour).render(canvas, b.notice, Vector2(16, 96));
     }
+  }
+}
+
+/// The sea (or the Volcano's lava) over its stretches of floor: folded paper
+/// waves that bob gently, their surface [Sea.surfaceDrop] below the floor
+/// line; lava is red-orange with bubbles rising and popping. In front of the
+/// fighters, so one who falls in sinks out of sight. (Rules in arena.dart.)
+class _SeaWater extends PositionComponent {
+  _SeaWater(this.game) : super(priority: 4); // in front of the fighters, under the thrown things
+  final FighterGame game;
+  double _clock = 0;
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final layout = game.arena.layout;
+    if (layout.sea.isEmpty || game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    final floor = game.floorY, bottom = game.arena.height;
+    final lava = layout.lava;
+    final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
+    final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
+    final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
+    for (final w in layout.sea) {
+      // No floor band here: the arena's background down to the water.
+      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), Paint()..color = game.arena.backgroundColour);
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
+      final surface = floor + Sea.surfaceDrop;
+      _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
+      _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
+      if (lava) _bubbles(canvas, w, surface);
+      canvas.restore();
+    }
+  }
+
+  /// A row of folded waves from [top] down to [bottom]: a zig-zag top edge whose peaks bob up and down.
+  void _waves(Canvas canvas, Sea w, double top, double bottom, Color colour, {required double phase, Color? fold}) {
+    const len = FighterGame.waveLength;
+    final path = Path()..moveTo(w.left - len, bottom);
+    final peaks = <Offset>[];
+    for (var x = w.left - len - (w.left % len); x <= w.right + len; x += len / 2) {
+      final i = (x / (len / 2)).round();
+      final bob = sin(_clock * FighterGame.waveBobSpeed + i * 0.9 + phase) * FighterGame.waveBob;
+      final p = Offset(x, top + bob - (i.isEven ? FighterGame.waveHeight : 0));
+      if (i.isEven) peaks.add(p);
+      path.lineTo(p.dx, p.dy);
+    }
+    path
+      ..lineTo(w.right + len, bottom)
+      ..close();
+    canvas.drawPath(path, Paint()..color = colour);
+    if (fold == null) return;
+    final crease = Paint()
+      ..color = fold
+      ..strokeWidth = 2;
+    for (final p in peaks) {
+      canvas.drawLine(p, p + const Offset(0, FighterGame.waveHeight + 10), crease); // a fold down from each peak
+    }
+  }
+
+  /// Lava: bubbles that rise a little out of the surface and pop, each on its own clock.
+  void _bubbles(Canvas canvas, Sea w, double surface) {
+    final n = max(1, (w.width / FighterGame.lavaBubbleEvery).floor());
+    final paint = Paint()..color = FighterGame.lavaBubble;
+    for (var i = 0; i < n; i++) {
+      final x = w.left + w.width * (i + 0.5) / n + sin(i * 7.3) * 30;
+      final t = (_clock * 0.8 + i * 0.37) % 1; // 0 -> 1: grows, then pops
+      if (t > 0.85) continue;
+      canvas.drawCircle(Offset(x, surface + 6 - t * 10), 3 + 7 * t, paint..color = FighterGame.lavaBubble.withValues(alpha: 1 - t));
+    }
+  }
+}
+
+/// A fighter falling into the sea: "SPLASH!" (or "SIZZLE!" in lava), drops
+/// flying up, and paper ripples spreading out over the surface.
+class _Splash extends PositionComponent {
+  _Splash(Vector2 position, {required this.lava}) : super(position: position, priority: 10);
+  final bool lava;
+  double _age = 0;
+
+  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true);
+  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true);
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.splashTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.splashTime).clamp(0.0, 1.0);
+    final colour = (lava ? FighterGame.lavaBubble : FighterGame.splashBlue).withValues(alpha: 1 - t);
+    // Ripples: flat rings of paper spreading over the surface.
+    for (var k = 0; k < 3; k++) {
+      final r = (t * 1.4 - k * 0.2).clamp(0.0, 1.0);
+      if (r <= 0) continue;
+      canvas.drawOval(
+          Rect.fromCenter(center: Offset.zero, width: 40 + 180 * r, height: 10 + 26 * r),
+          Paint()
+            ..color = colour
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+    }
+    // Drops flying up and falling back.
+    final drop = Paint()..color = colour;
+    for (var i = 0; i < 8; i++) {
+      final a = -pi / 2 + (i - 3.5) * 0.28;
+      final v = Offset(cos(a), sin(a)) * (260 + 40 * (i % 3));
+      final p = v * _age + Offset(0, 900 * _age * _age);
+      canvas.drawCircle(p, 4, drop);
+    }
+    canvas.save();
+    canvas.scale(1 + 0.3 * t);
+    (lava ? _lava : _water).render(canvas, lava ? 'SIZZLE!' : 'SPLASH!', Vector2(0, -70 - 30 * t), anchor: Anchor.center);
+    canvas.restore();
   }
 }

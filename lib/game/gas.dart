@@ -129,11 +129,12 @@ class GasTrail {
   /// where they are now; in the air nothing is poured (a gap).
   void pourAt(Fighter f) {
     if (!pouring) return;
-    if (f.isAirborne) {
+    final x = f.position.x, ledge = f.standingLedge;
+    // In the air, or on the floor over the sea (only for the moment they fall in): no gasoline is poured there.
+    if (f.isAirborne || (ledge == null && f.arena.seaUnder(x) != null)) {
       _lastX = null; // the next drop starts a new stretch where they land
       return;
     }
-    final x = f.position.x, ledge = f.standingLedge;
     final last = _lastX;
     if (last == null || ledge != _lastLedge || segments.isEmpty) {
       segments.add(GasSegment(ledge, x, _poured)); // a new surface (or after a jump): a new stretch

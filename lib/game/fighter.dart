@@ -24,7 +24,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -106,6 +106,9 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double pourTime = 2; // seconds it pours after one press (see GasTrail.pourTime)
 
   // --- The paper darts (see pickup.dart and dart.dart) ---
+  static const double mineRefusedTime = 0.3; // trying to set a mine down over the sea: a little shake this long...
+  static const double mineShake = 4; // ...this far each way...
+  static const double mineShakeSpeed = 60; // ...this fast
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
   static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
@@ -123,6 +126,15 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// This round ended with the fighter on the tacks of a pit.
   bool fellInPit = false;
+
+  /// This round ended with the fighter in the sea (or lava).
+  bool fellInSea = false;
+
+  /// Seconds left of the little shake after trying to set a mine down over the sea (0: none).
+  double mineRefusedLeft = 0;
+
+  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it).
+  double sunk = 0;
 
   /// What knocked this fighter out this round (null: still standing).
   KoCause? koCause;
@@ -236,6 +248,12 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Called when this fighter lands on the tacks of a pit ("POP!").
   void Function()? onPit;
+
+  /// Called when this fighter falls into the sea or lava ("SPLASH!").
+  void Function()? onSea;
+
+  /// Called when setting a mine down is refused (over the sea).
+  void Function()? onMineRefused;
 
   /// Called when the paper fan is used up (it crumples like the stick).
   void Function()? onFanBreak;
@@ -361,6 +379,9 @@ class Fighter extends PositionComponent with HasVisibility {
     sinceShoved = double.infinity;
     _shovedThisDash = false;
     fellInPit = false;
+    fellInSea = false;
+    mineRefusedLeft = 0;
+    sunk = 0;
     koCause = null;
     input.clear();
   }
@@ -494,6 +515,7 @@ class Fighter extends PositionComponent with HasVisibility {
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
+    if (mineRefusedLeft > 0) mineRefusedLeft = max(0, mineRefusedLeft - dt);
     if (pourLeft > 0) {
       pourLeft -= dt;
       if (pourLeft <= 0) {
@@ -695,7 +717,15 @@ class Fighter extends PositionComponent with HasVisibility {
       if (_dartCooldownLeft <= 0) _startDartThrow();
       return;
     }
-    if (holdsMine) return _startMinePlace();
+    if (holdsMine) {
+      // Not over the sea: it would only sink. Refused, with a little shake.
+      if (hazards?.seaUnder(position.x) != null) {
+        mineRefusedLeft = mineRefusedTime;
+        onMineRefused?.call();
+        return;
+      }
+      return _startMinePlace();
+    }
     if (holdsGasCan) return _startPour();
     if (holdsJetpack) return;
     _startAttack();
@@ -765,7 +795,8 @@ class Fighter extends PositionComponent with HasVisibility {
     return hazards?.standingWalls.any((w) => edge.overlaps(w.rect(floorY))) ?? false;
   }
 
-  /// Feet on the floor over a pit's tacks: knocked out. Feet on a spring
+  /// Feet on the floor over the sea (or lava): knocked out, the same for
+  /// walking, landing, being shoved or being blown in. Feet on the floor over a pit's tacks: knocked out. Feet on a spring
   /// (and free to act): thrown straight up, steering as in a jump.
   void _touchHazards(double dt) {
     final h = hazards;
@@ -773,6 +804,12 @@ class Fighter extends PositionComponent with HasVisibility {
     if (!_airborne) h.groundTime(this, dt);
     final onFloor = !_airborne && position.y >= floorY - 0.001;
     if (!onFloor) return;
+    if (h.seaUnder(position.x) != null) {
+      takeHit(cause: KoCause.sea);
+      fellInSea = true;
+      onSea?.call();
+      return;
+    }
     if (h.pitUnder(position.x) != null) {
       takeHit(cause: KoCause.pit);
       fellInPit = true;
@@ -840,5 +877,13 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   @override
-  void render(Canvas canvas) => art.render(canvas, this);
+  void render(Canvas canvas) {
+    // (Drawing only: sinking into the sea, and the little shake of a refused mine.)
+    final shake = mineRefusedLeft > 0 ? sin(mineRefusedLeft * mineShakeSpeed) * mineShake : 0.0;
+    if (sunk == 0 && shake == 0) return art.render(canvas, this);
+    canvas.save();
+    canvas.translate(shake, sunk);
+    art.render(canvas, this);
+    canvas.restore();
+  }
 }

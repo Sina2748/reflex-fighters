@@ -146,6 +146,7 @@ class CpuBrain {
   static const double airSteerSlack = 4; // in the air, stops steering this close above where it wants to land
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
   static const double pitJumpDistance = 60; // walking towards a pit, jumps once this close to its edge
+  static const double windGuard = 120; // a fan's wind pushing it towards a pit or the sea this close: it walks against it
   static const double pitSafety = 4; // in the air, aims to come down at least this far outside a pit
   static const double dashGuard = Fighter.dashSpeed * Fighter.dashTime + 30; // never dashes with a pit or mine closer ahead than this (a dash carries ~215 px)
   static const double fanTroubleDistance = Fighter.fanPush; // a fan swing is extra tempting with trouble this close behind the player
@@ -273,6 +274,7 @@ class CpuBrain {
 
     // 0. Its own bomb, or any bomb landing close by, is about to burst: get away (nothing else matters).
     if (bomb != null &&
+        !bomb.landsInSea && // (one coming down in the sea just fizzles)
         (bomb.thrower == me || (bomb.landingX - me.position.x).abs() <= Bomb.blastRadius + dangerMargin)) {
       _flee(me, bomb);
       return;
@@ -400,22 +402,28 @@ class CpuBrain {
       return;
     }
     _airGoal = null;
-    final mine = me.standingLedge;
+    final graph = LedgeGraph.of(me.arena);
+    final mine = graph.levelAt(me.standingLedge, x); // (with sea, the floor is islands: see LedgeGraph.islands)
+    final to = graph.levelAt(target, targetX);
     var goal = targetX;
     final hazards = me.hazards;
     final skipSprings = {
       for (final s in me.arena.springs)
         if (hazards == null || !hazards.springsOn || hazards.wallBetween(x, s.centreX) != null) s, // off, or walled off
     };
-    final move = LedgeGraph.of(me.arena)
-        .nextMove(mine, target, towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false);
+    final move = graph
+        .nextMove(mine, to, towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false);
     if (move != null && move.isJump) {
       // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
       final step = move.to!;
-      final aim = step == target ? targetX : step.centreX;
+      final aim = step == to ? targetX : step.centreX;
       final fromLeft = (x - step.left).abs() <= (x - step.right).abs();
       goal = fromLeft ? step.left - ledgeJumpGap : step.right + ledgeJumpGap;
-      if (mine != null) goal = goal.clamp(mine.left + ledgeEdgeKeep, mine.right - ledgeEdgeKeep); // don't walk off to get there
+      if (mine != null) {
+        // Don't walk off to get there (on an island: stop well short of the water, see LedgeGraph.islandEdgeKeep).
+        final keep = graph.isFloor(mine) ? LedgeGraph.islandEdgeKeep : ledgeEdgeKeep;
+        goal = goal.clamp(mine.left + keep, mine.right - keep);
+      }
       goal = goal.clamp(me.arena.minX, me.arena.maxX);
       if ((x - goal).abs() <= ledgeSpotSize) {
         input.jumpPressed = true; // up, and steer onto the ledge while in the air
@@ -429,7 +437,7 @@ class CpuBrain {
       final spring = move.spring!, step = move.to!;
       goal = spring.centreX;
       if (spring.isOver(x)) {
-        final aim = step == target ? targetX : step.centreX;
+        final aim = step == to ? targetX : step.centreX;
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
       }
     } else if (move != null && move.isUpdraft) {
@@ -482,6 +490,10 @@ class CpuBrain {
     if (hazards != null && ledge == null && !opponent.isAirborne) {
       for (final pit in opponent.arena.pits) {
         if (hazards.pitsOn && (away > 0 ? pit.left - x : x - pit.right).abs() < reach && (pit.centreX - x) * away > 0) return true;
+      }
+      for (final w in opponent.arena.sea) {
+        final edge = away > 0 ? w.left - x : x - w.right; // how far behind them the water starts
+        if (hazards.seaOn && edge >= 0 && edge < reach) return true;
       }
     }
     for (final m in _mines) {
@@ -542,6 +554,9 @@ class CpuBrain {
   /// time after the pour, so it walks off before it lights) and fire count
   /// too, jumpable if no wider than [gasJumpWidth].
   List<(double, double, Ledge?, bool)> _dangers(Fighter me) => [
+        // The sea (or lava) is big and obvious: always noticed. Jumped only if narrow.
+        if (me.hazards?.seaOn ?? false)
+          for (final w in me.arena.sea) (w.left, w.right, null, w.width <= gasJumpWidth),
         if (me.hazards?.pitsOn ?? false)
           for (final pit in me.arena.pits)
             // (A pit under an updraft that blows all the time is safe: the wind floats you over it.
@@ -625,6 +640,19 @@ class CpuBrain {
         final dashRight = input.left == input.right ? me.facingRight : input.right;
         final edge = dashRight ? pit.left - x : x - pit.right;
         if (edge >= -me.size.x && edge <= dashGuard) input.dashPressed = false;
+      }
+    }
+    // A desk fan's wind pushing it towards trouble close by on its surface (the sea's edge, a pit): walk against it.
+    final wind = me.hazards?.windOn(me.body, me.floorY, airborne: false) ?? 0;
+    if (wind != 0 && me.canAct && !input.jumpPressed) {
+      for (final (left, right, surface, _) in dangers) {
+        final ahead = wind > 0 ? left - x : x - right; // how far downwind its near edge is
+        if (surface == on && ahead >= 0 && ahead <= windGuard) {
+          input
+            ..right = wind < 0
+            ..left = wind > 0;
+          break;
+        }
       }
     }
   }
@@ -726,6 +754,9 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > mineMaxDistance && _mineHeld < mineHoldLimit) {
         _plan = _Plan.approach;
+      } else if (me.hazards?.seaUnder(me.position.x) != null) {
+        _plan = _Plan.backOff; // over the sea it can't be set down: move on first
+        _planLeft = tooCloseBackOffTime;
       } else if (comingAtMe || _mineHeld >= mineHoldLimit) {
         input.attackPressed = true; // sets it down at its feet...
         _plan = _Plan.backOff; // ...and backs away, out of its own blast
