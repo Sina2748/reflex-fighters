@@ -32,6 +32,7 @@ import 'scale.dart';
 import 'screens.dart';
 import 'sounds.dart';
 import 'test_lab.dart';
+import 'ui_text.dart';
 
 /// The whole game: the world (arena, two fighters, items), a camera that
 /// follows the fighters, the match rules and the on-screen text. The world is
@@ -55,7 +56,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double menuFontSize = 38;
   static const double menuTopY = 235; // the main menu's first line...
   static const double menuGap = 45; // ...and the space between its lines
-  static const double menuControlsY = 490; // the controls for the highlighted mode, under the menu
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
@@ -67,13 +67,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
 
-  /// Player 2's corner hint in 2 PLAYERS: the full label (with the number pad
-  /// keys) would run into the round timer, so the corner leaves those out.
-  /// The title screen still shows the full keys.
-  static const String p2CornerLabel = 'Arrows move  Up jump  , attack  . block  / dash: shove!';
 
-  /// Survival's second corner line: the other key set, short enough to stay clear of the timer.
-  static const String soloAltLabel = 'or  Arrows move  Up jump  , attack  . block  / dash: shove!';
+  // --- "Tab  controls" during a match ---
+  static const double controlsHintSize = 20; // (before UiText.scale)
+  static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
 
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
@@ -179,16 +176,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _banner;
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
-  late final TextComponent _p1Corner;
-  late final TextComponent _p2Corner;
-  late final TextComponent _p1CornerAlt; // second line of keys in Survival
+  late final TextComponent _p1Corner; // "PRISM"
+  late final TextComponent _p2Corner; // "EMBER" or "EMBER (CPU)"
+  late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
   late final TextComponent _titleLine; // "One clean hit wins!", "King of the Booth: ..." over the demo
   late final TextComponent _demoLabel;
-  late final TextComponent _p1Controls;
-  late final TextComponent _p2Controls;
 
   // Winner screen text.
   late final TextComponent _winner;
@@ -320,7 +315,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     lab = TestLab(match, flow: flow, componentCount: () => componentCount);
     camera.viewport.add(_Screens(this));
 
-    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center);
+    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     camera.viewport.add(_ItemArrows(this));
@@ -343,18 +338,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ThrownBomb(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
-    _p1Corner = _text(Vector2(40, 40), 22, color: blue);
-    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 22, anchor: Anchor.topRight, color: orange);
-    _p1CornerAlt = _text(Vector2(40, 70), 22, color: blue);
+    _p1Corner = _text(Vector2(40, 40), 30, color: blue);
+    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: orange);
+    _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
-    _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center);
+    _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
-    _p1Controls = _text(Vector2(arenaWidth / 2, menuControlsY), 24, anchor: Anchor.center, color: blue);
-    _p2Controls = _text(Vector2(arenaWidth / 2, menuControlsY + 37), 24, anchor: Anchor.center, color: orange);
 
-    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center);
+    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
@@ -415,13 +408,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _shakeOffset = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
   }
 
+  /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
-      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF)}) {
+      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false}) {
     final t = TextComponent(
       text: '',
       position: pos,
       anchor: anchor,
-      textRenderer: TextPaint(style: TextStyle(fontSize: fontSize, color: color, fontWeight: FontWeight.bold)),
+      textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize),
     );
     camera.viewport.add(t); // on-screen text stays put while the camera moves
     return t;
@@ -461,30 +455,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
-    // Small control hints in the corners during play; big ones on the title screen.
-    if (!inPlay) {
-      _p1Corner.text = _p1CornerAlt.text = _p2Corner.text = '';
-    } else if (survival) {
-      _p1Corner.text = 'YOU  ${player1Keys.label}';
-      _p1CornerAlt.text = soloAltLabel;
-      _p2Corner.text = 'EMBER (CPU)';
-    } else {
-      _p1Corner.text = 'P1  ${player1Keys.label}';
-      _p1CornerAlt.text = '';
-      _p2Corner.text = 'P2  $p2CornerLabel';
-    }
+    // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
+    _p1Corner.text = inPlay ? 'PRISM' : '';
+    _p2Corner.text = inPlay ? (match.p2IsCpu ? 'EMBER (CPU)' : 'EMBER') : '';
+    _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : '';
-    // Under the main menu, the controls for the highlighted mode: one line (between the two) for Survival.
-    final mode = onMenu ? flow.highlightedMode : null;
-    _p1Controls.text = switch (mode) {
-      GameMode.twoPlayer => 'PRISM (P1)   ${player1Keys.label}',
-      GameMode.survival => 'YOU (PRISM)   ${soloKeys.label}',
-      null => '',
-    };
-    _p1Controls.position.y = mode == GameMode.survival ? menuControlsY + 18 : menuControlsY;
-    _p2Controls.text = mode == GameMode.twoPlayer ? 'EMBER (P2)   ${player2Keys.label}' : '';
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
@@ -506,19 +483,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
       final colour = _winnerColorFor == 1 ? blue : orange;
-      _winner.textRenderer =
-          TextPaint(style: TextStyle(fontSize: 88, color: colour, fontWeight: FontWeight.bold));
-      _streakLine.textRenderer =
-          TextPaint(style: TextStyle(fontSize: 32, color: colour, fontWeight: FontWeight.bold));
+      _winner.textRenderer = UiText.paint(88, colour, title: true);
+      _streakLine.textRenderer = UiText.paint(32, colour);
     }
 
     _prompt.text = onTitle ? 'Press SPACE or ENTER to play' : ''; // the results have their own choices
     if (_prompt.text.isNotEmpty) {
       // Gentle blink: fade between 25% and 100% about once a second.
       final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
-      _prompt.textRenderer = TextPaint(
-        style: TextStyle(fontSize: 30, color: grey.withValues(alpha: alpha), fontWeight: FontWeight.bold),
-      );
+      _prompt.textRenderer = UiText.paint(30, grey.withValues(alpha: alpha));
     }
   }
 
@@ -589,8 +562,11 @@ class _Screens extends PositionComponent {
   static const double initialsY = 420; // the three big letters...
   static const double initialsGap = 120; // ...this far apart
 
-  static TextPaint _style(double size, Color colour) =>
-      TextPaint(style: TextStyle(fontSize: size, color: colour, fontWeight: FontWeight.bold));
+  static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
+  static const double hintSize = 20; // the small "Esc  back" hint...
+  static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
+
+  static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
 
   void _write(Canvas canvas, String text, double x, double y, double size,
       {Color colour = FighterGame.white, Anchor anchor = Anchor.center}) {
@@ -639,26 +615,71 @@ class _Screens extends PositionComponent {
         _howToPlay(canvas);
       case Screen.leaderboard:
         drawBoard(canvas, game.leaderboard.entries, streakLine: game.match.streak.bestText);
-        _write(canvas, 'Press ENTER or ESC to go back', cx, 625, 26, colour: FighterGame.grey);
-        _write(canvas, 'Second screen: open this page with ?board at the end of the address', cx, 672, 16,
-            colour: FighterGame.grey);
+        _backHint(canvas);
+        if (!isProd) {
+          // (QA and dev only: the booth setup is in the README.)
+          _write(canvas, 'Second screen: open this page with ?board at the end of the address', cx, 672, 16,
+              colour: FighterGame.grey);
+        }
       case Screen.initials:
         _initials(canvas, flow.entry!);
       case Screen.paused:
         _box(canvas, 480, 320);
         _write(canvas, 'PAUSED', cx, 250, 56);
         _choices(canvas, ScreenFlow.pauseLabels.values.toList(), flow.pauseChoice.index, 340, 52, 34);
+      case Screen.controls:
+        _controlsBox(canvas);
       case Screen.stillThere:
         _box(canvas, 620, 340);
         _write(canvas, 'STILL THERE?', cx, 235, 56);
-        _write(canvas, 'Press any key to keep playing', cx, 310, 28);
-        _write(canvas, 'ESC for menu', cx, 352, 24, colour: FighterGame.grey);
+        _write(canvas, 'Press any key to keep playing', cx, 320, 28);
         _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
         _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
             FighterGame.resultsChoicesY, 44, 30);
     }
   }
+
+  /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
+  static const moves = [
+    ('Move', 'A  D', 'Arrows'),
+    ('Jump', 'W', 'Up'),
+    ('Attack', 'F', ',  or  1'),
+    ('Block', 'G', '.  or  2'),
+    ('Dash: shove!', 'H', '/  or  3'),
+    ('Pause', 'Esc', 'Esc'),
+    ('Controls', 'Tab', 'Tab'),
+  ];
+
+  /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
+  /// In Survival one player uses either set of keys, so the headers say so.
+  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
+    final p1X = left + 170, p2X = left + 300;
+    _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
+    _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
+    _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
+        colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+    for (var i = 0; i < moves.length; i++) {
+      final (move, p1, p2) = moves[i];
+      final y = topY + i * gap;
+      _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
+      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
+      _write(canvas, p2, p2X, y, 26, colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+    }
+  }
+
+  /// Tab during a match: the keys in a box over the frozen fight.
+  void _controlsBox(Canvas canvas) {
+    const cx = FighterGame.arenaWidth / 2;
+    _box(canvas, 560, 520);
+    _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
+    _movesTable(canvas, cx - 210, 255, 46, survival: game.match.mode == GameMode.survival);
+    _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
+  }
+
+  /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
+  void _backHint(Canvas canvas) => _write(canvas, 'Esc  back', backHintAt.dx, backHintAt.dy, hintSize,
+      colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
   /// "NEW HIGH SCORE!" and the three big letters, the current one blinking.
   void _initials(Canvas canvas, InitialsEntry entry) {
@@ -674,12 +695,11 @@ class _Screens extends PositionComponent {
         _write(canvas, entry.letter(i), x, initialsY, 110, colour: current ? FighterGame.white : FighterGame.grey);
       }
       if (current) {
-        canvas.drawRect(Rect.fromCenter(center: Offset(x, initialsY + 66), width: 70, height: 6),
+        canvas.drawRect(Rect.fromCenter(center: Offset(x, initialsY + 56), width: 60, height: 6),
             Paint()..color = FighterGame.white); // a line under the letter being changed
       }
     }
-    _write(canvas, 'Up/Down change the letter    Left/Right move    ENTER to confirm', cx, 560, 22,
-        colour: FighterGame.grey);
+    _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
   }
 
   void _howToPlay(Canvas canvas) {
@@ -687,35 +707,17 @@ class _Screens extends PositionComponent {
     _write(canvas, 'HOW TO PLAY', cx, 70, 56);
 
     // Left: the moves, with each player's keys.
-    const p1X = left + 170, p2X = left + 300;
-    _write(canvas, 'MOVES', left, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    _write(canvas, 'P1', p1X, 150, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-    _write(canvas, 'P2', p2X, 150, 26, colour: FighterGame.orange, anchor: Anchor.centerLeft);
-    const moves = [
-      ('Move', 'A  D', 'Arrows'),
-      ('Jump', 'W', 'Up'),
-      ('Attack', 'F', ',  or  1'),
-      ('Block', 'G', '.  or  2'),
-      ('Dash: shove!', 'H', '/  or  3'),
-      ('Pause', 'Esc', 'Esc'),
-    ];
-    for (var i = 0; i < moves.length; i++) {
-      final (move, p1, p2) = moves[i];
-      final y = 205 + i * 50.0;
-      _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
-      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-      _write(canvas, p2, p2X, y, 26, colour: FighterGame.orange, anchor: Anchor.centerLeft);
-    }
+    _movesTable(canvas, left, 205, 50, survival: false);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     final items = <(void Function(Canvas), double, List<String>)>[
       (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
-      (drawPaperBomb, smallItemDrawScale, ['Water bomb: throw it, bursts after ${Bomb.fuseTime} s,', "can't be blocked: run or jump!"]),
-      (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, fly straight then drop,', 'block them']),
-      (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly (${Fighter.jetFuelTime} s of fuel),', "no punching while you wear it"]),
-      (drawPaperMine, smallItemDrawScale, ['Mine: attack drops it at your feet; the', 'opponent coming close sets it off']),
-      (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail as you move (${Fighter.pourTime.round()} s),', 'it burns ${GasTrail.igniteDelay.round()} s later: jump it!']),
+      (drawPaperBomb, smallItemDrawScale, ["Water bomb: thrown, can't be blocked"]),
+      (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
+      (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
+      (drawPaperMine, smallItemDrawScale, ['Mine: drop it, they walk in, boom']),
+      (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
     ];
     for (var i = 0; i < items.length; i++) {
       final (draw, size, lines) = items[i];
@@ -734,7 +736,7 @@ class _Screens extends PositionComponent {
     // Bottom: how to win, and the way back.
     _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 560,
         22);
-    _write(canvas, 'Press ENTER or ESC to go back', cx, 660, 26, colour: FighterGame.grey);
+    _backHint(canvas);
   }
 }
 
@@ -749,7 +751,7 @@ class _LabLabels extends PositionComponent {
   void render(Canvas canvas) {
     final labels = game.lab.statusLabels;
     if (labels.isEmpty) return;
-    TextPaint(style: const TextStyle(fontSize: 16, color: labelColour, fontWeight: FontWeight.bold))
+    UiText.paint(16, labelColour)
         .render(canvas, labels.join('    '), Vector2(16, 10));
   }
 }
@@ -836,8 +838,7 @@ class _LabPanel extends PositionComponent {
           ..color = const Color(0xFFFFEB3B)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2);
-    TextPaint style(double size, Color c) =>
-        TextPaint(style: TextStyle(fontSize: size, color: c, fontWeight: FontWeight.bold));
+    TextPaint style(double size, Color c) => UiText.paint(size, c);
     final left = box.left + padding;
     var y = box.top + padding;
     style(28, const Color(0xFFFFEB3B)).render(canvas, 'TEST LAB', Vector2(left, y));
@@ -1268,8 +1269,7 @@ class _Pop extends PositionComponent {
   _Pop(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = TextPaint(
-      style: const TextStyle(fontSize: 34, color: Color(0xFFFFEB3B), fontWeight: FontWeight.bold));
+  static final _text = UiText.paint(34, const Color(0xFFFFEB3B), title: true);
 
   @override
   void update(double dt) {
@@ -1615,7 +1615,7 @@ class _Whoosh extends PositionComponent {
   _Whoosh(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = TextPaint(style: const TextStyle(fontSize: 34, color: flameYellow, fontWeight: FontWeight.bold));
+  static final _text = UiText.paint(34, flameYellow, title: true);
 
   @override
   void update(double dt) {
