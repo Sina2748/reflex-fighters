@@ -2,9 +2,9 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:flame/components.dart';
-import 'package:flutter/painting.dart' show TextStyle, FontWeight;
 
 import 'leaderboard.dart';
+import 'ui_text.dart';
 
 // How "King of the Booth" looks, on the in-game leaderboard screen and on the
 // second-screen board. Only drawing here; the rules are in leaderboard.dart and board.dart.
@@ -25,8 +25,7 @@ const double boardScoreX = 780; // ...and the scores end here
 const double boardStreakY = 572;
 const double flashBlinksPerSecond = 3;
 
-TextPaint _style(double size, Color colour) =>
-    TextPaint(style: TextStyle(fontSize: size, color: colour, fontWeight: FontWeight.bold));
+TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= 56);
 
 void _write(Canvas canvas, String text, double x, double y, double size, Color colour, Anchor anchor) =>
     _style(size, colour).render(canvas, text, Vector2(x, y), anchor: anchor);

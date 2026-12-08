@@ -34,7 +34,8 @@ class ScreenFlow {
   static const double menuIdleTime = 20; // no key this long on a menu screen: back to the title
   static const double idlePauseTime = 20; // no key this long during a match: "Still there?"
   static const double idleQuitTime = 10; // ...and this much longer: back to the title
-  static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears
+  static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears...
+  static const double backGuardTime = 0.25; // ...but Esc only this long, so a quick second Esc still goes back again
 
   final MatchController match;
 
@@ -71,6 +72,9 @@ class ScreenFlow {
   /// True just after a menu or results screen appeared: keys do nothing yet,
   /// so a player still mashing attack can't choose something by accident.
   bool get ignoringKeys => (onMenus || screen == Screen.results) && screenAge < keyGuardTime;
+
+  /// The same for Esc, with the shorter [backGuardTime].
+  bool get ignoringBack => (onMenus || screen == Screen.results) && screenAge < backGuardTime;
 
   /// The highlighted choice on the main menu, the pause box and the results screen.
   MenuItem menuChoice = MenuItem.twoPlayer;
@@ -136,13 +140,6 @@ class ScreenFlow {
   /// The fighters get the keys only while the match is being played.
   bool get fightersListen => screen == Screen.playing;
 
-  /// The mode whose controls show under the menu (null for the other lines).
-  GameMode? get highlightedMode => switch (menuChoice) {
-        MenuItem.twoPlayer => GameMode.twoPlayer,
-        MenuItem.survival => GameMode.survival,
-        _ => null,
-      };
-
   /// Runs every frame (with game time: none while the Test Lab panel is open).
   void update(double dt) {
     screenAge += dt;
@@ -206,7 +203,7 @@ class ScreenFlow {
   /// A key went down. Returns true if it was used for the screens (then it
   /// must not also reach the fighters).
   bool handleKey(FlowKey key) {
-    if (ignoringKeys) return true; // too soon after the screen appeared: swallowed
+    if (key == FlowKey.back ? ignoringBack : ignoringKeys) return true; // too soon after the screen appeared: swallowed
     idle = 0; // any key, from either player
     switch (screen) {
       case Screen.title:
@@ -231,7 +228,7 @@ class ScreenFlow {
         return true;
       case Screen.howToPlay:
       case Screen.leaderboard:
-        if (key == FlowKey.back || key == FlowKey.choose) screen = Screen.mainMenu;
+        if (key == FlowKey.back || key == FlowKey.choose) screen = Screen.mainMenu; // (the cursor stays on the item you came from)
         return true;
       case Screen.playing:
         if (key != FlowKey.back) return false; // every other key is for the fighters
@@ -253,11 +250,7 @@ class ScreenFlow {
         }
         return true;
       case Screen.stillThere:
-        if (key == FlowKey.back) {
-          _leaveToMenu();
-        } else {
-          screen = Screen.playing; // any other key: keep playing
-        }
+        screen = Screen.playing; // any key, Esc too: keep playing
         return true;
       case Screen.initials:
         switch (key) {
@@ -271,8 +264,10 @@ class ScreenFlow {
             entry!.move(1);
           case FlowKey.choose:
             entry!.confirm();
+          case FlowKey.back:
+            entry!.back(); // the letter before; on the first one, skip saving
           default:
-            break; // Esc and the rest do nothing here: the run has to be saved first
+            break;
         }
         if (entry!.done) _finishEntry();
         return true;
@@ -315,10 +310,13 @@ class ScreenFlow {
     screen = Screen.initials;
   }
 
-  /// The initials are in: save the run, then the results (whose 8 s idle starts now).
+  /// The initials are in: save the run (unless Esc skipped it), then the
+  /// results (whose 8 s idle starts now).
   void _finishEntry() {
     leaderboard.reload();
-    lastRank = leaderboard.add(LeaderboardEntry(initials: entry!.initials, beaten: match.run.beaten, when: clock()));
+    lastRank = entry!.skipped
+        ? null
+        : leaderboard.add(LeaderboardEntry(initials: entry!.initials, beaten: match.run.beaten, when: clock()));
     entry = null;
     match.noteInput();
     _showResults();

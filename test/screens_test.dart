@@ -145,14 +145,6 @@ void main() {
       expect(flow.menuChoice, MenuItem.survival);
     });
 
-    test('the controls under the menu follow the highlighted mode (none for the other lines)', () {
-      final flow = setup()..handleKey(FlowKey.choose);
-      expect(flow.highlightedMode, GameMode.twoPlayer);
-      press(flow, [FlowKey.down]);
-      expect(flow.highlightedMode, GameMode.survival);
-      press(flow, [FlowKey.down]);
-      expect(flow.highlightedMode, isNull);
-    });
 
     test('each item: the two modes start a match; How to Play and Leaderboard open and go back; Sound flips in place',
         () {
@@ -305,12 +297,12 @@ void main() {
       expect(flow.screen, Screen.playing);
     });
 
-    test('Esc goes to the main menu; 10 more seconds without a key goes to the title', () {
+    test('Esc goes back to playing, like any key; 10 more seconds without a key goes to the title', () {
       final flow = fighting(GameMode.twoPlayer);
       run(flow, ScreenFlow.idlePauseTime);
       expect(flow.screen, Screen.stillThere);
       press(flow, [FlowKey.back]);
-      expect((flow.screen, flow.match.phase), (Screen.mainMenu, MatchPhase.title));
+      expect((flow.screen, flow.match.phase), (Screen.playing, MatchPhase.fighting));
 
       final idle = fighting(GameMode.survival);
       while (idle.screen != Screen.stillThere) {
@@ -440,6 +432,78 @@ void main() {
       flow.match.labSetCpuLoop(true);
       press(flow, [FlowKey.choose, FlowKey.choose]);
       expect((flow.match.cpuLoop, flow.match.cpuVsCpu), (false, false));
+    });
+  });
+
+  group('Esc always goes back one step', () {
+    test('title: nothing', () {
+      final flow = setup();
+      run(flow, 1);
+      press(flow, [FlowKey.back]);
+      run(flow, dt);
+      expect((flow.screen, flow.match.demo), (Screen.title, true)); // the demo plays on
+    });
+
+    test('main menu: back to the title', () {
+      final flow = setup();
+      press(flow, [FlowKey.choose, FlowKey.back]);
+      expect(flow.screen, Screen.title);
+    });
+
+    test('How to Play and Leaderboard: back to the main menu, the cursor on the item you came from', () {
+      for (final (downs, screen, item) in [(2, Screen.howToPlay, MenuItem.howToPlay), (3, Screen.leaderboard, MenuItem.leaderboard)]) {
+        final flow = setup();
+        press(flow, [FlowKey.choose, for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
+        expect(flow.screen, screen);
+        press(flow, [FlowKey.back]);
+        expect((flow.screen, flow.menuChoice), (Screen.mainMenu, item));
+      }
+    });
+
+    test('playing: opens pause; pause: closes it (resume)', () {
+      final flow = fighting(GameMode.twoPlayer);
+      press(flow, [FlowKey.back]);
+      expect(flow.screen, Screen.paused);
+      press(flow, [FlowKey.back]);
+      expect((flow.screen, flow.match.phase), (Screen.playing, MatchPhase.fighting));
+    });
+
+    test('Still there?: back to playing', () {
+      final flow = fighting(GameMode.survival);
+      run(flow, ScreenFlow.idlePauseTime);
+      expect(flow.screen, Screen.stillThere);
+      press(flow, [FlowKey.back]);
+      expect(flow.screen, Screen.playing);
+    });
+
+    test('results: back to the main menu', () {
+      final flow = setup();
+      flow.match.labWinnerScreen(1);
+      flow.syncToMatch();
+      expect(flow.screen, Screen.results);
+      press(flow, [FlowKey.back]);
+      expect((flow.screen, flow.match.phase), (Screen.mainMenu, MatchPhase.title));
+    });
+
+    test('a quick second Esc is not swallowed: How to Play -> main menu -> title, 0.25 s apart', () {
+      final flow = setup();
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      run(flow, 1); // reading How to Play
+      flow.handleKey(FlowKey.back);
+      expect(flow.screen, Screen.mainMenu);
+      run(flow, ScreenFlow.backGuardTime + dt); // well inside the 0.4 s guard for other keys
+      expect(flow.ignoringKeys, isTrue);
+      flow.handleKey(FlowKey.back);
+      expect(flow.screen, Screen.title);
+    });
+
+    test('...but Esc right as a screen appears is still ignored (no skipping two screens at once)', () {
+      final flow = setup();
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      run(flow, 1);
+      flow.handleKey(FlowKey.back);
+      flow.handleKey(FlowKey.back); // the same moment
+      expect(flow.screen, Screen.mainMenu);
     });
   });
 }

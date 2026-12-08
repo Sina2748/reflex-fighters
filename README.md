@@ -29,6 +29,14 @@ shown in the corner of dev and QA builds.
 4. Merge it, then tag the merge commit (for example `v0.3.0`) and create a
    GitHub Release with the same notes.
 
+## Booth setup
+
+To show the "King of the Booth" leaderboard on a second screen, open the
+game's address with `?board` at the end (for example
+`https://sina2748.github.io/reflex-fighters/?board`) in a second browser
+window on the same computer and move it to the other monitor. It shows only
+the board, updates by itself and shows what is being played.
+
 ## Run locally
 
 ```sh
@@ -40,3 +48,7 @@ flutter test
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Credits
+
+- Font: [Fredoka](https://github.com/google/fonts/tree/main/ofl/fredoka) by the Fredoka Project Authors, SIL Open Font License 1.1 ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)).

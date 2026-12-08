@@ -139,8 +139,11 @@ class InitialsEntry {
   /// Which letter is being changed (0, 1, 2).
   int position = 0;
 
-  /// All three letters are confirmed (or the idle time ran out).
+  /// All three letters are confirmed (or the idle time ran out, or Esc skipped it).
   bool done = false;
+
+  /// Esc on the first letter: done without saving (the run is not added to the board).
+  bool skipped = false;
 
   /// Seconds since the screen appeared, and since the last key.
   double age = 0;
@@ -173,6 +176,17 @@ class InitialsEntry {
   /// Left (-1) or Right (+1): the letter before or after.
   void move(int step) {
     if (_key()) position = (position + step).clamp(0, length - 1);
+  }
+
+  /// Esc: back to the letter before (like Left); on the first letter, done
+  /// without saving ([skipped]).
+  void back() {
+    if (!_key()) return;
+    if (position == 0) {
+      skipped = done = true;
+    } else {
+      position--;
+    }
   }
 
   /// Confirm this letter and go on to the next; after the last one, done.

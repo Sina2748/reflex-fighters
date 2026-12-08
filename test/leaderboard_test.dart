@@ -235,13 +235,24 @@ void main() {
       expect(runOver(3, full).screen, Screen.results);
     });
 
-    test('Space, Enter or Esc during entry never restart or leave the game', () {
+    test('Space or Enter during entry confirm a letter, nothing more; Esc steps back one letter', () {
       final flow = runOver(2);
       step(flow, InitialsEntry.keyGuardTime + dt);
-      flow.handleKey(FlowKey.back);
       flow.handleKey(FlowKey.choose); // confirms a letter, nothing more
-      expect((flow.screen, flow.match.phase), (Screen.initials, MatchPhase.matchOver));
-      expect(flow.entry!.position, 1);
+      flow.handleKey(FlowKey.choose);
+      expect((flow.screen, flow.match.phase, flow.entry!.position), (Screen.initials, MatchPhase.matchOver, 2));
+      flow.handleKey(FlowKey.back); // like Left
+      expect((flow.screen, flow.entry!.position), (Screen.initials, 1));
+    });
+
+    test('Esc on the first letter skips saving and shows the results (the run is not added to the board)', () {
+      final board = Leaderboard(MemoryScoreStore());
+      final flow = runOver(2, board);
+      step(flow, InitialsEntry.keyGuardTime + dt);
+      flow.handleKey(FlowKey.up); // (a letter changed, but not saved)
+      flow.handleKey(FlowKey.back);
+      expect((flow.screen, flow.lastRank), (Screen.results, null));
+      expect(board.entries, isEmpty);
     });
 
     test('Still there? never appears during entry; 15 s idle saves and moves on; then the 8 s results idle', () {
