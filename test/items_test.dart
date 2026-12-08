@@ -488,13 +488,17 @@ void main() {
       expect(bursts.length, 1);
     });
 
-    test('the CPU never sets off the player\'s mine: it stops at the edge of its circle instead of jumping (20 tries)', () {
+    /// A CPU that always notices mines (and one that never does).
+    const noticing = CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 97.5, aggression: 0.5, noticeChance: 1);
+    const blind = CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 97.5, aggression: 0.5, noticeChance: 0);
+
+    test('a CPU that noticed the player\'s mine never sets it off: it stops at the edge of its circle instead of jumping (20 tries)', () {
       final owner = make(100);
       final mine = Mine.placedBy(owner..position.x = 640)..age = Mine.armTime;
       for (var trip = 0; trip < 20; trip++) {
         final fromLeft = trip.isEven;
         final me = make(fromLeft ? 300.0 + trip * 3 : 1000.0 - trip * 3);
-        final brain = CpuBrain(CpuLevel.easy, random: Random(trip));
+        final brain = CpuBrain(noticing, random: Random(trip));
         for (var t = 0.0; t < 3; t += dt) {
           brain.travel(me, fromLeft ? 1000 : 300, null); // its goal is past the mine
           brain.guardPits(me, mines: [mine]);
@@ -505,11 +509,66 @@ void main() {
       }
     });
 
-    test('a CPU standing in the player\'s mine before it arms walks out in time', () {
+    test('a CPU that didn\'t notice the mine walks on as normal and sets it off', () {
+      final owner = make(100);
+      final mine = Mine.placedBy(owner..position.x = 640)..age = Mine.armTime;
+      final me = make(300);
+      final brain = CpuBrain(blind, random: Random(1));
+      var setOff = false;
+      for (var t = 0.0; t < 3 && !setOff; t += dt) {
+        brain.travel(me, 1000, null);
+        brain.guardPits(me, mines: [mine]);
+        me.step(dt, make(1220));
+        setOff = mine.setOffBy(me);
+      }
+      expect(setOff, isTrue);
+    });
+
+    test('it decides once per mine, when it first comes near: about 30% of opponent-1 CPUs notice', () {
+      final owner = make(100);
+      var noticed = 0;
+      const tries = 400;
+      for (var i = 0; i < tries; i++) {
+        final mine = Mine.placedBy(owner..position.x = 640)..age = Mine.armTime;
+        final me = make(200);
+        final brain = CpuBrain(CpuLevel.forOpponent(1), random: Random(i));
+        var setOff = false;
+        for (var t = 0.0; t < 3 && !setOff; t += dt) {
+          brain.travel(me, 1100, null);
+          brain.guardPits(me, mines: [mine]); // (asked every frame: the answer must not change)
+          me.step(dt, make(1220));
+          setOff = mine.setOffBy(me);
+        }
+        if (!setOff) noticed++; // it stopped at the edge
+      }
+      expect(noticed / tries, closeTo(CpuLevel.noticeFirst, 0.06));
+    });
+
+    test('far from the mine it hasn\'t decided yet', () {
+      final owner = make(100);
+      final mine = Mine.placedBy(owner..position.x = 1000)..age = Mine.armTime;
+      final me = make(200);
+      final brain = CpuBrain(blind, random: Random(1));
+      for (var t = 0.0; t < 0.5; t += dt) {
+        brain.travel(me, 1200, null);
+        brain.guardPits(me, mines: [mine]);
+        me.step(dt, make(60));
+      }
+      // Now a level that always notices: a mine not yet decided gets noticed when it comes near.
+      brain.level = noticing;
+      for (var t = 0.0; t < 3; t += dt) {
+        brain.travel(me, 1200, null);
+        brain.guardPits(me, mines: [mine]);
+        me.step(dt, make(60));
+        expect(mine.setOffBy(me), isFalse);
+      }
+    });
+
+    test('a CPU standing in the player\'s mine before it arms walks out in time (if it noticed it)', () {
       final owner = make(640);
       final mine = Mine.placedBy(owner);
       final me = make(700);
-      final brain = CpuBrain(CpuLevel.easy, random: Random(1));
+      final brain = CpuBrain(noticing, random: Random(1));
       for (var t = 0.0; t < Mine.armTime + 0.2; t += dt) {
         mine.update(dt);
         brain.guardPits(me, mines: [mine]);
@@ -620,7 +679,7 @@ void main() {
         }
       }
       expect(rows, containsAll([ArenaLayout.lowRow, ArenaLayout.midRow, ArenaLayout.highRow, ArenaLayout.topRow]));
-      expect(onLedges / (onFloor + onLedges), inInclusiveRange(0.45, 0.75)); // about 60% on ledges
+      expect(onLedges / (onFloor + onLedges), inInclusiveRange(0.4, 0.75)); // about 60% on ledges (less when they're crowded)
       expect(xs.reduce(min), lessThan(300));
       expect(xs.reduce(max), greaterThan(2100));
     });

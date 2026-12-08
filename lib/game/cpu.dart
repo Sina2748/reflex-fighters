@@ -5,6 +5,7 @@ import 'bomb.dart';
 import 'controls.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'gas.dart';
 import 'items.dart';
 import 'ledge_graph.dart';
 import 'scale.dart';
@@ -19,6 +20,7 @@ class CpuLevel {
     this.alwaysFetchItems = false,
     this.firstAttackDelay = 0,
     this.shoveChance = 0,
+    this.noticeChance = 1,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -48,14 +50,28 @@ class CpuLevel {
   /// a ledge end or a mine right behind them.
   final double shoveChance;
 
+  /// 0..1: the chance it notices the player's mine (decided once per mine,
+  /// when it first comes near) or a trail of gasoline (decided once per
+  /// trail). A noticed mine is kept out of, and so are noticed gasoline that
+  /// will burn within [CpuBrain.gasWarning] and fire, like a spike pit; ones
+  /// it didn't notice it walks on as normal (setting the mine off, or burning).
+  /// Its own mine and trail it always knows about. Levels made without it always notice.
+  final double noticeChance;
+
+  /// Noticing: [noticeFirst] at opponent 1, [noticeStep] more for each
+  /// opponent after, up to [noticeMax].
+  static const double noticeFirst = 0.3;
+  static const double noticeStep = 0.1;
+  static const double noticeMax = 0.85;
+
   /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
   /// punch (reactionTime under [blockLimit]); harder ones block more often.
   static const easy =
-      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15);
+      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15, noticeChance: noticeFirst);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   static const hardest =
-      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4);
+      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4, noticeChance: noticeMax);
 
   /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
   /// every item and waits a moment before attacking, so a round lasts long
@@ -70,6 +86,7 @@ class CpuLevel {
     alwaysFetchItems: true,
     firstAttackDelay: 1.5,
     shoveChance: 0.15,
+    noticeChance: 0.6,
   );
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
@@ -90,6 +107,7 @@ class CpuLevel {
       attackRange: steps(easy.attackRange, hardest.attackRange, maxOpponent),
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
       shoveChance: steps(easy.shoveChance, hardest.shoveChance, maxOpponent),
+      noticeChance: min(noticeMax, noticeFirst + noticeStep * (max(n, 1) - 1)),
     );
   }
 }
@@ -136,6 +154,11 @@ class CpuBrain {
   static const double mineHoldLimit = 4; // ...or after holding it this long anyway, so it never stands there for ever
   static const double mineRetreatTime = 0.55; // then it backs away this long, out of its own blast before the player sets it off
   static const double jetOvershoot = 40; // flying up to a ledge, stops thrusting this far above its top
+  static const double mineNoticeDistance = 150; // decides whether it notices the player's mine when it comes this close to its blast circle
+  static const double gasWarning = 1; // keeps out of noticed gasoline this long before it lights (and out of fire)
+  static const double gasJumpWidth = 200; // jumps over gasoline or fire no wider than this (a jump carries ~280 px); waits at a wider one
+  static const double gasMaxDistance = 450; // starts pouring with the player this close, on its level...
+  static const double gasHoldLimit = 4; // ...or after holding the can this long anyway
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -154,6 +177,10 @@ class CpuBrain {
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
   List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
+  List<GasTrail> _trails = const []; // gasoline on the ground
+  final _gasNoticed = <GasTrail, bool>{}; // for each trail: did it notice it? (decided once)
+  final _minesNoticed = <Mine, bool>{}; // for each of the player's mines it has come near: did it notice it? (decided once)
+  double _gasHeld = 0; // seconds it has been holding a full gas can
   double _mineHeld = 0; // seconds it has been holding a mine
   double _playerBlocking = 0; // seconds the player has been holding the shield up
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
@@ -174,6 +201,9 @@ class CpuBrain {
     _sawDarts.clear();
     _airGoal = null;
     _mineHeld = 0;
+    _gasHeld = 0;
+    _gasNoticed.clear();
+    _minesNoticed.clear();
   }
 
   /// Distance at which it attacks: further with a stick or a fan, because they reach further.
@@ -193,7 +223,9 @@ class CpuBrain {
           ? dartMaxDistance
           : me.holdsMine
               ? mineMaxDistance
-              : attackRangeFor(me);
+              : me.holdsGasCan
+                  ? gasMaxDistance
+                  : attackRangeFor(me);
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
@@ -217,11 +249,14 @@ class CpuBrain {
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
       List<Dart> darts = const [],
-      List<Mine> mines = const []}) {
+      List<Mine> mines = const [],
+      List<GasTrail> trails = const []}) {
     _goalX = null;
-    _mines = mines;
+    _noticeMines(me, mines);
+    _noticeGas(me, trails);
     me.input.attack = false; // held only while it flies a jetpack (see [travel])
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
+    _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
     if (!me.holdsJetpack) _burnJet = false;
@@ -464,17 +499,49 @@ class CpuBrain {
     return _random.nextDouble() < level.shoveChance * (trouble ? 2 : 1);
   }
 
+  /// Look at the gasoline on the ground: a new trail is noticed (or not)
+  /// once, with [CpuLevel.noticeChance]; its own trails always.
+  void _noticeGas(Fighter me, List<GasTrail> trails) {
+    _trails = trails;
+    _gasNoticed.removeWhere((t, _) => !trails.contains(t));
+    for (final t in trails) {
+      _gasNoticed.putIfAbsent(t, () => t.owner == me || _random.nextDouble() < level.noticeChance);
+    }
+  }
+
+  /// Look at the mines on the ground: the player's mine is noticed (or not)
+  /// once, with [CpuLevel.noticeChance], when it first comes within
+  /// [mineNoticeDistance] of the mine's blast circle. Its own mines it never steps on anyway.
+  void _noticeMines(Fighter me, List<Mine> mines) {
+    _mines = mines;
+    _minesNoticed.removeWhere((m, _) => !mines.contains(m));
+    for (final m in mines) {
+      if (m.owner == me || _minesNoticed.containsKey(m)) continue;
+      if ((m.x - me.position.x).abs() <= Mine.triggerHalfWidth(me) + mineNoticeDistance) {
+        _minesNoticed[m] = _random.nextDouble() < level.noticeChance;
+      }
+    }
+  }
+
   /// What to keep its feet off: each pit's tacks (on the floor) and each of
-  /// the player's armed mines (on the floor or a ledge), as the range the
+  /// the player's mines it noticed (on the floor or a ledge), as the range the
   /// middle of its body must stay out of, and the ledge they lie on (null: the floor).
   /// What to keep out of: (left, right, on which ledge, can it be jumped).
   /// Pits can be jumped; the player's mines (armed or arming) can't: their
   /// trigger circle is wider than a jump.
+  /// Noticed gasoline that lights within [gasWarning] (its own trail: any
+  /// time after the pour, so it walks off before it lights) and fire count
+  /// too, jumpable if no wider than [gasJumpWidth].
   List<(double, double, Ledge?, bool)> _dangers(Fighter me) => [
         if (me.hazards?.pitsOn ?? false)
           for (final pit in me.arena.pits) (pit.left, pit.right, null, true),
         for (final m in _mines)
-          if (m.owner != me) (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),
+          if (m.owner != me && (_minesNoticed[m] ?? false))
+            (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),
+        for (final t in _trails)
+          if (_gasNoticed[t] ?? false)
+            for (final (left, right, ledge) in t.dangerZones(t.owner == me ? GasTrail.igniteDelay : gasWarning))
+              (left, right, ledge, right - left <= gasJumpWidth),
       ];
 
   /// Keep out of the arena's pits and away from the player's mines, whatever
@@ -485,8 +552,9 @@ class CpuBrain {
   /// In the air, coming down over one with nothing in between: steer to the
   /// side it can still reach (the way it was going, if it can make it), so
   /// it lands clear. (Public so the simulations' scripted players can use it too.)
-  void guardPits(Fighter me, {List<Mine>? mines}) {
-    if (mines != null) _mines = mines;
+  void guardPits(Fighter me, {List<Mine>? mines, List<GasTrail>? trails}) {
+    if (mines != null) _noticeMines(me, mines);
+    if (trails != null) _noticeGas(me, trails);
     final dangers = _dangers(me);
     if (dangers.isEmpty) return;
     final input = me.input;
@@ -514,9 +582,13 @@ class CpuBrain {
     for (final (left, right, surface, jumpable) in dangers) {
       if (surface != on) continue;
       final pit = (left: left, right: right);
-      if (!jumpable && x > pit.left && x < pit.right) {
-        // Inside a mine's circle (it can't be armed yet, or it would have gone off): get out.
-        final goRight = pit.right - x < x - pit.left;
+      if (x > pit.left && x < pit.right) {
+        // Inside a mine's circle (it can't be armed yet, or it would have gone off), or on
+        // gasoline about to light: get out. (On a pit's tacks it would already be out.)
+        // The nearer way out, unless that side is past the world's edge (then the other way).
+        var goRight = pit.right - x < x - pit.left;
+        if (goRight && pit.right > me.arena.maxX) goRight = false;
+        if (!goRight && pit.left < me.arena.minX) goRight = true;
         input
           ..right = goRight
           ..left = !goRight
@@ -647,6 +719,24 @@ class CpuBrain {
         _planLeft = mineRetreatTime;
       } else {
         _plan = _Plan.wait;
+      }
+      return;
+    }
+    if (me.isPouring) {
+      // Pouring: keep walking away from the player, so they have to come across the trail.
+      _plan = _Plan.backOff;
+      _planLeft = me.pourLeft;
+      return;
+    }
+    if (me.holdsGasCan) {
+      // Pour with the player close on its level (or after holding it long enough), backing away as it pours.
+      final sameLevel = canPunchAcross(me, opponent);
+      if ((!sameLevel || distance > gasMaxDistance) && _gasHeld < gasHoldLimit) {
+        _plan = _Plan.approach;
+      } else {
+        input.attackPressed = true; // starts pouring (see the pouring plan above)
+        _plan = _Plan.backOff;
+        _planLeft = GasTrail.pourTime;
       }
       return;
     }

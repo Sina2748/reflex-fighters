@@ -340,17 +340,21 @@ void main() {
       final m = game.match;
       game.update(dt);
       final atStart = game.componentCount;
-      var mostComponents = atStart, mostItems = 0, frames = 0;
+      const segmentLimit = 60; // gasoline stretches on the ground at once (one can pours at most ~25-40; a new round clears them)
+      var mostComponents = atStart, mostItems = 0, frames = 0, mostSegments = 0;
       while (m.demoMatchesPlayed < matches) {
         game.update(dt);
         frames++;
         mostComponents = max(mostComponents, game.componentCount);
         mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.length + (m.bomb == null ? 0 : 1));
+        mostSegments = max(mostSegments, m.trails.fold(0, (n, t) => n + t.segments.length));
+        if (m.phase == MatchPhase.countdown) expect(m.trails, isEmpty); // every round starts clean
         expect(game.flow.screen, Screen.title);
         expect(frames, lessThan(matches * 300 * 60), reason: 'demo matches should keep ending');
       }
       expect(mostComponents, lessThanOrEqualTo(atStart + componentLimit));
       expect(mostItems, lessThanOrEqualTo(itemLimit));
+      expect(mostSegments, lessThanOrEqualTo(segmentLimit));
       expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
       expect(played, isEmpty); // silent...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched
@@ -358,7 +362,7 @@ void main() {
       expect(game.leaderboard.entries, isEmpty);
       // ignore: avoid_print
       print('soak: $matches matches in ${(frames * dt / 60).toStringAsFixed(0)} min of game time, '
-          'components $atStart at start, at most $mostComponents; at most $mostItems items');
+          'components $atStart at start, at most $mostComponents; at most $mostItems items; at most $mostSegments gasoline stretches');
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );
@@ -367,6 +371,7 @@ void main() {
 /// What happened over a run of demo matches (see [simulateDemo]).
 class DemoStats {
   int matches = 0, rounds = 0, timeOuts = 0, pitEndings = 0, fanPitEndings = 0, shovePitEndings = 0, mineEndings = 0;
+  int fireEndings = 0, pours = 0; // rounds ended by fire; gas cans poured
   double fightTime = 0; // seconds of fighting, countdowns and round-over pauses left out
   int pickups = 0, bombThrows = 0, dartThrows = 0, stickSwings = 0;
   int roundsWithItemUse = 0; // rounds in which someone threw a bomb or a dart, or swung a stick
@@ -380,7 +385,8 @@ class DemoStats {
       '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
       '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
       '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit '
-      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan, ${(100 * shovePitEndings / rounds).round()}% shoved in), ${(100 * mineEndings / rounds).round()}% by a mine';
+      '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan, ${(100 * shovePitEndings / rounds).round()}% shoved in), ${(100 * mineEndings / rounds).round()}% by a mine, '
+      '${(100 * fireEndings / rounds).round()}% by fire ($pours gas cans poured)';
 }
 
 /// Play [matches] demo matches with the real CPU (no drawing) and count what happened.
@@ -403,12 +409,15 @@ DemoStats simulateDemo(int matches, {required int seed}) {
       usedThisRound = true;
     });
   m.onMineBurst = (_, caught) => mineThisRound |= caught.isNotEmpty;
+  var burnedThisRound = false;
+  m.onBurn = (_) => burnedThisRound = true;
   m.startDemo();
   while (m.demoMatchesPlayed < matches) {
     final wasFighting = m.phase == MatchPhase.fighting;
     m.update(dt);
     if (wasFighting) {
       roundTime += dt;
+      stats.pours += m.trails.where((t) => t.age == dt).length; // (a trail's first frame)
       for (final f in [m.p1, m.p2]) {
         if (f.isStickSwing && !swinging[f]!) {
           stats.stickSwings++;
@@ -421,12 +430,13 @@ DemoStats simulateDemo(int matches, {required int seed}) {
           ..rounds += 1
           ..fightTime += roundTime
           ..longest = max(stats.longest, roundTime);
-        if (m.lastRoundWinner == 0 && !m.p1.fellInPit) stats.timeOuts++;
+        if (m.roundTimeLeft <= 0) stats.timeOuts++;
         if (m.p1.fellInPit || m.p2.fellInPit) stats.pitEndings++;
         if ((m.p1.fellInPit && m.p1.sinceBlown < 1) || (m.p2.fellInPit && m.p2.sinceBlown < 1)) stats.fanPitEndings++;
         if ((m.p1.fellInPit && m.p1.sinceShoved < 1) || (m.p2.fellInPit && m.p2.sinceShoved < 1)) stats.shovePitEndings++;
         if (mineThisRound) stats.mineEndings++;
-        mineThisRound = false;
+        if (burnedThisRound) stats.fireEndings++;
+        mineThisRound = burnedThisRound = false;
         if (usedThisRound) stats.roundsWithItemUse++;
         usedThisRound = false;
         roundTime = 0;

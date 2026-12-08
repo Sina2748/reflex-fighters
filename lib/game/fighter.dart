@@ -99,6 +99,9 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jetClimbSpeed = 900; // it climbs at up to this speed (pixels per second)...
   static const double jetLift = gravity + 3000; // ...pushing up harder than gravity pulls down, so it gets there fast
 
+  // --- The paper gas can (see pickup.dart and gas.dart): attack starts a pour ---
+  static const double pourTime = 2; // seconds it pours after one press (see GasTrail.pourTime)
+
   // --- The paper darts (see pickup.dart and dart.dart) ---
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
@@ -167,6 +170,25 @@ class Fighter extends PositionComponent with HasVisibility {
   /// then a new mine pickup is refused (one mine each).
   bool hasMineDown = false;
 
+  /// Holding a full paper gas can (attack starts pouring).
+  bool holdsGasCan = false;
+
+  /// Seconds of pouring left (0: not pouring). While pouring you can move,
+  /// dash, jump and block, but not punch or pick anything up.
+  double pourLeft = 0;
+
+  /// Set when a pour starts; the match takes it from here and starts a trail.
+  bool startedPour = false;
+
+  /// This round ended with the fighter's feet in fire.
+  bool fellInFire = false;
+
+  /// Called when the gas can is empty (it fades away; hands free again).
+  void Function()? onGasCanEmpty;
+
+  /// Pouring gasoline from the can right now.
+  bool get isPouring => pourLeft > 0;
+
   /// Seconds since a paper fan last blew this fighter back (to tell a fan push into a pit).
   double sinceBlown = double.infinity;
   double _dartCooldownLeft = 0;
@@ -230,7 +252,7 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get holdsJetpack => jetFuel > 0;
 
   /// Holding any item (a fighter holds at most one).
-  bool get holdsItem => holdsStick || holdsBomb || holdsDarts || holdsFan || holdsJetpack || holdsMine;
+  bool get holdsItem => holdsStick || holdsBomb || holdsDarts || holdsFan || holdsJetpack || holdsMine || holdsGasCan || isPouring;
 
   /// Holding at least one dart (attack throws one).
   bool get holdsDarts => dartsLeft > 0;
@@ -324,6 +346,10 @@ class Fighter extends PositionComponent with HasVisibility {
     holdsMine = false;
     placedMine = false;
     hasMineDown = false;
+    holdsGasCan = false;
+    pourLeft = 0;
+    startedPour = false;
+    fellInFire = false;
     sinceBlown = double.infinity;
     sinceShoved = double.infinity;
     _shovedThisDash = false;
@@ -349,6 +375,16 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Picked up a paper mine.
   void pickUpMine() => holdsMine = true;
 
+  /// Picked up a paper gas can (full).
+  void pickUpGasCan() => holdsGasCan = true;
+
+  /// The can stops pouring early (its trail was lit by a bomb): it is empty now.
+  void emptyGasCan() {
+    if (!isPouring) return;
+    pourLeft = 0;
+    onGasCanEmpty?.call();
+  }
+
   /// The stick is gone (used up or knocked away).
   void _loseStick() {
     final had = holdsStick;
@@ -372,6 +408,8 @@ class Fighter extends PositionComponent with HasVisibility {
     jetFuel = 0;
     thrusting = false;
     holdsMine = false;
+    holdsGasCan = false; // a full can is lost; a pour stops (what's poured stays)
+    pourLeft = 0;
   }
 
   /// Called on the blocker when a stick (or fan) swing hits the shield:
@@ -439,6 +477,13 @@ class Fighter extends PositionComponent with HasVisibility {
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
+    if (pourLeft > 0) {
+      pourLeft -= dt;
+      if (pourLeft <= 0) {
+        pourLeft = 0;
+        onGasCanEmpty?.call(); // the can is empty: it fades away
+      }
+    }
     _thrust(dt);
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
@@ -596,9 +641,18 @@ class Fighter extends PositionComponent with HasVisibility {
     _stateTimer = throwDuration = dartThrowTime;
   }
 
+  /// Start pouring from the gas can (the match starts the trail): the
+  /// fighter stays free to move, and the can is busy for [pourTime].
+  void _startPour() {
+    holdsGasCan = false;
+    pourLeft = pourTime;
+    startedPour = true;
+  }
+
   /// What attack does: throw the bomb, throw a dart (not before the
-  /// cooldown is over), set a mine down, nothing with a jetpack (holding it
-  /// flies, see [_thrust]), or punch / swing the stick or fan.
+  /// cooldown is over), set a mine down, start pouring the gas can, nothing
+  /// with a jetpack (holding it flies, see [_thrust]) or while pouring, or
+  /// punch / swing the stick or fan.
   void _attack() {
     if (holdsBomb) return _startThrow();
     if (holdsDarts) {
@@ -606,12 +660,13 @@ class Fighter extends PositionComponent with HasVisibility {
       return;
     }
     if (holdsMine) return _startMinePlace();
+    if (holdsGasCan) return _startPour();
     if (holdsJetpack) return;
     _startAttack();
   }
 
   void _stepFree(double dt) {
-    if (input.attackPressed) return _attack(); // one attack button
+    if (input.attackPressed && !isPouring) return _attack(); // one attack button (it does nothing while pouring: walk on)
     if (input.jumpPressed) {
       state = FighterState.jumping;
       _airborne = true;

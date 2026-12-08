@@ -6,6 +6,7 @@ import 'bomb.dart';
 import 'cpu.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'gas.dart';
 import 'hazards.dart';
 import 'items.dart';
 import 'menu.dart';
@@ -29,6 +30,7 @@ class MatchController {
         fanPickup = FanPickup(random: random),
         jetpackPickup = JetpackPickup(random: random),
         minePickup = MinePickup(random: random),
+        gasCanPickup = GasCanPickup(random: random),
         hazards = Hazards(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
   }
@@ -117,6 +119,19 @@ class MatchController {
   /// Mines set down: arming, or armed and waiting for the other fighter's feet.
   final mines = <Mine>[];
 
+  /// The paper gas can, on its own timer (one out at a time: no new one
+  /// while one is held, pouring, or its trail is still on the ground).
+  final GasCanPickup gasCanPickup;
+
+  /// Gasoline trails: being poured, waiting to light, burning, or fading to ash.
+  final trails = <GasTrail>[];
+
+  /// Called when a trail catches fire (its fuse starts).
+  void Function(GasTrail trail)? onIgnite;
+
+  /// Called when a fighter's feet touch fire ("WHOOSH!"), just after they are knocked out.
+  void Function(Fighter burned)? onBurn;
+
   /// Called when a mine goes off, with the fighters it caught (maybe none).
   void Function(Mine mine, List<Fighter> caught)? onMineBurst;
 
@@ -136,7 +151,8 @@ class MatchController {
   final darts = <Dart>[];
 
   /// Every kind of item that lands on the floor.
-  List<FloorPickup> get items => [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup];
+  List<FloorPickup> get items =>
+      [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup];
 
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
@@ -244,6 +260,9 @@ class MatchController {
         // Anyone still in the air (e.g. hit mid-jump) drops to the floor.
         p1.fall(dt);
         p2.fall(dt);
+        for (final t in trails) {
+          t.update(dt); // fire keeps burning on screen until the next round (it can't hurt anyone now)
+        }
         phaseTimer -= dt;
         if (phaseTimer <= 0) _nextRoundOrEnd();
       case MatchPhase.matchOver:
@@ -265,8 +284,14 @@ class MatchController {
       if (p2IsCpu) p2.input.clear();
       if (p1IsCpu) p1.input.clear();
     } else {
-      if (p2IsCpu) cpu.think(dt, p2, p1, items: itemsFor(p2), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines);
-      if (p1IsCpu) p1Cpu.think(dt, p1, p2, items: itemsFor(p1), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines);
+      if (p2IsCpu) {
+        cpu.think(dt, p2, p1,
+            items: itemsFor(p2), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+      }
+      if (p1IsCpu) {
+        p1Cpu.think(dt, p1, p2,
+            items: itemsFor(p1), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+      }
     }
     p1.step(dt, p2);
     p2.step(dt, p1);
@@ -281,7 +306,7 @@ class MatchController {
       final picker = item.update(dt, p1, p2,
           others: others,
           otherSpots: otherSpots,
-          inUse: item == bombPickup && bomb != null,
+          inUse: (item == bombPickup && bomb != null) || (item == gasCanPickup && trails.isNotEmpty),
           full: lying >= FloorPickup.maxOnFloor, // (at most 5 lie around at once)
           arena: p1.arena);
       if (picker != null) onPickup?.call(picker);
@@ -306,7 +331,12 @@ class MatchController {
         mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
         f.hasMineDown = true; // one mine each: no new mine pickup until this one is gone
       }
+      if (f.startedPour) {
+        f.startedPour = false;
+        trails.add(GasTrail.pouredBy(f)); // the first drop, at the feet
+      }
     }
+    _updateGas(dt);
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -342,6 +372,47 @@ class MatchController {
     onBurst?.call(b, caught);
     for (final m in [...mines]) {
       if (b.reaches(m.rect)) _burstMine(m); // a blast that reaches a mine sets it off
+    }
+    for (final t in trails) {
+      if (t.gasReachedBy(b.reaches)) _light(t); // ...and gasoline it reaches catches fire at once
+    }
+  }
+
+  /// Gasoline: the pour follows the pourer's feet; then each trail waits,
+  /// lights and burns by itself. Feet in fire are a KO (anyone's, the
+  /// pourer's too, no blocking it), fire sets off an armed mine it reaches,
+  /// and a trail whose ash has faded is gone.
+  void _updateGas(double dt) {
+    for (final t in [...trails]) {
+      if (t.pouring) t.owner.isPouring ? t.pourAt(t.owner) : t.endPour(); // (knocked out mid-pour: what's poured stays)
+      final wasLit = t.isLit;
+      t.update(dt);
+      if (!wasLit && t.isLit) onIgnite?.call(t);
+      if (t.isDone) trails.remove(t);
+    }
+    final burned = [p1, p2].where((f) => trails.any((t) => t.burns(f))).toList();
+    for (final f in burned) {
+      f.takeHit();
+      f.fellInFire = true;
+      onBurn?.call(f);
+    }
+    if (burned.isNotEmpty) hitStopLeft = hitStopTime;
+    for (final m in [...mines]) {
+      if (m.armed && trails.any((t) => t.fireReaches(m.rect, m.ledge))) _burstMine(m);
+    }
+  }
+
+  /// Light [t] now; if it is still being poured, the can stops (it's empty).
+  void _light(GasTrail t) {
+    if (t.isLit) return;
+    if (t.pouring) t.owner.emptyGasCan();
+    t.light();
+  }
+
+  /// Test Lab: light every trail of gasoline now.
+  void labLightAllGas() {
+    for (final t in trails) {
+      _light(t);
     }
   }
 
@@ -537,6 +608,8 @@ class MatchController {
     jetpackPickup.reset();
     minePickup.reset();
     _clearMines();
+    trails.clear(); // gasoline and fire too (the booth is reset)
+    gasCanPickup.reset();
     if (mode == GameMode.survival) cpu.level = p1Cpu.level = levelFor(run.opponent);
     if (demo) cpu.level = p1Cpu.level = CpuLevel.demo;
     roundTimeLeft = roundTime;
@@ -607,6 +680,8 @@ class MatchController {
     jetpackPickup.reset();
     minePickup.reset();
     _clearMines();
+    gasCanPickup.reset();
+    trails.clear();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }

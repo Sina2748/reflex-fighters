@@ -21,6 +21,7 @@ import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
 import 'follow_camera.dart';
+import 'gas.dart';
 import 'hazards.dart';
 import 'items.dart';
 import 'leaderboard.dart';
@@ -98,6 +99,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
   static const Color splashBlue = Color(0xFFB3E5FC);
+
+  // --- Gasoline and its fire ---
+  static const double whooshTime = 0.7; // the "WHOOSH!" stays this long
+  static const double flameFlickerSpeed = 14; // how fast the paper flames flicker
+  static const double flameGrowTime = 0.15; // a stretch's flame shoots up over this long as the fuse reaches it
+  static const double flameShrinkTime = 0.4; // ...and dies down over the last of its burn
+  static const double gasWarnFlashes = 12; // flickers per second in the warning before it lights
 
   /// The barriers and ledges (see arena.dart).
   static const ArenaLayout arena = ArenaLayout.standard;
@@ -252,6 +260,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         f.art.crumpleStick(); // (a used-up fan crumples the same way)
       };
       f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
+      f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
     }
     world.addAll([p1, p2]);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
@@ -293,6 +302,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
         // A strong shake if it caught someone, a small one if it missed.
         _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
       }
+      ..onIgnite = ((_) => sounds.playThrow()) // a soft whoosh as the fuse runs
+      ..onBurn = (burned) {
+        sounds.play(Sounds.hit);
+        burned.flash();
+        world.add(_Whoosh(Vector2(burned.position.x, burned.position.y - 10)));
+        _shake(hitShakeStrength, hitShakeTime);
+      }
       ..onFight = (() => sounds.play(Sounds.start))
       ..onMatchWon = () {
         if (match.celebrates) sounds.play(Sounds.win);
@@ -311,6 +327,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ArenaPieces(this));
     world.add(_HazardPieces(this));
     world.add(_Mines(this));
+    world.add(_GasStrips(this));
+    world.add(_Flames(this));
     world.add(_Wind(this));
     match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
     for (final f in [p1, p2]) {
@@ -512,6 +530,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ...world.children.whereType<_Burst>(),
       ...world.children.whereType<_Pop>(),
       ...world.children.whereType<_DroppedPack>(),
+      ...world.children.whereType<_Whoosh>(),
     ]);
     _shakeLeft = 0;
     _shakeOffset = Vector2.zero();
@@ -561,8 +580,12 @@ class _Screens extends PositionComponent {
   static const Color boxColour = Color(0xF00E1A2B);
   static const double howToPlayLeft = 110; // the moves column...
   static const double howToPlayRight = 690; // ...and the items column
-  static const double stickDrawScale = 1.4; // items are drawn bigger than in the arena (the small ones more so)
-  static const double smallItemDrawScale = 2.2;
+  static const double stickDrawScale = 1.2; // items are drawn bigger than in the arena (the small ones more so)...
+  static const double smallItemDrawScale = 1.6; // ...but small enough that all six fit one under another
+  static const double itemRowTop = 196; // the first item's row...
+  static const double itemRowGap = 62; // ...and the gap between rows
+  static const double itemTextSize = 20;
+  static const double itemLineGap = 24; // between the two lines of an item's description
   static const double initialsY = 420; // the three big letters...
   static const double initialsGap = 120; // ...this far apart
 
@@ -684,23 +707,27 @@ class _Screens extends PositionComponent {
       _write(canvas, p2, p2X, y, 26, colour: FighterGame.orange, anchor: Anchor.centerLeft);
     }
 
-    // Right: the three items, each with its real shape.
+    // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     final items = <(void Function(Canvas), double, List<String>)>[
       (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
       (drawPaperBomb, smallItemDrawScale, ['Water bomb: throw it, bursts after ${Bomb.fuseTime} s,', "can't be blocked: run or jump!"]),
       (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, fly straight then drop,', 'block them']),
+      (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly (${Fighter.jetFuelTime} s of fuel),', "no punching while you wear it"]),
+      (drawPaperMine, smallItemDrawScale, ['Mine: attack drops it at your feet; the', 'opponent coming close sets it off']),
+      (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail as you move (${Fighter.pourTime.round()} s),', 'it burns ${GasTrail.igniteDelay.round()} s later: jump it!']),
     ];
     for (var i = 0; i < items.length; i++) {
       final (draw, size, lines) = items[i];
-      final y = 220 + i * 105.0;
+      final y = itemRowTop + i * itemRowGap;
       canvas.save();
       canvas.translate(right + 50, y);
       canvas.scale(fighterScale * size); // the arena's size, bigger
       draw(canvas);
       canvas.restore();
       for (var l = 0; l < lines.length; l++) {
-        _write(canvas, lines[l], right + 120, y - (lines.length - 1) * 14 + l * 28, 22, anchor: Anchor.centerLeft);
+        _write(canvas, lines[l], right + 120, y - (lines.length - 1) * itemLineGap / 2 + l * itemLineGap, itemTextSize,
+            anchor: Anchor.centerLeft);
       }
     }
 
@@ -770,6 +797,12 @@ class _LabHitboxes extends PositionComponent {
     }
     for (final m in match.mines) {
       canvas.drawCircle(m.centre, Mine.blastRadius, outline(attackColour, alpha: m.armed ? 1 : 0.35)); // its trigger area and blast
+    }
+    for (final t in match.trails) {
+      for (final s in t.segments) {
+        // Gasoline: faint while waiting, solid red where it burns (the feet must stay out of it).
+        canvas.drawRect(t.isBurning(s) ? t.fireRect(s) : t.rect(s), outline(attackColour, alpha: t.isBurning(s) ? 1 : 0.35));
+      }
     }
     final bomb = match.bomb;
     if (bomb != null) {
@@ -867,6 +900,7 @@ class _FloorItems extends PositionComponent {
     _drawItem(canvas, game.match.fanPickup, FanPickup.fanHeight, drawPaperFan);
     _drawItem(canvas, game.match.jetpackPickup, JetpackPickup.packHeight, drawJetpack);
     _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawPaperMine); // (easy to see until it's set down)
+    _drawItem(canvas, game.match.gasCanPickup, GasCanPickup.canHeight, drawGasCan);
   }
 
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
@@ -1341,6 +1375,7 @@ class _ItemArrows extends PositionComponent {
       (match.fanPickup, fanPaper, fanEdge, drawPaperFan),
       (match.jetpackPickup, jetPaper, stickLines, drawJetpack),
       (match.minePickup, minePaper, stickLines, drawPaperMine),
+      (match.gasCanPickup, canPaper, canFolds, drawGasCan),
     ];
     var drawn = 0;
     final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);
@@ -1402,14 +1437,17 @@ class _Mines extends PositionComponent {
   }
 }
 
-/// An empty jetpack falling off a fighter's back and fading out.
+/// An empty jetpack falling off a fighter's back (or, [fromHand], an
+/// empty gas can dropping from the front hand) and fading out.
 class _DroppedPack extends PositionComponent {
-  _DroppedPack(Fighter f)
-      : _dir = f.facingRight ? -1 : 1,
+  _DroppedPack(Fighter f, {this.draw = drawJetpack, bool fromHand = false})
+      : _dir = (f.facingRight ? -1 : 1) * (fromHand ? -1 : 1),
         super(
-            position: Vector2(f.position.x + (f.facingRight ? -1 : 1) * f.size.x / 2, f.position.y - f.size.y * 0.55),
+            position: Vector2(
+                f.position.x + (f.facingRight ? -1 : 1) * (fromHand ? -1 : 1) * f.size.x / 2, f.position.y - f.size.y * 0.55),
             priority: 4);
   final double _dir;
+  final void Function(Canvas canvas, {double alpha}) draw;
   double _age = 0;
 
   static const double life = 0.6;
@@ -1427,7 +1465,7 @@ class _DroppedPack extends PositionComponent {
     canvas.save();
     canvas.rotate(_dir * _age * 3);
     canvas.scale(fighterScale);
-    drawJetpack(canvas, alpha: (1 - _age / life).clamp(0.0, 1.0));
+    draw(canvas, alpha: (1 - _age / life).clamp(0.0, 1.0));
     canvas.restore();
   }
 }
@@ -1473,5 +1511,133 @@ class _ScorePips extends PositionComponent {
       pip(-40 - i * 30, game.match.p1Wins > i, FighterGame.blue);
       pip(40 + i * 30, game.match.p2Wins > i, FighterGame.orange);
     }
+  }
+}
+
+/// Spilled gasoline: a dark, shiny strip on the floor or ledge, flickering
+/// in the warning before it lights. (Its fire is drawn by [_Flames].)
+class _GasStrips extends PositionComponent {
+  _GasStrips(this.game) : super(priority: -1); // on the floor, behind the fighters
+  final FighterGame game;
+  double _clock = 0;
+
+  static const Color shineDim = Color(0xFF5C5078); // the shiny streak, opaque so overlapping stretches look even
+  static const Color warnShine = Color(0xFFFFB074); // ...flashing warm just before it lights
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final dark = Paint()..color = gasDark;
+    for (final t in game.match.trails) {
+      final flash = t.isWarning && (_clock * FighterGame.gasWarnFlashes).floor().isEven;
+      final shine = Paint()
+        ..color = flash ? warnShine : shineDim
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      for (final s in t.segments) {
+        if (t.sinceOut(s) != null) continue; // burned away: only ash is left
+        final r = t.rect(s);
+        canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(GasTrail.stripHeight / 2)), dark);
+        canvas.drawLine(Offset(r.left + 7, r.top + 3.5), Offset(r.right - 7, r.top + 3.5), shine);
+      }
+    }
+  }
+}
+
+/// Fire on burning gasoline: cartoony paper flames that shoot up as the fuse
+/// reaches each stretch, flicker, and die down; then a few ash scraps fade.
+class _Flames extends PositionComponent {
+  _Flames(this.game) : super(priority: 3); // in front of the feet
+  final FighterGame game;
+  double _clock = 0;
+
+  static const double tongueGap = 18; // one flame tongue every this many pixels
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final outer = Paint()..color = flameOrange;
+    final inner = Paint()..color = flameYellow;
+    for (final t in game.match.trails) {
+      for (final s in t.segments) {
+        final lit = t.litAt(s);
+        if (lit == null || t.age < lit) continue;
+        final y = t.surfaceY(s);
+        final out = t.sinceOut(s);
+        if (out != null) {
+          _ash(canvas, s, y, out);
+          continue;
+        }
+        final burning = t.age - lit;
+        final grow = (burning / FighterGame.flameGrowTime).clamp(0.0, 1.0);
+        final shrink = ((GasTrail.burnTime - burning) / FighterGame.flameShrinkTime).clamp(0.0, 1.0);
+        final count = max(1, ((s.right - s.left) / tongueGap).floor());
+        for (var i = 0; i < count; i++) {
+          final x = s.left + (i + 0.5) * (s.right - s.left) / count;
+          final flicker = 0.7 + 0.3 * sin(_clock * FighterGame.flameFlickerSpeed + x * 0.37);
+          final h = GasTrail.flameHeight * grow * shrink * flicker;
+          if (h < 1) continue;
+          canvas.drawPath(_tongue(x, y, 10, h), outer);
+          canvas.drawPath(_tongue(x, y, 5, h * 0.55), inner);
+        }
+      }
+    }
+  }
+
+  /// A paper flame: a pointed tongue [h] tall and [half] * 2 wide, standing on [y] at [x].
+  static Path _tongue(double x, double y, double half, double h) => Path()
+    ..moveTo(x - half, y)
+    ..quadraticBezierTo(x - half, y - h * 0.5, x, y - h)
+    ..quadraticBezierTo(x + half, y - h * 0.5, x + half, y)
+    ..close();
+
+  /// A few grey scraps drifting up and fading where a stretch burned out.
+  void _ash(Canvas canvas, GasSegment s, double y, double since) {
+    final t = (since / GasTrail.ashTime).clamp(0.0, 1.0);
+    final paint = Paint()..color = ashGrey.withValues(alpha: 1 - t);
+    for (var i = 0; i < 3; i++) {
+      final x = s.left + (i + 0.5) * (s.right - s.left) / 3;
+      canvas.save();
+      canvas.translate(x + 6 * sin(i * 2.1 + since * 5), y - 4 - 18 * t - 4 * i);
+      canvas.rotate(i * 0.9 + since * 3);
+      canvas.drawRect(const Rect.fromLTWH(-3, -2, 6, 4), paint);
+      canvas.restore();
+    }
+  }
+}
+
+/// "WHOOSH!" where a fighter's feet touched fire: a burst of flame-coloured lines and the word, fading.
+class _Whoosh extends PositionComponent {
+  _Whoosh(Vector2 position) : super(position: position, priority: 10);
+  double _age = 0;
+
+  static final _text = TextPaint(style: const TextStyle(fontSize: 34, color: flameYellow, fontWeight: FontWeight.bold));
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.whooshTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.whooshTime).clamp(0.0, 1.0);
+    final paint = Paint()
+      ..color = flameOrange.withValues(alpha: 1 - t)
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 9; i++) {
+      final a = -pi * (i + 0.5) / 9; // a fan of lines shooting upwards
+      final d = Offset(cos(a), sin(a));
+      canvas.drawLine(d * (14 + 40 * t), d * (34 + 60 * t), paint);
+    }
+    canvas.save();
+    canvas.scale(1 + 0.3 * t);
+    _text.render(canvas, 'WHOOSH!', Vector2(0, -120 - 30 * t), anchor: Anchor.center);
+    canvas.restore();
   }
 }

@@ -89,11 +89,12 @@ void main() {
       }
     });
 
-    test('all three items can lie on the floor at once, 150 px apart', () {
+    test('the stick, the bomb and the darts can lie on the floor at once, 150 px apart', () {
       final m = fight(100, 1200);
       run(m, DartPickup.maxWait + 0.1);
       final xs = m.itemsOnFloor;
-      expect(xs.length, 3);
+      expect([m.stick.onFloor, m.bombPickup.onFloor, m.dartPickup.onFloor], [true, true, true]);
+      expect(xs.length, greaterThanOrEqualTo(3)); // (a jetpack or mine may be out by now too)
       for (final a in xs) {
         for (final b in xs) {
           if (a != b) expect((a - b).abs(), greaterThanOrEqualTo(FloorPickup.itemGap));
