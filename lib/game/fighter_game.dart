@@ -67,14 +67,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
 
-  /// The small, faint controls line at the bottom of the screen during a match
-  /// (not in the demo). Words, not arrow signs: the font has no arrows, and a
-  /// fallback font would have to come from the internet.
-  static const String controlsLine2P =
-      'P1  A D move · W jump · F attack · G block · H shove      P2  Arrows move · Up jump · , attack · . block · / shove';
-  static const String controlsLineSolo = 'A D / Arrows move · W / Up jump · F / , attack · G / . block · H / / shove';
-  static const double controlsLineSize = 18; // (before UiText.scale)
-  static const Color controlsLineColour = Color(0x99B0BEC5); // grey, faint
 
   // --- Hit feedback tuning ("game feel") ---
   static const double hitShakeStrength = 8; // pixels
@@ -182,7 +174,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final TextComponent _p1Corner; // "PRISM"
   late final TextComponent _p2Corner; // "EMBER" or "EMBER (CPU)"
-  late final TextComponent _controlsLine; // the keys, small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
@@ -344,8 +335,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 30, color: blue);
     _p2Corner = _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: orange);
-    _controlsLine =
-        _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsLineSize, anchor: Anchor.bottomCenter, color: controlsLineColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
@@ -460,10 +449,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
-    // During play: a short name in each corner, and the keys small and faint at the bottom (not in the demo).
+    // During play: a short name in each corner (the controls are on How to Play).
     _p1Corner.text = inPlay ? 'PRISM' : '';
     _p2Corner.text = inPlay ? (match.p2IsCpu ? 'EMBER (CPU)' : 'EMBER') : '';
-    _controlsLine.text = inPlay && !match.demo ? (survival ? controlsLineSolo : controlsLine2P) : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : '';
