@@ -1,7 +1,10 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:flame/components.dart' show Vector2;
+
 import 'arena.dart';
+import 'arenas.dart';
 import 'bomb.dart';
 import 'cpu.dart';
 import 'dart.dart';
@@ -22,7 +25,8 @@ enum MatchPhase { title, countdown, fighting, roundOver, matchOver }
 class MatchController {
   MatchController(this.p1, this.p2,
       {CpuBrain? cpu, CpuBrain? p1Cpu, this.levelFor = CpuLevel.forOpponent, Random? random})
-      : cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
+      : _rng = random ?? Random(),
+        cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         p1Cpu = p1Cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
         bombPickup = BombPickup(random: random),
@@ -63,6 +67,103 @@ class MatchController {
 
   /// The arena's breakable walls, springs, fans and pits (see hazards.dart).
   final Hazards hazards;
+
+  /// The arena being played (null until one is chosen: then it is whatever
+  /// layout the fighters were made with, as in most tests).
+  Arena? arena;
+
+  /// Played in every round from now on, whatever the mode (the Test Lab's
+  /// "Arena" line and arena browser, and tests). Null: the arenas rotate (see [arenasRotate]).
+  Arena? pinnedArena;
+
+  /// The game's arenas rotate: each round picks its arena (see [arenaForRound]).
+  /// Off in most tests, which keep the layout their fighters were made with.
+  bool arenasRotate = false;
+
+  /// 2 PLAYERS: the arena chosen on the main menu (null: Random, a new one each round).
+  Arena? arenaChoice;
+
+  /// Where the demo is in [Arenas.all] (each demo match is in the next arena).
+  int _demoArena = -1;
+
+  /// The dice for Random arenas.
+  final Random _rng;
+
+  /// Can the arena be pinned now? Only between matches: on the title phase,
+  /// with no demo running (never in the middle of a round).
+  bool get canChangeArena => phase == MatchPhase.title && !demo;
+
+  /// Turn on the game's arena rotation, starting in the first arena (the game does this once).
+  void useArenas() {
+    arenasRotate = true;
+    _applyArena(Arenas.all.first);
+  }
+
+  /// Pin [a] for every round from now on (see [pinnedArena]) and move there
+  /// now. Refused (returns false) unless [canChangeArena].
+  bool setArena(Arena a) {
+    if (!canChangeArena) return false;
+    pinnedArena = a;
+    _applyArena(a);
+    return true;
+  }
+
+  /// Back to the arenas rotating (Test Lab "Arena: Normal"); takes effect from the next round.
+  void unpinArena() => pinnedArena = null;
+
+  /// The arena for the round about to start (null: stay where it is):
+  /// pinned, or by mode when the arenas rotate. 2 PLAYERS: the menu's
+  /// choice, or Random (a new one each round, never the same twice in a
+  /// row). Survival: opponent n fights in arena ((n - 1) mod 5) + 1. The
+  /// demo: each match in the next arena.
+  Arena? arenaForRound() {
+    if (pinnedArena != null) return pinnedArena;
+    if (!arenasRotate) return null;
+    const all = Arenas.all;
+    if (demo) {
+      if (round == 1) _demoArena = (_demoArena + 1) % all.length; // a new demo match: the next arena
+      return all[max(0, _demoArena)];
+    }
+    if (mode == GameMode.survival) return all[(run.opponent - 1) % all.length];
+    final chosen = arenaChoice;
+    if (chosen != null) return chosen;
+    final others = [for (final a in all) if (a != arena) a];
+    return others.isEmpty ? arena : others[_rng.nextInt(others.length)];
+  }
+
+  /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
+  static const double arenaNameTime = 1.5;
+
+  /// The arena's name for the start of each round ('' otherwise): "Arena 3:
+  /// Paper Temple" in Survival (its place in the run), just the name otherwise.
+  String get arenaLine {
+    final a = arena;
+    if (a == null || phase != MatchPhase.countdown || countdownTime - phaseTimer >= arenaNameTime) return '';
+    final number = Arenas.all.indexOf(a) + 1;
+    return mode == GameMode.survival && !demo && number > 0 ? 'Arena $number: ${a.name}' : a.name;
+  }
+
+  /// Move everything to [a]: the fighters to its starts (and its floor), the
+  /// hazards and the items start afresh there with its drop weights; no bomb,
+  /// darts, mines or gasoline left over. (The game moves its floor and camera
+  /// to the new world; the CPU's ledge graph is per layout.)
+  void _applyArena(Arena a) {
+    arena = a;
+    p1.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY));
+    p2.moveToArena(a.layout, Vector2(a.p2StartX, a.floorY));
+    hazards.useArena(a.layout);
+    for (final item in [...items, if (!fanItemOn) fanPickup]) {
+      item
+        ..dropWeight = a.itemWeight(item.kind)
+        ..reset();
+    }
+    bomb = null;
+    darts.clear();
+    _clearMines();
+    trails.clear();
+    cpu.reset();
+    p1Cpu.reset();
+  }
 
   /// Plays player 2 in Survival.
   final CpuBrain cpu;
@@ -218,6 +319,13 @@ class MatchController {
   /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
   bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
 
+  /// Survival's run-over line: "Beaten 4 · reached Paper Ship" (how far the
+  /// run got) when the arenas rotate, otherwise "YOU BEAT 4 OPPONENTS".
+  String get runOverText {
+    final a = arena;
+    return arenasRotate && a != null ? 'Beaten ${run.beaten} · reached ${a.name}' : run.resultText;
+  }
+
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first).
   String get score => '$p1Wins - $p2Wins';
 
@@ -366,7 +474,7 @@ class MatchController {
     }
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
     for (final f in caught) {
-      f.takeHit();
+      f.takeHit(cause: KoCause.bomb);
     }
     if (caught.isNotEmpty) hitStopLeft = hitStopTime;
     onBurst?.call(b, caught);
@@ -392,7 +500,7 @@ class MatchController {
     }
     final burned = [p1, p2].where((f) => trails.any((t) => t.burns(f))).toList();
     for (final f in burned) {
-      f.takeHit();
+      f.takeHit(cause: KoCause.fire);
       f.fellInFire = true;
       onBurn?.call(f);
     }
@@ -431,7 +539,7 @@ class MatchController {
     m.owner.hasMineDown = false;
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && m.reaches(f.body)).toList();
     for (final f in caught) {
-      f.takeHit();
+      f.takeHit(cause: KoCause.mine);
     }
     if (caught.isNotEmpty) hitStopLeft = hitStopTime;
     onMineBurst?.call(m, caught);
@@ -453,7 +561,7 @@ class MatchController {
         onBlock?.call(contact);
       } else {
         dart.done = true; // used up on the hit
-        target.takeHit();
+        target.takeHit(cause: KoCause.dart);
         hitStopLeft = hitStopTime;
         onHit?.call(target);
       }
@@ -503,7 +611,7 @@ class MatchController {
       defender.blownBackBy(attacker); // a fan never knocks out: it blows the other fighter away
       onFanHit?.call(defender);
     } else {
-      defender.takeHit();
+      defender.takeHit(cause: attacker.isStickSwing ? KoCause.stick : KoCause.punch);
       hitStopLeft = hitStopTime;
       onHit?.call(defender);
     }
@@ -592,6 +700,8 @@ class MatchController {
   void _startRound() {
     roundsStarted++;
     hitStopLeft = 0;
+    final next = arenaForRound();
+    if (next != null && next != arena) _applyArena(next); // a new arena for this round (everything from the last one is cleared)
     hazards.startRound(); // walls whole again, fans calm, springs ready
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)

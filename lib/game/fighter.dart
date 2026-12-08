@@ -23,6 +23,9 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 /// missing one is risky.
 enum AttackPhase { windup, active, recovery }
 
+/// What knocked a fighter out (for the stats: how rounds end).
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire }
+
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
 class Fighter extends PositionComponent with HasVisibility {
@@ -110,8 +113,9 @@ class Fighter extends PositionComponent with HasVisibility {
   final Color color;
   final FighterArt art;
 
-  /// The barriers and ledges this fighter moves around (bombs and darts it throws use it too).
-  final ArenaLayout arena;
+  /// The barriers and ledges this fighter moves around (bombs and darts it
+  /// throws use it too). Changed only between matches, see [moveToArena].
+  ArenaLayout arena;
 
   /// What the arena's walls, springs, fans and pits are doing (the match sets
   /// this; without it, as in most tests, there are no hazards).
@@ -119,6 +123,9 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// This round ended with the fighter on the tacks of a pit.
   bool fellInPit = false;
+
+  /// What knocked this fighter out this round (null: still standing).
+  KoCause? koCause;
   final PlayerInput input;
   final Vector2 _start;
   final bool _startFacingRight;
@@ -354,7 +361,16 @@ class Fighter extends PositionComponent with HasVisibility {
     sinceShoved = double.infinity;
     _shovedThisDash = false;
     fellInPit = false;
+    koCause = null;
     input.clear();
+  }
+
+  /// A new arena (between matches only): its layout, and where this fighter
+  /// starts each round there (also its floor line). Back at the start, fresh.
+  void moveToArena(ArenaLayout layout, Vector2 start) {
+    arena = layout;
+    _start.setFrom(start);
+    reset();
   }
 
   /// Picked up a stick from the floor.
@@ -396,8 +412,9 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Flash the body white for a moment (only a visual effect).
   void flash() => _flashLeft = hitFlashTime;
 
-  /// Called when an attack from the other fighter lands.
-  void takeHit() {
+  /// Called when an attack from the other fighter (or a hazard, see [cause]) lands.
+  void takeHit({KoCause cause = KoCause.punch}) {
+    koCause ??= cause;
     state = FighterState.defeated;
     attackPhase = null;
     _loseStick(); // the stick is knocked away
@@ -738,7 +755,7 @@ class Fighter extends PositionComponent with HasVisibility {
     final onFloor = !_airborne && position.y >= floorY - 0.001;
     if (!onFloor) return;
     if (h.pitUnder(position.x) != null) {
-      takeHit();
+      takeHit(cause: KoCause.pit);
       fellInPit = true;
       onPit?.call();
       return;

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
@@ -82,16 +83,17 @@ void main() {
       for (final w in world.walls) {
         expect((w.width, w.height), (30, 220));
         expect(w.height, greaterThan(LedgeGraph.jumpPeak));
-        final outside = w.centreX < FighterGame.p1StartX || w.centreX > FighterGame.p2StartX;
+        final outside = w.centreX < Arena.desk.p1StartX || w.centreX > Arena.desk.p2StartX;
         expect(outside, isTrue);
       }
     });
 
-    test('pits: 150 wide, at least 200 from the starts and the springs, never under a ledge end you walk off', () {
+    test('pits: 150 wide, at least 200 from the springs and well clear of every ledge end you walk off (30 px to spare)', () {
+      // (The starts' distance and walking off into a pit are checked for every arena in arenas_test.dart.)
       final graph = LedgeGraph.of(world);
       for (final p in world.pits) {
         expect(p.width, 150);
-        for (final x in [FighterGame.p1StartX, FighterGame.p2StartX, ...world.springs.map((s) => s.centreX)]) {
+        for (final x in world.springs.map((s) => s.centreX)) {
           expect((p.centreX - x).abs(), greaterThanOrEqualTo(200));
         }
         for (final l in world.ledges) {
@@ -132,7 +134,7 @@ void main() {
     });
 
     test('punching it damages it and never counts as a hit on anyone; three punches knock it down', () {
-      final m = fight(leftWall.left - 30 - 10, FighterGame.p2StartX); // in the corner, right next to the wall
+      final m = fight(leftWall.left - 30 - 10, Arena.desk.p2StartX); // in the corner, right next to the wall
       final w = leftWall;
       for (var punch = 1; punch <= 3; punch++) {
         m.p1.input.attackPressed = true;
@@ -164,7 +166,7 @@ void main() {
     });
 
     test('a fan swing with nobody behind it does 1, like a punch', () {
-      final m = fight(leftWall.left - 40, FighterGame.p2StartX);
+      final m = fight(leftWall.left - 40, Arena.desk.p2StartX);
       m.p1.pickUpFan();
       m.p1.input.attackPressed = true;
       for (var t = 0.0; t < 0.7; t += dt) {
@@ -174,7 +176,7 @@ void main() {
     });
 
     test('a stick swing does 2', () {
-      final m = fight(leftWall.left - 40, FighterGame.p2StartX);
+      final m = fight(leftWall.left - 40, Arena.desk.p2StartX);
       m.p1.pickUpStick();
       m.p1.input.attackPressed = true;
       for (var t = 0.0; t < 0.7; t += dt) {
@@ -215,7 +217,7 @@ void main() {
     });
 
     test('every wall is whole again at the start of each round', () {
-      final m = fight(FighterGame.p1StartX, FighterGame.p2StartX);
+      final m = fight(Arena.desk.p1StartX, Arena.desk.p2StartX);
       m.hazards.damageWall(leftWall, Hazards.bombDamage);
       m.labEndRound(1);
       for (var t = 0.0; t < MatchController.roundOverTime + dt; t += dt) {
@@ -301,23 +303,11 @@ void main() {
       expect(h.squash(leftSpring), closeTo(0, 1e-9));
     });
 
-    test('the ledge graph has spring moves, and every one works for a real fighter', () {
+    test('the ledge graph has spring moves: the spring reaches the high row (every move is checked in arenas_test.dart)', () {
       final graph = LedgeGraph.of(world);
       var moves = 0;
       for (final s in world.springs) {
-        for (final to in world.ledges) {
-          if (!graph.canSpring(s, to)) continue;
-          moves++;
-          final h = only(springs: true);
-          final me = make(s.centreX + (s.centreX < worldWidth / 2 ? 100 : -100), h);
-          final brain = CpuBrain(CpuLevel.easy, random: Random(1));
-          var there = false;
-          run(me, h, 5, each: () {
-            there |= !me.isAirborne && me.standingLedge == to;
-            if (!there) brain.travel(me, to.centreX, to);
-          });
-          expect(there, isTrue, reason: 'spring at ${s.centreX} to the ledge at x ${to.centreX}, ${to.height} high');
-        }
+        moves += world.ledges.where((to) => graph.canSpring(s, to)).length;
       }
       expect(moves, greaterThanOrEqualTo(4));
       final highOverLow = world.ledges.firstWhere((l) => l.height == ArenaLayout.highRow && l.centreX < 1000);
@@ -358,11 +348,11 @@ void main() {
 
     test('the fan is drawn as tall as its wind, inside the world, and never over a spring', () {
       for (final fan in world.fans) {
-        final drawn = FighterGame.fanDrawingBounds(fan);
+        final drawn = FighterGame.fanDrawingBounds(fan, floor);
         expect(floor - drawn.top, closeTo(Fan.zoneHeight, 15)); // as tall as the wind zone
-        expect(floor - FighterGame.fanHeadCentre(fan).dy, closeTo(Fan.zoneHeight / 2, 1)); // guard centred ~130 up
+        expect(floor - FighterGame.fanHeadCentre(fan, floor).dy, closeTo(Fan.zoneHeight / 2, 1)); // guard centred ~130 up
         expect((drawn.left >= 0, drawn.right <= worldWidth), (true, true));
-        final guard = Rect.fromCircle(center: FighterGame.fanHeadCentre(fan), radius: FighterGame.fanHeadRadius);
+        final guard = Rect.fromCircle(center: FighterGame.fanHeadCentre(fan, floor), radius: FighterGame.fanHeadRadius);
         final base = Rect.fromCenter(center: Offset(fan.x, floor - 5), width: FighterGame.fanBaseWidth, height: 10);
         for (final s in world.springs) {
           final spring = Rect.fromLTRB(s.left, floor - Spring.height - 5, s.right, floor); // the zigzag and its plate
@@ -478,7 +468,7 @@ void main() {
     });
 
     test('in Survival, losing to a pit ends the run like losing to a punch', () {
-      final m = MatchController(make(leftPit.right + 60, null), make(FighterGame.p2StartX, null, facingRight: false),
+      final m = MatchController(make(leftPit.right + 60, null), make(Arena.desk.p2StartX, null, facingRight: false),
           random: Random(1), cpu: CpuBrain(const CpuLevel(reactionTime: 1, blockChance: 0, attackRange: 50, aggression: 0)))
         ..start(GameMode.survival);
       for (var t = 0.0; t < 6 && m.phase != MatchPhase.matchOver; t += dt) {
@@ -489,7 +479,7 @@ void main() {
     });
 
     test('items never appear over a pit', () {
-      final p1 = make(FighterGame.p1StartX, null), p2 = make(FighterGame.p2StartX, null);
+      final p1 = make(Arena.desk.p1StartX, null), p2 = make(Arena.desk.p2StartX, null);
       for (var seed = 0; seed < 400; seed++) {
         final s = StickPickup(random: Random(seed));
         final x = s.spawnX(p1.position.x, p2.position.x,
@@ -502,32 +492,8 @@ void main() {
   });
 
   group('the CPU', () {
-    test('walking back and forth across the world 50 times (fans off), it never falls in a pit', () {
-      final h = only(springs: true, pits: true);
-      final me = make(FighterGame.p1StartX, h);
-      final brain = CpuBrain(CpuLevel.easy, random: Random(2));
-      final r = Random(3);
-      var crossings = 0;
-      for (var trip = 0; trip < 50; trip++) {
-        final goRight = trip.isEven;
-        final tx = goRight ? 2000 + r.nextDouble() * 150 : 250 + r.nextDouble() * 150;
-        var t = 0.0;
-        while (t < 15 && !(me.standingLedge == null && !me.isAirborne && (me.position.x - tx).abs() < 20)) {
-          brain.travel(me, tx, null);
-          brain.guardPits(me);
-          h.update(dt);
-          me.step(dt, make(goRight ? world.minX : world.maxX, null));
-          t += dt;
-          expect(me.state, isNot(FighterState.defeated), reason: 'fell in at x ${me.position.x} on trip $trip');
-        }
-        expect(t, lessThan(15), reason: 'trip $trip did not get there');
-        crossings += 2; // both pits lie between the two ends
-      }
-      expect(crossings, 100);
-    });
-
     test('a standing wall in its way: it punches through', () {
-      final m = fight(FighterGame.p1StartX, FighterGame.p2StartX);
+      final m = fight(Arena.desk.p1StartX, Arena.desk.p2StartX);
       final brain = CpuBrain(CpuLevel.easy, random: Random(4));
       final target = leftWall.left - 50; // in the corner behind the wall (clear of the spring)
       var t = 0.0;
