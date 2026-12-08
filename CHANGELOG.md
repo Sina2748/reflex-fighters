@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.13.1 (8 Dec 2026)
 - Booth fix: the pause box and the Tab controls box now time out like the menus. Left alone for 20 s, the game leaves the match (nothing is recorded: no streak, best run or leaderboard entry, as with MAIN MENU from the pause box) and goes back to the title and the demo, instead of staying frozen for ever.
 
 ## 0.13.0 (8 Dec 2026)
