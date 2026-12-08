@@ -68,20 +68,123 @@ class Spring {
   bool isOver(double x) => x >= left && x <= right;
 }
 
-/// A desk fan standing on the floor, blowing along the floor (see
-/// hazards.dart for when it blows and how hard).
-class Fan {
-  const Fan({required this.x, required this.blowsRight});
+/// Which way a fan blows.
+enum FanDirection { left, right, up, down }
 
-  static const double reach = 700; // the wind zone: this long from the fan...
-  static const double zoneHeight = 260; // ...and this tall from the floor
+/// A desk fan (see hazards.dart for when it blows and how hard). Sideways
+/// fans stand on the floor or a ledge and blow along it ([reach] x
+/// [zoneHeight]). An up fan (an updraft) stands on the floor or a ledge and
+/// blows straight up, lifting fighters like a lift made of wind; a down fan
+/// hangs from a ledge's underside (or a cord from the ceiling) and pushes
+/// fighters in the air down. Up and down zones are [verticalWidth] wide and
+/// [length] long.
+class Fan {
+  const Fan({
+    required this.x,
+    this.blowsRight = true,
+    this.direction,
+    this.height = 0,
+    this.alwaysOn = false,
+    this.length = verticalLength,
+  });
+
+  // --- Tuning numbers ---
+  static const double reach = 700; // a sideways wind zone: this long from the fan...
+  static const double zoneHeight = 260; // ...and this tall from what it stands on
+  static const double verticalWidth = 200; // an up or down zone is this wide...
+  static const double verticalLength = 700; // ...and at most this long
+  static const double upSpeed = 900; // an updraft lifts fighters at this speed (pixels per second)...
+  static const double downSpeed = 600; // ...and a down fan pushes fighters in the air down at least this fast
+  // How big the fan itself is drawn (only a drawing: nothing bumps into it, but nothing should cut through it either).
+  static const double headY = 130; // a sideways desk fan: the middle of its round guard, this high above what it stands on...
+  static const double headRadius = 105; // ...this big...
+  static const double headInset = 75; // ...this far in from the fan's spot (towards where it blows)...
+  static const double baseWidth = 50; // ...on a flat base this wide
+  static const double verticalRadius = 55; // an up or down fan: its guard (seen side on, a flat disc) is this wide each side...
+  static const double verticalStem = 45; // ...this far from where it stands or hangs...
+  static const double verticalBaseWidth = 60; // ...on a base (or bracket) this wide
 
   final double x;
+
+  /// A sideways fan: blowing right (true) or left. (Ignored when [direction] is up or down.)
   final bool blowsRight;
 
+  /// Which way it blows (null: sideways, as [blowsRight] says).
+  final FanDirection? direction;
+
+  /// Standing (sideways, up): how high what it stands on is (0 on the floor,
+  /// a ledge's height on a ledge). Hanging (down): how high it hangs.
+  final double height;
+
+  /// Blows all the time (updrafts, so players can rely on them), instead of
+  /// taking turns with the other fans.
+  final bool alwaysOn;
+
+  /// How far an up or down fan's wind reaches.
+  final double length;
+
+  FanDirection get blows => direction ?? (blowsRight ? FanDirection.right : FanDirection.left);
+  bool get isUp => blows == FanDirection.up;
+  bool get isDown => blows == FanDirection.down;
+  bool get isVertical => isUp || isDown;
+
+  /// A sideways fan blowing right (false for one blowing left, up or down).
+  bool get pushesRight => blows == FanDirection.right;
+
   /// The wind zone, for a floor at [floorY].
-  Rect zone(double floorY) =>
-      Rect.fromLTWH(blowsRight ? x : x - reach, floorY - zoneHeight, reach, zoneHeight);
+  Rect zone(double floorY) {
+    switch (blows) {
+      case FanDirection.left:
+      case FanDirection.right:
+        return Rect.fromLTWH(pushesRight ? x : x - reach, floorY - height - zoneHeight, reach, zoneHeight);
+      case FanDirection.up:
+        return Rect.fromLTWH(x - verticalWidth / 2, floorY - height - length, verticalWidth, length);
+      case FanDirection.down:
+        return Rect.fromLTWH(x - verticalWidth / 2, floorY - height, verticalWidth, length < height ? length : height);
+    }
+  }
+
+  /// Does the fan's drawing overlap [r] (more than just touching)? Tighter than
+  /// [body]: a sideways fan's guard is round, so a spring by its corner is fine.
+  bool drawnOver(Rect r, double floorY) {
+    final inner = r.deflate(1);
+    if (isVertical) return body(floorY).overlaps(inner);
+    final mountY = floorY - height;
+    final c = Offset(x + (pushesRight ? 1 : -1) * headInset, mountY - headY);
+    bool circle(Offset centre, double radius) {
+      final nx = centre.dx.clamp(inner.left, inner.right), ny = centre.dy.clamp(inner.top, inner.bottom);
+      return (centre.dx - nx) * (centre.dx - nx) + (centre.dy - ny) * (centre.dy - ny) < radius * radius;
+    }
+    return circle(c, headRadius) ||
+        circle(c - const Offset(0, headRadius + 7), 7) ||
+        Rect.fromCenter(center: Offset(x, mountY - 5), width: baseWidth, height: 10).overlaps(inner) ||
+        _neckCrosses(Offset(x, mountY - 8), c, inner);
+  }
+
+  /// The slanted neck from the base up to the guard (a thick line).
+  static bool _neckCrosses(Offset a, Offset b, Rect r) {
+    for (var t = 0.0; t <= 1; t += 0.1) {
+      if (r.inflate(6).contains(Offset.lerp(a, b, t)!)) return true;
+    }
+    return false;
+  }
+
+  /// Everything the fan's drawing covers, for a floor at [floorY]: a sideways
+  /// fan from its base to the knob on top of its guard; an up or down fan
+  /// from its base (or bracket) to the far side of its guard.
+  Rect body(double floorY) {
+    final mountY = floorY - height;
+    if (!isVertical) {
+      final c = Offset(x + (pushesRight ? 1 : -1) * headInset, mountY - headY);
+      return Rect.fromCircle(center: c, radius: headRadius)
+          .expandToInclude(Rect.fromCircle(center: c - const Offset(0, headRadius + 7), radius: 7)) // the knob on top
+          .expandToInclude(Rect.fromCenter(center: Offset(x, mountY - 5), width: baseWidth, height: 10));
+    }
+    final dir = isUp ? -1.0 : 1.0;
+    final far = mountY + dir * (verticalStem + verticalRadius * 0.35); // the guard's far side
+    return Rect.fromLTRB(x - verticalRadius, mountY < far ? mountY - 8 : far, x + verticalRadius, mountY < far ? far : mountY + 8)
+        .expandToInclude(Rect.fromCenter(center: Offset(x, mountY - dir * 4), width: verticalBaseWidth, height: 8));
+  }
 }
 
 /// A tray of cartoon paper thumbtacks set into the floor: feet touching

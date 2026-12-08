@@ -129,24 +129,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color trayColour = Color(0xFF15253A); // the pit's tray, set into the floor
   static const double tackSpacing = 15; // one tack every this many pixels
   // The desk fan is drawn as tall as its wind zone (Fan.zoneHeight, 260), so the wind clearly comes out of it:
-  static const double fanHeadY = 130; // the middle of its round blade guard, this high above the floor...
-  static const double fanHeadRadius = 105; // ...this big: its bottom stays above the spring (Spring.height + plate)
-  static const double fanHeadInset = 75; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
-  static const double fanBaseWidth = 50; // a flat base by the wall, with a slanted neck up to the guard
+  // (The sizes live in Fan, so the arena checks can keep ledges and walls out of the drawing.)
+  static const double fanHeadY = Fan.headY; // the middle of its round blade guard, this high above the floor...
+  static const double fanHeadRadius = Fan.headRadius; // ...this big: its bottom stays above the spring (Spring.height + plate)
+  static const double fanHeadInset = Fan.headInset; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
+  static const double fanBaseWidth = Fan.baseWidth; // a flat base by the wall, with a slanted neck up to the guard
 
   /// The middle of [fan]'s round blade guard, for a floor at [floorY].
   static Offset fanHeadCentre(Fan fan, double floorY) =>
-      Offset(fan.x + (fan.blowsRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
+      Offset(fan.x + (fan.pushesRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
 
   /// Everything the fan drawing covers, base to the knob on top (it is only a drawing: nothing bumps into it).
-  static Rect fanDrawingBounds(Fan fan, double floorY) {
-    final c = fanHeadCentre(fan, floorY);
-    final guard = Rect.fromCircle(center: c, radius: fanHeadRadius);
-    final knob = Rect.fromCircle(center: c - const Offset(0, fanHeadRadius + 7), radius: 7); // the knob on top
-    final base = Rect.fromCenter(center: Offset(fan.x, floorY - 5), width: fanBaseWidth, height: 10);
-    return guard.expandToInclude(knob).expandToInclude(base);
-  }
+  static Rect fanDrawingBounds(Fan fan, double floorY) => fan.body(floorY);
   static const double fanSpinSpeed = 18; // radians per second while it spins
+  static const double verticalFanRadius = Fan.verticalRadius; // an up or down fan's guard (seen side on)...
+  static const double verticalFanStem = Fan.verticalStem; // ...this far from where it stands or hangs
   static const int windLines = 9; // faint lines drifting through a blowing fan's zone
   static const double windLineSpeed = 520; // pixels per second
   static const double popTime = 0.6; // the "POP!" stays this long
@@ -1132,7 +1129,8 @@ class _HazardPieces extends PositionComponent {
     }
     if (h.fansOn) {
       for (final fan in game.arena.layout.fans) {
-        _fan(canvas, fan, floor, h); // first, so the spring and everything else is in front
+        // First, so the spring and everything else is in front. (A sideways fan may stand on a ledge.)
+        fan.isVertical ? _verticalFan(canvas, fan, floor, h) : _fan(canvas, fan, floor - fan.height, h);
       }
     }
     if (h.springsOn) {
@@ -1197,7 +1195,7 @@ class _HazardPieces extends PositionComponent {
   /// whose four blades spin up a second before it blows; paper scraps
   /// flutter out of it into the wind.
   void _fan(Canvas canvas, Fan fan, double floor, Hazards h) {
-    final dir = fan.blowsRight ? 1.0 : -1.0;
+    final dir = fan.pushesRight ? 1.0 : -1.0;
     final head = FighterGame.fanHeadCentre(fan, floor);
     const r = FighterGame.fanHeadRadius;
     final dark = Paint()..color = FighterGame.ledgeFace;
@@ -1260,6 +1258,55 @@ class _HazardPieces extends PositionComponent {
     }
   }
 
+  /// An up fan standing on the floor or a ledge, its guard facing up (an
+  /// updraft), or a down fan hanging from a ledge's underside (or a cord),
+  /// its guard facing down. Smaller than a sideways desk fan, the same paper
+  /// style; scraps drift up or down out of it while it blows.
+  void _verticalFan(Canvas canvas, Fan fan, double floor, Hazards h) {
+    final mountY = floor - fan.height;
+    final up = fan.isUp;
+    final dir = up ? -1.0 : 1.0;
+    const r = FighterGame.verticalFanRadius;
+    final head = Offset(fan.x, mountY + dir * FighterGame.verticalFanStem);
+    final dark = Paint()..color = FighterGame.ledgeFace;
+    // A flat base on what it stands on (or a bracket under the ledge it hangs from), and a stem.
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(fan.x, mountY + dir * -4), width: Fan.verticalBaseWidth, height: 8),
+            const Radius.circular(3)),
+        dark);
+    canvas.drawLine(Offset(fan.x, mountY), head, Paint()
+      ..color = FighterGame.ledgeFace
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round);
+    // The guard seen side on: a flattened disc with the blades as stripes across it.
+    final guard = Rect.fromCenter(center: head, width: r * 2, height: r * 0.7);
+    canvas.drawOval(guard, Paint()..color = FighterGame.paperShade.withValues(alpha: 0.6));
+    final spin = _spin[fan] ?? 0;
+    for (var i = 0; i < 4; i++) {
+      final across = cos(spin + i * pi / 2) * r * 0.85; // the blades sweep across as they spin
+      canvas.drawLine(head + Offset(across, -r * 0.25), head + Offset(across, r * 0.25), Paint()
+        ..color = stickPaper
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.round);
+    }
+    canvas.drawOval(guard, Paint()
+      ..color = FighterGame.ledgeFace
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4);
+    if (h.isSpinning(fan)) {
+      for (var i = 0; i < 5; i++) {
+        final t = (_clock * 1.5 + i / 5) % 1; // each scrap drifts out of the guard and starts again
+        final x = head.dx + sin(_clock * 7 + i * 2) * 20 + (i - 2) * 22;
+        final y = head.dy + dir * (r * 0.4 + t * 150);
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.rotate(_clock * 6 + i);
+        canvas.drawRect(const Rect.fromLTWH(-5, -3, 10, 6), Paint()..color = bombPaper.withValues(alpha: 1 - t));
+        canvas.restore();
+      }
+    }
+  }
+
   /// A tall paper wall: two shades of panel and a fold, torn a little more with each hit.
   void _wall(Canvas canvas, Barrier w, double floor, int damage) {
     final r = w.rect(floor);
@@ -1312,19 +1359,27 @@ class _Wind extends PositionComponent {
   @override
   void render(Canvas canvas) {
     if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
-    final fan = game.match.hazards.blowingFan;
-    if (fan == null) return;
-    final zone = fan.zone(game.floorY);
     final paint = Paint()
       ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18)
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < FighterGame.windLines; i++) {
-      final along = (_clock * FighterGame.windLineSpeed + i * Fan.reach / FighterGame.windLines) % Fan.reach;
-      final x = fan.blowsRight ? zone.left + along : zone.right - along;
-      final y = zone.bottom - 20 - ((i * 53) % (zone.height - 30)); // spread over the zone's height
-      final len = 30 + (i % 3) * 14;
-      canvas.drawLine(Offset(x, y), Offset(x - (fan.blowsRight ? len : -len), y), paint);
+    for (final fan in game.match.hazards.blowingFans) {
+      final zone = fan.zone(game.floorY);
+      for (var i = 0; i < FighterGame.windLines; i++) {
+        final len = 30 + (i % 3) * 14;
+        if (fan.isVertical) {
+          // Up or down along the zone, spread across its width.
+          final along = (_clock * FighterGame.windLineSpeed + i * zone.height / FighterGame.windLines) % zone.height;
+          final x = zone.left + 15 + ((i * 37) % (zone.width - 30));
+          final y = fan.isUp ? zone.bottom - along : zone.top + along;
+          canvas.drawLine(Offset(x, y), Offset(x, y + (fan.isUp ? len : -len)), paint);
+        } else {
+          final along = (_clock * FighterGame.windLineSpeed + i * Fan.reach / FighterGame.windLines) % Fan.reach;
+          final x = fan.pushesRight ? zone.left + along : zone.right - along;
+          final y = zone.bottom - 20 - ((i * 53) % (zone.height - 30)); // spread over the zone's height
+          canvas.drawLine(Offset(x, y), Offset(x - (fan.pushesRight ? len : -len), y), paint);
+        }
+      }
     }
   }
 }
@@ -1713,7 +1768,8 @@ class _LabBrowser extends PositionComponent {
   _LabBrowser(this.game) : super(priority: 60); // over the HUD, under the panel
   final FighterGame game;
 
-  static const double bandHeight = 92;
+  static const double bandHeight = 120;
+  static const Color warningColour = Color(0xFFFF9F43);
   static const Color bandColour = Color(0xCC081018);
   static const Color labelColour = Color(0xFFFFEB3B);
 
@@ -1726,5 +1782,8 @@ class _LabBrowser extends PositionComponent {
     UiText.paint(20, FighterGame.white).render(canvas, b.statsLine, Vector2(16, 44));
     UiText.paint(18, FighterGame.grey).render(canvas,
         'Left/Right theme   Up/Down seed   Enter keep (${b.keptCount} kept)   Esc close', Vector2(16, 70));
+    if (b.notice.isNotEmpty) {
+      UiText.paint(18, b.notice.startsWith('WARNING') ? warningColour : labelColour).render(canvas, b.notice, Vector2(16, 96));
+    }
   }
 }

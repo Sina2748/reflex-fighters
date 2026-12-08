@@ -81,7 +81,8 @@ class Bomb {
     if (burst) return false;
     age += dt;
     if (!landed) {
-      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little
+      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little...
+      y += (thrower.hazards?.nudgeUpAt(centre, floorY) ?? 0) * dt; // ...up or down too
       _fly(dt);
     }
     // A tiny allowance, because adding up 1/60 s sixty times isn't exactly 1.0.

@@ -6,16 +6,24 @@ import 'fighter.dart';
 
 /// One move on the way from one level to another (a level is a ledge, or
 /// null for the floor): a jump up onto [to], walking off one end of the
-/// ledge you stand on (then [to] is where you land), or stepping on a
-/// [spring] on the floor and steering onto [to] on the way down.
+/// ledge you stand on (then [to] is where you land), stepping on a
+/// [spring] on the floor and steering onto [to] on the way down, or riding
+/// an updraft ([fan]) up and landing on [to].
 class LevelMove {
   const LevelMove.jump(this.to)
       : walkOffLeft = null,
-        spring = null;
+        spring = null,
+        fan = null;
   const LevelMove.walkOff({required bool left, required this.to})
       : walkOffLeft = left,
+        spring = null,
+        fan = null;
+  const LevelMove.spring(Spring this.spring, Ledge this.to)
+      : walkOffLeft = null,
+        fan = null;
+  const LevelMove.updraft(Fan this.fan, Ledge this.to)
+      : walkOffLeft = null,
         spring = null;
-  const LevelMove.spring(Spring this.spring, Ledge this.to) : walkOffLeft = null;
 
   /// Where the move ends up (null: the floor).
   final Ledge? to;
@@ -26,9 +34,13 @@ class LevelMove {
   /// For a spring move: the spring to step on. Null otherwise.
   final Spring? spring;
 
-  bool get isJump => walkOffLeft == null && spring == null;
+  /// For an updraft move: the up fan to ride. Null otherwise.
+  final Fan? fan;
+
+  bool get isJump => walkOffLeft == null && spring == null && fan == null;
   bool get isWalkOff => walkOffLeft != null;
   bool get isSpring => spring != null;
+  bool get isUpdraft => fan != null;
 }
 
 /// Which ledge can be reached from which, using the real jump numbers
@@ -99,6 +111,31 @@ class LedgeGraph {
     return gap <= springReach(to.height) - reachMargin;
   }
 
+  /// How far above an updraft's top a fighter carries on rising (its speed runs out under gravity): about 127 px.
+  static double get updraftCarry => Fan.upSpeed * Fan.upSpeed / (2 * Fighter.gravity);
+
+  /// The level an up fan stands on (null: the floor), or [_none] if it stands on nothing the graph knows.
+  Object? _base(Fan fan) {
+    if (fan.height == 0) return null;
+    for (final l in arena.ledges) {
+      if ((l.height - fan.height).abs() < 0.5 && l.isOver(fan.x)) return l;
+    }
+    return _none;
+  }
+
+  static const _none = Object();
+
+  /// Can riding [fan] (an updraft that blows all the time) from [from] land
+  /// you on [to]? It has to stand on [from]; the wind lifts you to its top,
+  /// you rise [updraftCarry] more, and come down onto [to]: so [to]'s top must
+  /// be at or above the wind's top (you leave the wind before passing it),
+  /// low enough to clear by [headroom], and right over the fan.
+  bool canUpdraft(Fan fan, Ledge? from, Ledge to) {
+    if (!fan.isUp || !fan.alwaysOn || _base(fan) != from) return false;
+    final top = fan.height + fan.length;
+    return to.height >= top && to.height <= top + updraftCarry - headroom && to.isOver(fan.x);
+  }
+
   /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way?
   bool canWalkOff(Ledge ledge, {required bool left}) => left ? ledge.left > arena.minX : ledge.right < arena.maxX;
 
@@ -114,8 +151,9 @@ class LedgeGraph {
   }
 
   /// Every move from [from], the ones heading towards [towardsX] first.
-  /// Springs in [skipSprings] are left out (switched off, or a wall in the way).
-  List<LevelMove> movesFrom(Ledge? from, {double? towardsX, Set<Spring> skipSprings = const {}}) {
+  /// Springs in [skipSprings] are left out (switched off, or a wall in the
+  /// way), and updrafts unless [updrafts] (fans switched off).
+  List<LevelMove> movesFrom(Ledge? from, {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
     final moves = <LevelMove>[
       for (final l in arena.ledges)
         if (l != from && canJump(from, l)) LevelMove.jump(l),
@@ -124,6 +162,10 @@ class LedgeGraph {
           if (!skipSprings.contains(s))
             for (final l in arena.ledges)
               if (canSpring(s, l)) LevelMove.spring(s, l),
+      if (updrafts)
+        for (final f in arena.fans)
+          for (final l in arena.ledges)
+            if (canUpdraft(f, from, l)) LevelMove.updraft(f, l),
       if (from != null)
         for (final left in [true, false])
           if (canWalkOff(from, left: left)) LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left)),
@@ -131,7 +173,9 @@ class LedgeGraph {
     if (towardsX != null) {
       double where(LevelMove m) => m.isSpring
           ? m.spring!.centreX
-          : m.isJump
+          : m.isUpdraft
+              ? m.fan!.x
+              : m.isJump
               ? m.to!.centreX
               : (m.walkOffLeft! ? from!.left : from!.right); // the spring, a jump's ledge, or the end walked off
       moves.sort((a, b) => (where(a) - towardsX).abs().compareTo((where(b) - towardsX).abs()));
@@ -145,27 +189,29 @@ class LedgeGraph {
   /// other end if a wall is in the way), then think again from wherever it
   /// lands. Anything else (up, or across to another ledge) follows the
   /// shortest [route].
-  LevelMove? nextMove(Ledge? from, Ledge? to, {required double towardsX, Set<Spring> skipSprings = const {}}) {
+  LevelMove? nextMove(Ledge? from, Ledge? to,
+      {required double towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
     if (from == to) return null;
     if (from != null && _height(to) < from.height) {
       var left = from.isOver(towardsX) ? towardsX - from.left < from.right - towardsX : towardsX < from.left;
       if (!canWalkOff(from, left: left)) left = !left;
       if (canWalkOff(from, left: left)) return LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left));
     }
-    return route(from, to, towardsX: towardsX, skipSprings: skipSprings)?.firstOrNull;
+    return route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts)?.firstOrNull;
   }
 
   /// The shortest chain of moves from [from] to [to] (each null for the
   /// floor), found breadth-first: [] if already there, null if there is no
   /// way. On a tie, moves heading towards [towardsX] win.
-  List<LevelMove>? route(Ledge? from, Ledge? to, {double? towardsX, Set<Spring> skipSprings = const {}}) {
+  List<LevelMove>? route(Ledge? from, Ledge? to,
+      {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
     if (from == to) return const [];
     final cameBy = HashMap<Ledge?, (Ledge?, LevelMove)>(); // how each level was first reached
     final seen = <Ledge?>{from};
     final queue = Queue<Ledge?>()..add(from);
     while (queue.isNotEmpty) {
       final level = queue.removeFirst();
-      for (final move in movesFrom(level, towardsX: towardsX, skipSprings: skipSprings)) {
+      for (final move in movesFrom(level, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts)) {
         if (!seen.add(move.to)) continue;
         cameBy[move.to] = (level, move);
         if (move.to == to) {

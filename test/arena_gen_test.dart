@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena_browser.dart';
 import 'package:reflex_fighters/game/arena_checks.dart';
 import 'package:reflex_fighters/game/arena_gen.dart';
+import 'package:reflex_fighters/game/arena_playtest.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
@@ -66,18 +67,65 @@ void main() {
       }
     });
 
-    test('every layout is mirrored left to right', () {
+    test('layouts are not mirrored, but every one that passes is fair: starts 600 px apart, routes and danger even', () {
+      var unmirrored = 0;
       for (final t in ArenaThemes.generated) {
-        for (var seed = 0; seed < 10; seed++) {
-          final a = ArenaGenerator.build(t, seed), l = a.layout, w = a.width;
-          bool mirrored(Iterable<(double, double, double)> all) =>
-              all.every((x) => all.any((y) => (y.$1 - (w - x.$1)).abs() < 1e-6 && y.$2 == x.$2 && y.$3 == x.$3));
-          expect(mirrored([for (final x in l.ledges) (x.centreX, x.width, x.height)]), isTrue, reason: '${t.id} $seed ledges');
-          expect(mirrored([for (final x in l.walls) (x.centreX, x.width, x.height)]), isTrue, reason: '${t.id} $seed walls');
-          expect(mirrored([for (final x in l.pits) (x.centreX, x.width, 0)]), isTrue, reason: '${t.id} $seed pits');
-          expect(a.p1StartX + a.p2StartX, closeTo(w, 1e-6));
+        for (var seed = 0; seed < 12; seed++) {
+          final a = ArenaGenerator.build(t, seed);
+          final l = a.layout;
+          final mirrored = l.ledges.every((x) => l.ledges.any((y) => (y.centreX - (a.width - x.centreX)).abs() < 1e-6 && y.height == x.height));
+          if (!mirrored) unmirrored++;
+          if (!ArenaGenerator.passes(t, a)) continue;
+          expect(ArenaChecks.fairness(a), isEmpty, reason: '${t.id} $seed');
+          expect(a.p2StartX - a.p1StartX, greaterThanOrEqualTo(ArenaChecks.minStartGap));
+          final there = ArenaChecks.movesBetween(a, a.p1StartX, a.p2StartX)!, back = ArenaChecks.movesBetween(a, a.p2StartX, a.p1StartX)!;
+          expect((there - back).abs(), lessThanOrEqualTo(ArenaChecks.routeSlack));
         }
       }
+      expect(unmirrored, greaterThan(40)); // (almost all of the 48)
+    });
+
+    test('every layout that passes keeps the layout rules: ledges at least 180 wide, gaps 0 or at least 140', () {
+      for (final t in ArenaThemes.generated) {
+        for (var seed = 0; seed < 15; seed++) {
+          final a = ArenaGenerator.build(t, seed);
+          if (!ArenaGenerator.passes(t, a)) continue;
+          expect(ArenaChecks.layoutRules(a), isEmpty);
+          final ledges = a.layout.ledges;
+          for (final x in ledges) {
+            expect(x.width, greaterThanOrEqualTo(ArenaChecks.minLedgeWidth));
+            for (final y in ledges) {
+              if (x == y || (x.height - y.height).abs() >= ArenaChecks.sameRow) continue;
+              final gap = max(x.left - y.right, y.left - x.right);
+              expect(gap == 0 || gap >= ArenaChecks.minGap, isTrue, reason: '${t.id} $seed: gap $gap');
+            }
+          }
+        }
+      }
+    });
+
+    test('each theme uses its own tools', () {
+      final found = <String, Set<String>>{};
+      for (final t in ArenaThemes.generated) {
+        for (var seed = 0; seed < 40; seed++) {
+          final a = ArenaGenerator.build(t, seed);
+          if (!ArenaGenerator.passes(t, a, simulate: false)) continue;
+          final l = a.layout, tools = found.putIfAbsent(t.id, () => {});
+          if (l.fans.any((f) => f.isUp)) tools.add('updraft');
+          if (l.fans.any((f) => f.isDown)) tools.add('down fan');
+          if (l.fans.any((f) => !f.isVertical)) tools.add('side fans');
+          if (l.pits.any((p) => l.fans.any((f) => f.isUp && (f.x - p.centreX).abs() < 1))) tools.add('updraft over a pit');
+          for (final x in l.ledges) {
+            for (final y in l.ledges) {
+              if ((x.height - y.height).abs() < ArenaChecks.sameRow && y.left - x.right >= ArenaChecks.bigBreak) tools.add('big break');
+            }
+          }
+        }
+      }
+      expect(found['dungeon'], containsAll(['down fan', 'big break']));
+      expect(found['temple'], contains('updraft'));
+      expect(found['ship'], containsAll(['side fans', 'big break']));
+      expect(found['volcano'], containsAll(['updraft over a pit', 'big break']));
     });
 
     test('make gives the first seed from there that passes every check (and says which)', () {
@@ -92,11 +140,88 @@ void main() {
       }
     });
 
-    test('the kept arenas are exactly what the generator makes from their seeds', () {
-      for (final a in Arenas.all.where((a) => a.seed != null)) {
-        final theme = ArenaThemes.generated.firstWhere((t) => t.id == a.id);
-        expect(ArenaCode.of(a), ArenaCode.of(ArenaGenerator.build(theme, a.seed!)), reason: a.id);
+    test('the kept arenas (made by the first generator) still load and keep their seeds', () {
+      expect([for (final a in Arenas.all) a.seed], [null, 5, 21, 0, 6]);
+      for (final a in Arenas.all) {
+        expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
       }
+    });
+
+    test('nothing may cut through a fan\'s drawing: a ledge, a wall or a spring (the ledge it stands on or hangs from is fine)', () {
+      Arena withFan(Fan fan, {List<Ledge> ledges = const [], List<Barrier> walls = const [], List<Spring> springs = const []}) => Arena(
+            id: 't',
+            name: 'T',
+            width: 2000,
+            height: 1350,
+            p1StartX: 600,
+            p2StartX: 1400,
+            backgroundColour: const Color(0xFF000000),
+            floorColour: const Color(0xFF000000),
+            layout: ArenaLayout(width: 2000, edgeMargin: 30, ceiling: 1230, fans: [fan], ledges: ledges, walls: walls, springs: springs),
+          );
+      const side = Fan(x: 40, blowsRight: true); // its guard: 115 +- 105 across, 25-235 up
+      expect(ArenaChecks.fanOverlaps(withFan(side, ledges: const [Ledge(centreX: 120, width: 200, height: 130)])).single,
+          contains('cuts through the fan'));
+      expect(ArenaChecks.fanOverlaps(withFan(side, ledges: const [Ledge(centreX: 120, width: 200, height: 300)])), isEmpty); // above it
+      expect(ArenaChecks.fanOverlaps(withFan(side, walls: const [Barrier(centreX: 150, width: 30, height: 220)])).single, contains('the wall'));
+      expect(ArenaChecks.fanOverlaps(withFan(side, springs: const [Spring(centreX: 120)])), isEmpty); // under the round guard's edge, like The Desk
+      expect(ArenaChecks.fanOverlaps(withFan(side, springs: const [Spring(centreX: 60)])).single, contains('spring')); // on its base
+      const hanging = Fan(x: 1000, direction: FanDirection.down, height: 400, length: 400);
+      expect(ArenaChecks.fanOverlaps(withFan(hanging, ledges: const [Ledge(centreX: 1000, width: 300, height: 400)])), isEmpty); // hangs from it
+      expect(ArenaChecks.fanOverlaps(withFan(hanging, ledges: const [Ledge(centreX: 1000, width: 300, height: 360)])).single,
+          contains('cuts through')); // just under it: through the guard
+      for (final a in Arenas.all) {
+        expect(ArenaChecks.fanOverlaps(a), isEmpty, reason: a.id);
+      }
+    });
+
+    test('the Paper Temple: 8-11 ledges, its top row no higher than 620, and more sticks, bombs and darts', () {
+      final t = ArenaTheme.temple;
+      expect((t.ledgeCount, t.topRow), ((8, 11), 620));
+      expect(t.itemWeights, {ItemKind.jetpack: 2.5, ItemKind.stick: 1.3, ItemKind.bomb: 1.3, ItemKind.darts: 1.3});
+      var passed = 0;
+      for (var seed = 0; seed < 20; seed++) {
+        final a = ArenaGenerator.build(t, seed);
+        expect(a.layout.ledges.length, lessThanOrEqualTo(11)); // the rows stop growing at 11
+        if (!ArenaGenerator.passes(t, a, simulate: false)) continue;
+        passed++;
+        expect(a.layout.ledges.length, greaterThanOrEqualTo(8));
+        expect(a.layout.ledges.map((l) => l.height).reduce(max), lessThanOrEqualTo(620));
+      }
+      expect(passed, greaterThan(3));
+    });
+
+    test('the layout rules catch a narrow ledge, small gaps and an unfair start', () {
+      const bad = Arena(
+        id: 'bad',
+        name: 'Bad',
+        width: 2000,
+        height: 1350,
+        p1StartX: 800,
+        p2StartX: 1300,
+        backgroundColour: Color(0xFF000000),
+        floorColour: Color(0xFF000000),
+        layout: ArenaLayout(
+          width: 2000,
+          edgeMargin: 30,
+          ceiling: 1230,
+          walls: [Barrier(centreX: 500, width: 30, height: 220)],
+          pits: [Pit(centreX: 1000), Pit(centreX: 1700)],
+          ledges: [
+            Ledge(centreX: 160, width: 150, height: 130), // narrow, and 85 px from the left wall
+            Ledge(centreX: 380, width: 200, height: 130), // 45 px from the one before
+            Ledge(centreX: 1200, width: 200, height: 130),
+          ],
+        ),
+      );
+      final rules = ArenaChecks.layoutRules(bad).join(' | ');
+      expect(rules, contains('only 150.0 wide'));
+      expect(rules, contains('85.0 px gap between the left wall'));
+      expect(rules, contains('45 px gap between the ledges'));
+      expect(rules, contains('too close to the wall at 500.0')); // (the ledge at 380 ends 105 px from it)
+      final fair = ArenaChecks.fairness(bad).join(' | ');
+      expect(fair, contains('only 500.0 px apart'));
+      expect(fair, contains('the nearest pit is')); // 125 px from the left start, 225 from the right
     });
 
     test('every arena in the game passes the checks, The Desk included', () {
@@ -154,6 +279,43 @@ void main() {
       expect(b.statsLine, startsWith('rounds ${b.rounds}  average '));
     });
 
+    test('Enter first plays 20 quick matches: fine, it is kept; otherwise a warning, and Enter again keeps it anyway', () {
+      final b = ArenaBrowser()..changeTheme(1); // a Paper Temple
+      expect(b.enter(), isNull);
+      expect((b.checking, b.notice), (true, 'checking: 0/20 matches...'));
+      expect(b.enter(), isNull); // (Enter while it checks does nothing)
+      b.stepCheck(frames: 20 * PlaytestRun.framesPerMatchAtMost);
+      expect(b.checking, isFalse);
+      final check = playtest(b.arena!, matches: ArenaBrowser.checkMatches); // (the same matches)
+      final problems = ArenaChecks.playProblems(check);
+      if (problems.isEmpty) {
+        expect((b.keptCount, b.takeKept(), b.notice), (1, ArenaCode.of(b.arena!), startsWith('check passed')));
+        expect(b.takeKept(), isNull); // (printed once)
+      } else {
+        expect((b.keptCount, b.notice), (0, 'WARNING: ${problems.join(', ')}. Enter again keeps it anyway'));
+        expect(b.enter(), ArenaCode.of(b.arena!));
+        expect((b.keptCount, b.notice), (1, 'kept anyway'));
+      }
+      b.nextSeed();
+      b.resetStats(); // (a new arena: the Test Lab does this when it shows one)
+      expect((b.checking, b.notice), (false, ''));
+      expect(b.enter(), isNull); // checks the new one afresh
+      expect(b.checking, isTrue);
+    });
+
+    test('the play rules: each side wins 35-65% and rounds last 5-12 s on average', () {
+      ArenaPlaytest stats(int left, int right, double seconds) => ArenaPlaytest()
+        ..leftWins = left
+        ..rightWins = right
+        ..rounds = left + right
+        ..fightTime = seconds * (left + right);
+      expect(ArenaChecks.playProblems(stats(10, 10, 9)), isEmpty);
+      expect(ArenaChecks.playProblems(stats(7, 13, 9)), isEmpty); // 35% is fine
+      expect(ArenaChecks.playProblems(stats(6, 14, 9)), ['left/right wins 30/70% (want 35-65%)']);
+      expect(ArenaChecks.playProblems(stats(10, 10, 13)), ['average round 13.0 s (want 5-12 s)']);
+      expect(ArenaChecks.playProblems(stats(10, 10, 4)).single, contains('4.0 s'));
+    });
+
     test('keep saves the arena as Dart code with the others (no repeats); clear forgets them', () {
       final store = MemoryScoreStore();
       final b = ArenaBrowser(store: store)..generate(0);
@@ -187,7 +349,16 @@ void main() {
       lab.handleKey(LogicalKeyboardKey.arrowRight);
       expect(m.arena!.id, 'temple');
       lab.handleKey(LogicalKeyboardKey.keyF); // anything else does nothing (and doesn't reach the game)
-      expect(lab.handleKey(LogicalKeyboardKey.enter), isTrue); // keep
+      expect(lab.handleKey(LogicalKeyboardKey.enter), isTrue); // keep: first the quick check...
+      expect((lab.browser.checking, lab.browser.keptCount), (true, 0));
+      for (var i = 0; i < 2000 && lab.browser.checking; i++) {
+        lab.update(dt); // (a bit more of it every frame)
+      }
+      expect(lab.browser.checking, isFalse);
+      if (lab.browser.keptCount == 0) {
+        expect(lab.browser.notice, startsWith('WARNING'));
+        lab.handleKey(LogicalKeyboardKey.enter); // ...keep it anyway
+      }
       expect(lab.browser.keptCount, 1);
       lab.handleKey(LogicalKeyboardKey.escape);
       expect((lab.browserOpen, m.arena, m.cpuVsCpu, m.phase), (false, Arena.desk, false, MatchPhase.title));

@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:math';
 
+import 'arena_checks.dart';
 import 'arena_gen.dart';
+import 'arena_playtest.dart';
 import 'arenas.dart';
 import 'fighter.dart';
 import 'leaderboard.dart';
@@ -16,6 +19,8 @@ class ArenaBrowser {
 
   // --- Tuning numbers ---
   static const String keptKey = 'rf_kept_arenas'; // where kept arenas are saved (localStorage on the web)
+  static const int checkMatches = 20; // before keeping: this many quick CPU vs CPU matches (see ArenaChecks.playProblems)...
+  static const double checkBudgetMs = 8; // ...played this many milliseconds a frame, so the game doesn't freeze
 
   final ScoreStore _store;
 
@@ -31,14 +36,79 @@ class ArenaBrowser {
   // --- How the rounds go in the arena on show ---
   int rounds = 0;
   int timeOuts = 0;
+  int leftWins = 0; // rounds won by the fighter starting on the left (the layouts aren't mirrored)
+  int rightWins = 0;
   double fightTime = 0;
   final endings = <String, int>{};
   double _roundTime = 0;
   MatchPhase? _lastPhase;
 
+  // --- The quick check before keeping ---
+  PlaytestRun? _check; // running (or finished) for the arena on show
+  List<String>? _checkProblems; // what the finished check found (empty: all good)
+  String? _justKept; // kept by a check that passed: the Test Lab prints it
+
+  /// A line under the keys: the check's progress, a warning, or what was kept ('' for nothing).
+  String notice = '';
+
+  /// Is the quick check still playing?
+  bool get checking => _check != null && _checkProblems == null;
+
+  /// Enter: the first press plays [checkMatches] quick matches; if they look
+  /// fine the arena is kept straight away. If not, a warning shows and a second
+  /// Enter keeps it anyway. Returns the arena's code when it is kept now.
+  String? enter() {
+    final a = arena;
+    if (a == null || checking) return null;
+    final found = _checkProblems;
+    if (found == null) {
+      _check = PlaytestRun(a, matches: checkMatches);
+      notice = 'checking: 0/$checkMatches matches...';
+      return null;
+    }
+    notice = found.isEmpty ? 'kept' : 'kept anyway';
+    return keep();
+  }
+
+  /// The code of an arena the check just kept (once), for the Test Lab to print.
+  String? takeKept() {
+    final code = _justKept;
+    _justKept = null;
+    return code;
+  }
+
+  /// Play some more of the check: [frames] frames, or as many as fit in [checkBudgetMs].
+  void stepCheck({int? frames}) {
+    final run = _check;
+    if (run == null || _checkProblems != null) return;
+    if (frames != null) {
+      run.step(frames);
+    } else {
+      final clock = Stopwatch()..start();
+      while (!run.done && clock.elapsedMicroseconds < checkBudgetMs * 1000) {
+        run.step(60);
+      }
+    }
+    notice = 'checking: ${run.matchesPlayed}/$checkMatches matches...';
+    if (!run.done) return;
+    final found = _checkProblems = ArenaChecks.playProblems(run.stats);
+    final s = run.stats;
+    final line = 'left/right ${(100 * s.winSplit.$1).round()}/${(100 * s.winSplit.$2).round()}%, '
+        'average ${s.rounds == 0 ? '-' : s.averageRound.toStringAsFixed(1)} s';
+    if (found.isEmpty) {
+      _justKept = keep();
+      notice = 'check passed ($line): kept';
+    } else {
+      notice = 'WARNING: ${found.join(', ')}. Enter again keeps it anyway';
+    }
+  }
+
   /// Start counting afresh (a new arena).
   void resetStats() {
-    rounds = timeOuts = 0;
+    _check = null;
+    _checkProblems = null;
+    notice = '';
+    rounds = timeOuts = leftWins = rightWins = 0;
     fightTime = _roundTime = 0;
     endings.clear();
     _lastPhase = null;
@@ -65,10 +135,13 @@ class ArenaBrowser {
 
   /// Runs every frame of game time while open: counts the rounds of [match].
   void update(MatchController match, double dt) {
+    stepCheck();
     if (match.phase == MatchPhase.fighting) _roundTime += dt;
     if (_lastPhase == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
       rounds++;
       fightTime += _roundTime;
+      if (match.lastRoundWinner == 1) leftWins++;
+      if (match.lastRoundWinner == 2) rightWins++;
       String ending;
       if (match.roundTimeLeft <= 0) {
         timeOuts++;
@@ -95,7 +168,9 @@ class ArenaBrowser {
     final ends = (endings.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
         .map((e) => '${e.key} ${(100 * e.value / rounds).round()}%')
         .join('  ');
+    final won = max(1, leftWins + rightWins);
     return 'rounds $rounds  average ${(fightTime / rounds).toStringAsFixed(1)} s  '
+        'left/right wins ${(100 * leftWins / won).round()}/${(100 * rightWins / won).round()}%  '
         'time-outs ${(100 * timeOuts / rounds).round()}%   |   $ends';
   }
 

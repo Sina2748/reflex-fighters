@@ -81,7 +81,8 @@ class Dart {
     }
     age += dt;
     final startY = y;
-    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little)
+    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little,
+    if (!blocked) y += (thrower.hazards?.nudgeUpAt(Offset(x, y), floorY) ?? 0) * dt; // up or down too)
     if (blocked || age > straightTime) {
       // The exact formula for constant gravity, like a jump or the bomb.
       y += _speedY * dt + gravity * dt * dt / 2;

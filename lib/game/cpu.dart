@@ -407,7 +407,8 @@ class CpuBrain {
       for (final s in me.arena.springs)
         if (hazards == null || !hazards.springsOn || hazards.wallBetween(x, s.centreX) != null) s, // off, or walled off
     };
-    final move = LedgeGraph.of(me.arena).nextMove(mine, target, towardsX: targetX, skipSprings: skipSprings);
+    final move = LedgeGraph.of(me.arena)
+        .nextMove(mine, target, towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false);
     if (move != null && move.isJump) {
       // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
       final step = move.to!;
@@ -430,6 +431,13 @@ class CpuBrain {
       if (spring.isOver(x)) {
         final aim = step == target ? targetX : step.centreX;
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
+      }
+    } else if (move != null && move.isUpdraft) {
+      // Into the updraft: it lifts the fighter; it stays over the fan and comes down onto the ledge.
+      final fan = move.fan!, step = move.to!;
+      goal = fan.x;
+      if ((x - fan.x).abs() < Fan.verticalWidth / 2 + 30) {
+        _airGoal = fan.x.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
       }
     } else if (move != null) {
       // Down: walk off that end of its ledge.
@@ -481,8 +489,9 @@ class CpuBrain {
       if (!m.armed || m.owner == opponent || m.ledge != opponent.standingLedge || (m.x - x) * away <= 0) continue;
       if ((m.x - x).abs() - Mine.triggerHalfWidth(opponent) < reach) return true;
     }
-    final fan = hazards?.blowingFan;
-    return fan != null && (fan.blowsRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY));
+    return hazards != null &&
+        hazards.blowingFans.any((fan) =>
+            !fan.isVertical && (fan.pushesRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY)));
   }
 
   /// Shove now? Both on the same floor or ledge, the player in front within
@@ -534,7 +543,11 @@ class CpuBrain {
   /// too, jumpable if no wider than [gasJumpWidth].
   List<(double, double, Ledge?, bool)> _dangers(Fighter me) => [
         if (me.hazards?.pitsOn ?? false)
-          for (final pit in me.arena.pits) (pit.left, pit.right, null, true),
+          for (final pit in me.arena.pits)
+            // (A pit under an updraft that blows all the time is safe: the wind floats you over it.
+            // Under a down fan that is blowing, or about to, it can't be jumped: wait for the calm.)
+            if (!me.hazards!.steadyUpdraftOver(pit.centreX))
+              (pit.left, pit.right, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
         for (final m in _mines)
           if (m.owner != me && (_minesNoticed[m] ?? false))
             (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),

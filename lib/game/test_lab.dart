@@ -145,7 +145,7 @@ class TestLab {
 
   /// Keep the arena on show: print it as Dart code to the console and save it with the others.
   void keepArena() {
-    final code = browser.keep();
+    final code = browser.enter();
     // ignore: avoid_print
     if (code != null) print('[arena kept]\n$code,'); // (one console message, so it copies in one go)
   }
@@ -160,7 +160,11 @@ class TestLab {
 
   /// Runs every frame of game time (the browser counts how the rounds go).
   void update(double dt) {
-    if (browser.open) browser.update(match, dt);
+    if (!browser.open) return;
+    browser.update(match, dt);
+    final code = browser.takeKept(); // (the quick check passed and kept it)
+    // ignore: avoid_print
+    if (code != null) print('[arena kept]\n$code,');
   }
 
   /// A key while the browser is open: it's all the browser's.

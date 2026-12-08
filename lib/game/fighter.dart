@@ -502,6 +502,7 @@ class Fighter extends PositionComponent with HasVisibility {
       }
     }
     _thrust(dt);
+    _rideVerticalWind();
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
@@ -609,6 +610,24 @@ class Fighter extends PositionComponent with HasVisibility {
       jetFuel = 0;
       thrusting = false;
       onJetpackEmpty?.call(); // it falls off: hands free again
+    }
+  }
+
+  /// An up fan's wind lifts the fighter (off the ground too, as from a
+  /// jump: steering works, nothing else) at [Fan.upSpeed]; a down fan's
+  /// pushes a fighter in the air down at least [Fan.downSpeed]. A knocked-out fighter just falls.
+  void _rideVerticalWind() {
+    if (state == FighterState.defeated) return;
+    final v = hazards?.verticalWindOn(body, floorY, airborne: _airborne) ?? 0;
+    if (v < 0) {
+      if (!_airborne) {
+        _airborne = true; // lifted off
+        _verticalSpeed = 0;
+        if (canAct) state = FighterState.jumping;
+      }
+      _verticalSpeed = min(_verticalSpeed, v);
+    } else if (v > 0 && _airborne) {
+      _verticalSpeed = max(_verticalSpeed, v);
     }
   }
 
