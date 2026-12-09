@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
@@ -5,22 +6,34 @@ import 'fighter.dart';
 import 'pickup.dart';
 import 'scale.dart';
 
-/// A thrown paper water bomb: it flies forward in an arc, lands (on the
-/// floor, or on a ledge it comes down onto), and bursts [fuseTime] seconds
-/// after the throw, wherever it is. It bounces off a barrier. Every fighter
-/// whose body touches the blast circle is knocked out: the thrower too, and
-/// blocking doesn't help (nor does a barrier). Only rules here; the game draws it.
+/// A thrown paper grenade (the code still calls it a bomb). Holding attack
+/// winds the throw up: the longer the hold, the further it goes (see
+/// [distanceFor]). It flies in an arc and bursts the moment it touches the
+/// ground: the floor, a ledge top (a moving one too), or the top of a paper
+/// screen. Walls, the sides of screens and the world's edges bounce it back;
+/// so does the ceiling (one-way ledges it flies up through, like a fighter).
+/// There is no fuse, and it flies past fighters without touching them.
+/// Every fighter whose body touches the blast circle is knocked out: the
+/// thrower too, and blocking doesn't help. One that comes down in the sea
+/// (or lava) fizzles with no blast. Only rules here; the game draws it.
 class Bomb {
-  /// Thrown by [thrower] towards the way they face. It starts at the
-  /// thrower's feet (at its resting height above what they stand on), so the
-  /// arc is the same from wherever it is thrown and lands about 380 px ahead.
-  Bomb.thrownBy(this.thrower)
+  /// Thrown by [thrower] towards the way they face, after holding attack for
+  /// [hold] seconds. It starts at the thrower's feet (at its resting height
+  /// above what they stand on), so on flat ground it lands [distanceFor] ahead.
+  Bomb.thrownBy(this.thrower, {double hold = 0})
       : floorY = thrower.floorY,
         arena = thrower.arena,
         x = thrower.position.x,
         y = thrower.position.y - BombPickup.size / 2,
-        _speedX = thrower.facingRight ? throwSpeedX : -throwSpeedX,
-        _speedY = -throwSpeedUp;
+        _speedX = (thrower.facingRight ? 1 : -1) * speedXFor(hold),
+        _speedY = -speedXFor(hold) * steepness;
+
+  /// Let go of (no speed) with its middle at ([x], [y]), as if [thrower] threw it (tests).
+  Bomb.droppedAt(this.thrower, this.x, this.y)
+      : floorY = thrower.floorY,
+        arena = thrower.arena,
+        _speedX = 0,
+        _speedY = 0;
 
   /// A copy of [b] in flight (to work out where it will land).
   Bomb._copy(Bomb b)
@@ -34,20 +47,39 @@ class Bomb {
         landed = b.landed;
 
   // --- Tuning numbers ---
-  static const double throwSpeedX = 650; // pixels per second forwards
-  static const double throwSpeedUp = 650; // pixels per second upwards at the throw
-  static const double gravity = 2200; // gentler than a jump's, so it's a lob: lands ~384 px ahead after ~0.59 s
-  static const double fuseTime = 0.7; // seconds from the throw to the burst (it lands at ~0.59 s)
-  static const double blastRadius = 150 * fighterScale; // pixels around the middle of the bomb (112.5)
+  static const double tapDistance = 150; // a quick tap throws it this far (on flat ground)...
+  static const double maxDistance = 650; // ...holding attack for [fullHoldTime] this far...
+  static const double fullHoldTime = 0.8; // ...and holding longer keeps the maximum
+  static const double autoThrowTime = Fighter.autoThrowTime; // holding this long throws it by itself (nobody stands there charging for ever)
+  static const double steepness = 1.15; // it goes up 1.15 times as fast as it goes forward: a lob that clears the low ledges (a full throw peaks ~190 px up)
+  static const double gravity = 2200; // gentler than a jump's, so it's a lob (a full throw is in the air ~0.9 s)
+  static const double blastRadius = 150 * fighterScale; // pixels around the middle of the grenade (112.5)
   static const double floatTime = 1; // one that lands in the sea floats this long (no blast: it fizzled)...
   static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
-  static const double barrierBounce = 0.5; // bouncing off a barrier keeps this much of its sideways speed (reversed)
+  static const double wallBounce = 0.6; // bouncing off a wall keeps this much of its sideways speed (reversed)...
+  static const double ceilingBounce = 0.6; // ...and off the ceiling this much of its upward speed (now downwards)
+  static const double flightStep = 1 / 60; // the aiming arc and the CPU fly copies of it in steps this long (like a frame)
+  static const int maxFlightSteps = 600; // (10 s: it always lands long before that)
+
+  /// How far a throw after holding attack [hold] seconds goes on flat ground:
+  /// from [tapDistance] for a tap up to [maxDistance] at [fullHoldTime], then no further.
+  static double distanceFor(double hold) =>
+      tapDistance + (maxDistance - tapDistance) * (hold / fullHoldTime).clamp(0.0, 1.0);
+
+  /// How long to hold attack for a throw of [distance] on flat ground (the other way round from [distanceFor]).
+  static double holdFor(double distance) =>
+      fullHoldTime * ((distance - tapDistance) / (maxDistance - tapDistance)).clamp(0.0, 1.0);
+
+  /// The forward speed that lands it [distanceFor] ahead on flat ground. Up
+  /// and back down to the same height takes 2 * vy / g, and vy = vx * [steepness],
+  /// so the distance is 2 * steepness * vx² / g.
+  static double speedXFor(double hold) => sqrt(distanceFor(hold) * gravity / (2 * steepness));
 
   final Fighter thrower;
   final double floorY;
   final ArenaLayout arena;
 
-  /// The middle of the bomb.
+  /// The middle of the grenade.
   double x;
   double y;
   double _speedX;
@@ -59,10 +91,10 @@ class Bomb {
   /// It has burst (the match then removes it).
   bool burst = false;
 
-  /// Lying on the floor or a ledge (after landing).
+  /// It has touched the ground (it bursts on that frame, unless it is in the sea).
   bool landed = false;
 
-  /// The ledge it landed on (null: the floor or the sea). A lift or ferry carries it (see the match).
+  /// The ledge it landed on (null: the floor, a screen's top or the sea). A lift or ferry carries it (see the match).
   Ledge? onLedge;
 
   /// It landed in the sea (or lava): it fizzles out without a blast, floats for
@@ -78,33 +110,54 @@ class Bomb {
   /// It fizzled in the sea and has sunk out of sight.
   bool get sunkAway => inSea && seaAge >= floatTime + sinkTime;
 
-  /// Seconds until it bursts.
-  double get fuseLeft => fuseTime - age;
+  /// Which way it is spinning (the way it was thrown).
+  bool get goingRight => _speedX >= 0;
 
   Offset get centre => Offset(x, y);
 
-  /// Where it will come to rest (where it is, once landed): it flies a copy
-  /// of itself forward, so bounces and ledges are counted too.
-  double get landingX {
-    if (landed) return x;
+  /// Where it will touch the ground (where it is, once it has): it flies a
+  /// copy of itself forward, so bounces, ledges and wind are counted too.
+  Offset get landingSpot => landed ? centre : _flyCopy().$1.centre;
+
+  /// Where it will come down, sideways (see [landingSpot]).
+  double get landingX => landingSpot.dx;
+
+  /// Seconds until it touches the ground (0 once it has).
+  double get timeToLand => landed ? 0 : _flyCopy().$2;
+
+  /// Will it come down in the sea (and fizzle, no blast)?
+  bool get landsInSea => landed ? inSea : _flyCopy().$1._inSeaNow;
+
+  (Bomb, double) _flyCopy() {
     final copy = Bomb._copy(this);
-    for (var i = 0; i < 1000 && !copy.landed; i++) {
-      copy._fly(1 / 120);
+    var t = 0.0;
+    for (var i = 0; i < maxFlightSteps && !copy.landed; i++) {
+      copy._step(flightStep);
+      t += flightStep;
     }
-    return copy.x;
+    return (copy, t);
   }
 
-  /// Will it come down in the sea (and fizzle, no blast)? It flies a copy of itself forward, like [landingX].
-  bool get landsInSea {
-    if (landed) return inSea;
-    final copy = Bomb._copy(this);
-    for (var i = 0; i < 1000 && !copy.landed; i++) {
-      copy._fly(1 / 120);
+  /// The arc a throw by [thrower] after holding [hold] seconds would fly,
+  /// from where they stand now: the points along it (one per [flightStep]),
+  /// where it first touches the ground, and whether that is in the sea. The
+  /// same rules as a real throw (walls, ledges, the wind right now), for the
+  /// aiming arc on screen and for the CPU.
+  static ({List<Offset> path, Offset landing, bool inSea}) preview(Fighter thrower, double hold) {
+    final b = Bomb.thrownBy(thrower, hold: hold);
+    final path = <Offset>[b.centre];
+    for (var i = 0; i < maxFlightSteps && !b.landed; i++) {
+      b._step(flightStep);
+      path.add(b.centre);
     }
-    return arena.seaUnder(copy.x) != null && copy.y >= floorY - BombPickup.size / 2 - 0.5;
+    return (path: path, landing: b.centre, inSea: b._inSeaNow);
   }
 
-  /// Move it along its arc. Returns true on the frame it bursts (never once it is in the sea).
+  /// Resting on the floor over the sea (or lava).
+  bool get _inSeaNow => landed && onLedge == null && arena.seaUnder(x) != null && y >= floorY - BombPickup.size / 2 - 0.5;
+
+  /// Move it along its arc. Returns true on the frame it bursts: the frame it
+  /// touches the ground (never in the sea, where it fizzles instead).
   bool update(double dt) {
     if (burst) return false;
     age += dt;
@@ -112,21 +165,22 @@ class Bomb {
       seaAge += dt; // fizzled: it just floats and sinks
       return false;
     }
-    if (!landed) {
-      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little...
-      y += (thrower.hazards?.nudgeUpAt(centre, floorY) ?? 0) * dt; // ...up or down too
-      _fly(dt);
-      if (landed && arena.seaUnder(x) != null && y >= floorY - BombPickup.size / 2 - 0.5) {
-        inSea = true; // splash: the fuse goes out
-        return false;
-      }
+    if (landed) return false; // (only for a test that put it there by hand)
+    _step(dt);
+    if (!landed) return false;
+    if (_inSeaNow) {
+      inSea = true; // splash: no blast
+      return false;
     }
-    // A tiny allowance, because adding up 1/60 s sixty times isn't exactly 1.0.
-    if (age >= fuseTime - 1e-6) {
-      burst = true;
-      return true;
-    }
-    return false;
+    burst = true;
+    return true;
+  }
+
+  /// One step of flight: the wind nudges it, then it flies.
+  void _step(double dt) {
+    x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little...
+    y += (thrower.hazards?.nudgeUpAt(centre, floorY) ?? 0) * dt; // ...up or down too
+    _fly(dt);
   }
 
   void _fly(double dt) {
@@ -136,37 +190,58 @@ class Bomb {
     x += _speedX * dt;
     y += _speedY * dt + gravity * dt * dt / 2;
     _speedY += gravity * dt;
+    // The world's sides: bounce back.
     if (x <= arena.minX || x >= arena.maxX) {
-      x = x.clamp(arena.minX, arena.maxX); // hit a wall: stops going sideways...
-      _speedX = 0; // ...and drops straight down
+      x = x.clamp(arena.minX, arena.maxX);
+      _speedX = -_speedX * wallBounce;
     }
+    // The ceiling (only arenas that have one): bounce down.
+    final top = floorY - arena.ceiling + half;
+    if (y < top) {
+      y = top;
+      if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
+    }
+    // Barriers and paper walls: their sides bounce it back, their top is ground.
     for (final b in thrower.solidBarriers) {
-      if (!Rect.fromCenter(center: centre, width: BombPickup.size, height: BombPickup.size).overlaps(b.rect(floorY))) continue;
-      final fromASide = startX + half <= b.left || startX - half >= b.right;
-      final goLeft = fromASide ? startX < b.centreX : x < b.centreX;
+      final r = b.rect(floorY);
+      if (!Rect.fromCenter(center: centre, width: BombPickup.size, height: BombPickup.size).overlaps(r)) continue;
+      if (startY + half <= r.top + 0.5) {
+        y = r.top - half; // came down on top of it: that's the ground
+        _land(null);
+        return;
+      }
+      final goLeft = startX + half <= b.left || (startX - half < b.right && startX < b.centreX);
       x = goLeft ? b.left - half : b.right + half;
-      if (fromASide) _speedX = -_speedX * barrierBounce; // hit its side: bounce back (coming down on top: just slide off)
+      _speedX = -_speedX * wallBounce;
     }
-    // Lands on a ledge it comes down onto, otherwise on the floor.
+    // Comes down onto a ledge (a moving one too), otherwise the floor.
     final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges) : null;
     final restY = (ledge?.top(floorY) ?? floorY) - half;
     if (y >= restY) {
-      y = restY; // landed: it sits there
-      _speedX = _speedY = 0;
-      landed = true;
-      onLedge = ledge;
+      y = restY;
+      _land(ledge);
     }
   }
 
+  void _land(Ledge? ledge) {
+    _speedX = _speedY = 0;
+    landed = true;
+    onLedge = ledge;
+  }
+
   /// Does the blast circle touch [f]'s body? (Closest point of the body
-  /// rectangle to the bomb's middle, closer than [blastRadius].)
+  /// rectangle to the grenade's middle, closer than [blastRadius].)
   bool catches(Fighter f) => reaches(f.body);
 
   /// Does the blast circle touch the rectangle [b] (a body, or a wall)?
-  bool reaches(Rect b) {
-    final nearestX = x.clamp(b.left, b.right);
-    final nearestY = y.clamp(b.top, b.bottom);
-    final dx = x - nearestX, dy = y - nearestY;
-    return dx * dx + dy * dy <= blastRadius * blastRadius;
+  bool reaches(Rect b) => blastAt(centre, b);
+
+  /// Would a blast at [at] touch the rectangle [b]? ([margin]: count it as this much wider.)
+  static bool blastAt(Offset at, Rect b, {double margin = 0}) {
+    final nearestX = at.dx.clamp(b.left, b.right);
+    final nearestY = at.dy.clamp(b.top, b.bottom);
+    final dx = at.dx - nearestX, dy = at.dy - nearestY;
+    final r = blastRadius + margin;
+    return dx * dx + dy * dy <= r * r;
   }
 }

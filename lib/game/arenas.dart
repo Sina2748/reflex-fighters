@@ -153,7 +153,8 @@ class Arena {
   );
 
   /// Paper Ship (generated, seed 6): a deck at sea with a crate island at each wall, a ferry across the
-  /// water to each, and a strong sea wind from the fans. Bombs drop more.
+  /// water to each, and a strong sea wind from the fans. Bombs drop more; the chainsaw half as often
+  /// (on the narrow deck with sea all round there is nowhere to run from it: it ended 43% of rounds).
   /// Kept from the arena generator (arena_gen.dart); fixed here so it never changes between builds.
   static const ship = Arena(
     id: 'ship',
@@ -163,7 +164,7 @@ class Arena {
     seed: 6,
     p1StartX: 995,
     p2StartX: 1713,
-    itemWeights: {ItemKind.bomb: 2},
+    itemWeights: {ItemKind.bomb: 2, ItemKind.saw: 0.5},
     backgroundColour: Color(0xFF0A2540),
     floorColour: Color(0xFF2B5B79),
     layout: ArenaLayout(

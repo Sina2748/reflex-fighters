@@ -15,6 +15,9 @@ import 'match.dart';
 class ArenaPlaytest {
   int rounds = 0, timeOuts = 0, matches = 0;
 
+  /// Rounds won by an air attack (a punch or stick swing started in the air).
+  int airKos = 0;
+
   /// Rounds won by the fighter starting on the left (player 1) and on the right (player 2).
   int leftWins = 0, rightWins = 0;
 
@@ -24,13 +27,17 @@ class ArenaPlaytest {
     return won == 0 ? (0.5, 0.5) : (leftWins / won, rightWins / won);
   }
   double fightTime = 0;
-  final endings = <String, int>{}; // how rounds ended: punch, stick, dart, bomb, mine, pit, fire, sea, lava, time-out
+  final endings = <String, int>{}; // how rounds ended: punch, stick, dart, grenade, mine, pit, fire, sea, lava, time-out
 
   double get averageRound => fightTime / rounds;
 
   /// How a round ended, in a word: the KO's cause ('lava' for the Volcano's sea).
   static String endingName(KoCause? cause, ArenaLayout layout) =>
-      cause == KoCause.sea && layout.lava ? 'lava' : (cause?.name ?? 'punch');
+      cause == KoCause.sea && layout.lava
+          ? 'lava'
+          : cause == KoCause.bomb
+              ? 'grenade' // (the code still calls it a bomb)
+              : (cause?.name ?? 'punch');
   double share(String ending) => (endings[ending] ?? 0) / rounds;
 
   /// The most common way a round ended, and how often.
@@ -41,7 +48,7 @@ class ArenaPlaytest {
 
   String get summary => '$matches matches, $rounds rounds, average ${averageRound.toStringAsFixed(1)} s, '
       'left/right wins ${(100 * winSplit.$1).round()}/${(100 * winSplit.$2).round()}%, '
-      'time-outs ${(100 * timeOuts / rounds).round()}%; endings: '
+      'time-outs ${(100 * timeOuts / rounds).round()}%, air KOs ${(100 * airKos / rounds).round()}%; endings: '
       '${(endings.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).map((e) => '${e.key} ${(100 * e.value / rounds).round()}%').join(', ')}';
 }
 
@@ -110,6 +117,7 @@ class PlaytestRun {
       } else {
         final down = [m.p1, m.p2].firstWhere((f) => f.state == FighterState.defeated);
         ending = ArenaPlaytest.endingName(down.koCause, m.p1.arena);
+        if (down.koByAirAttack) stats.airKos++;
       }
       stats.endings[ending] = (stats.endings[ending] ?? 0) + 1;
     }

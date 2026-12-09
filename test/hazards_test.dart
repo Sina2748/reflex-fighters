@@ -199,7 +199,7 @@ void main() {
     test('a bomb bounces off it, and a blast that reaches it breaks it', () {
       final h = only(walls: true);
       final thrower = make(leftWall.left - 150, h, facingRight: true);
-      final b = Bomb.thrownBy(thrower);
+      final b = Bomb.thrownBy(thrower, hold: Bomb.holdFor(384));
       var maxX = b.x;
       while (!b.update(dt)) {
         maxX = max(maxX, b.x);
@@ -208,9 +208,8 @@ void main() {
 
       // One lob away, on the other side, facing the opponent (in the corner): it comes down by the wall.
       final m = fight(leftWall.right + 400, 60);
-      m.p1.pickUpBomb();
-      m.p1.input.attackPressed = true;
-      for (var t = 0.0; t < Bomb.fuseTime + 0.1; t += dt) {
+      m.bomb = Bomb.thrownBy(m.p1, hold: Bomb.holdFor(384));
+      for (var t = 0.0; t < 1.2; t += dt) {
         m.update(dt);
       }
       expect(m.hazards.isStanding(leftWall), isFalse);

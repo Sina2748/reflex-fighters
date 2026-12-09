@@ -59,7 +59,7 @@ class LabLine {
 }
 
 /// The items, in the order the panel lists them.
-enum LabItem { stick, bomb, darts, fan, jetpack, mine, gasCan }
+enum LabItem { stick, bomb, darts, fan, jetpack, mine, gasCan, saw }
 
 /// What a Test Lab key does (the game turns real keys into these, see [TestLab.keyFor]).
 enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, close }
@@ -375,6 +375,7 @@ class TestLab {
         LabItem.jetpack => match.jetpackPickup,
         LabItem.mine => match.minePickup,
         LabItem.gasCan => match.gasCanPickup,
+        LabItem.saw => match.sawPickup,
       };
 
   /// Put [item] on the floor (or a ledge) at the place named [place].
@@ -386,15 +387,7 @@ class TestLab {
   /// Put [item] in [player]'s hand (1 or 2), instead of whatever they held.
   void giveItem(int player, LabItem item) {
     final f = player == 1 ? match.p1 : match.p2;
-    f
-      ..stickUses = 0
-      ..holdsBomb = false
-      ..dartsLeft = 0
-      ..fanUses = 0
-      ..jetFuel = 0
-      ..holdsMine = false
-      ..holdsGasCan = false
-      ..pourLeft = 0;
+    f.emptyHands();
     switch (item) {
       case LabItem.stick:
         f.pickUpStick();
@@ -410,6 +403,8 @@ class TestLab {
         f.pickUpMine();
       case LabItem.gasCan:
         f.pickUpGasCan();
+      case LabItem.saw:
+        f.pickUpSaw();
     }
   }
 
@@ -431,12 +426,13 @@ class TestLab {
 
   static String _name(LabItem item) => switch (item) {
         LabItem.stick => 'Stick',
-        LabItem.bomb => 'Bomb',
+        LabItem.bomb => 'Grenade',
         LabItem.darts => 'Darts',
         LabItem.fan => 'Paper fan',
         LabItem.jetpack => 'Jetpack',
         LabItem.mine => 'Mine',
         LabItem.gasCan => 'Gas can',
+        LabItem.saw => 'Chainsaw',
       };
 
   /// The panel's lines, top to bottom. To add one, add a [LabLine] here.

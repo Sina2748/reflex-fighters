@@ -88,10 +88,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double stickBlinksPerSecond = 8; // while about to disappear (the bomb too)
 
   // --- The thrown bomb and its burst ---
-  static const double fuseBlinksAtStart = 3; // red flashes per second just after the throw...
-  static const double fuseBlinksAtEnd = 18; // ...speeding up to this just before the burst
-  static const double dangerCircleTime = 0.5; // last seconds of the fuse that show the blast circle
-  static const double bombSpin = 9; // radians per second while flying
+  static const double dangerCircleTime = 0.5; // a grenade this close to landing shows its blast circle where it will come down
+  static const double bombSpin = 4; // radians per second while a grenade flies (a slow spin)
+  static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
+  static const double aimDotSize = 2.5; // ...this big...
+  static const double aimCrossSize = 9; // ...ending in a cross this big where it first touches the ground
   static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
@@ -318,6 +319,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
       f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
+      f.onSawStart = () => sounds.play(Sounds.dash); // a short buzz as the teeth get going
+      f.onSawEmpty = () {
+        sounds.playCrumple();
+        world.add(_BinnedItem(f, ItemKind.saw)); // out of fuel: it sputters and is gone
+      };
+      f.onThrowAway = (kind) {
+        sounds.playCrumple();
+        world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
+      };
     }
     world.addAll([p1, p2]);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
@@ -407,6 +417,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
+    world.add(_AimArcs(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 30, color: blue);
@@ -523,6 +534,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
     p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
     _updateCamera(frozen ? 0 : gameDt);
     // The winner screen and the initials have their own big text; the demo shows the match's.
@@ -579,17 +591,22 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The demo stopped (someone pressed a key): sparks, bursts and the shake
   /// go at once, so nothing from the demo shows on the menu.
   void _clearEffects() {
-    world.removeAll([
-      ...world.children.whereType<_Spark>(),
-      ...world.children.whereType<_Burst>(),
-      ...world.children.whereType<_Pop>(),
-      ...world.children.whereType<_DroppedPack>(),
-      ...world.children.whereType<_Splash>(),
-      ...world.children.whereType<_Whoosh>(),
-    ]);
+    world.removeAll(world.children.where(_isEffect).toList());
     _shakeLeft = 0;
     _shakeOffset = Vector2.zero();
   }
+
+  /// Is the fight on screen? During a match (playing, paused, the Tab
+  /// controls box or "Still there?") and in the title screen's demo. On the
+  /// menus, How to Play, the leaderboard, the initials and the results
+  /// screen, nothing from the fight is drawn (see [FightOnly]).
+  bool get fightOnScreen => flow.demoRunning || const {Screen.playing, Screen.paused, Screen.controls, Screen.stillThere}.contains(flow.screen);
+
+  /// The short-lived effects (sparks, bursts, splashes...) in the world now (tests).
+  int get effectCount => world.children.where(_isEffect).length;
+
+  static bool _isEffect(Component c) =>
+      c is _Spark || c is _Burst || c is _Pop || c is _DroppedPack || c is _BinnedItem || c is _Splash || c is _Whoosh;
 
   /// Send the keys to the fighters (not while the CPU plays both of them).
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
@@ -636,9 +653,9 @@ class _Screens extends PositionComponent {
   static const double howToPlayLeft = 110; // the moves column...
   static const double howToPlayRight = 690; // ...and the items column
   static const double stickDrawScale = 1.2; // items are drawn bigger than in the arena (the small ones more so)...
-  static const double smallItemDrawScale = 1.6; // ...but small enough that all six fit one under another
+  static const double smallItemDrawScale = 1.6; // ...but small enough that all seven fit one under another
   static const double itemRowTop = 196; // the first item's row...
-  static const double itemRowGap = 62; // ...and the gap between rows
+  static const double itemRowGap = 54; // ...and the gap between rows (seven items)
   static const double itemTextSize = 20;
   static const double itemLineGap = 24; // between the two lines of an item's description
   static const double initialsY = 420; // the three big letters...
@@ -729,6 +746,7 @@ class _Screens extends PositionComponent {
     ('Attack', 'F', ',  or  1'),
     ('Block', 'G', '.  or  2'),
     ('Dash: shove!', 'H', '/  or  3'),
+    ('Throw item away', 'S', 'Down'),
     ('Pause', 'Esc', 'Esc'),
     ('Controls', 'Tab', 'Tab'),
   ];
@@ -736,7 +754,7 @@ class _Screens extends PositionComponent {
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
   void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
-    final p1X = left + 170, p2X = left + 300;
+    final p1X = left + 205, p2X = left + 335; // (room for "Throw item away")
     _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
@@ -755,7 +773,7 @@ class _Screens extends PositionComponent {
     const cx = FighterGame.arenaWidth / 2;
     _box(canvas, 560, 520);
     _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
-    _movesTable(canvas, cx - 210, 255, 46, survival: game.match.mode == GameMode.survival);
+    _movesTable(canvas, cx - 210, 245, 42, survival: game.match.mode == GameMode.survival);
     _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
   }
 
@@ -789,17 +807,20 @@ class _Screens extends PositionComponent {
     _write(canvas, 'HOW TO PLAY', cx, 70, 56);
 
     // Left: the moves, with each player's keys.
-    _movesTable(canvas, left, 205, 50, survival: false);
+    _movesTable(canvas, left, 205, 42, survival: false);
+    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 42 - 6, itemTextSize,
+        colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     final items = <(void Function(Canvas), double, List<String>)>[
       (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
-      (drawPaperBomb, smallItemDrawScale, ["Water bomb: thrown, can't be blocked"]),
+      (drawPaperBomb, smallItemDrawScale, ['Grenade: hold attack to aim,', "bursts where it lands, can't be blocked"]),
       (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
       (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
-      (drawPaperMine, smallItemDrawScale, ['Mine: drop it, they walk in, boom']),
+      (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
       (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
+      (drawPaperSaw, smallItemDrawScale, ["Chainsaw: hold attack to cut. Can't be blocked: run!"]),
     ];
     for (var i = 0; i < items.length; i++) {
       final (draw, size, lines) = items[i];
@@ -816,7 +837,7 @@ class _Screens extends PositionComponent {
     }
 
     // Bottom: how to win, and the way back.
-    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 560,
+    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 592,
         22);
     _backHint(canvas);
   }
@@ -971,8 +992,9 @@ class _Spark extends PositionComponent {
 
 /// The stick and the bomb lying on the floor: they bob and rock a little so
 /// players notice them, and blink just before they disappear.
-class _FloorItems extends PositionComponent {
+class _FloorItems extends PositionComponent with FightOnly {
   _FloorItems(this.game) : super(priority: -1); // behind the fighters
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -987,8 +1009,9 @@ class _FloorItems extends PositionComponent {
     _drawItem(canvas, game.match.dartPickup, DartPickup.bundleHeight, drawDartBundle);
     _drawItem(canvas, game.match.fanPickup, FanPickup.fanHeight, drawPaperFan);
     _drawItem(canvas, game.match.jetpackPickup, JetpackPickup.packHeight, drawJetpack);
-    _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawPaperMine); // (easy to see until it's set down)
+    _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawMinePack); // a stack of 3 (easy to see until set down)
     _drawItem(canvas, game.match.gasCanPickup, GasCanPickup.canHeight, drawGasCan);
+    _drawItem(canvas, game.match.sawPickup, SawPickup.sawHeight, drawPaperSaw);
   }
 
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
@@ -1096,10 +1119,12 @@ extension on _ArenaPieces {
   }
 }
 
-/// The thrown bomb: it spins while flying, flashes red faster and faster as
-/// the fuse burns, and shows the blast circle in the last half second.
-class _ThrownBomb extends PositionComponent {
+/// The thrown grenade: the pin is gone and it spins slowly while flying;
+/// in its last half second in the air the blast circle shows where it will
+/// come down. One that came down in the sea floats, sinks and fades.
+class _ThrownBomb extends PositionComponent with FightOnly {
   _ThrownBomb(this.game) : super(priority: 5); // in front of the fighters
+  @override
   final FighterGame game;
 
   @override
@@ -1111,47 +1136,74 @@ class _ThrownBomb extends PositionComponent {
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
     if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(bomb.thrower), at, leaving)!;
     if (bomb.inSea) {
-      // Fizzled: it floats on the waves, then sinks and fades (no fuse, no danger circle).
+      // Fizzled: it floats on the waves, then sinks and fades (no blast).
       canvas.save();
       canvas.translate(at.dx, at.dy + Sea.surfaceDrop + bomb.sunk * 20);
       canvas.scale(fighterScale);
       canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - bomb.sunk));
-      drawPaperBomb(canvas, red: 0);
+      drawPaperBomb(canvas, pin: false);
       canvas.restore();
       canvas.restore();
       return;
     }
-
-    if (bomb.fuseLeft <= FighterGame.dangerCircleTime) {
-      final k = 1 - bomb.fuseLeft / FighterGame.dangerCircleTime; // 0 -> 1: stronger as the burst nears
-      canvas.drawCircle(at, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
+    final left = bomb.timeToLand;
+    if (left <= FighterGame.dangerCircleTime && !bomb.landsInSea) {
+      final k = 1 - left / FighterGame.dangerCircleTime; // 0 -> 1: stronger as it comes down
+      final spot = bomb.landingSpot;
+      canvas.drawCircle(spot, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
       canvas.drawCircle(
-          at,
+          spot,
           Bomb.blastRadius,
           Paint()
             ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2);
     }
-
-    // Red flashes: the blink speed rises steadily from start to end of the fuse.
-    final t = bomb.age;
-    const start = FighterGame.fuseBlinksAtStart, end = FighterGame.fuseBlinksAtEnd;
-    final blinks = start * t + (end - start) * t * t / (2 * Bomb.fuseTime); // flashes so far
-    final red = sin(2 * pi * blinks) > 0 ? 1.0 : 0.0;
     canvas.save();
     canvas.translate(at.dx, at.dy);
-    if (!bomb.landed) canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.thrower.facingRight ? 1 : -1));
+    canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.goingRight ? 1 : -1));
     canvas.scale(fighterScale);
-    drawPaperBomb(canvas, red: red);
+    drawPaperBomb(canvas, pin: false);
     canvas.restore();
+  }
+}
+
+/// A fighter winding a grenade throw up: a dotted arc in front of them,
+/// ending in a cross where it will first touch the ground if they let go now
+/// (the real flight, see Bomb.preview). Both players see it.
+class _AimArcs extends PositionComponent with FightOnly {
+  _AimArcs(this.game) : super(priority: 6); // over the fighters and the flying grenade
+  @override
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.p1.isVisible) return;
+    for (final f in [game.p1, game.p2]) {
+      if (!f.isWindingUp) continue;
+      final aim = Bomb.preview(f, f.throwHold);
+      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85);
+      final dot = Paint()..color = colour;
+      for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+        canvas.drawCircle(aim.path[i], FighterGame.aimDotSize, dot);
+      }
+      const c = FighterGame.aimCrossSize;
+      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
+      final line = Paint()
+        ..color = colour
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
+      canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
+    }
   }
 }
 
 /// Thrown darts: nose along the flight path, a faint streak behind while
 /// flying level, and fading out once they have lain on the floor a moment.
-class _ThrownDarts extends PositionComponent {
+class _ThrownDarts extends PositionComponent with FightOnly {
   _ThrownDarts(this.game) : super(priority: 5); // in front of the fighters
+  @override
   final FighterGame game;
 
   @override
@@ -1430,8 +1482,9 @@ class _HazardPieces extends PositionComponent {
 }
 
 /// Faint lines drifting through the zone of the fan that is blowing.
-class _Wind extends PositionComponent {
+class _Wind extends PositionComponent with FightOnly {
   _Wind(this.game) : super(priority: 6); // in front of the fighters, very faint
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1558,8 +1611,9 @@ class _Scrap {
 /// (on the floor or a ledge), in the item's colour, pulsing gently, with a
 /// tiny drawing of the item. An arrow goes as soon as its item comes into
 /// view or is picked up. (The maths is in follow_camera.dart.)
-class _ItemArrows extends PositionComponent {
+class _ItemArrows extends PositionComponent with FightOnly {
   _ItemArrows(this.game) : super(priority: 5); // over the world, under the text and menus
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1576,8 +1630,9 @@ class _ItemArrows extends PositionComponent {
       (match.dartPickup, dartPaper, dartFold, drawDartBundle),
       (match.fanPickup, fanPaper, fanEdge, drawPaperFan),
       (match.jetpackPickup, jetPaper, stickLines, drawJetpack),
-      (match.minePickup, minePaper, stickLines, drawPaperMine),
+      (match.minePickup, minePaper, stickLines, drawMinePack),
       (match.gasCanPickup, canPaper, canFolds, drawGasCan),
+      (match.sawPickup, sawPaper, sawFolds, drawPaperSaw),
     ];
     var drawn = 0;
     final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);
@@ -1618,8 +1673,9 @@ class _ItemArrows extends PositionComponent {
 
 /// Mines set down: flat and faint on purpose (hard to see, not invisible),
 /// flashing red for a moment as they arm.
-class _Mines extends PositionComponent {
+class _Mines extends PositionComponent with FightOnly {
   _Mines(this.game) : super(priority: -1); // on the floor, behind the fighters
+  @override
   final FighterGame game;
 
   static const double alpha = 0.35; // faint
@@ -1672,6 +1728,48 @@ class _DroppedPack extends PositionComponent {
   }
 }
 
+/// A thrown-away item (S / Down): it falls from the hand, crumples into a
+/// little paper ball and fades out over [life]. Only a drawing: nothing is
+/// left behind to pick up.
+class _BinnedItem extends PositionComponent {
+  _BinnedItem(Fighter f, this.kind)
+      : _floorY = f.position.y,
+        _startY = f.position.y - f.size.y * 0.6,
+        super(position: Vector2(f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12), f.position.y - f.size.y * 0.6),
+            priority: 4);
+  final ItemKind kind;
+  final double _floorY; // the feet: the ball lands here...
+  final double _startY; // ...falling from the hand
+  double _age = 0;
+
+  static const double life = 0.4; // seconds from the hand to gone
+  static const double crumpleShare = 0.5; // the first half it squashes into a ball, the rest the ball fades
+  static const double ballRadius = 7 * fighterScale;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    final t = (_age / life).clamp(0.0, 1.0);
+    position.y = _startY + (_floorY - ballRadius - _startY) * t * t; // falls faster and faster
+    if (_age >= life) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / life).clamp(0.0, 1.0);
+    final squash = (t / crumpleShare).clamp(0.0, 1.0); // 0: the item, 1: a ball
+    final fade = 1 - ((t - crumpleShare) / (1 - crumpleShare)).clamp(0.0, 1.0);
+    if (squash < 1) {
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - squash));
+      canvas.scale(fighterScale * (1 - 0.7 * squash));
+      canvas.rotate(squash * 1.5);
+      itemDrawing[kind]!(canvas);
+      canvas.restore();
+    }
+    canvas.drawCircle(Offset.zero, ballRadius * squash, Paint()..color = itemPaper[kind]!.withValues(alpha: fade));
+  }
+}
+
 /// A soft dark band behind the title text, so it reads well over the demo's fight.
 class _TitleBand extends PositionComponent {
   _TitleBand(this.game);
@@ -1718,8 +1816,9 @@ class _ScorePips extends PositionComponent {
 
 /// Spilled gasoline: a dark, shiny strip on the floor or ledge, flickering
 /// in the warning before it lights. (Its fire is drawn by [_Flames].)
-class _GasStrips extends PositionComponent {
+class _GasStrips extends PositionComponent with FightOnly {
   _GasStrips(this.game) : super(priority: -1); // on the floor, behind the fighters
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1750,8 +1849,9 @@ class _GasStrips extends PositionComponent {
 
 /// Fire on burning gasoline: cartoony paper flames that shoot up as the fuse
 /// reaches each stretch, flicker, and die down; then a few ash scraps fade.
-class _Flames extends PositionComponent {
+class _Flames extends PositionComponent with FightOnly {
   _Flames(this.game) : super(priority: 3); // in front of the feet
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1985,5 +2085,21 @@ class _Splash extends PositionComponent {
     canvas.scale(1 + 0.3 * t);
     (lava ? _lava : _water).render(canvas, lava ? 'SIZZLE!' : 'SPLASH!', Vector2(0, -70 - 30 * t), anchor: Anchor.center);
     canvas.restore();
+  }
+}
+
+/// Something from the fight: items, a grenade, darts, mines, gasoline,
+/// fire, wind, item arrows, the aiming arc. It is only drawn while the
+/// fight is on screen ([FighterGame.fightOnScreen]), never on the menus, How
+/// to Play, the leaderboard, the initials or the results screen.
+mixin FightOnly on PositionComponent {
+  FighterGame get game;
+
+  /// Drawn right now?
+  bool get isDrawn => game.fightOnScreen;
+
+  @override
+  void renderTree(Canvas canvas) {
+    if (isDrawn) super.renderTree(canvas);
   }
 }

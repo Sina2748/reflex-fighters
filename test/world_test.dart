@@ -13,7 +13,11 @@ import 'package:reflex_fighters/game/dart.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/follow_camera.dart';
+import 'package:reflex_fighters/game/gas.dart';
+import 'package:reflex_fighters/game/items.dart';
 import 'package:reflex_fighters/game/ledge_graph.dart';
+import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
@@ -164,14 +168,14 @@ void main() {
       expect(d.x, lessThanOrEqualTo(worldWidth - Dart.width / 2));
     });
 
-    test('a bomb stops at the wall and drops', () {
+    test('a grenade bounces off the world\'s wall and comes down inside', () {
       final thrower = make(world.minX + 40)..facingRight = false;
-      final b = Bomb.thrownBy(thrower);
-      for (var t = 0.0; t < Bomb.fuseTime && !b.landed; t += dt) {
+      final b = Bomb.thrownBy(thrower, hold: Bomb.holdFor(384));
+      for (var t = 0.0; t < 2 && !b.landed; t += dt) {
         b.update(dt);
       }
       expect(b.landed, isTrue);
-      expect(b.x, world.minX);
+      expect(b.x, greaterThan(world.minX));
     });
   });
 
@@ -413,6 +417,116 @@ void main() {
         expect(game.match.roundsStarted, rounds + 1);
         game.update(dt);
         expect((game.followCamera.centre, game.followCamera.zoom), start);
+      },
+    );
+
+    /// A burning trail of gasoline from [from] to [to], poured by [owner], in [m].
+    void fireAt(MatchController m, Fighter owner, double from, double to) {
+      final home = owner.position.x;
+      owner.position.x = from;
+      final t = GasTrail.pouredBy(owner);
+      for (var x = from; (to - x).abs() > 0.01;) {
+        x += (to - x).clamp(-5.0, 5.0);
+        owner.position.x = x;
+        t.pourAt(owner);
+      }
+      owner.position.x = home;
+      t
+        ..endPour()
+        ..light()
+        ..age += GasTrail.fuseTime + dt;
+      m.trails.add(t);
+    }
+
+    /// Nothing from the fight is drawn, and nothing is left of it.
+    void expectNoFight(FighterGame game, String where) {
+      final m = game.match;
+      expect(game.fightOnScreen, isFalse, reason: where);
+      final pieces = [...game.world.children, ...game.camera.viewport.children].whereType<FightOnly>().toList();
+      expect(pieces.length, 9, reason: where); // items, grenade, aiming arc, darts, item arrows, mines, gasoline, fire, wind
+      expect([for (final p in pieces) if (p.isDrawn) p.runtimeType], isEmpty, reason: where);
+      expect((m.trails.length, m.mines.length, m.bomb, m.darts.length), (0, 0, null, 0), reason: where);
+      expect(m.items.any((i) => i.onFloor), isFalse, reason: where);
+      expect(game.effectCount, 0, reason: where);
+      expect([m.p1.holdsItem, m.p2.holdsItem], [false, false], reason: '$where: nothing in anyone\'s hand');
+    }
+
+    testWithGame<FighterGame>(
+      'after a Survival run ends in fire, nothing from the fight is drawn on the initials screen, and the next run starts clean',
+      () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
+      (game) async {
+        await game.ready();
+        final m = game.match..pinnedArena = Arena.desk;
+        m.labStartMatch(GameMode.survival, opponent: 3); // 2 beaten already: a new high score
+        for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+          game.update(dt);
+        }
+        expect((game.flow.screen, game.fightOnScreen), (Screen.playing, true));
+        // A mess: fire under the player, a mine, a grenade in the air, a stick on the floor.
+        fireAt(m, m.p2, m.p1.position.x - 60, m.p1.position.x + 60);
+        m.mines.add(Mine.placedBy(m.p2));
+        m.bomb = Bomb.thrownBy(m.p2, hold: 0.8);
+        m.stick.place(m.p1.position.x + 300);
+        for (var t = 0.0; t < 10 && game.flow.screen != Screen.initials; t += dt) {
+          game.update(dt);
+        }
+        expect(m.p1.koCause, KoCause.fire);
+        expect(game.flow.screen, Screen.initials);
+        expectNoFight(game, 'initials');
+        for (var i = 0; i < 30; i++) {
+          game.update(dt); // (it stays that way)
+        }
+        expectNoFight(game, 'initials, a moment later');
+
+        // Skip the initials (Esc on the first letter): the run-over results, then PLAY AGAIN.
+        game.flow.handleKey(FlowKey.back);
+        game.update(dt);
+        expect(game.flow.screen, Screen.results);
+        expectNoFight(game, 'results');
+        for (var t = 0.0; game.flow.ignoringKeys && t < 1; t += dt) {
+          game.update(dt);
+        }
+        game.flow.handleKey(FlowKey.choose); // PLAY AGAIN
+        game.update(dt);
+        expect((game.flow.screen, game.fightOnScreen), (Screen.playing, true));
+        expect((m.trails.length, m.mines.length, m.bomb, m.p1.state), (0, 0, null, FighterState.idle)); // a clean start
+      },
+    );
+
+    testWithGame<FighterGame>(
+      'the 2 PLAYERS results screen and the menus show nothing from the fight either',
+      () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
+      (game) async {
+        await game.ready();
+        final m = game.match..pinnedArena = Arena.desk;
+        m.labStartMatch(GameMode.twoPlayer);
+        for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+          game.update(dt);
+        }
+        m.labEndRound(1);
+        for (var t = 0.0; t < 10 && m.phase != MatchPhase.fighting; t += dt) {
+          game.update(dt);
+        }
+        fireAt(m, m.p1, m.p2.position.x - 300, m.p2.position.x - 200);
+        m.mines.add(Mine.placedBy(m.p1));
+        m.dartPickup.place(m.p1.position.x + 300);
+        m.p1.pickUpBomb(); // the winner still holding a grenade
+        m.labEndRound(1); // the second round: P1 takes the match
+        for (var t = 0.0; t < 10 && game.flow.screen != Screen.results; t += dt) {
+          game.update(dt);
+        }
+        expect(game.flow.screen, Screen.results);
+        expectNoFight(game, '2 PLAYERS results');
+        game.flow.handleKey(FlowKey.down); // MAIN MENU
+        for (var t = 0.0; game.flow.ignoringKeys && t < 1; t += dt) {
+          game.update(dt);
+        }
+        game.flow
+          ..handleKey(FlowKey.down)
+          ..handleKey(FlowKey.choose);
+        game.update(dt);
+        expect(game.flow.screen, Screen.mainMenu);
+        expectNoFight(game, 'main menu');
       },
     );
   });

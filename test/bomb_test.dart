@@ -3,10 +3,12 @@ import 'dart:math';
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
@@ -15,8 +17,8 @@ import 'package:reflex_fighters/game/scale.dart';
 const dt = 1 / 60;
 const floor = 600.0;
 
-Fighter make(double x, {bool facingRight = true}) => Fighter(
-    color: const Color(0xFF000000), input: PlayerInput(), facingRight: facingRight, startPosition: Vector2(x, floor));
+Fighter make(double x, {bool facingRight = true, ArenaLayout layout = ArenaLayout.empty}) => Fighter(
+    color: const Color(0xFF000000), input: PlayerInput(), facingRight: facingRight, startPosition: Vector2(x, floor), arena: layout);
 
 /// A 2 PLAYERS match with p1 at [x1] and p2 at [x2], skipped to "FIGHT!".
 MatchController fight(double x1, double x2, {int seed = 1}) {
@@ -47,13 +49,34 @@ double waitFor(FloorPickup s, Fighter a, Fighter b, {bool inUse = false}) {
   return t;
 }
 
-/// A bomb thrown by [thrower] that has landed, then moved to [x] on the floor.
-Bomb landedAt(Fighter thrower, double x) {
-  final b = Bomb.thrownBy(thrower);
-  while (!b.landed) {
-    b.update(dt);
+/// A grenade let go of just above the floor at [x] (it bursts on the next frame or two), as if [thrower] threw it.
+Bomb landingAt(Fighter thrower, double x, {double above = 1}) =>
+    Bomb.droppedAt(thrower, x, thrower.floorY - BombPickup.size / 2 - above);
+
+/// [f] presses attack, holds it [hold] seconds and lets go (in match [m]). Returns the grenade thrown.
+Bomb throwIn(MatchController m, Fighter f, double hold) {
+  f.input
+    ..attackPressed = true
+    ..attack = true;
+  m.update(dt); // the press: winding up starts
+  while (f.throwHold < hold - 1e-6) {
+    m.update(dt);
   }
-  return b..x = x;
+  f.input.attack = false;
+  m.update(dt); // let go: it leaves the hand...
+  m.update(dt); // ...and starts flying
+  return m.bomb!;
+}
+
+/// Fly [b] by itself until it touches the ground; returns the seconds it took and whether update() said "burst".
+(double, bool) flyToGround(Bomb b, {double limit = 5}) {
+  var t = 0.0;
+  var burst = false;
+  while (!b.landed && t < limit) {
+    burst = b.update(dt);
+    t += dt;
+  }
+  return (t, burst);
 }
 
 /// Seconds of fight until the bomb bursts (or [limit]), and who it caught.
@@ -152,87 +175,238 @@ void main() {
     });
   });
 
-  group('throwing', () {
-    test('attack throws the bomb instead of punching, and the thrower is busy for 0.12 s', () {
+  group('throwing (hold attack to aim)', () {
+    test('pressing attack winds up: no throw yet, half-speed walking, no jump, block or dash; letting go throws', () {
       final m = fight(300, 1000);
       Fighter? thrower;
       m.onThrow = (f) => thrower = f;
       m.p1.pickUpBomb();
-      m.p1.input.attackPressed = true;
+      m.p1.input
+        ..attackPressed = true
+        ..attack = true;
       run(m, dt);
-      expect(m.p1.state, FighterState.throwing);
-      expect(m.p1.holdsBomb, isFalse);
-      expect(m.bomb, isNotNull);
-      expect(thrower, m.p1);
-      m.p1.input.right = true; // can't walk while throwing
+      expect((m.p1.isWindingUp, m.p1.holdsBomb, m.bomb), (true, true, null));
+      m.p1.input
+        ..right = true
+        ..jumpPressed = true
+        ..dashPressed = true;
       final x = m.p1.position.x;
-      run(m, Fighter.throwTime - 2 * dt);
-      expect(m.p1.position.x, x);
-      run(m, 3 * dt);
-      expect(m.p1.state, FighterState.walking);
+      run(m, 0.25);
+      expect(m.p1.position.x - x, closeTo(Fighter.walkSpeed * Fighter.windupWalkFactor * 0.25, 8)); // half speed
+      expect((m.p1.isAirborne, m.p1.state), (false, FighterState.walking)); // no jump, no dash
+      m.p1.input
+        ..right = false
+        ..block = true;
+      run(m, dt);
+      expect(m.p1.isBlocking, isFalse);
+      expect(m.p1.facingRight, isTrue); // still facing the opponent
+      m.p1.input
+        ..block = false
+        ..attack = false; // let go
+      run(m, dt);
+      expect((m.p1.state, m.p1.holdsBomb, m.p1.isWindingUp, thrower), (FighterState.throwing, false, false, m.p1));
+      run(m, dt);
+      expect(m.bomb, isNotNull);
     });
 
-    test('it lands about 380 px ahead and stays there', () {
-      for (final facingRight in [true, false]) {
-        final f = make(640, facingRight: facingRight);
-        final b = Bomb.thrownBy(f);
-        var t = 0.0;
-        while (!b.landed) {
-          b.update(dt);
-          t += dt;
+    test('hold time sets the distance: a tap ~150 px, 0.8 s ~650 px, longer stays at the most', () {
+      expect((Bomb.tapDistance, Bomb.maxDistance, Bomb.fullHoldTime), (150, 650, 0.8));
+      for (final (hold, distance) in [(0.0, 150.0), (0.4, 400.0), (0.8, 650.0), (1.5, 650.0)]) {
+        for (final facingRight in [true, false]) {
+          final from = facingRight ? 300.0 : 980.0; // (room for 650 px either way)
+          final b = Bomb.thrownBy(make(from, facingRight: facingRight), hold: hold);
+          final (_, burst) = flyToGround(b);
+          expect(burst, isTrue);
+          expect((b.x - from).abs(), closeTo(distance, 10), reason: 'hold $hold');
         }
-        expect((b.x - 640).abs(), closeTo(384, 12));
-        expect(Bomb.thrownBy(f).landingX, closeTo(b.x, Bomb.throwSpeedX * dt)); // known from the throw (within one frame)
-        expect(t, closeTo(0.59, 0.03));
-        final x = b.x;
-        b.update(dt);
-        expect(b.x, x);
+      }
+      // ...and through the fighter in a match, the same.
+      for (final (hold, distance) in [(0.0, 150.0), (0.8, 650.0), (1.2, 650.0)]) {
+        final m = fight(300, 1250);
+        m.p1.pickUpBomb();
+        final b = throwIn(m, m.p1, hold);
+        expect(m.p1.lastThrowHold, closeTo(hold, 1e-6));
+        expect(b.landingX - 300, closeTo(distance, 10), reason: 'hold $hold');
       }
     });
 
-    test('it stops at the arena edge', () {
-      final b = Bomb.thrownBy(make(1100));
-      while (!b.landed) {
-        b.update(dt);
+    test('holding for 2 s throws it by itself (at full distance)', () {
+      final m = fight(300, 1250);
+      m.p1.pickUpBomb();
+      m.p1.input
+        ..attackPressed = true
+        ..attack = true; // and never let go
+      var t = 0.0;
+      while (m.bomb == null && t < 3) {
+        m.update(dt);
+        t += dt;
       }
-      expect(b.x, Fighter.maxX);
+      expect(t, closeTo(Fighter.autoThrowTime, 3 * dt));
+      expect(Fighter.autoThrowTime, 2);
+      expect(m.bomb!.landingX - 300, closeTo(Bomb.maxDistance, 10));
+    });
+
+    test('the aiming arc ends where it really lands (within 10 px): on flat floor and on a ledge', () {
+      // Flat floor, several holds.
+      for (final hold in [0.0, 0.3, 0.6, 1.0]) {
+        final f = make(400);
+        final aim = Bomb.preview(f, hold);
+        final b = Bomb.thrownBy(f, hold: hold);
+        flyToGround(b);
+        expect((aim.landing - b.centre).distance, lessThan(10), reason: 'hold $hold');
+        expect(aim.path.first, Offset(400, floor - BombPickup.size / 2));
+      }
+      // Onto a low ledge in a real match: the arc's cross says the ledge, and it bursts there.
+      const ledge = Ledge(centreX: 800, width: 240, height: 120);
+      const layout = ArenaLayout(ledges: [ledge]);
+      final p1 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(400, floor), arena: layout);
+      final p2 = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(1200, floor), arena: layout);
+      final m = MatchController(p1, p2, random: Random(1))..start(GameMode.twoPlayer);
+      run(m, MatchController.countdownTime + dt);
+      m.hazards.fansOn = false;
+      p1.pickUpBomb();
+      const hold = 0.5; // ~460 px on flat ground: comes down on the ledge (680-920) on the way
+      final aim = Bomb.preview(p1, hold);
+      expect(aim.landing.dy, closeTo(floor - ledge.height - BombPickup.size / 2, 0.5));
+      Bomb? burst;
+      m.onBurst = (b, _) => burst = b;
+      throwIn(m, p1, hold);
+      run(m, 1.5);
+      expect(burst, isNotNull);
+      expect(burst!.onLedge, ledge);
+      expect((burst!.centre - aim.landing).distance, lessThan(10));
     });
   });
 
-  group('fuse and burst', () {
-    test('it bursts exactly 1.0 s after the throw', () {
-      final m = fight(300, 1200);
-      m.p1.pickUpBomb();
-      m.p1.input.attackPressed = true;
-      run(m, dt); // the throw
-      final (t, _) = untilBurst(m);
-      expect(t, closeTo(Bomb.fuseTime, dt / 2));
-      expect(m.bomb, isNull);
+  group('bursting on the ground', () {
+    test('it bursts the moment it touches the floor, not before (no fuse)', () {
+      final b = Bomb.thrownBy(make(300), hold: 0.5);
+      final (t, burst) = flyToGround(b);
+      expect(burst, isTrue);
+      expect(b.burst, isTrue);
+      expect(b.y, floor - BombPickup.size / 2);
+      expect(t, greaterThan(0.3));
     });
 
-    test('...even while still in the air', () {
-      final b = Bomb.thrownBy(make(300))..y -= 1000; // thrown from very high up
-      var t = 0.0;
-      var burst = false;
-      while (!burst) {
-        burst = b.update(dt);
-        t += dt;
+    test('...on a ledge, on a lift or ferry, and on an island between stretches of sea', () {
+      const ledge = Ledge(centreX: 640, width: 300, height: 100);
+      final onLedge = Bomb.droppedAt(make(640, layout: const ArenaLayout(ledges: [ledge])), 640, floor - 300);
+      expect(flyToGround(onLedge).$2, isTrue);
+      expect(onLedge.onLedge, ledge);
+
+      const lift = MovingPlatform(fromX: 640, fromHeight: 150, toX: 640, toHeight: 400);
+      const liftLayout = ArenaLayout(platforms: [lift]);
+      final rider = make(640, layout: liftLayout)..hazards = Hazards(liftLayout);
+      final onLift = Bomb.droppedAt(rider, 640, floor - 600);
+      expect(flyToGround(onLift).$2, isTrue);
+      expect(onLift.onLedge, isA<PlatformLedge>());
+      expect(onLift.y, closeTo(floor - 150 - BombPickup.size / 2, 0.5));
+
+      const islands = ArenaLayout(sea: [Sea(fromX: 200, toX: 500), Sea(fromX: 900, toX: 1100)]);
+      final onIsland = Bomb.droppedAt(make(700, layout: islands), 700, floor - 200);
+      expect(flyToGround(onIsland).$2, isTrue);
+      expect(onIsland.inSea, isFalse);
+    });
+
+    test('...and on top of a paper screen', () {
+      const screen = Barrier(centreX: 640, width: 60, height: 120);
+      final b = Bomb.droppedAt(make(400, layout: const ArenaLayout(barriers: [screen])), 640, floor - 400);
+      expect(flyToGround(b).$2, isTrue);
+      expect(b.y, closeTo(floor - 120 - BombPickup.size / 2, 0.5));
+    });
+
+    test('it fizzles in the sea and in lava: no blast', () {
+      for (final lava in [false, true]) {
+        final layout = ArenaLayout(sea: const [Sea(fromX: 600, toX: 1000)], lava: lava);
+        final b = Bomb.droppedAt(make(400, layout: layout), 800, floor - 200);
+        expect(flyToGround(b).$2, isFalse);
+        expect((b.inSea, b.burst), (true, false), reason: 'lava $lava');
+        expect(Bomb.preview(make(400, layout: layout), 0.4).inSea, isTrue); // the cross knows it too (~400 px: in the water)
       }
-      expect(t, closeTo(Bomb.fuseTime, dt / 2));
-      expect(b.landed, isFalse);
     });
 
+    test('no timed burst: even 5 s in the air it hasn\'t gone off', () {
+      final b = Bomb.droppedAt(make(300), 300, floor - 100000); // a very long way up
+      for (var t = 0.0; t < 5; t += dt) {
+        expect(b.update(dt), isFalse);
+      }
+      expect((b.burst, b.landed), (false, false));
+    });
+
+    test('it flies past a fighter without touching them: it only bursts on the ground beyond', () {
+      final m = fight(300, 1250);
+      m.p2.position.x = 500; // standing right in the path of a ~400 px throw
+      m.p1.pickUpBomb();
+      final b = throwIn(m, m.p1, 0.4);
+      Bomb? burst;
+      m.onBurst = (bb, _) => burst = bb;
+      run(m, 1.2);
+      expect(burst, b);
+      expect(b.x - 300, closeTo(400, 10)); // where it came down, not where p2 stood
+      expect(m.p2.state, isNot(FighterState.defeated)); // (p2 at 500 is out of a blast at 700)
+    });
+  });
+
+  group('bouncing', () {
+    test('off the world\'s side: back with 60% of its speed, then it bursts on the floor', () {
+      final b = Bomb.thrownBy(make(1000), hold: 0.8); // 650 px would end at 1650: the wall is at 1220
+      final (_, burst) = flyToGround(b);
+      expect(burst, isTrue);
+      expect(Bomb.wallBounce, 0.6);
+      expect(b.x, lessThan(Fighter.maxX - 100)); // came back off the wall
+    });
+
+    test('off a paper wall, a barrier\'s side and the ceiling, without bursting there', () {
+      for (final layout in [
+        const ArenaLayout(walls: [Barrier(centreX: 700, width: 40, height: 600)]),
+        const ArenaLayout(barriers: [Barrier(centreX: 700, width: 60, height: 600)]),
+      ]) {
+        final f = make(400, layout: layout);
+        if (layout.walls.isNotEmpty) f.hazards = Hazards(layout);
+        final b = Bomb.thrownBy(f, hold: 0.8);
+        var maxX = 0.0;
+        while (!b.landed) {
+          expect(b.update(dt) && !b.landed, isFalse); // never bursts in the air
+          maxX = max(maxX, b.x);
+        }
+        expect(b.burst, isTrue);
+        expect(maxX, lessThanOrEqualTo(700 - 20 - BombPickup.size / 2 + 0.5)); // stopped at the wall's side
+        expect(b.x, lessThan(maxX)); // and came back
+      }
+      // A low ceiling: it bounces down off it, never above it, and bursts on the floor.
+      const roofed = ArenaLayout(ceiling: 200);
+      final b = Bomb.thrownBy(make(300, layout: roofed), hold: 0.8);
+      var highest = double.infinity;
+      while (!b.landed) {
+        b.update(dt);
+        highest = min(highest, b.y);
+      }
+      expect(highest, closeTo(floor - 200 + BombPickup.size / 2, 1));
+      expect((b.burst, b.y), (true, floor - BombPickup.size / 2));
+    });
+
+    test('one-way ledges are flown up through from below', () {
+      const ledge = Ledge(centreX: 450, width: 200, height: 60); // low, right over the start of the arc
+      final b = Bomb.thrownBy(make(400, layout: const ArenaLayout(ledges: [ledge])), hold: 0.8);
+      flyToGround(b);
+      expect(b.onLedge, isNull);
+      expect(b.x - 400, closeTo(650, 10)); // as if the ledge wasn't there
+    });
+  });
+
+  group('the blast', () {
     test('it catches a fighter inside the blast (about 112 px) and misses one outside', () {
       expect(Bomb.blastRadius, 150 * fighterScale); // 112.5 at fighterScale 0.75
       final thrower = make(100);
       final f = make(700); // body from 670 to 730
-      expect(landedAt(thrower, f.body.right + Bomb.blastRadius - 5).catches(f), isTrue);
-      expect(landedAt(thrower, f.body.right + Bomb.blastRadius + 5).catches(f), isFalse);
+      final atFloor = floor - BombPickup.size / 2;
+      expect(Bomb.droppedAt(thrower, f.body.right + Bomb.blastRadius - 5, atFloor).catches(f), isTrue);
+      expect(Bomb.droppedAt(thrower, f.body.right + Bomb.blastRadius + 5, atFloor).catches(f), isFalse);
     });
 
     test('a caught fighter is knocked out (with hit stop), and the round ends', () {
       final m = fight(200, 800);
-      m.bomb = landedAt(m.p1, 880);
+      m.bomb = landingAt(m.p1, 880);
       final (_, caught) = untilBurst(m);
       expect(caught, [m.p2]);
       expect(m.p2.state, FighterState.defeated);
@@ -241,12 +415,11 @@ void main() {
       expect(m.lastRoundWinner, 1);
     });
 
-    test('it can catch the thrower: run into your own bomb and you lose', () {
+    test('it can catch the thrower: dash after your own short throw and you lose', () {
       final m = fight(600, 1200);
       m.p1.pickUpBomb();
-      m.p1.input.attackPressed = true;
-      run(m, dt); // lands ~384 px ahead, near 984: p2 (from 1160) is just clear
-      run(m, Fighter.throwTime + dt); // the throw is over
+      throwIn(m, m.p1, 0); // ~150 px ahead (just clear of your own blast if you stay put)
+      run(m, Fighter.throwTime);
       m.p1.input
         ..dashPressed = true // dash after it
         ..right = true;
@@ -258,7 +431,7 @@ void main() {
 
     test('both caught on the same frame is a draw', () {
       final m = fight(700, 820);
-      m.bomb = landedAt(m.p1, 760);
+      m.bomb = landingAt(m.p1, 760);
       final (_, caught) = untilBurst(m);
       expect(caught, [m.p1, m.p2]);
       run(m, 0.2);
@@ -271,7 +444,7 @@ void main() {
       m.p2.input.block = true;
       run(m, dt);
       expect(m.p2.isBlocking, isTrue);
-      m.bomb = landedAt(m.p1, 800);
+      m.bomb = landingAt(m.p1, 800);
       final (_, caught) = untilBurst(m);
       expect(caught, [m.p2]);
     });
@@ -279,14 +452,14 @@ void main() {
     test('a fighter high enough in a jump is not caught (one who stays down is)', () {
       for (final jump in [true, false]) {
         final m = fight(200, 800);
-        m.bomb = landedAt(m.p1, 800)..age = Bomb.fuseTime - 0.25; // right underneath, 0.25 s to go
-        m.p2.input.jumpPressed = jump; // at the top of the jump when it bursts
+        m.bomb = landingAt(m.p1, 800, above: 135); // comes down right underneath in ~0.35 s: the top of a jump
+        m.p2.input.jumpPressed = jump;
         final (_, caught) = untilBurst(m);
         expect(caught, jump ? isEmpty : [m.p2]);
       }
     });
 
-    test('a holder punched before throwing is knocked out, and the bomb just disappears', () {
+    test('a holder punched before throwing is knocked out, and the grenade just disappears', () {
       final m = fight(600, 600 + 120 * fighterScale);
       m.p2.pickUpBomb();
       var bursts = 0;
@@ -300,7 +473,39 @@ void main() {
       expect(bursts, 0);
     });
 
-    test('a new round, the end of a round and the title screen remove every bomb', () {
+    test('...the same while winding up: punched mid wind-up, it is lost with no burst', () {
+      final m = fight(600, 600 + 120 * fighterScale);
+      m.p2.pickUpBomb();
+      m.p2.input
+        ..attackPressed = true
+        ..attack = true; // winding up...
+      run(m, dt);
+      expect(m.p2.isWindingUp, isTrue);
+      var bursts = 0;
+      m.onBurst = (_, _) => bursts++;
+      m.p1.input.attackPressed = true; // ...and punched
+      run(m, 0.3);
+      expect((m.lastRoundWinner, m.p2.holdsBomb, m.p2.isWindingUp, m.bomb), (1, false, false, null));
+      run(m, 3);
+      expect(bursts, 0);
+    });
+
+    test('throwing it away (S / Down) while winding up cancels the throw: it is gone', () {
+      final m = fight(300, 1000);
+      m.p1.pickUpBomb();
+      m.p1.input
+        ..attackPressed = true
+        ..attack = true;
+      run(m, 0.3);
+      m.p1.input.throwAwayPressed = true;
+      run(m, dt);
+      expect((m.p1.holdsBomb, m.p1.isWindingUp), (false, false));
+      m.p1.input.attack = false; // letting go now throws nothing
+      run(m, 2);
+      expect(m.bomb, isNull);
+    });
+
+    test('a new round, the end of a round and the title screen remove every grenade', () {
       final m = fight(300, 1000);
       m.p1.pickUpBomb();
       drop(m.bombPickup, 600);
@@ -311,9 +516,9 @@ void main() {
       expect(m.bomb, isNull);
       expect(m.bombPickup.waitLeft, inInclusiveRange(BombPickup.minWait, BombPickup.maxWait));
 
-      // A bomb still flying when someone is punched goes away with the round.
+      // A grenade still flying when someone is punched goes away with the round.
       final n = fight(600, 600 + 120 * fighterScale);
-      n.bomb = Bomb.thrownBy(n.p2);
+      n.bomb = Bomb.thrownBy(n.p2, hold: 0.8);
       n.p1.input.attackPressed = true;
       run(n, 0.3);
       expect(n.phase, MatchPhase.roundOver);
@@ -322,71 +527,132 @@ void main() {
   });
 
   group('CPU', () {
-    const keen = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1);
+    const keen = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1, aimError: 0);
 
-    test('with a bomb it throws when the player is 250-500 px away and in front', () {
-      for (final (gap, throws) in [(400.0, true), (150.0, false), (700.0, false)]) {
+    /// A Survival match: the player at [humanX] standing still, the CPU (at [level]) at [cpuX] holding a grenade.
+    MatchController withGrenade(double humanX, double cpuX, CpuLevel level, {int seed = 1}) {
+      final m = MatchController(make(humanX), make(cpuX, facingRight: false),
+          cpu: CpuBrain(level, random: Random(seed)), levelFor: (_) => level, random: Random(seed))
+        ..start(GameMode.survival);
+      run(m, MatchController.countdownTime + dt);
+      for (final item in m.items) {
+        item
+          ..dropWeight = 0
+          ..reset();
+      }
+      m.p2.pickUpBomb();
+      return m;
+    }
+
+    test('it holds attack just long enough for the grenade to come down at the player, within its aim error', () {
+      for (final error in [0.0, 60.0]) {
+        final level = CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 1, aimError: error);
+        for (var seed = 1; seed <= 6; seed++) {
+          for (final gap in [300.0, 450.0, 600.0]) {
+            final m = withGrenade(1200 - gap, 1200, level, seed: seed);
+            final humanX = m.p1.position.x;
+            for (var t = 0.0; t < 3 && m.bomb == null; t += dt) {
+              m.update(dt);
+            }
+            expect(m.bomb, isNotNull, reason: 'gap $gap seed $seed');
+            final landing = m.bomb!.landingX;
+            expect((landing - humanX).abs(), lessThanOrEqualTo(error + 12), reason: 'gap $gap seed $seed error $error');
+          }
+        }
+      }
+      // Early Survival opponents miss by more than later ones.
+      expect(CpuLevel.forOpponent(1).aimError, greaterThan(CpuLevel.forOpponent(10).aimError));
+    });
+
+    test('too close it steps back, too far it walks in', () {
+      for (final (gap, right) in [(150.0, true), (800.0, false)]) {
         final human = make(200), cpu = make(200 + gap, facingRight: false)..pickUpBomb();
         CpuBrain(keen, random: Random(1)).think(dt, cpu, human);
-        expect(cpu.input.attackPressed, throws, reason: 'gap $gap');
-        if (gap == 150) expect(cpu.input.right, isTrue); // too close: steps back
-        if (gap == 700) expect(cpu.input.left, isTrue); // too far: walks in
+        expect(cpu.input.attackPressed, isFalse, reason: 'gap $gap');
+        expect(right ? cpu.input.right : cpu.input.left, isTrue, reason: 'gap $gap');
       }
     });
 
-    test('it walks away from a bomb about to burst near it', () {
-      final human = make(200), cpu = make(800, facingRight: false);
-      final bomb = landedAt(human, 720);
-      CpuBrain(keen, random: Random(1)).think(dt, cpu, human, bomb: bomb);
-      expect(cpu.input.right, isTrue);
-      expect(cpu.input.attackPressed, isFalse);
+    test('it never throws where it would be caught in its own blast (a tall wall right in front)', () {
+      const wall = Barrier(centreX: 900, width: 40, height: 2000);
+      const layout = ArenaLayout(barriers: [wall]);
+      final human = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, floor), arena: layout);
+      final cpu = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(980, floor), arena: layout)
+        ..pickUpBomb();
+      final brain = CpuBrain(keen, random: Random(1));
+      for (var t = 0.0; t < 1; t += dt) {
+        brain.think(dt, cpu, human);
+        expect(cpu.input.attackPressed, isFalse); // every throw would bounce back onto it
+        cpu.input.clear();
+      }
     });
 
-    test('it runs from where a flying bomb will land, not from where it is now', () {
-      // The player throws from 200 towards the CPU at 450; it lands near 584, behind the CPU.
+    test('it runs from where a flying grenade will land, not from where it is now', () {
+      // The player throws from 200 towards the CPU at 450; a 0.5 s hold lands near 670, behind the CPU.
       final human = make(200), cpu = make(450, facingRight: false);
-      final bomb = Bomb.thrownBy(human);
+      final bomb = Bomb.thrownBy(human, hold: 0.5);
       for (var i = 0; i < 6; i++) {
         bomb.update(dt); // still flying, between the two
       }
       expect(bomb.x, lessThan(cpu.position.x));
-      expect(bomb.landingX, closeTo(584, 12));
+      expect(bomb.landingX, greaterThan(cpu.position.x));
       CpuBrain(keen, random: Random(1)).think(dt, cpu, human, bomb: bomb);
       expect(cpu.input.left, isTrue); // back towards the player, away from the landing spot
     });
 
-    test('it ignores a bomb that is far away', () {
-      final human = make(200), cpu = make(800, facingRight: false);
-      final bomb = landedAt(human, 800 - Bomb.blastRadius - CpuBrain.dangerMargin - 20);
+    test('it ignores a grenade coming down far away', () {
+      final human = make(200), cpu = make(1100, facingRight: false);
+      final bomb = Bomb.thrownBy(human, hold: 0.2); // ~250 px: lands near 450
+      bomb.update(dt);
       CpuBrain(keen, random: Random(1)).think(dt, cpu, human, bomb: bomb);
       expect(cpu.input.right, isFalse);
     });
 
-    test('trapped against the edge, it jumps just before the burst', () {
+    test('trapped against the edge, it jumps just before the grenade lands', () {
       final human = make(400), cpu = make(Fighter.maxX, facingRight: false);
-      final bomb = landedAt(human, Fighter.maxX - 60);
+      final bomb = Bomb.droppedAt(human, Fighter.maxX - 60, floor - 600); // coming down right by it
       final brain = CpuBrain(keen, random: Random(1));
-      bomb.age = 0.1;
       brain.think(dt, cpu, human, bomb: bomb);
-      expect(cpu.input.jumpPressed, isFalse); // too early: it would land before the burst
-      bomb.age = Bomb.fuseTime - 0.25;
+      expect(cpu.input.jumpPressed, isFalse); // too early: it would come back down before the blast
+      while (bomb.timeToLand > CpuBrain.jumpWhenLandingIn - dt) {
+        bomb.update(dt);
+      }
       brain.think(dt, cpu, human, bomb: bomb);
       expect(cpu.input.jumpPressed, isTrue);
     });
 
-    test('in a Survival match it picks up a bomb, throws it and runs from it', () {
+    test('it steps out of the player\'s landing cross while they wind up', () {
+      final m = withGrenade(300, 700, const CpuLevel(reactionTime: 0.35, blockChance: 0, attackRange: 130, aggression: 0));
+      m.p2.holdsBomb = false; // (only the player has one)
+      m.p1.pickUpBomb();
+      m.p1.input
+        ..attackPressed = true
+        ..attack = true; // winding up: after ~0.4 s the cross is right on the CPU (~400 px)
+      final start = m.p2.position.x;
+      var moved = false;
+      for (var t = 0.0; t < 0.9; t += dt) {
+        m.update(dt);
+        final aim = Bomb.preview(m.p1, m.p1.throwHold);
+        if (Bomb.blastAt(aim.landing, m.p2.body)) continue; // (not under the cross yet)
+        moved |= m.p2.position.x != start;
+      }
+      expect(m.p2.position.x, isNot(start));
+      expect(moved || m.p2.position.x != start, isTrue);
+      final aim = Bomb.preview(m.p1, m.p1.throwHold);
+      expect(Bomb.blastAt(aim.landing, m.p2.body), isFalse); // out of it by now
+    });
+
+    test('in a Survival match it picks up a grenade, throws it and runs from it', () {
       final m = MatchController(make(200), make(700, facingRight: false),
           cpu: CpuBrain(keen, random: Random(1)), levelFor: (_) => keen, random: Random(1))
         ..start(GameMode.survival);
       run(m, MatchController.countdownTime + dt);
       drop(m.bombPickup, 900);
-      for (var t = 0.0; t < 3 && m.bomb == null; t += dt) {
+      for (var t = 0.0; t < 4 && m.bomb == null; t += dt) {
         m.update(dt);
       }
       expect(m.bomb?.thrower, m.p2);
-      final x = m.p2.position.x;
-      run(m, 0.5);
-      expect(m.p2.position.x, greaterThan(x)); // away from its bomb (thrown to the left)
+      expect((m.bomb!.landingX - m.p1.position.x).abs(), lessThan(20));
     });
   });
 }

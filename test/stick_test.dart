@@ -194,8 +194,18 @@ void main() {
   });
 
   group('swinging', () {
-    test('the stick reaches 97.5 (a punch 52.5): it hits where a punch would miss', () {
-      expect(Fighter.stickReach, 130 * fighterScale);
+    test('the stick reaches 120 past the body: a hit at 115 px, a miss at 125 px', () {
+      expect(Fighter.stickReach, 120);
+      for (final (gap, hits) in [(115.0, true), (125.0, false)]) {
+        final m = fight(600, 600 + Fighter.bodyWidth + gap); // [gap] between the two bodies
+        m.p1.pickUpStick();
+        m.p1.input.attackPressed = true;
+        run(m, 0.5);
+        expect(m.lastRoundWinner == 1, hits, reason: 'gap $gap');
+      }
+    });
+
+    test('the stick reaches further than a punch (52.5): it hits where a punch would miss', () {
       // Centres 135 apart: a punch falls short, the stick gets there.
       final punch = fight(600, 600 + 180 * fighterScale);
       punch.p1.input.attackPressed = true;

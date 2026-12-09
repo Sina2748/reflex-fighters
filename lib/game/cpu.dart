@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show Offset;
 
 import 'arena.dart';
 import 'bomb.dart';
@@ -8,6 +9,7 @@ import 'fighter.dart';
 import 'gas.dart';
 import 'items.dart';
 import 'ledge_graph.dart';
+import 'pickup.dart';
 import 'scale.dart';
 
 /// How good a CPU opponent is.
@@ -21,6 +23,8 @@ class CpuLevel {
     this.firstAttackDelay = 0,
     this.shoveChance = 0,
     this.noticeChance = 1,
+    this.aimError = 60,
+    this.jumpAttackChance = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -58,6 +62,15 @@ class CpuLevel {
   /// Its own mine and trail it always knows about. Levels made without it always notice.
   final double noticeChance;
 
+  /// How far off its grenade throws can land, either way (pixels): each
+  /// throw aims at a spot up to this far from the player, picked at random.
+  final double aimError;
+
+  /// 0..1: each time it decides, the chance it jumps at a player who has
+  /// been blocking a while on the ground in reach, to punch them from the air.
+  /// (A player on a ledge just above it it always jumps at, when keen.)
+  final double jumpAttackChance;
+
   /// Noticing: [noticeFirst] at opponent 1, [noticeStep] more for each
   /// opponent after, up to [noticeMax].
   static const double noticeFirst = 0.3;
@@ -67,11 +80,11 @@ class CpuLevel {
   /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
   /// punch (reactionTime under [blockLimit]); harder ones block more often.
   static const easy =
-      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15, noticeChance: noticeFirst);
+      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15, noticeChance: noticeFirst, aimError: 90, jumpAttackChance: 0.05);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   static const hardest =
-      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4, noticeChance: noticeMax);
+      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4, noticeChance: noticeMax, aimError: 25, jumpAttackChance: 0.25);
 
   /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
   /// every item and waits a moment before attacking, so a round lasts long
@@ -87,6 +100,8 @@ class CpuLevel {
     firstAttackDelay: 1.5,
     shoveChance: 0.15,
     noticeChance: 0.6,
+    aimError: 60,
+    jumpAttackChance: 0.1,
   );
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
@@ -108,6 +123,8 @@ class CpuLevel {
       aggression: steps(easy.aggression, hardest.aggression, maxOpponent),
       shoveChance: steps(easy.shoveChance, hardest.shoveChance, maxOpponent),
       noticeChance: min(noticeMax, noticeFirst + noticeStep * (max(n, 1) - 1)),
+      aimError: steps(easy.aimError, hardest.aimError, maxOpponent),
+      jumpAttackChance: steps(easy.jumpAttackChance, hardest.jumpAttackChance, maxOpponent),
     );
   }
 }
@@ -131,12 +148,19 @@ class CpuBrain {
   static const double dashChance = 0.25; // chance to dash in when it decides to approach from far
   static const double shoveRange = Fighter.bodyWidth + 150; // shoves from this close (centre to centre): the dash reaches them early
   static const double shoveBlockTime = 0.4; // the player has held the shield this long: worth a shove
-  static const double throwMinDistance = 250; // throws a bomb when the player is this far...
-  static const double throwMaxDistance = 500; // ...up to this far (it lands ~384 px ahead)
+  static const double throwMinDistance = 220; // throws a grenade when the player is this far (closer, it would be in its own blast)...
+  static const double throwMaxDistance = Bomb.maxDistance; // ...up to this far (a full hold)
+  static const double jumpAttackAbove = 140; // jumps to punch a player standing on a ledge up to this much higher (a punch from the ground reaches ~90)...
+  static const double jumpAttackRange = 140; // ...or blocking on its own level, from this close (centre to centre)
+  static const double sawRunRange = 40; // runs its chainsaw when the player is within its cutting reach plus this much
+  static const double sawKeepAway = 200;
+  static const double sawHoldLimit = 5; // held a chainsaw this long without catching the player: it throws it away (no endless chases) // keeps at least this far from a player holding a chainsaw (on its level)
+  static const double bombHoldLimit = 2; // held a grenade this long with no good throw: it throws the best safe one anyway
+  static const double selfBlastMargin = 20; // never aims where its own body would be this close to the blast circle
   static const double tooCloseBackOffTime = 0.3; // seconds it steps back when too close to throw
-  static const double dangerMargin = 60; // runs from a bomb this much further than the blast reaches
+  static const double dangerMargin = 60; // runs from where a grenade will land (or the player's aiming cross) this much further than the blast reaches
   static const double edgeMargin = 20; // this close to an arena edge counts as trapped
-  static const double jumpWhenFuseLeft = 0.3; // trapped: jumps this long before the burst
+  static const double jumpWhenLandingIn = 0.3; // trapped: jumps this long before the grenade lands
   static const double dartMinDistance = 250; // throws darts when the player is this far...
   static const double dartMaxDistance = 520; // ...up to this far (a dart lands ~590 px from the thrower)
   static const double dartThreatRange = 300; // notices an incoming dart this close
@@ -157,6 +181,7 @@ class CpuBrain {
   static const double mineMinDistance = 150; // sets a mine down when the player walks towards it from this far...
   static const double mineMaxDistance = 400; // ...up to this far
   static const double mineHoldLimit = 4; // ...or after holding it this long anyway, so it never stands there for ever
+  static const double mineGiveUpTime = mineHoldLimit + 1.5; // still can't set the next one down after this long: it throws the rest away
   static const double mineRetreatTime = 0.55; // then it backs away this long, out of its own blast before the player sets it off
   static const double jetOvershoot = 40; // flying up to a ledge, stops thrusting this far above its top
   static const double mineNoticeDistance = 150; // decides whether it notices the player's mine when it comes this close to its blast circle
@@ -164,6 +189,24 @@ class CpuBrain {
   static const double gasJumpWidth = 200; // jumps over gasoline or fire no wider than this (a jump carries ~280 px); waits at a wider one
   static const double gasMaxDistance = 450; // starts pouring with the player this close, on its level...
   static const double gasHoldLimit = 4; // ...or after holding the can this long anyway
+
+  // --- Swapping items: throwing away what it holds for something better close by ---
+  static const double swapReach = 250; // a better item this close (centre to centre, height counts too)...
+  static const double swapFightRange = 300; // ...and the player further than this (not fighting right now)...
+  static const double swapEvery = 4; // ...and not within this many seconds of the last swap: it throws its item away
+
+  /// How much it wants each item: it only swaps for one worth more than what it holds.
+  /// (A mine pack, a gas can or a jetpack get thrown away to go and get a stick or a bomb.)
+  static const Map<ItemKind, int> itemValue = {
+    ItemKind.stick: 3,
+    ItemKind.bomb: 3,
+    ItemKind.darts: 3,
+    ItemKind.fan: 2,
+    ItemKind.jetpack: 1,
+    ItemKind.mine: 1,
+    ItemKind.gasCan: 1,
+    ItemKind.saw: 4,
+  };
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -193,10 +236,19 @@ class CpuBrain {
   final _gasNoticed = <GasTrail, bool>{}; // for each trail: did it notice it? (decided once)
   final _minesNoticed = <Mine, bool>{}; // for each of the player's mines it has come near: did it notice it? (decided once)
   double _gasHeld = 0; // seconds it has been holding a full gas can
-  double _mineHeld = 0; // seconds it has been holding a mine
+  double _mineHeld = 0; // seconds it has been holding its next mine (from the pick-up, or since the last one went down)
+  int _minesLeftSeen = 0; // mines left in its pack last frame (one fewer: one went down)
+  double _sinceSwap = double.infinity; // seconds since it last threw its item away
+  double? _swapTarget; // the better item it threw its own away for (fetched first)
+  Map<double, ItemKind> _itemKinds = const {}; // what kind each item lying around is, by its x
   double _playerBlocking = 0; // seconds the player has been holding the shield up
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
+  double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
+  double _bombHeld = 0; // seconds it has been holding a grenade
+  double _sawSeenFor = 0;
+  double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
+  bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
   bool get _holdingFire => _roundTime < level.firstAttackDelay;
@@ -214,6 +266,14 @@ class CpuBrain {
     _airGoal = null;
     _rideMove = null;
     _mineHeld = 0;
+    _minesLeftSeen = 0;
+    _sinceSwap = double.infinity;
+    _swapTarget = null;
+    _holdGoal = null;
+    _bombHeld = 0;
+    _sawSeenFor = 0;
+    _sawHeld = 0;
+    _jumpAttack = false;
     _gasHeld = 0;
     _gasNoticed.clear();
     _minesNoticed.clear();
@@ -228,9 +288,15 @@ class CpuBrain {
               ? Fighter.fanReach - Fighter.attackReach
               : 0);
 
+  /// Is the player close enough, on its level, for its chainsaw to be worth running?
+  static bool _sawInReach(Fighter me, Fighter opponent) =>
+      (opponent.position.x - me.position.x).abs() <= me.size.x + Fighter.sawReach + sawRunRange && canPunchAcross(me, opponent);
+
   /// Distance at which it stops walking in: throwing distance with a bomb or
   /// darts, mine distance with a mine, attack range otherwise.
-  double _stopRangeFor(Fighter me) => me.holdsBomb
+  double _stopRangeFor(Fighter me) => me.holdsSaw
+      ? me.size.x + Fighter.sawReach / 2 // (walks right into its chainsaw's reach)
+      : me.holdsBomb
       ? throwMaxDistance
       : me.holdsDarts
           ? dartMaxDistance
@@ -242,10 +308,16 @@ class CpuBrain {
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
+  /// The item it just threw its own away for comes first; a mine pack is
+  /// left alone while all 3 of its mines are down (it couldn't set any).
   double? _itemToFetch(Fighter me, Fighter opponent, List<double> items) {
     if (me.holdsItem) return null;
+    if (_swapTarget != null && items.contains(_swapTarget)) return _swapTarget;
+    _swapTarget = null;
+    final minesFull = me.ownMines.length >= Fighter.maxMinesDown;
     double? best;
     for (final x in items) {
+      if (minesFull && _itemKinds[x] == ItemKind.mine) continue;
       final mine = (x - me.position.x).abs();
       if (!level.alwaysFetchItems && mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
       if (best == null || mine < (best - me.position.x).abs()) best = x;
@@ -256,9 +328,11 @@ class CpuBrain {
   /// Called every frame of the fight, before the fighters move. [items] are
   /// where items lie (on the floor or a ledge); [ledgeItems] says which ledge
   /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
-  /// [mines] are the mines on the ground.
+  /// [mines] are the mines on the ground. [itemKinds] says what kind each
+  /// item is (by its x), to decide whether to swap its own for it.
   void think(double dt, Fighter me, Fighter opponent,
       {List<double> items = const [],
+      Map<double, ItemKind> itemKinds = const {},
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
       List<Dart> darts = const [],
@@ -268,12 +342,19 @@ class CpuBrain {
     _noticeMines(me, mines);
     _noticeGas(me, trails);
     me.input.attack = false; // held only while it flies a jetpack (see [travel])
+    _itemKinds = itemKinds;
+    _sinceSwap += dt;
+    if (me.minesLeft < _minesLeftSeen) _mineHeld = 0; // one went down: the next one has its own time
+    _minesLeftSeen = me.minesLeft;
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
+    _bombHeld = me.holdsBomb ? _bombHeld + dt : 0;
+    _sawHeld = me.holdsSaw ? _sawHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
     if (!me.holdsJetpack) _burnJet = false;
     if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
+    if (me.holdsSaw && _sawInReach(me, opponent)) me.input.attack = true; // runs the chainsaw only when it can cut (saves fuel)
     guardPits(me); // whatever it decided, never into a pit or onto the player's mine
   }
 
@@ -284,26 +365,68 @@ class CpuBrain {
     final distance = (opponent.position.x - me.position.x).abs();
     _roundTime += dt;
 
-    // 0. Its own bomb, or any bomb landing close by, is about to burst: get away (nothing else matters).
-    if (bomb != null &&
-        !bomb.landsInSea && // (one coming down in the sea just fizzles)
-        (bomb.thrower == me || (bomb.landingX - me.position.x).abs() <= Bomb.blastRadius + dangerMargin)) {
-      _flee(me, bomb);
+    // Winding its own grenade throw up: stand still and let go once it has held long enough.
+    if (me.isWindingUp) {
+      input
+        ..left = false
+        ..right = false
+        ..attack = me.throwHold < (_holdGoal ?? 0) - 1e-6;
       return;
+    }
+    _holdGoal = null;
+
+    // 0. A grenade in the air coming down near it (its own too): get away from where it will land (nothing else matters).
+    if (bomb != null && !bomb.landed && !bomb.landsInSea) {
+      final spot = bomb.landingSpot; // (one coming down in the sea just fizzles)
+      if (Bomb.blastAt(spot, me.body, margin: dangerMargin)) {
+        _flee(me, spot.dx, awayIfLevel: !bomb.goingRight, catchesMe: Bomb.blastAt(spot, me.body), landingIn: bomb.timeToLand);
+        return;
+      }
+    }
+    // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
+    // reaction time; never blocking it). One whose blade points away can be punched from behind.
+    final sawPointsAtMe = opponent.facingRight == (me.position.x > opponent.position.x);
+    if (opponent.holdsSaw && canPunchAcross(me, opponent) && distance < sawKeepAway + 60) {
+      _sawSeenFor += dt;
+    } else {
+      _sawSeenFor = 0;
+    }
+    if (_sawSeenFor >= level.reactionTime && distance < sawKeepAway && sawPointsAtMe) {
+      final close = distance <= me.size.x + Fighter.sawReach + 10;
+      _flee(me, opponent.position.x, awayIfLevel: opponent.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
+      return;
+    }
+
+    // ...and the player winding one up: keep out of their aiming cross. While
+    // they still hold, the cross keeps moving away from them (faster than it can
+    // walk), so it steps towards them and lets it pass over; once it is at full
+    // distance, it just gets out of the way.
+    if (opponent.isWindingUp) {
+      final aim = Bomb.preview(opponent, opponent.throwHold);
+      if (!aim.inSea && Bomb.blastAt(aim.landing, me.body, margin: dangerMargin)) {
+        final growing = opponent.throwHold < Bomb.fullHoldTime;
+        final towardsThem = me.position.x + (opponent.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
+        _flee(me, growing ? towardsThem : aim.landing.dx,
+            awayIfLevel: !opponent.facingRight, catchesMe: false, landingIn: double.infinity);
+        return;
+      }
     }
 
     // 1. Notice the player starting an attack, and maybe block it a bit later.
     final opponentAttacking = opponent.state == FighterState.attacking;
     if (opponentAttacking && !_sawAttack) {
       _sawAttack = true;
-      if (distance <= threatRange && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
+      if (distance <= threatRange && _canReachMe(opponent, me) && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
     } else if (!opponentAttacking) {
       _sawAttack = false;
     }
     // ...and the same for a dart coming at it: decide once per dart.
     _sawDarts.retainWhere(darts.contains);
     for (final dart in darts) {
-      final comingAtMe = dart.thrower != me && dart.dangerous && dart.goingRight == (dart.x < me.position.x);
+      final comingAtMe = dart.thrower != me &&
+          dart.dangerous &&
+          dart.goingRight == (dart.x < me.position.x) &&
+          (dart.box.bottom > me.body.top && dart.box.top < me.body.bottom); // (not one flying under or over it)
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
       if (_random.nextDouble() < level.blockChance) _blockIn ??= level.reactionTime;
     }
@@ -316,19 +439,34 @@ class CpuBrain {
     }
     if (_blockLeft > 0) {
       _blockLeft -= dt;
-      input
-        ..left = false
-        ..right = false
-        ..block = true;
-      return;
+      input.block = true;
+      if (!me.isAirborne) {
+        input
+          ..left = false
+          ..right = false;
+        return;
+      }
+      // Blocking in the air: it keeps steering where it was going (at half speed, see Fighter.airBlockSteer).
+    } else {
+      input.block = false;
     }
-    input.block = false;
+
+    // 1b. Jumped at the player to punch them from the air: steer to keep in
+    // reach and press attack the moment the punch would land.
+    if (_jumpAttack) {
+      if (!me.isAirborne && me.state != FighterState.jumping) {
+        if (me.canAct) _jumpAttack = false; // landed (or never got off the ground): back to normal
+      } else {
+        _stepJumpAttack(me, opponent, distance);
+        return;
+      }
+    }
 
     // 2. Every so often, decide what to do next.
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
       _thinkLeft = thinkEvery;
-      _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items));
+      _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items), ledgeItems);
     }
 
     // 3. Keep doing the current plan.
@@ -339,7 +477,7 @@ class CpuBrain {
         // Walk to the item; picking it up happens by itself on touching it.
         final itemX = _itemToFetch(me, opponent, items);
         if (itemX == null) {
-          _plan = _Plan.wait;
+          if (!input.throwAwayPressed) _plan = _Plan.wait; // (just threw its item away: fetch from the next frame, hands free)
           input.left = input.right = false;
         } else {
           travel(me, itemX, ledgeItems[itemX]); // (null: it's on the floor)
@@ -363,15 +501,16 @@ class CpuBrain {
     }
   }
 
-  /// Walk away from where [bomb] will land; if the arena edge is in the way,
-  /// wait there and jump just before it bursts (the only time the CPU jumps).
-  void _flee(Fighter me, Bomb bomb) {
-    _plan = _Plan.wait; // decide afresh once the bomb is gone
+  /// Walk away from [spot] (where a grenade will land, or the player's
+  /// aiming cross); standing right on it, go the way [awayIfLevel] says (true:
+  /// right). If the arena edge is in the way, wait there and, if the blast
+  /// [catchesMe], jump just before it lands ([landingIn] seconds from now).
+  void _flee(Fighter me, double spot, {required bool awayIfLevel, required bool catchesMe, required double landingIn}) {
+    _plan = _Plan.wait; // decide afresh once the danger is gone
     _blockIn = null;
     _blockLeft = 0;
     final input = me.input..block = false;
-    final spot = bomb.landingX;
-    final awayRight = me.position.x > spot || (me.position.x == spot && !bomb.thrower.facingRight);
+    final awayRight = me.position.x > spot || (me.position.x == spot && awayIfLevel);
     final trapped = awayRight ? me.position.x >= me.arena.maxX - edgeMargin : me.position.x <= me.arena.minX + edgeMargin;
     if (!trapped) {
       input.right = awayRight;
@@ -381,7 +520,7 @@ class CpuBrain {
       return;
     }
     input.left = input.right = false;
-    if (bomb.fuseLeft <= jumpWhenFuseLeft && bomb.catches(me)) input.jumpPressed = true;
+    if (landingIn <= jumpWhenLandingIn && catchesMe) input.jumpPressed = true;
   }
 
   /// Get to [targetX] on [target] (a ledge, or null for the floor), the
@@ -783,7 +922,31 @@ class CpuBrain {
     return canPunchAcross(me, other);
   }
 
-  /// A bomb only goes to a player on the same height or lower (lobbed up at a ledge it would just fall back).
+  /// How long to hold attack so the grenade comes down at the player, give
+  /// or take its [CpuLevel.aimError] (a spot picked at random each throw). It
+  /// tries every hold, one frame apart, with the same flight as the real
+  /// throw (Bomb.preview), and keeps the one landing nearest that spot. Null
+  /// if none lands near the player's level ([anyLevel]: any level will do),
+  /// or the best one would catch it in its own blast, or would fizzle in the sea.
+  double? _aimHold(Fighter me, Fighter opponent, {bool anyLevel = false}) {
+    final target = opponent.position.x + (2 * _random.nextDouble() - 1) * level.aimError;
+    final feetY = opponent.isAirborne ? opponent.floorY - (_levelOf(opponent)?.height ?? 0) : opponent.position.y;
+    double? best;
+    var bestMiss = double.infinity;
+    for (var hold = 0.0; hold <= Bomb.fullHoldTime + 1e-9; hold += Bomb.flightStep) {
+      final aim = Bomb.preview(me, hold);
+      if (aim.inSea || Bomb.blastAt(aim.landing, me.body, margin: selfBlastMargin)) continue;
+      if (!anyLevel && (aim.landing.dy + BombPickup.size / 2 - feetY).abs() > 40) continue; // comes down on another level
+      final miss = (aim.landing.dx - target).abs();
+      if (miss < bestMiss) {
+        best = hold;
+        bestMiss = miss;
+      }
+    }
+    return best != null && (anyLevel || bestMiss <= level.aimError + Bomb.blastRadius) ? best : null;
+  }
+
+  /// A grenade only goes to a player on the same height or lower (lobbed up at a ledge it would just fall back).
   static bool canThrowBombAt(Fighter me, Fighter other) =>
       (_levelOf(other)?.height ?? 0) <= (_levelOf(me)?.height ?? 0);
 
@@ -817,8 +980,101 @@ class CpuBrain {
     }
   }
 
-  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX) {
+  /// Should it throw its item away now, for a better one close by? Only
+  /// when not fighting right now (the player more than [swapFightRange] away
+  /// and not attacking), never within [swapEvery] s of the last time, and
+  /// only for an item worth more ([itemValue]) within [swapReach] that it
+  /// would go for (nearer to it than to the player, unless it fetches everything).
+  /// Returns where that item lies, or null.
+  double? _swapFor(Fighter me, Fighter opponent, double distance, Map<double, Ledge> ledgeItems) {
+    final held = me.heldKind;
+    if (held == null || !me.canThrowAway || _sinceSwap < swapEvery) return null;
+    if (distance <= swapFightRange || opponent.state == FighterState.attacking) return null;
+    final heldValue = itemValue[held] ?? 0;
+    double? best;
+    var bestGap = double.infinity;
+    for (final MapEntry(key: x, value: kind) in _itemKinds.entries) {
+      if ((itemValue[kind] ?? 0) <= heldValue) continue;
+      final dx = x - me.position.x, dy = (ledgeItems[x]?.height ?? 0) - me.heightAboveFloor;
+      final gap = sqrt(dx * dx + dy * dy);
+      if (gap > swapReach || gap >= bestGap) continue;
+      if (!level.alwaysFetchItems && (x - me.position.x).abs() >= (x - opponent.position.x).abs()) continue;
+      best = x;
+      bestGap = gap;
+    }
+    return best;
+  }
+
+  /// Could [attacker]'s attack reach [me] at the height it is at? (Its hit
+  /// box against my body, give or take a little: when one of them is high in
+  /// the air or on a ledge, a punch passes under or over.)
+  static bool _canReachMe(Fighter attacker, Fighter me) {
+    final box = attacker.attackBox.inflate(20);
+    return box.bottom > me.body.top && box.top < me.body.bottom;
+  }
+
+  /// In the air on a jump attack: steer towards the player until just in
+  /// reach, and press attack once the punch, coming out after its wind-up,
+  /// would touch their body (or as it starts to come down, close enough).
+  void _stepJumpAttack(Fighter me, Fighter opponent, double distance) {
+    final input = me.input;
+    final towards = opponent.position.x > me.position.x;
+    final reach = attackRangeFor(me);
+    input
+      ..right = towards && distance > reach - 10
+      ..left = !towards && distance > reach - 10;
+    if (me.airAttackUsed || me.state != FighterState.jumping) return;
+    if (_willPunchLand(me, opponent) || (me.verticalSpeed > 0 && distance <= reach && canPunchAcrossInAir(me, opponent))) {
+      input.attackPressed = true;
+      _jumpAttack = false;
+    }
+  }
+
+  /// Would a punch started now, in the air, touch [other]'s body when it comes
+  /// out (after the wind-up, with the fall in between)?
+  static bool _willPunchLand(Fighter me, Fighter other) {
+    const t = Fighter.windupTime;
+    final dy = me.verticalSpeed * t + Fighter.gravity * t * t / 2;
+    return me.attackBox.shift(Offset(0, dy)).overlaps(other.body);
+  }
+
+  /// In the air: is the player's body at a height a punch from here can reach?
+  static bool canPunchAcrossInAir(Fighter me, Fighter other) {
+    final box = me.attackBox;
+    return box.bottom > other.body.top && box.top < other.body.bottom;
+  }
+
+  /// Should it jump to punch the player from the air? When keen and they
+  /// stand on a ledge just above it (out of a ground punch's reach), or now
+  /// and then ([CpuLevel.jumpAttackChance]) when they have been blocking a while on its level.
+  bool _wantsToJumpAttack(Fighter me, Fighter opponent, double distance, bool keen) {
+    if (_holdingFire || me.isAirborne || opponent.isAirborne || me.holdsItem && !me.holdsStick) return false;
+    if (opponent.state == FighterState.defeated || distance > jumpAttackRange) return false;
+    final above = (_levelOf(opponent)?.height ?? 0) - (_levelOf(me)?.height ?? 0);
+    if (keen && above > 0 && above <= jumpAttackAbove && !canPunchAcross(me, opponent)) return true;
+    return above.abs() < 1 && _playerBlocking >= shoveBlockTime && _random.nextDouble() < level.jumpAttackChance;
+  }
+
+  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX, Map<double, Ledge> ledgeItems) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
+    final swapFor = _swapFor(me, opponent, distance, ledgeItems);
+    if (swapFor != null) {
+      input.throwAwayPressed = true; // bins it (S / Down)...
+      _sinceSwap = 0;
+      _swapTarget = swapFor;
+      _plan = _Plan.fetchItem; // ...and goes for the better one
+      return;
+    }
+    if (itemX != null && itemX == _swapTarget) {
+      _plan = _Plan.fetchItem; // still on its way to the item it swapped for
+      return;
+    }
+    if (me.holdsMine && me.ownMines.length >= Fighter.maxMinesDown && me.canThrowAway && _sinceSwap >= swapEvery) {
+      input.throwAwayPressed = true; // all 3 of its mines are down: this pack is no use to it now
+      _sinceSwap = 0;
+      _plan = _Plan.wait;
+      return;
+    }
     if (level.alwaysFetchItems && itemX != null) {
       _plan = _Plan.fetchItem; // the demo: every item gets picked up and used
       return;
@@ -826,7 +1082,13 @@ class CpuBrain {
     if (me.holdsBomb) {
       // Throw from a safe distance, with the player in front and not higher up; otherwise get there.
       final inFront = me.facingRight == opponent.position.x > me.position.x;
-      if (!canThrowBombAt(me, opponent)) {
+      final fedUp = _bombHeld >= bombHoldLimit && distance >= throwMinDistance && inFront && !_holdingFire;
+      final anyHold = fedUp ? _aimHold(me, opponent, anyLevel: true) : null;
+      if (anyHold != null) {
+        input.attackPressed = true; // held it long enough: the best safe throw, whatever level it comes down on
+        _holdGoal = anyHold;
+        _plan = _Plan.wait;
+      } else if (!canThrowBombAt(me, opponent)) {
         _plan = _Plan.approach; // climb up to the player's level first (see the approach plan)
       } else if (distance < throwMinDistance) {
         _plan = _Plan.backOff;
@@ -834,8 +1096,14 @@ class CpuBrain {
       } else if (distance > throwMaxDistance) {
         _plan = _Plan.approach;
       } else if (inFront && !_holdingFire) {
-        input.attackPressed = true; // throws (then runs from it, see _flee)
-        _plan = _Plan.wait;
+        final hold = _aimHold(me, opponent);
+        if (hold == null) {
+          _plan = _Plan.approach; // no throw lands near them from here (a ledge in the way, say): get closer
+        } else {
+          input.attackPressed = true; // starts winding up; it lets go at [hold] (see [_think]), then runs from it (see [_flee])
+          _holdGoal = hold;
+          _plan = _Plan.wait;
+        }
       }
       return;
     }
@@ -856,7 +1124,8 @@ class CpuBrain {
       return;
     }
     if (me.holdsMine) {
-      // Set it down in the player's way: when they walk towards it from 150-400 px (or it has held it long enough).
+      // Set the next one down in the player's way: when they walk towards it from 150-400 px (or it has held it
+      // long enough), then back away; the next one goes down further back, so the 3 end up spaced out between them.
       final comingAtMe = opponent.position.x > me.position.x ? opponent.input.left : opponent.input.right;
       final sameLevel = canPunchAcross(me, opponent);
       if (!sameLevel && _mineHeld < mineHoldLimit) {
@@ -866,8 +1135,12 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > mineMaxDistance && _mineHeld < mineHoldLimit) {
         _plan = _Plan.approach;
-      } else if (me.hazards?.seaUnder(me.position.x) != null) {
-        _plan = _Plan.backOff; // over the sea it can't be set down: move on first
+      } else if (!me.canSetMineHere && _mineHeld >= mineGiveUpTime && me.canThrowAway) {
+        input.throwAwayPressed = true; // it has tried long enough (backed against a wall by its own mine, say): bin the rest
+        _sinceSwap = 0;
+        _plan = _Plan.wait;
+      } else if (!me.canSetMineHere) {
+        _plan = _Plan.backOff; // over the sea, or right by one of its own: it can't go down here, move on first
         _planLeft = tooCloseBackOffTime;
       } else if (comingAtMe || _mineHeld >= mineHoldLimit) {
         input.attackPressed = true; // sets it down at its feet...
@@ -876,6 +1149,15 @@ class CpuBrain {
       } else {
         _plan = _Plan.wait;
       }
+      return;
+    }
+    if (me.holdsSaw) {
+      if (_sawHeld >= sawHoldLimit && me.canThrowAway) {
+        input.throwAwayPressed = true; // it can't catch them: bin it rather than chase for ever
+        _plan = _Plan.wait;
+        return;
+      }
+      _plan = _Plan.approach; // a chainsaw: walk at them (it runs the saw once they are close, see [think])
       return;
     }
     if (me.isPouring) {
@@ -900,6 +1182,13 @@ class CpuBrain {
       _plan = _Plan.approach; // travel flies it up if the player is higher...
       final higher = (_levelOf(opponent)?.height ?? 0) > (me.standingLedge?.height ?? 0) + 0.5;
       _burnJet = !higher; // ...otherwise it burns the fuel off (it can't punch until the pack is gone)
+      return;
+    }
+    final keenNow = _random.nextDouble() < level.aggression;
+    if (_wantsToJumpAttack(me, opponent, distance, keenNow)) {
+      input.jumpPressed = true; // up at them; the punch comes in the air (see [_stepJumpAttack])
+      _jumpAttack = true;
+      _plan = _Plan.wait;
       return;
     }
     if (_wantsToShove(me, opponent, distance)) {

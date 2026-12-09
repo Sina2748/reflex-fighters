@@ -332,9 +332,9 @@ void main() {
     test('a bomb blast that reaches unlit gasoline lights it at once', () {
       final m = fight(100, 700);
       final trail = gasAt(m, m.p1, 300, 340, lit: false);
-      m.bomb = Bomb.thrownBy(m.p2); // P2 faces left: it lands ~384 px ahead, around x 316
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384)); // P2 faces left: it lands ~384 px ahead, around x 316
       expect(m.p2.facingRight, isFalse);
-      run(m, Bomb.fuseTime + 2 * dt);
+      run(m, 1);
       expect(m.bomb, isNull);
       expect(trail.isLit, isTrue);
       expect(trail.igniteAt!, lessThan(trail.pourEndedAt! + GasTrail.igniteDelay - 0.2)); // before it would have
@@ -345,7 +345,6 @@ void main() {
       m.p1.position.x = 520;
       final mine = Mine.placedBy(m.p1)..age = Mine.armTime;
       m.mines.add(mine);
-      m.p1.hasMineDown = true;
       m.p1.position.x = 200;
       final trail = gasAt(m, m.p1, 480, 500, lit: false);
       final bursts = <Mine>[];
@@ -418,6 +417,11 @@ void main() {
     test('it drops in a match like the other items and counts towards the 5 on the floor', () {
       final m = fight(100, 1200, layout: ArenaLayout.standard);
       expect(m.items, contains(m.gasCanPickup));
+      for (final other in m.items.where((i) => i != m.gasCanPickup)) {
+        other
+          ..dropWeight = 0 // (the quicker items would fill the 5 places on the floor before the can's first wait is over)
+          ..reset();
+      }
       run(m, GasCanPickup.maxWait + 0.1);
       expect(m.gasCanPickup.onFloor, isTrue);
     });

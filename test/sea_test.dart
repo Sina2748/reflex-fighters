@@ -191,14 +191,14 @@ void main() {
     });
 
     test('a bomb that lands in the sea fizzles out: no blast, it floats, then sinks', () {
-      final b = Bomb.thrownBy(make(300, facingRight: true)); // lands ~384 px ahead, in the water
+      final b = Bomb.thrownBy(make(300, facingRight: true), hold: Bomb.holdFor(384)); // lands ~384 px ahead, in the water
       expect(b.landsInSea, isTrue);
       var burst = false;
       for (var t = 0.0; t < 3; t += dt) {
         burst |= b.update(dt);
       }
       expect((burst, b.inSea, b.sunkAway), (false, true, true));
-      expect(Bomb.thrownBy(make(1100, facingRight: true)).landsInSea, isFalse); // (stopped by the wall: on the island)
+      expect(Bomb.thrownBy(make(1100, facingRight: true), hold: Bomb.holdFor(384)).landsInSea, isFalse); // (bounced off the wall: on the island)
     });
 
     test('in a match, the fizzled bomb knocks nobody out and is cleared away', () {
@@ -245,7 +245,7 @@ void main() {
         ..pickUpMine()
         ..input.attackPressed = true;
       run(f, h, dt);
-      expect((f.holdsMine, f.placedMine, refused), (true, false, 1));
+      expect((f.minesLeft, f.placedMine, refused), (Fighter.minesPerPack, false, 1)); // the pack keeps all its mines
       expect(f.mineRefusedLeft, greaterThan(0));
       run(f, h, Fighter.mineRefusedTime + dt);
       expect(f.mineRefusedLeft, 0);
@@ -254,7 +254,7 @@ void main() {
         ..pickUpMine()
         ..input.attackPressed = true;
       run(g, h, dt);
-      expect((g.holdsMine, g.placedMine), (false, true));
+      expect((g.minesLeft, g.placedMine), (Fighter.minesPerPack - 1, true));
     });
   });
 

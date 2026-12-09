@@ -158,7 +158,7 @@ void main() {
       expect(f.dartsLeft, 1);
     });
 
-    test('no throwing in the air', () {
+    test('one dart can be thrown in the air (the jump\'s air attack), straight forward at chest height', () {
       final f = make(300)..pickUpDarts();
       final far = make(1200, facingRight: false);
       f.input.jumpPressed = true;
@@ -166,8 +166,15 @@ void main() {
       step(f, 0.1, far);
       f.input.attackPressed = true;
       f.step(dt, far);
-      expect(f.dartsLeft, Fighter.dartsPerBundle);
-      expect(f.state, FighterState.jumping);
+      expect((f.dartsLeft, f.threwDart, f.airAttackUsed), (Fighter.dartsPerBundle - 1, true, true));
+      final d = Dart.thrownBy(f);
+      expect(d.y, closeTo(f.position.y - f.size.y * 0.625, 0.01)); // from where it is in the air
+      f.threwDart = false;
+      step(f, Fighter.dartThrowTime + Fighter.dartCooldown + dt, far);
+      expect(f.isAirborne, isTrue);
+      f.input.attackPressed = true; // a second one in the same jump: no
+      f.step(dt, far);
+      expect(f.dartsLeft, Fighter.dartsPerBundle - 1);
     });
 
     test('it leaves the front hand at chest height, flies level for 0.25 s, then drops', () {

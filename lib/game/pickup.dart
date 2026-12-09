@@ -6,7 +6,7 @@ import 'fighter.dart';
 import 'scale.dart';
 
 /// The kinds of item (an arena can make each drop more or less often, see arenas.dart).
-enum ItemKind { stick, bomb, darts, fan, jetpack, mine, gasCan }
+enum ItemKind { stick, bomb, darts, fan, jetpack, mine, gasCan, saw }
 
 /// Something that now and then lands on the arena floor for a fighter to pick
 /// up: the rolled-paper [StickPickup], the paper [BombPickup], the
@@ -44,7 +44,8 @@ abstract class FloorPickup {
   void giveTo(Fighter f);
 
   /// May [f] pick it up now (besides having free hands)? Yes, unless a kind
-  /// says otherwise (a mine: not while their own mine is still down).
+  /// says otherwise. (None does now: a mine pack can be picked up with your
+  /// mines still down; it's setting a 4th one down that is refused.)
   bool canTake(Fighter f) => true;
 
   final Random _random;
@@ -113,10 +114,10 @@ abstract class FloorPickup {
       bool full = false,
       ArenaLayout arena = ArenaLayout.empty}) {
     if (onFloor) {
-      // Picked up? Body touching it, standing on the same floor or ledge, hands free.
+      // Picked up? Body touching it, hands free, standing on the same floor or ledge, or in the air (jumping through it).
       final r = rect(p1.floorY);
       for (final f in [p1, p2]) {
-        if (f.canPickUp && canTake(f) && f.standingLedge == ledge && f.body.overlaps(r)) {
+        if (f.canPickUp && canTake(f) && (f.isAirborne || f.standingLedge == ledge) && f.body.overlaps(r)) {
           giveTo(f);
           x = ledge = null;
           return f;
@@ -245,7 +246,7 @@ class StickPickup extends FloorPickup {
   static const double maxWait = 2; // ...picked at random in between
   static const double laterMinWait = 2; // seconds before each later stick in the same round...
   static const double laterMaxWait = 4; // ...after the last one is gone
-  static const double stickWidth = 90 * fighterScale; // size on the floor (scale.dart)
+  static const double stickWidth = 110 * fighterScale; // size on the floor (scale.dart; 90 before the longer stick)
   static const double stickHeight = 14 * fighterScale;
 
   @override
@@ -403,7 +404,7 @@ class JetpackPickup extends FloorPickup {
   void giveTo(Fighter f) => f.pickUpJetpack();
 }
 
-/// The folded paper pressure mine (see items.dart).
+/// A pack of [Fighter.minesPerPack] folded paper pressure mines (see items.dart).
 class MinePickup extends FloorPickup {
   MinePickup({super.random});
 
@@ -412,10 +413,10 @@ class MinePickup extends FloorPickup {
 
   static const double minWait = 3; // seconds before the round's first mine appears...
   static const double maxWait = 5;
-  static const double laterMinWait = 5; // ...and each later one, after the last was set down or went
+  static const double laterMinWait = 5; // ...and each later pack, after the last one's mines were all set down (or thrown away) or it went
   static const double laterMaxWait = 8;
   static const double pickupWidth = 40 * fighterScale; // in the open it's easy to see; once set down it lies flat and faint
-  static const double pickupHeight = 14 * fighterScale;
+  static const double pickupHeight = 26 * fighterScale; // a little stack of 3
 
   @override
   double get firstMinWait => minWait;
@@ -435,10 +436,41 @@ class MinePickup extends FloorPickup {
 
   @override
   void giveTo(Fighter f) => f.pickUpMine();
+}
 
-  /// One mine each: with your mine still down, a new one stays on the floor.
+/// The paper chainsaw (see the saw numbers in fighter.dart). Rare, like the
+/// jetpack, and only one in the world at a time (none drops while one is held).
+class SawPickup extends FloorPickup {
+  SawPickup({super.random});
+
   @override
-  bool canTake(Fighter f) => !f.hasMineDown;
+  ItemKind get kind => ItemKind.saw;
+
+  static const double minWait = 3; // seconds before the round's first chainsaw appears...
+  static const double maxWait = 6;
+  static const double laterMinWait = 5; // ...and each later one, after the last ran out of fuel, was thrown away or went
+  static const double laterMaxWait = 8;
+  static const double sawWidth = 56 * fighterScale; // lying on its side
+  static const double sawHeight = 24 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => sawWidth;
+  @override
+  double get height => sawHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsSaw;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpSaw();
 }
 
 /// The folded paper gas can (see gas.dart for the trail and its fire).

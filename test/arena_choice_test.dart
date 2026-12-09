@@ -300,7 +300,6 @@ void main() {
     m.stick.place(m.p1.position.x + 300);
     m.bomb = Bomb.thrownBy(m.p2);
     m.mines.add(Mine.placedBy(m.p1));
-    m.p1.hasMineDown = true;
     m.trails.add(GasTrail.pouredBy(m.p2));
     m.p1.pickUpDarts();
     if (first.layout.walls.isNotEmpty) m.hazards.damageWall(first.layout.walls.first, 2);
@@ -311,7 +310,8 @@ void main() {
     expect((m.p1.position.x, m.p2.position.x, m.p1.floorY), (next.p1StartX, next.p2StartX, next.floorY));
     expect((m.bomb, m.mines.length, m.trails.length, m.darts.length), (null, 0, 0, 0));
     expect(m.items.any((i) => i.onFloor), isFalse);
-    expect((m.p1.holdsItem, m.p1.hasMineDown), (false, false));
+    expect(m.p1.holdsItem, isFalse);
+    expect(m.p1.ownMines, isEmpty);
     for (final w in next.layout.walls) {
       expect(m.hazards.damageOf(w), 0);
     }

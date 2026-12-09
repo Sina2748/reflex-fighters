@@ -64,6 +64,18 @@ ScreenFlow fighting(GameMode mode) {
 }
 
 void main() {
+  test('S / Down: moving down on the menus, but during a match the key is left to the fighters (throw item away)', () {
+    expect(ScreenFlow.keyFor(LogicalKeyboardKey.keyS), FlowKey.down);
+    final flow = setup();
+    press(flow, [FlowKey.choose]); // the main menu
+    expect(flow.menuChoice, MenuItem.twoPlayer);
+    press(flow, [FlowKey.down]);
+    expect(flow.menuChoice, MenuItem.values[1]);
+    final playing = fighting(GameMode.twoPlayer);
+    expect(playing.handleKey(FlowKey.down), isFalse); // not a screen key here: it goes to the fighters
+    expect(playing.screen, Screen.playing);
+  });
+
   test('keys: Up/Down are W/S or the arrows; Enter, Space or an attack key chooses; Esc goes back', () {
     expect(ScreenFlow.keyFor(LogicalKeyboardKey.keyW), FlowKey.up);
     expect(ScreenFlow.keyFor(LogicalKeyboardKey.arrowDown), FlowKey.down);

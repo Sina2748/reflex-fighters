@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'fighter.dart';
+import 'pickup.dart' show ItemKind;
 import 'scale.dart';
 
 // Every drawing in this file is made at the first version's size (a fighter
@@ -12,7 +13,7 @@ import 'scale.dart';
 // --- The rolled-paper stick (on the floor and in the hand) ---
 const Color stickPaper = Color(0xFFF3E9D2); // cream paper
 const Color stickLines = Color(0xFFB3A27F); // darker diagonal folds
-const double stickLength = 90; // pixels
+const double stickLength = 110; // pixels (90 until Task 5.10 made the stick reach further)
 const double stickThickness = 14;
 
 /// A rolled-paper tube centred on (0, 0), lying along the x axis: a cream
@@ -39,43 +40,60 @@ void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool whit
   }
 }
 
-// --- The paper water bomb (on the floor, in the hand and flying) ---
+// --- The paper grenade (on the floor, in the hand and flying; the code calls it a bomb) ---
 const Color bombPaper = Color(0xFFFAF4E6); // white-cream paper
 const Color bombFolds = Color(0xFFBFB08F); // fold lines
-const Color bombHole = Color(0xFF3A3328); // the little blow hole on top
-const Color bombFuseRed = Color(0xFFE53935); // it flashes this colour before bursting
-const double bombBulge = 5; // how far the sides puff out past a square, in pixels
-const double bombSize = 36; // drawn this wide and tall (BombPickup.size is this times fighterScale)
+const Color grenadeLever = Color(0xFFD9CBA8); // the lever: a slightly darker paper strip
+const Color bombFuseRed = Color(0xFFE53935); // (a mine flashes this colour as it arms)
+const double bombSize = 36; // drawn about this wide and tall (BombPickup.size is this times fighterScale)
 
-/// An origami water bomb centred on (0, 0), about [bombSize] wide:
-/// a square with puffed-out sides, the folds of its triangle flaps and a
-/// dark blow hole on top. [red] (0..1) tints it red, [white] is the hit flash.
-void drawPaperBomb(Canvas canvas, {double alpha = 1, double red = 0, bool white = false}) {
-  const h = bombSize / 2 - bombBulge; // half the square's side
+/// A folded paper grenade centred on (0, 0), about [bombSize] tall: an oval
+/// body with folded ridges across it, a cap on top, the lever down its
+/// right side and, while [pin] is in, a little pin ring on top. [white] is the hit flash.
+void drawPaperBomb(Canvas canvas, {double alpha = 1, bool pin = true, bool white = false}) {
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
-  final puffy = Path()
-    ..moveTo(-h, -h)
-    ..quadraticBezierTo(0, -h - bombBulge * 2, h, -h) // top
-    ..quadraticBezierTo(h + bombBulge * 2, 0, h, h) // right
-    ..quadraticBezierTo(0, h + bombBulge * 2, -h, h) // bottom
-    ..quadraticBezierTo(-h - bombBulge * 2, 0, -h, -h) // left
-    ..close();
-  canvas.drawPath(puffy, Paint()..color = a(Color.lerp(bombPaper, bombFuseRed, red)!));
   final fold = Paint()
     ..color = a(bombFolds)
     ..strokeWidth = 1.5
     ..style = PaintingStyle.stroke;
-  // The flaps: a diamond from the middle of each side, and a crease down the middle.
-  canvas.drawPath(
-      Path()
-        ..moveTo(0, -h - bombBulge)
-        ..lineTo(h + bombBulge, 0)
-        ..lineTo(0, h + bombBulge)
-        ..lineTo(-h - bombBulge, 0)
-        ..close(),
-      fold);
-  canvas.drawLine(const Offset(0, -h - bombBulge), const Offset(0, h + bombBulge), fold);
-  canvas.drawCircle(Offset(0, -h - bombBulge + 3.5), 3, Paint()..color = a(bombHole));
+  const body = Rect.fromLTWH(-12, -10, 24, 28); // the oval body (a little below the middle, the cap sits on top)
+  canvas.drawOval(body, Paint()..color = a(bombPaper));
+  canvas.drawOval(body, fold);
+  // Folded ridges across the body, curved like the oval.
+  for (final y in [-2.0, 4.0, 10.0]) {
+    final w = 12 * sqrt(max(0, 1 - pow((y - 4) / 14, 2))); // half the oval's width at this height
+    canvas.drawPath(
+        Path()
+          ..moveTo(-w + 1, y)
+          ..quadraticBezierTo(0, y + 3, w - 1, y),
+        fold);
+  }
+  canvas.drawLine(const Offset(0, -10), const Offset(0, 18), fold..strokeWidth = 1); // a crease down the middle
+  // The cap on top.
+  final cap = RRect.fromRectAndRadius(const Rect.fromLTWH(-6, -15, 12, 6), const Radius.circular(1.5));
+  canvas.drawRRect(cap, Paint()..color = a(bombPaper));
+  canvas.drawRRect(cap, fold..strokeWidth = 1.5);
+  // The lever: from the cap down the right side.
+  final lever = Path()
+    ..moveTo(4, -15)
+    ..lineTo(14, -12)
+    ..lineTo(15, 6)
+    ..lineTo(12, 6)
+    ..lineTo(11, -9)
+    ..lineTo(4, -11)
+    ..close();
+  canvas.drawPath(lever, Paint()..color = a(grenadeLever));
+  canvas.drawPath(lever, fold..strokeWidth = 1);
+  if (pin) {
+    // The pin ring, hooked into the cap on the left.
+    canvas.drawCircle(
+        const Offset(-8, -18),
+        4,
+        Paint()
+          ..color = a(bombFolds)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8);
+  }
 }
 
 // --- The paper darts (on the floor, in the hand and flying) ---
@@ -247,6 +265,95 @@ void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
         ..strokeWidth = 1);
 }
 
+/// A pack of three paper mines stacked on top of each other, centred on
+/// (0, 0) (about 40 x 26): how a mine pickup looks on the floor.
+void drawMinePack(Canvas canvas) {
+  for (var i = 0; i < 3; i++) {
+    canvas.save();
+    canvas.translate(i == 1 ? 2 : -1, 8 - i * 8); // the bottom one first, each a little off-centre
+    canvas.scale(0.85);
+    drawPaperMine(canvas);
+    canvas.restore();
+  }
+}
+
+/// The colour of each kind of item's paper (the ball it crumples into when thrown away).
+const Map<ItemKind, Color> itemPaper = {
+  ItemKind.stick: stickPaper,
+  ItemKind.bomb: bombPaper,
+  ItemKind.darts: dartPaper,
+  ItemKind.fan: fanPaper,
+  ItemKind.jetpack: jetPaper,
+  ItemKind.mine: minePaper,
+  ItemKind.gasCan: canPaper,
+  ItemKind.saw: sawPaper,
+};
+
+/// How each kind of item is drawn, centred on (0, 0) at the first version's size.
+const Map<ItemKind, void Function(Canvas)> itemDrawing = {
+  ItemKind.stick: drawPaperStick,
+  ItemKind.bomb: drawPaperBomb,
+  ItemKind.darts: drawDartBundle,
+  ItemKind.fan: drawPaperFan,
+  ItemKind.jetpack: drawJetpack,
+  ItemKind.mine: drawMinePack,
+  ItemKind.gasCan: drawGasCan,
+  ItemKind.saw: drawPaperSaw,
+};
+
+// --- The paper chainsaw (on the floor and in the hand) ---
+const Color sawPaper = Color(0xFFE9A23B); // orange folded paper body...
+const Color sawFolds = Color(0xFFA86E1F); // ...with darker folds
+const Color sawBlade = Color(0xFFE4E1DA); // a pale grey paper blade
+const Color sawTeeth = Color(0xFF8E897E); // zig-zag paper teeth
+
+/// A cartoony folded-paper chainsaw centred on (0, 0), about 56 x 24, the
+/// blade pointing forward (+x): a boxy body with a loop handle on top and a
+/// short rounded blade with zig-zag teeth along both edges. [spin] (seconds
+/// it has been running) moves the teeth along; [white] is the hit flash.
+void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false}) {
+  Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  final fold = Paint()
+    ..color = a(sawFolds)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  // The blade, behind the body.
+  final blade = RRect.fromRectAndRadius(const Rect.fromLTWH(-6, -5, 34, 10), const Radius.circular(5));
+  canvas.drawRRect(blade, Paint()..color = a(sawBlade));
+  // Teeth along the top and bottom edge, moving forward along the top while it runs.
+  final teeth = Path();
+  const gap = 5.0;
+  final shift = (spin * 90) % gap;
+  for (var x = -4.0 + shift; x < 25; x += gap) {
+    teeth
+      ..moveTo(x, -5)
+      ..lineTo(x + gap / 2, -8)
+      ..lineTo(x + gap, -5)
+      ..moveTo(x, 5)
+      ..lineTo(x + gap / 2, 8)
+      ..lineTo(x + gap, 5);
+  }
+  canvas.drawPath(
+      teeth,
+      Paint()
+        ..color = a(sawTeeth)
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke);
+  canvas.drawRRect(blade, fold..color = a(sawTeeth));
+  // The body and its folds.
+  final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -10, 26, 20), const Radius.circular(3));
+  canvas.drawRRect(body, Paint()..color = a(sawPaper));
+  canvas.drawRRect(body, fold..color = a(sawFolds));
+  canvas.drawLine(const Offset(-20, -10), const Offset(-14, 10), fold);
+  // The loop handle on top.
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-25, -17, 16, 9), const Radius.circular(4)),
+      Paint()
+        ..color = a(sawFolds)
+        ..strokeWidth = 2.5
+        ..style = PaintingStyle.stroke);
+}
+
 const Color canPaper = Color(0xFFE0574F); // red folded paper...
 const Color canFolds = Color(0xFF9E3A34); // ...with darker folds
 const Color canBand = Color(0xFFF3E9D2); // a cream band round the middle
@@ -332,7 +439,7 @@ abstract class FighterArt {
   static const double throwLift = 34; // ...and this much higher
   static const Offset bombInHand = Offset(-8, -bombSize / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
   static const Offset dartInHand = Offset(2, -10); // held dart's middle, from the fist tip
-  static const double dartPipSize = 3.5; // dots above the hand: darts left
+  static const double dartPipSize = 3.5; // dots above the hand: darts left (mines left in the pack too)
   static const double dartPipGap = 10;
 
   static const Color eyeColor = Color(0xFF0E1A2B);
@@ -453,6 +560,7 @@ abstract class FighterArt {
       if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
       if (f.holdsMine) _drawHeldMine(canvas, f, tip);
       if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
+      if (f.holdsSaw) _drawHeldSaw(canvas, f, tip);
       canvas.restore();
     } else {
       // While attacking, the fist (and stick or fan) are drawn exactly where the attack hitbox is.
@@ -598,6 +706,28 @@ abstract class FighterArt {
     _stickCentre = Offset(tip.dx + 14, tip.dy - 14); // a used-up fan crumples here (see [_drawCrumple])
   }
 
+  /// The chainsaw held in the front hand, blade forward, with its fuel bar
+  /// above the head. Running, it shakes a little and paper shreds fly off the teeth.
+  void _drawHeldSaw(Canvas canvas, Fighter f, Offset tip) {
+    final shake = f.sawRunning ? sin(_clock * 90) * 1.2 : 0.0;
+    canvas.save();
+    canvas.translate(tip.dx + 14, tip.dy - 2 + shake);
+    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing);
+    if (f.sawRunning) {
+      final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);
+      for (var i = 0; i < 5; i++) {
+        final t = (_clock * 3 + i / 5) % 1; // each shred flies off and fades, one after another
+        final p = Offset(28 + t * 30, (i.isEven ? -1 : 1) * (6 + t * 22) + sin(i * 2.3) * 4);
+        canvas.drawRect(Rect.fromCenter(center: p, width: 4, height: 3), shred..color = sawBlade.withValues(alpha: 1 - t));
+      }
+    }
+    canvas.restore();
+    // The fuel bar over the head (like the jetpack's strip, lying flat).
+    const w = 40.0, top = -186.0;
+    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), Paint()..color = const Color(0xFF3A3328).withValues(alpha: 0.6));
+    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), Paint()..color = fuelGreen);
+  }
+
   /// The gas can held in the front hand: upright when full, tipped forward
   /// with drips falling from the spout while it pours.
   void _drawHeldGasCan(Canvas canvas, Fighter f, Offset tip) {
@@ -616,13 +746,18 @@ abstract class FighterArt {
     canvas.restore();
   }
 
-  /// The mine held in the front hand.
+  /// A mine held in the front hand, with a dot above the hand for each
+  /// mine left in the pack (like the darts).
   void _drawHeldMine(Canvas canvas, Fighter f, Offset tip) {
     canvas.save();
     canvas.translate(tip.dx + 4, tip.dy - 6);
     canvas.scale(0.8);
     drawPaperMine(canvas);
     canvas.restore();
+    final pip = Paint()..color = minePaper;
+    for (var i = 0; i < f.minesLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
   }
 
   /// Where a held bomb's middle is in the world (standing still, no pose):

@@ -386,7 +386,7 @@ class DemoStats {
   @override
   String toString() => '$matches matches, $rounds rounds, average round ${averageRound.toStringAsFixed(1)} s '
       '(longest ${longest.toStringAsFixed(1)} s, $timeOuts timed out); items picked up $pickups times '
-      '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows bombs thrown, $dartThrows darts thrown, '
+      '(${(pickups / rounds).toStringAsFixed(2)} per round), used: $bombThrows grenades thrown, $dartThrows darts thrown, '
       '$stickSwings stick swings; an item was used in ${(100 * roundsWithItemUse / rounds).round()}% of rounds; '
       '$pitEndings rounds (${(100 * pitEndings / rounds).round()}%) ended in a spike pit '
       '(${(100 * fanPitEndings / rounds).round()}% blown in by a paper fan, ${(100 * shovePitEndings / rounds).round()}% shoved in), ${(100 * mineEndings / rounds).round()}% by a mine, '

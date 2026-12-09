@@ -345,7 +345,7 @@ void main() {
     test('attack sets it down at your feet; it arms after 0.8 s', () {
       final m = withMine();
       final mine = m.mines.single;
-      expect((mine.x, mine.ledge, mine.owner, m.p1.holdsMine), (400, null, m.p1, false));
+      expect((mine.x, mine.ledge, mine.owner, m.p1.minesLeft), (400, null, m.p1, 2)); // 2 left in the pack
       run(m, Mine.armTime - 2 * dt);
       expect(mine.armed, isFalse);
       run(m, 3 * dt);
@@ -423,36 +423,91 @@ void main() {
       expect(Mine.blastRadius, 112.5);
     });
 
-    test('one mine each: with your mine down, a new mine pickup is refused and stays on the floor', () {
-      final m = withMine();
-      m.p1.input.right = true;
-      run(m, 0.5);
-      m.p1.input.right = false;
-      m.minePickup.place(m.p1.position.x); // a new one right under P1's feet
-      run(m, 0.2);
-      expect(m.p1.holdsMine, isFalse);
-      expect(m.minePickup.onFloor, isTrue);
-      expect((m.mines.length, m.mines.single.x), (1, 400)); // the old one is still there
-      expect(m.itemsFor(m.p1), isNot(contains(m.minePickup.x))); // (a CPU doesn't go for it either)
-      expect(m.itemsFor(m.p2), contains(m.minePickup.x));
+    /// P1 waits out the short "throw" of the last one, steps to [x] and presses attack.
+    void pressAt(MatchController m, double x) {
+      run(m, 0.15);
+      m.p1.position.x = x;
+      m.p1.input.attackPressed = true;
+      run(m, dt);
+    }
+
+    test('a pack has 3 mines: one set down per press, used up after the third', () {
+      final m = withMine(p2x: 1150);
+      expect(Fighter.minesPerPack, 3);
+      expect((m.p1.minesLeft, m.p1.holdsMine), (2, true));
+      pressAt(m, 550);
+      expect((m.mines.length, m.p1.minesLeft), (2, 1));
+      pressAt(m, 700);
+      expect((m.mines.length, m.p1.minesLeft, m.p1.holdsMine, m.p1.holdsItem), (3, 0, false, false));
+      expect([for (final x in m.mines) x.x], [400, 550, 700]);
+      run(m, 0.15);
+      m.p1.input.attackPressed = true; // the pack is used up: attack is a punch again
+      run(m, dt);
+      expect(m.p1.state, FighterState.attacking);
     });
 
-    test('once your mine has gone off, you can pick up a new one', () {
-      final m = withMine(p2x: 1100);
-      run(m, Mine.armTime + dt);
-      m.p1.position.x = 150; // out of the way of the blasts
+    test('up to 3 of your own mines down at once: a 4th press shakes and keeps the mine', () {
+      final m = withMine(p2x: 1150);
+      pressAt(m, 550);
+      pressAt(m, 700);
+      m.minePickup.place(850); // a new pack...
+      m.p1.position.x = 850;
       run(m, dt);
-      expect(m.minePickup.canTake(m.p1), isFalse);
-      m.p2.position.x = 400 + 384 + 20; // a bomb from here comes down right by the mine (see below)
-      m.p2.pickUpBomb();
+      expect(m.p1.minesLeft, 3); // ...picked up with 3 mines still down
+      var refused = 0;
+      m.p1.onMineRefused = () => refused++;
+      pressAt(m, 850);
+      expect((m.mines.length, m.p1.minesLeft, refused), (3, 3, 1));
+      expect(m.p1.mineRefusedLeft, greaterThan(0)); // the little shake
+      // The other player can still set theirs down: the limit is each.
+      m.p2.pickUpMine();
       m.p2.input.attackPressed = true;
-      run(m, Bomb.fuseTime + 0.1);
-      expect(m.mines, isEmpty);
-      expect(m.phase, MatchPhase.fighting); // (nobody was caught)
-      expect(m.p1.hasMineDown, isFalse);
+      run(m, 0.15);
+      expect(m.mines.where((x) => x.owner == m.p2).length, 1);
+    });
+
+    test('once one of yours has gone off, a 4th fits', () {
+      final m = withMine(p2x: 1150);
+      pressAt(m, 550);
+      pressAt(m, 700);
+      m.p1.pickUpMine();
+      run(m, Mine.armTime);
+      m.p1.position.x = 150; // (out of the way)
+      m.p2.position.x = 400 + 384 + 20 + 300; // a grenade thrown from here lands near 700: that mine goes off
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384));
+      run(m, 1.2);
+      expect(m.mines.length, lessThan(3));
+      final before = m.mines.length;
+      pressAt(m, 150);
+      expect(m.mines.length, before + 1);
+    });
+
+    test('never within 120 px of one of your own: the press shakes and keeps the mine', () {
+      final m = withMine(p2x: 1150);
+      expect(Fighter.mineSpacing, 120);
+      pressAt(m, 400 + 119);
+      expect((m.mines.length, m.p1.minesLeft), (1, 2));
+      expect(m.p1.mineRefusedLeft, greaterThan(0));
+      pressAt(m, 400 - 119); // the other side too
+      expect((m.mines.length, m.p1.minesLeft), (1, 2));
+      pressAt(m, 400 + 121);
+      expect((m.mines.length, m.p1.minesLeft), (2, 1));
+      // The other player's mine doesn't count: theirs can go right next to yours.
+      m.p2
+        ..position.x = 600
+        ..pickUpMine()
+        ..input.attackPressed = true;
+      run(m, 0.15);
+      expect(m.mines.where((x) => x.owner == m.p2).length, 1);
+    });
+
+    test('a new pack can be picked up while your mines are down (the CPU goes for it too)', () {
+      final m = withMine();
+      m.p1.throwAway(); // the 2 left in the pack go; the one set down stays
       m.minePickup.place(m.p1.position.x);
+      expect(m.itemsFor(m.p1), contains(m.minePickup.x));
       run(m, dt);
-      expect(m.p1.holdsMine, isTrue);
+      expect((m.p1.minesLeft, m.mines.length), (3, 1));
     });
 
     test('a mine set down stays until it goes off or the round ends: not when the owner picks up something else or is knocked out', () {
@@ -468,22 +523,20 @@ void main() {
       run(m, dt);
       expect(m.phase, MatchPhase.roundOver);
       expect(m.mines, isEmpty);
-      expect(m.p1.hasMineDown, isFalse);
+      expect(m.p1.ownMines, isEmpty);
     });
 
     test('darts and bombs flying over it don\'t set it off, but a bomb blast that reaches it does', () {
       final m = withMine(p2x: 1100);
       run(m, Mine.armTime + dt);
-      m.p2.pickUpBomb();
-      m.p2.input.attackPressed = true; // from 1100 the bomb lands ~384 px ahead, near 716: out of reach of the mine at 400
-      run(m, Bomb.fuseTime + 0.1);
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384)); // from 1100 it lands ~384 px ahead, near 716: out of reach of the mine at 400
+      run(m, 1.2);
       expect(m.mines.length, 1);
       m.p2.position.x = 400 + 384 + 20; // now it comes down right by the mine
-      m.p2.pickUpBomb();
-      m.p2.input.attackPressed = true;
       final bursts = <Mine>[];
       m.onMineBurst = (mine, _) => bursts.add(mine);
-      run(m, Bomb.fuseTime + 0.1);
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384));
+      run(m, 1.2);
       expect(m.mines, isEmpty);
       expect(bursts.length, 1);
     });
@@ -682,6 +735,158 @@ void main() {
       expect(onLedges / (onFloor + onLedges), inInclusiveRange(0.4, 0.75)); // about 60% on ledges (less when they're crowded)
       expect(xs.reduce(min), lessThan(300));
       expect(xs.reduce(max), greaterThan(2100));
+    });
+  });
+
+  group('throw away (S / Down)', () {
+    /// Give [f] an item of [kind] (as if picked up).
+    void give(Fighter f, ItemKind kind) => switch (kind) {
+          ItemKind.stick => f.pickUpStick(),
+          ItemKind.bomb => f.pickUpBomb(),
+          ItemKind.darts => f.pickUpDarts(),
+          ItemKind.fan => f.pickUpFan(),
+          ItemKind.jetpack => f.pickUpJetpack(),
+          ItemKind.mine => f.pickUpMine(),
+          ItemKind.gasCan => f.pickUpGasCan(),
+          ItemKind.saw => f.pickUpSaw(),
+        };
+
+    FloorPickup spawnerOf(MatchController m, ItemKind kind) =>
+        [...m.items, m.fanPickup].firstWhere((i) => i.kind == kind);
+
+    test('every item is gone for good: hands free, nothing on the floor, nothing flying', () {
+      for (final kind in ItemKind.values) {
+        final m = fight(400, 1100);
+        final thrown = <ItemKind>[];
+        m.p1.onThrowAway = thrown.add;
+        give(m.p1, kind);
+        expect(m.p1.heldKind, kind);
+        m.p1.input.throwAwayPressed = true;
+        run(m, dt);
+        expect((m.p1.holdsItem, m.p1.heldKind), (false, null), reason: '$kind');
+        expect(thrown, [kind], reason: '$kind');
+        expect(spawnerOf(m, kind).onFloor, isFalse, reason: '$kind: no pickup left behind');
+        expect((m.bomb, m.darts.length, m.mines.length, m.trails.length), (null, 0, 0, 0), reason: '$kind');
+      }
+    });
+
+    test('nobody can pick it up: P2 walking over where it went finds nothing', () {
+      final m = fight(400, 800);
+      m.p1.pickUpStick();
+      m.p1.input.throwAwayPressed = true;
+      run(m, dt);
+      m.p2.input.left = true; // walks right through where P1 stood
+      run(m, 0.3);
+      expect(m.p2.holdsStick, isFalse);
+    });
+
+    test('hands are free straight away: a stick under your feet is picked up the next frame', () {
+      final m = fight(400, 1100);
+      m.p1.pickUpGasCan();
+      m.p1.input.throwAwayPressed = true;
+      run(m, dt);
+      m.stick.place(400);
+      run(m, dt);
+      expect(m.p1.holdsStick, isTrue);
+    });
+
+    test('its spawner treats it as used up: the "later" wait starts, then a new one drops', () {
+      final m = fight(400, 1100);
+      for (final other in m.items.where((i) => i != m.stick)) {
+        other
+          ..dropWeight = 0 // (only the stick drops: the small test floor has no room for all the others too)
+          ..reset();
+      }
+      m.stick.place(400);
+      run(m, dt);
+      expect(m.p1.holdsStick, isTrue);
+      run(m, 0.5);
+      expect(m.stick.waitLeft, isNull); // held: no new one on its way
+      m.p1.input.throwAwayPressed = true;
+      run(m, 2 * dt);
+      final w = m.stick.dropWeight;
+      expect(m.stick.waitLeft, inInclusiveRange(StickPickup.laterMinWait / w - 0.1, StickPickup.laterMaxWait / w));
+      run(m, StickPickup.laterMaxWait / w + 0.1);
+      expect(m.stick.onFloor, isTrue);
+    });
+
+    test('a thrown-away grenade never goes off', () {
+      final m = fight(400, 600);
+      var bursts = 0;
+      m.onBurst = (_, _) => bursts++;
+      m.p1.pickUpBomb();
+      m.p1.input.throwAwayPressed = true;
+      run(m, 3);
+      expect((bursts, m.bomb, m.phase), (0, null, MatchPhase.fighting));
+      expect([m.p1.state, m.p2.state], everyElement(isNot(FighterState.defeated)));
+    });
+
+    test('mines already set down stay; only the ones left in the pack go', () {
+      final m = fight(400, 1150);
+      m.p1.pickUpMine();
+      m.p1.input.attackPressed = true;
+      run(m, 0.15);
+      expect((m.mines.length, m.p1.minesLeft), (1, 2));
+      m.p1.input.throwAwayPressed = true;
+      run(m, dt);
+      expect((m.mines.length, m.p1.minesLeft, m.p1.holdsItem), (1, 0, false));
+    });
+
+    test('works in the air too', () {
+      final m = fight(400, 1100);
+      m.p1.pickUpDarts();
+      m.p1.input.jumpPressed = true;
+      run(m, 0.2);
+      expect(m.p1.isAirborne, isTrue);
+      m.p1.input.throwAwayPressed = true;
+      run(m, dt);
+      expect(m.p1.holdsDarts, isFalse);
+    });
+
+    test('not while attacking, pouring, stunned, being shoved or knocked out: the press does nothing', () {
+      final cases = <String, void Function(Fighter f, Fighter other)>{
+        'attacking': (f, _) => f
+          ..pickUpStick()
+          ..input.attackPressed = true,
+        'pouring': (f, _) => f
+          ..pickUpGasCan()
+          ..input.attackPressed = true,
+        'stunned': (f, _) => f
+          ..pickUpBomb()
+          ..getBlocked(),
+        'shoved': (f, other) => f
+          ..pickUpDarts()
+          ..shovedBy(other),
+      };
+      for (final MapEntry(key: name, value: setUp) in cases.entries) {
+        final f = make(400), other = make(1100);
+        setUp(f, other);
+        f.step(dt, other); // (the attack or pour starts)
+        final held = f.heldKind;
+        expect(held, isNotNull, reason: name);
+        var thrown = 0;
+        f.onThrowAway = (_) => thrown++;
+        f.input.throwAwayPressed = true;
+        f.step(dt, other);
+        expect((f.heldKind, thrown), (held, 0), reason: name);
+        expect(f.input.throwAwayPressed, isFalse, reason: '$name: the press is used up, not kept for later');
+      }
+      // Knocked out: whatever is put in the hand stays there.
+      final f = make(400);
+      f.takeHit();
+      f.pickUpStick();
+      expect(f.canThrowAway, isFalse);
+      f.throwAway();
+      expect(f.holdsStick, isTrue);
+    });
+
+    test('an empty-handed press does nothing', () {
+      final f = make(400), other = make(1100);
+      var thrown = 0;
+      f.onThrowAway = (_) => thrown++;
+      f.input.throwAwayPressed = true;
+      f.step(dt, other);
+      expect((thrown, f.state, f.position.x), (0, FighterState.idle, 400));
     });
   });
 }

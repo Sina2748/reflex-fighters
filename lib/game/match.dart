@@ -35,6 +35,7 @@ class MatchController {
         jetpackPickup = JetpackPickup(random: random),
         minePickup = MinePickup(random: random),
         gasCanPickup = GasCanPickup(random: random),
+        sawPickup = SawPickup(random: random),
         hazards = Hazards(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
   }
@@ -252,6 +253,12 @@ class MatchController {
   /// while one is held, pouring, or its trail is still on the ground).
   final GasCanPickup gasCanPickup;
 
+  /// The paper chainsaw: rare, one in the world at a time.
+  final SawPickup sawPickup;
+
+  /// Called when a running chainsaw cuts a fighter (they are knocked out).
+  void Function(Fighter cut)? onSawCut;
+
   /// Gasoline trails: being poured, waiting to light, burning, or fading to ash.
   final trails = <GasTrail>[];
 
@@ -281,14 +288,20 @@ class MatchController {
 
   /// Every kind of item that lands on the floor.
   List<FloorPickup> get items =>
-      [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup];
+      [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup, sawPickup];
 
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
 
-  /// The items [f] could pick up (the CPU fetches only these): not a mine
-  /// while its own mine is still down.
+  /// The items [f] could pick up (the CPU fetches only these).
   List<double> itemsFor(Fighter f) => [for (final item in items) if (item.canTake(f)) ?item.x];
+
+  /// What kind each item [f] could pick up is, by where it lies (the CPU
+  /// weighs them up to decide whether to throw its own item away).
+  Map<double, ItemKind> itemKindsFor(Fighter f) => {
+        for (final item in items)
+          if (item.onFloor && item.canTake(f)) item.x!: item.kind,
+      };
 
   /// The items lying on top of a ledge: where each one is (also in [itemsOnFloor]) and on which ledge.
   Map<double, Ledge> get itemsOnLedges => {for (final item in items) if (item.ledge != null) item.x!: item.ledge!};
@@ -423,18 +436,32 @@ class MatchController {
     } else {
       if (p2IsCpu) {
         cpu.think(dt, p2, p1,
-            items: itemsFor(p2), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+            items: itemsFor(p2),
+            itemKinds: itemKindsFor(p2),
+            ledgeItems: itemsOnLedges,
+            bomb: bomb,
+            darts: darts,
+            mines: mines,
+            trails: trails);
       }
       if (p1IsCpu) {
         p1Cpu.think(dt, p1, p2,
-            items: itemsFor(p1), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+            items: itemsFor(p1),
+            itemKinds: itemKindsFor(p1),
+            ledgeItems: itemsOnLedges,
+            bomb: bomb,
+            darts: darts,
+            mines: mines,
+            trails: trails);
       }
     }
+    _syncOwnMines(); // (lifts and ferries may have carried some)
     p1.step(dt, p2);
     p2.step(dt, p1);
     // Each item on its own timer; a fighter with full hands walks over the others.
-    final lying = items.where((i) => i.onFloor).length;
+    var lying = items.where((i) => i.onFloor).length;
     for (final item in items) {
+      final wasOnFloor = item.onFloor;
       final others = [for (final other in items) if (other != item) ?other.x];
       final otherSpots = [
         for (final other in items)
@@ -446,16 +473,17 @@ class MatchController {
           inUse: (item == bombPickup && bomb != null) || (item == gasCanPickup && trails.isNotEmpty),
           full: lying >= FloorPickup.maxOnFloor, // (at most 5 lie around at once)
           arena: p1.arena);
+      if (item.onFloor != wasOnFloor) lying += item.onFloor ? 1 : -1; // (counted as it changes, so two can't appear on the same frame past the limit)
       if (picker != null) onPickup?.call(picker);
     }
     _updateBomb(dt);
     _updateDarts(dt);
     _updateMines(dt);
     for (final f in [p1, p2]) {
-      // Thrown things start moving next frame, so a bomb bursts exactly fuseTime after the throw.
+      // Thrown things start moving next frame.
       if (f.threwBomb) {
         f.threwBomb = false;
-        bomb = Bomb.thrownBy(f);
+        bomb = Bomb.thrownBy(f, hold: f.lastThrowHold); // as far as attack was held
         onThrow?.call(f);
       }
       if (f.threwDart) {
@@ -466,7 +494,7 @@ class MatchController {
       if (f.placedMine) {
         f.placedMine = false;
         mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
-        f.hasMineDown = true; // one mine each: no new mine pickup until this one is gone
+        _syncOwnMines(); // (at most 3 each, 120 px apart: see Fighter.canSetMineHere)
       }
       if (f.startedPour) {
         f.startedPour = false;
@@ -474,6 +502,8 @@ class MatchController {
       }
     }
     _updateGas(dt);
+    _resolveSaw(p1, p2); // (before the punches: a punch into the front of a running chainsaw is cut first)
+    _resolveSaw(p2, p1);
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -598,7 +628,7 @@ class MatchController {
   /// [m] goes off: everyone its small burst reaches is knocked out (no blocking it).
   void _burstMine(Mine m) {
     if (!mines.remove(m)) return;
-    m.owner.hasMineDown = false;
+    _syncOwnMines();
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && m.reaches(f.body)).toList();
     for (final f in caught) {
       f.takeHit(cause: KoCause.mine);
@@ -629,6 +659,22 @@ class MatchController {
       }
     }
     darts.removeWhere((d) => d.done);
+  }
+
+  /// A running chainsaw (past its start-up) cuts: a breakable wall it
+  /// touches breaks at once, and the other fighter touching its zone is
+  /// knocked out. Blocking doesn't help.
+  void _resolveSaw(Fighter holder, Fighter other) {
+    if (!holder.sawCutting || holder.state == FighterState.defeated) return;
+    final box = holder.sawBox;
+    for (final wall in hazards.standingWalls) {
+      if (box.overlaps(wall.rect(holder.floorY))) hazards.damageWall(wall, Hazards.wallStrength); // cut through in one touch
+    }
+    if (other.state == FighterState.defeated || !box.overlaps(other.body)) return;
+    other.takeHit(cause: KoCause.saw);
+    hitStopLeft = hitStopTime;
+    onHit?.call(other);
+    onSawCut?.call(other);
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
@@ -674,6 +720,7 @@ class MatchController {
       onFanHit?.call(defender);
     } else {
       defender.takeHit(cause: attacker.isStickSwing ? KoCause.stick : KoCause.punch);
+      defender.koByAirAttack = attacker.isAirAttack; // (for the stats)
       hitStopLeft = hitStopTime;
       onHit?.call(defender);
     }
@@ -681,7 +728,17 @@ class MatchController {
 
   void _clearMines() {
     mines.clear();
-    p1.hasMineDown = p2.hasMineDown = false;
+    _syncOwnMines();
+  }
+
+  /// Tell each fighter where their own mines lie (see Fighter.ownMines).
+  void _syncOwnMines() {
+    for (final f in [p1, p2]) {
+      f.ownMines = [
+        for (final m in mines)
+          if (m.owner == f) Offset(m.x, m.surfaceY),
+      ];
+    }
   }
 
   void _reportFan(Fighter attacker, String what, Fighter defender) {
@@ -706,7 +763,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    bomb = null; // a bomb still flying or waiting to burst just goes away
+    bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down
     if (mode == GameMode.survival) {
@@ -737,8 +794,24 @@ class MatchController {
     _startRound();
   }
 
+  /// The match (or run) is over: what is left of the fight goes (no fire,
+  /// gasoline, mines, grenade, darts or items behind the results or the
+  /// initials, nor in anyone's hand, nor at the start of the next match).
+  void _clearFight() {
+    bomb = null;
+    darts.clear();
+    _clearMines();
+    trails.clear();
+    for (final item in [...items, fanPickup]) {
+      item.reset();
+    }
+    p1.emptyHands();
+    p2.emptyHands();
+  }
+
   /// Survival: the run is over; show the run-over screen.
   void _endRun() {
+    _clearFight();
     run.end();
     matchWinner = lastRoundWinner;
     phase = MatchPhase.matchOver;
@@ -748,6 +821,7 @@ class MatchController {
 
   /// 2 PLAYERS: [winner] took the match; show the winner screen.
   void _endMatch(int winner) {
+    _clearFight();
     matchWinner = winner;
     phase = MatchPhase.matchOver;
     phaseTimer = idleReturnTime;
@@ -782,6 +856,7 @@ class MatchController {
     _clearMines();
     trails.clear(); // gasoline and fire too (the booth is reset)
     gasCanPickup.reset();
+    sawPickup.reset();
     if (mode == GameMode.survival) cpu.level = p1Cpu.level = levelFor(run.opponent);
     if (demo) cpu.level = p1Cpu.level = CpuLevel.demo;
     roundTimeLeft = roundTime;
@@ -853,6 +928,7 @@ class MatchController {
     minePickup.reset();
     _clearMines();
     gasCanPickup.reset();
+    sawPickup.reset();
     trails.clear();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
