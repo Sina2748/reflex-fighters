@@ -516,6 +516,23 @@ class Fighter extends PositionComponent with HasVisibility {
     onThrowAway?.call(kind);
   }
 
+  /// The match is over: whatever is in the hand is gone, quietly (no
+  /// crumple, no throw; a pour stops). Nothing from the fight shows behind the results.
+  void emptyHands() {
+    _windup = null;
+    stickUses = 0;
+    _swingingStick = false;
+    holdsBomb = false;
+    dartsLeft = 0;
+    fanUses = 0;
+    _swingingFan = false;
+    jetFuel = 0;
+    thrusting = false;
+    minesLeft = 0;
+    holdsGasCan = false;
+    pourLeft = 0;
+  }
+
   /// The stick is gone (used up or knocked away).
   void _loseStick() {
     final had = holdsStick;

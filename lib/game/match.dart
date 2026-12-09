@@ -766,8 +766,24 @@ class MatchController {
     _startRound();
   }
 
+  /// The match (or run) is over: what is left of the fight goes (no fire,
+  /// gasoline, mines, grenade, darts or items behind the results or the
+  /// initials, nor in anyone's hand, nor at the start of the next match).
+  void _clearFight() {
+    bomb = null;
+    darts.clear();
+    _clearMines();
+    trails.clear();
+    for (final item in [...items, fanPickup]) {
+      item.reset();
+    }
+    p1.emptyHands();
+    p2.emptyHands();
+  }
+
   /// Survival: the run is over; show the run-over screen.
   void _endRun() {
+    _clearFight();
     run.end();
     matchWinner = lastRoundWinner;
     phase = MatchPhase.matchOver;
@@ -777,6 +793,7 @@ class MatchController {
 
   /// 2 PLAYERS: [winner] took the match; show the winner screen.
   void _endMatch(int winner) {
+    _clearFight();
     matchWinner = winner;
     phase = MatchPhase.matchOver;
     phaseTimer = idleReturnTime;

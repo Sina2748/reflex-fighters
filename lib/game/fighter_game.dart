@@ -529,6 +529,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
     p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
     _updateCamera(frozen ? 0 : gameDt);
     // The winner screen and the initials have their own big text; the demo shows the match's.
@@ -585,18 +586,22 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The demo stopped (someone pressed a key): sparks, bursts and the shake
   /// go at once, so nothing from the demo shows on the menu.
   void _clearEffects() {
-    world.removeAll([
-      ...world.children.whereType<_Spark>(),
-      ...world.children.whereType<_Burst>(),
-      ...world.children.whereType<_Pop>(),
-      ...world.children.whereType<_DroppedPack>(),
-      ...world.children.whereType<_BinnedItem>(),
-      ...world.children.whereType<_Splash>(),
-      ...world.children.whereType<_Whoosh>(),
-    ]);
+    world.removeAll(world.children.where(_isEffect).toList());
     _shakeLeft = 0;
     _shakeOffset = Vector2.zero();
   }
+
+  /// Is the fight on screen? During a match (playing, paused, the Tab
+  /// controls box or "Still there?") and in the title screen's demo. On the
+  /// menus, How to Play, the leaderboard, the initials and the results
+  /// screen, nothing from the fight is drawn (see [FightOnly]).
+  bool get fightOnScreen => flow.demoRunning || const {Screen.playing, Screen.paused, Screen.controls, Screen.stillThere}.contains(flow.screen);
+
+  /// The short-lived effects (sparks, bursts, splashes...) in the world now (tests).
+  int get effectCount => world.children.where(_isEffect).length;
+
+  static bool _isEffect(Component c) =>
+      c is _Spark || c is _Burst || c is _Pop || c is _DroppedPack || c is _BinnedItem || c is _Splash || c is _Whoosh;
 
   /// Send the keys to the fighters (not while the CPU plays both of them).
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
@@ -979,8 +984,9 @@ class _Spark extends PositionComponent {
 
 /// The stick and the bomb lying on the floor: they bob and rock a little so
 /// players notice them, and blink just before they disappear.
-class _FloorItems extends PositionComponent {
+class _FloorItems extends PositionComponent with FightOnly {
   _FloorItems(this.game) : super(priority: -1); // behind the fighters
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1107,8 +1113,9 @@ extension on _ArenaPieces {
 /// The thrown grenade: the pin is gone and it spins slowly while flying;
 /// in its last half second in the air the blast circle shows where it will
 /// come down. One that came down in the sea floats, sinks and fades.
-class _ThrownBomb extends PositionComponent {
+class _ThrownBomb extends PositionComponent with FightOnly {
   _ThrownBomb(this.game) : super(priority: 5); // in front of the fighters
+  @override
   final FighterGame game;
 
   @override
@@ -1155,8 +1162,9 @@ class _ThrownBomb extends PositionComponent {
 /// A fighter winding a grenade throw up: a dotted arc in front of them,
 /// ending in a cross where it will first touch the ground if they let go now
 /// (the real flight, see Bomb.preview). Both players see it.
-class _AimArcs extends PositionComponent {
+class _AimArcs extends PositionComponent with FightOnly {
   _AimArcs(this.game) : super(priority: 6); // over the fighters and the flying grenade
+  @override
   final FighterGame game;
 
   @override
@@ -1184,8 +1192,9 @@ class _AimArcs extends PositionComponent {
 
 /// Thrown darts: nose along the flight path, a faint streak behind while
 /// flying level, and fading out once they have lain on the floor a moment.
-class _ThrownDarts extends PositionComponent {
+class _ThrownDarts extends PositionComponent with FightOnly {
   _ThrownDarts(this.game) : super(priority: 5); // in front of the fighters
+  @override
   final FighterGame game;
 
   @override
@@ -1464,8 +1473,9 @@ class _HazardPieces extends PositionComponent {
 }
 
 /// Faint lines drifting through the zone of the fan that is blowing.
-class _Wind extends PositionComponent {
+class _Wind extends PositionComponent with FightOnly {
   _Wind(this.game) : super(priority: 6); // in front of the fighters, very faint
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1592,8 +1602,9 @@ class _Scrap {
 /// (on the floor or a ledge), in the item's colour, pulsing gently, with a
 /// tiny drawing of the item. An arrow goes as soon as its item comes into
 /// view or is picked up. (The maths is in follow_camera.dart.)
-class _ItemArrows extends PositionComponent {
+class _ItemArrows extends PositionComponent with FightOnly {
   _ItemArrows(this.game) : super(priority: 5); // over the world, under the text and menus
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1652,8 +1663,9 @@ class _ItemArrows extends PositionComponent {
 
 /// Mines set down: flat and faint on purpose (hard to see, not invisible),
 /// flashing red for a moment as they arm.
-class _Mines extends PositionComponent {
+class _Mines extends PositionComponent with FightOnly {
   _Mines(this.game) : super(priority: -1); // on the floor, behind the fighters
+  @override
   final FighterGame game;
 
   static const double alpha = 0.35; // faint
@@ -1794,8 +1806,9 @@ class _ScorePips extends PositionComponent {
 
 /// Spilled gasoline: a dark, shiny strip on the floor or ledge, flickering
 /// in the warning before it lights. (Its fire is drawn by [_Flames].)
-class _GasStrips extends PositionComponent {
+class _GasStrips extends PositionComponent with FightOnly {
   _GasStrips(this.game) : super(priority: -1); // on the floor, behind the fighters
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -1826,8 +1839,9 @@ class _GasStrips extends PositionComponent {
 
 /// Fire on burning gasoline: cartoony paper flames that shoot up as the fuse
 /// reaches each stretch, flicker, and die down; then a few ash scraps fade.
-class _Flames extends PositionComponent {
+class _Flames extends PositionComponent with FightOnly {
   _Flames(this.game) : super(priority: 3); // in front of the feet
+  @override
   final FighterGame game;
   double _clock = 0;
 
@@ -2061,5 +2075,21 @@ class _Splash extends PositionComponent {
     canvas.scale(1 + 0.3 * t);
     (lava ? _lava : _water).render(canvas, lava ? 'SIZZLE!' : 'SPLASH!', Vector2(0, -70 - 30 * t), anchor: Anchor.center);
     canvas.restore();
+  }
+}
+
+/// Something from the fight: items, a grenade, darts, mines, gasoline,
+/// fire, wind, item arrows, the aiming arc. It is only drawn while the
+/// fight is on screen ([FighterGame.fightOnScreen]), never on the menus, How
+/// to Play, the leaderboard, the initials or the results screen.
+mixin FightOnly on PositionComponent {
+  FighterGame get game;
+
+  /// Drawn right now?
+  bool get isDrawn => game.fightOnScreen;
+
+  @override
+  void renderTree(Canvas canvas) {
+    if (isDrawn) super.renderTree(canvas);
   }
 }
