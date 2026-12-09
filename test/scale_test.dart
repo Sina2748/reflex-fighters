@@ -41,6 +41,6 @@ void main() {
     expect(Fighter.dashSpeed, 1430);
     expect(2 * Fighter.jumpSpeed / Fighter.gravity, closeTo(0.70, 0.01)); // seconds in the air
     expect(Dart.speed, 900);
-    expect(Bomb.throwSpeedX, 650);
+    expect(Bomb.maxDistance, 650);
   });
 }

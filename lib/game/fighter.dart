@@ -86,8 +86,10 @@ class Fighter extends PositionComponent with HasVisibility {
   /// move (after landing on top of them): slides off at most this fast, not in one jump.
   static const double unstickSpeed = 720; // pixels per second (12 a frame)
 
-  // --- The paper water bomb (see pickup.dart and bomb.dart) ---
+  // --- The paper grenade (see pickup.dart and bomb.dart; the code calls it a bomb) ---
   static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
+  static const double windupWalkFactor = 0.5; // winding a throw up (attack held), you walk at half speed...
+  static const double autoThrowTime = 2; // ...and after holding this long it throws by itself (see Bomb.distanceFor for how far)
 
   // --- The paper hand fan (see pickup.dart): swings like a punch, blows instead of knocking out ---
   static const int fanUsesPerPickup = 2; // swings before it crumples
@@ -163,11 +165,22 @@ class Fighter extends PositionComponent with HasVisibility {
   int stickUses = 0;
   bool _swingingStick = false; // the current attack is a stick swing
 
-  /// Holding a paper bomb (attack throws it).
+  /// Holding a paper grenade (hold attack to wind up, let go to throw).
   bool holdsBomb = false;
 
-  /// Set when a throw starts; the match takes the bomb from here and sets it flying.
+  /// Set when a throw starts; the match takes the grenade from here and sets it flying.
   bool threwBomb = false;
+
+  /// How long attack was held for the last throw (the match throws it that far, see Bomb.distanceFor).
+  double lastThrowHold = 0;
+
+  double? _windup; // seconds attack has been held while winding a grenade throw up (null: not winding up)
+
+  /// Winding a grenade throw up (attack held): walking at half speed, no jumping, blocking or dashing.
+  bool get isWindingUp => _windup != null;
+
+  /// Seconds attack has been held for this throw so far (0 when not winding up).
+  double get throwHold => _windup ?? 0;
 
   /// Darts left in the bundle (0 = none, so attack is a punch).
   int dartsLeft = 0;
@@ -390,6 +403,8 @@ class Fighter extends PositionComponent with HasVisibility {
     _swingingStick = false;
     holdsBomb = false;
     threwBomb = false;
+    lastThrowHold = 0;
+    _windup = null;
     dartsLeft = 0;
     threwDart = false;
     _dartCooldownLeft = 0;
@@ -487,6 +502,7 @@ class Fighter extends PositionComponent with HasVisibility {
   void throwAway() {
     if (!canThrowAway) return;
     final kind = heldKind!;
+    _windup = null; // (a throw being wound up is cancelled)
     stickUses = 0;
     _swingingStick = false;
     holdsBomb = false;
@@ -517,7 +533,8 @@ class Fighter extends PositionComponent with HasVisibility {
     state = FighterState.defeated;
     attackPhase = null;
     _loseStick(); // the stick is knocked away
-    holdsBomb = false; // a bomb not yet thrown just disappears (no burst)
+    holdsBomb = false; // a grenade not yet thrown just disappears (no burst), even mid wind-up
+    _windup = null;
     dartsLeft = 0; // so do darts not yet thrown
     fanUses = 0; // the fan, the jetpack and a mine in hand are lost too
     _swingingFan = false;
@@ -599,6 +616,7 @@ class Fighter extends PositionComponent with HasVisibility {
       input.throwAwayPressed = false; // used (or ignored) at once
       throwAway(); // (does nothing if it can't: see [canThrowAway])
     }
+    _stepWindup(dt);
     if (pourLeft > 0) {
       pourLeft -= dt;
       if (pourLeft <= 0) {
@@ -770,11 +788,28 @@ class Fighter extends PositionComponent with HasVisibility {
     attackResolved = false;
   }
 
-  /// Throw the bomb: it leaves the hand straight away (the match sets it
-  /// flying), and the thrower is busy for [throwTime].
-  void _startThrow() {
+  /// Winding a grenade throw up: while attack stays held the hold time
+  /// grows; letting go throws (further the longer it was held, see
+  /// Bomb.distanceFor), and so does holding for Bomb.autoThrowTime. Being
+  /// stunned (shoved, blown back) stops the wind-up but keeps the grenade.
+  void _stepWindup(double dt) {
+    final hold = _windup;
+    if (hold == null) return;
+    if (!holdsBomb || state == FighterState.stunned || state == FighterState.defeated) {
+      _windup = null;
+      return;
+    }
+    if (!input.attack || hold >= autoThrowTime) return _startThrow(hold);
+    _windup = hold + dt;
+  }
+
+  /// Throw the grenade after holding attack [hold] seconds: it leaves the hand
+  /// straight away (the match sets it flying), and the thrower is busy for [throwTime].
+  void _startThrow(double hold) {
+    _windup = null;
     holdsBomb = false;
     threwBomb = true;
+    lastThrowHold = hold;
     state = FighterState.throwing;
     _stateTimer = throwDuration = throwTime;
   }
@@ -811,7 +846,10 @@ class Fighter extends PositionComponent with HasVisibility {
   /// with a jetpack (holding it flies, see [_thrust]) or while pouring, or
   /// punch / swing the stick or fan.
   void _attack() {
-    if (holdsBomb) return _startThrow();
+    if (holdsBomb) {
+      _windup = 0; // start winding the throw up: it goes when attack is let go
+      return;
+    }
     if (holdsDarts) {
       if (_dartCooldownLeft <= 0) _startDartThrow();
       return;
@@ -831,6 +869,13 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   void _stepFree(double dt) {
+    if (isWindingUp) {
+      // Winding a grenade throw up: walk at half speed, nothing else (letting go of attack throws, see [_stepWindup]).
+      final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      position.x += dir * walkSpeed * windupWalkFactor * dt;
+      state = dir == 0 ? FighterState.idle : FighterState.walking;
+      return;
+    }
     if (input.attackPressed && !isPouring) return _attack(); // one attack button (it does nothing while pouring: walk on)
     if (input.jumpPressed) {
       state = FighterState.jumping;

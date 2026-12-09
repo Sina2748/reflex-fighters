@@ -164,14 +164,14 @@ void main() {
       expect(d.x, lessThanOrEqualTo(worldWidth - Dart.width / 2));
     });
 
-    test('a bomb stops at the wall and drops', () {
+    test('a grenade bounces off the world\'s wall and comes down inside', () {
       final thrower = make(world.minX + 40)..facingRight = false;
-      final b = Bomb.thrownBy(thrower);
-      for (var t = 0.0; t < Bomb.fuseTime && !b.landed; t += dt) {
+      final b = Bomb.thrownBy(thrower, hold: Bomb.holdFor(384));
+      for (var t = 0.0; t < 2 && !b.landed; t += dt) {
         b.update(dt);
       }
       expect(b.landed, isTrue);
-      expect(b.x, world.minX);
+      expect(b.x, greaterThan(world.minX));
     });
   });
 

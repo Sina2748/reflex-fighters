@@ -473,10 +473,9 @@ void main() {
       m.p1.pickUpMine();
       run(m, Mine.armTime);
       m.p1.position.x = 150; // (out of the way)
-      m.p2.position.x = 400 + 384 + 20 + 300; // a bomb thrown from here lands near 700: that mine goes off
-      m.p2.pickUpBomb();
-      m.p2.input.attackPressed = true;
-      run(m, Bomb.fuseTime + 0.1);
+      m.p2.position.x = 400 + 384 + 20 + 300; // a grenade thrown from here lands near 700: that mine goes off
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384));
+      run(m, 1.2);
       expect(m.mines.length, lessThan(3));
       final before = m.mines.length;
       pressAt(m, 150);
@@ -530,16 +529,14 @@ void main() {
     test('darts and bombs flying over it don\'t set it off, but a bomb blast that reaches it does', () {
       final m = withMine(p2x: 1100);
       run(m, Mine.armTime + dt);
-      m.p2.pickUpBomb();
-      m.p2.input.attackPressed = true; // from 1100 the bomb lands ~384 px ahead, near 716: out of reach of the mine at 400
-      run(m, Bomb.fuseTime + 0.1);
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384)); // from 1100 it lands ~384 px ahead, near 716: out of reach of the mine at 400
+      run(m, 1.2);
       expect(m.mines.length, 1);
       m.p2.position.x = 400 + 384 + 20; // now it comes down right by the mine
-      m.p2.pickUpBomb();
-      m.p2.input.attackPressed = true;
       final bursts = <Mine>[];
       m.onMineBurst = (mine, _) => bursts.add(mine);
-      run(m, Bomb.fuseTime + 0.1);
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384));
+      run(m, 1.2);
       expect(m.mines, isEmpty);
       expect(bursts.length, 1);
     });
@@ -807,13 +804,13 @@ void main() {
       expect(m.stick.onFloor, isTrue);
     });
 
-    test('a thrown-away water bomb never goes off', () {
+    test('a thrown-away grenade never goes off', () {
       final m = fight(400, 600);
       var bursts = 0;
       m.onBurst = (_, _) => bursts++;
       m.p1.pickUpBomb();
       m.p1.input.throwAwayPressed = true;
-      run(m, Bomb.fuseTime + 1);
+      run(m, 3);
       expect((bursts, m.bomb, m.phase), (0, null, MatchPhase.fighting));
       expect([m.p1.state, m.p2.state], everyElement(isNot(FighterState.defeated)));
     });

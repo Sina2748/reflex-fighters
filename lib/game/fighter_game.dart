@@ -88,10 +88,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double stickBlinksPerSecond = 8; // while about to disappear (the bomb too)
 
   // --- The thrown bomb and its burst ---
-  static const double fuseBlinksAtStart = 3; // red flashes per second just after the throw...
-  static const double fuseBlinksAtEnd = 18; // ...speeding up to this just before the burst
-  static const double dangerCircleTime = 0.5; // last seconds of the fuse that show the blast circle
-  static const double bombSpin = 9; // radians per second while flying
+  static const double dangerCircleTime = 0.5; // a grenade this close to landing shows its blast circle where it will come down
+  static const double bombSpin = 4; // radians per second while a grenade flies (a slow spin)
+  static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
+  static const double aimDotSize = 2.5; // ...this big...
+  static const double aimCrossSize = 9; // ...ending in a cross this big where it first touches the ground
   static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
@@ -411,6 +412,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
+    world.add(_AimArcs(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _p1Corner = _text(Vector2(40, 40), 30, color: blue);
@@ -801,7 +803,7 @@ class _Screens extends PositionComponent {
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     final items = <(void Function(Canvas), double, List<String>)>[
       (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
-      (drawPaperBomb, smallItemDrawScale, ["Water bomb: thrown, can't be blocked"]),
+      (drawPaperBomb, smallItemDrawScale, ['Grenade: hold attack to aim,', "bursts where it lands, can't be blocked"]),
       (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
       (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
       (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
@@ -1102,8 +1104,9 @@ extension on _ArenaPieces {
   }
 }
 
-/// The thrown bomb: it spins while flying, flashes red faster and faster as
-/// the fuse burns, and shows the blast circle in the last half second.
+/// The thrown grenade: the pin is gone and it spins slowly while flying;
+/// in its last half second in the air the blast circle shows where it will
+/// come down. One that came down in the sea floats, sinks and fades.
 class _ThrownBomb extends PositionComponent {
   _ThrownBomb(this.game) : super(priority: 5); // in front of the fighters
   final FighterGame game;
@@ -1117,40 +1120,65 @@ class _ThrownBomb extends PositionComponent {
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
     if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(bomb.thrower), at, leaving)!;
     if (bomb.inSea) {
-      // Fizzled: it floats on the waves, then sinks and fades (no fuse, no danger circle).
+      // Fizzled: it floats on the waves, then sinks and fades (no blast).
       canvas.save();
       canvas.translate(at.dx, at.dy + Sea.surfaceDrop + bomb.sunk * 20);
       canvas.scale(fighterScale);
       canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - bomb.sunk));
-      drawPaperBomb(canvas, red: 0);
+      drawPaperBomb(canvas, pin: false);
       canvas.restore();
       canvas.restore();
       return;
     }
-
-    if (bomb.fuseLeft <= FighterGame.dangerCircleTime) {
-      final k = 1 - bomb.fuseLeft / FighterGame.dangerCircleTime; // 0 -> 1: stronger as the burst nears
-      canvas.drawCircle(at, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
+    final left = bomb.timeToLand;
+    if (left <= FighterGame.dangerCircleTime && !bomb.landsInSea) {
+      final k = 1 - left / FighterGame.dangerCircleTime; // 0 -> 1: stronger as it comes down
+      final spot = bomb.landingSpot;
+      canvas.drawCircle(spot, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
       canvas.drawCircle(
-          at,
+          spot,
           Bomb.blastRadius,
           Paint()
             ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2);
     }
-
-    // Red flashes: the blink speed rises steadily from start to end of the fuse.
-    final t = bomb.age;
-    const start = FighterGame.fuseBlinksAtStart, end = FighterGame.fuseBlinksAtEnd;
-    final blinks = start * t + (end - start) * t * t / (2 * Bomb.fuseTime); // flashes so far
-    final red = sin(2 * pi * blinks) > 0 ? 1.0 : 0.0;
     canvas.save();
     canvas.translate(at.dx, at.dy);
-    if (!bomb.landed) canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.thrower.facingRight ? 1 : -1));
+    canvas.rotate(FighterGame.bombSpin * bomb.age * (bomb.goingRight ? 1 : -1));
     canvas.scale(fighterScale);
-    drawPaperBomb(canvas, red: red);
+    drawPaperBomb(canvas, pin: false);
     canvas.restore();
+  }
+}
+
+/// A fighter winding a grenade throw up: a dotted arc in front of them,
+/// ending in a cross where it will first touch the ground if they let go now
+/// (the real flight, see Bomb.preview). Both players see it.
+class _AimArcs extends PositionComponent {
+  _AimArcs(this.game) : super(priority: 6); // over the fighters and the flying grenade
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.p1.isVisible) return;
+    for (final f in [game.p1, game.p2]) {
+      if (!f.isWindingUp) continue;
+      final aim = Bomb.preview(f, f.throwHold);
+      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85);
+      final dot = Paint()..color = colour;
+      for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+        canvas.drawCircle(aim.path[i], FighterGame.aimDotSize, dot);
+      }
+      const c = FighterGame.aimCrossSize;
+      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
+      final line = Paint()
+        ..color = colour
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
+      canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
+    }
   }
 }
 

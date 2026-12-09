@@ -332,9 +332,9 @@ void main() {
     test('a bomb blast that reaches unlit gasoline lights it at once', () {
       final m = fight(100, 700);
       final trail = gasAt(m, m.p1, 300, 340, lit: false);
-      m.bomb = Bomb.thrownBy(m.p2); // P2 faces left: it lands ~384 px ahead, around x 316
+      m.bomb = Bomb.thrownBy(m.p2, hold: Bomb.holdFor(384)); // P2 faces left: it lands ~384 px ahead, around x 316
       expect(m.p2.facingRight, isFalse);
-      run(m, Bomb.fuseTime + 2 * dt);
+      run(m, 1);
       expect(m.bomb, isNull);
       expect(trail.isLit, isTrue);
       expect(trail.igniteAt!, lessThan(trail.pourEndedAt! + GasTrail.igniteDelay - 0.2)); // before it would have

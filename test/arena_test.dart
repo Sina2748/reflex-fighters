@@ -175,7 +175,7 @@ void main() {
     });
 
     test('a bomb bounces off it (and the CPU knows where it will land)', () {
-      final b = Bomb.thrownBy(make(300)); // without the barrier it would land at ~684, past it
+      final b = Bomb.thrownBy(make(300), hold: Bomb.holdFor(384)); // without the barrier it would land at ~684, past it
       final predicted = b.landingX;
       while (!b.landed) {
         b.update(dt);
@@ -187,11 +187,7 @@ void main() {
 
     test('the blast reaches a fighter right behind it', () {
       final m = fight(200, barrier.right + Fighter.bodyWidth / 2);
-      m.bomb = Bomb.thrownBy(m.p1);
-      while (!m.bomb!.landed) {
-        m.bomb!.update(dt);
-      }
-      m.bomb!.x = barrier.left - BombPickup.size / 2; // lying against the other side
+      m.bomb = Bomb.droppedAt(m.p1, barrier.left - BombPickup.size / 2, floor - BombPickup.size / 2 - 1); // coming down against the other side
       for (var t = 0.0; t < 1 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
       }
@@ -280,7 +276,7 @@ void main() {
 
     test('a bomb that comes down onto a ledge lands on it', () {
       const low = Ledge(centreX: 484, width: 180, height: 48); // where a bomb thrown from x 100 comes down
-      final b = Bomb.thrownBy(make(100, layout: const ArenaLayout(ledges: [low])));
+      final b = Bomb.thrownBy(make(100, layout: const ArenaLayout(ledges: [low])), hold: Bomb.holdFor(384));
       while (!b.landed) {
         b.update(dt);
       }

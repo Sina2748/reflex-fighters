@@ -431,7 +431,7 @@ class TestLab {
 
   static String _name(LabItem item) => switch (item) {
         LabItem.stick => 'Stick',
-        LabItem.bomb => 'Bomb',
+        LabItem.bomb => 'Grenade',
         LabItem.darts => 'Darts',
         LabItem.fan => 'Paper fan',
         LabItem.jetpack => 'Jetpack',

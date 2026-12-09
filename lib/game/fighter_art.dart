@@ -40,43 +40,60 @@ void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool whit
   }
 }
 
-// --- The paper water bomb (on the floor, in the hand and flying) ---
+// --- The paper grenade (on the floor, in the hand and flying; the code calls it a bomb) ---
 const Color bombPaper = Color(0xFFFAF4E6); // white-cream paper
 const Color bombFolds = Color(0xFFBFB08F); // fold lines
-const Color bombHole = Color(0xFF3A3328); // the little blow hole on top
-const Color bombFuseRed = Color(0xFFE53935); // it flashes this colour before bursting
-const double bombBulge = 5; // how far the sides puff out past a square, in pixels
-const double bombSize = 36; // drawn this wide and tall (BombPickup.size is this times fighterScale)
+const Color grenadeLever = Color(0xFFD9CBA8); // the lever: a slightly darker paper strip
+const Color bombFuseRed = Color(0xFFE53935); // (a mine flashes this colour as it arms)
+const double bombSize = 36; // drawn about this wide and tall (BombPickup.size is this times fighterScale)
 
-/// An origami water bomb centred on (0, 0), about [bombSize] wide:
-/// a square with puffed-out sides, the folds of its triangle flaps and a
-/// dark blow hole on top. [red] (0..1) tints it red, [white] is the hit flash.
-void drawPaperBomb(Canvas canvas, {double alpha = 1, double red = 0, bool white = false}) {
-  const h = bombSize / 2 - bombBulge; // half the square's side
+/// A folded paper grenade centred on (0, 0), about [bombSize] tall: an oval
+/// body with folded ridges across it, a cap on top, the lever down its
+/// right side and, while [pin] is in, a little pin ring on top. [white] is the hit flash.
+void drawPaperBomb(Canvas canvas, {double alpha = 1, bool pin = true, bool white = false}) {
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
-  final puffy = Path()
-    ..moveTo(-h, -h)
-    ..quadraticBezierTo(0, -h - bombBulge * 2, h, -h) // top
-    ..quadraticBezierTo(h + bombBulge * 2, 0, h, h) // right
-    ..quadraticBezierTo(0, h + bombBulge * 2, -h, h) // bottom
-    ..quadraticBezierTo(-h - bombBulge * 2, 0, -h, -h) // left
-    ..close();
-  canvas.drawPath(puffy, Paint()..color = a(Color.lerp(bombPaper, bombFuseRed, red)!));
   final fold = Paint()
     ..color = a(bombFolds)
     ..strokeWidth = 1.5
     ..style = PaintingStyle.stroke;
-  // The flaps: a diamond from the middle of each side, and a crease down the middle.
-  canvas.drawPath(
-      Path()
-        ..moveTo(0, -h - bombBulge)
-        ..lineTo(h + bombBulge, 0)
-        ..lineTo(0, h + bombBulge)
-        ..lineTo(-h - bombBulge, 0)
-        ..close(),
-      fold);
-  canvas.drawLine(const Offset(0, -h - bombBulge), const Offset(0, h + bombBulge), fold);
-  canvas.drawCircle(Offset(0, -h - bombBulge + 3.5), 3, Paint()..color = a(bombHole));
+  const body = Rect.fromLTWH(-12, -10, 24, 28); // the oval body (a little below the middle, the cap sits on top)
+  canvas.drawOval(body, Paint()..color = a(bombPaper));
+  canvas.drawOval(body, fold);
+  // Folded ridges across the body, curved like the oval.
+  for (final y in [-2.0, 4.0, 10.0]) {
+    final w = 12 * sqrt(max(0, 1 - pow((y - 4) / 14, 2))); // half the oval's width at this height
+    canvas.drawPath(
+        Path()
+          ..moveTo(-w + 1, y)
+          ..quadraticBezierTo(0, y + 3, w - 1, y),
+        fold);
+  }
+  canvas.drawLine(const Offset(0, -10), const Offset(0, 18), fold..strokeWidth = 1); // a crease down the middle
+  // The cap on top.
+  final cap = RRect.fromRectAndRadius(const Rect.fromLTWH(-6, -15, 12, 6), const Radius.circular(1.5));
+  canvas.drawRRect(cap, Paint()..color = a(bombPaper));
+  canvas.drawRRect(cap, fold..strokeWidth = 1.5);
+  // The lever: from the cap down the right side.
+  final lever = Path()
+    ..moveTo(4, -15)
+    ..lineTo(14, -12)
+    ..lineTo(15, 6)
+    ..lineTo(12, 6)
+    ..lineTo(11, -9)
+    ..lineTo(4, -11)
+    ..close();
+  canvas.drawPath(lever, Paint()..color = a(grenadeLever));
+  canvas.drawPath(lever, fold..strokeWidth = 1);
+  if (pin) {
+    // The pin ring, hooked into the cap on the left.
+    canvas.drawCircle(
+        const Offset(-8, -18),
+        4,
+        Paint()
+          ..color = a(bombFolds)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8);
+  }
 }
 
 // --- The paper darts (on the floor, in the hand and flying) ---

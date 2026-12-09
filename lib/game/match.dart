@@ -471,10 +471,10 @@ class MatchController {
     _updateDarts(dt);
     _updateMines(dt);
     for (final f in [p1, p2]) {
-      // Thrown things start moving next frame, so a bomb bursts exactly fuseTime after the throw.
+      // Thrown things start moving next frame.
       if (f.threwBomb) {
         f.threwBomb = false;
-        bomb = Bomb.thrownBy(f);
+        bomb = Bomb.thrownBy(f, hold: f.lastThrowHold); // as far as attack was held
         onThrow?.call(f);
       }
       if (f.threwDart) {
@@ -735,7 +735,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    bomb = null; // a bomb still flying or waiting to burst just goes away
+    bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down
     if (mode == GameMode.survival) {
