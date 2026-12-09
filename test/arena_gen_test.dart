@@ -41,7 +41,7 @@ void main() {
     test('four generated places, each with its own world size that fits the camera fully zoomed out', () {
       expect(ArenaThemes.generated.map((t) => t.id), ['dungeon', 'temple', 'ship', 'volcano']);
       expect([for (final t in ArenaThemes.generated) (t.width, t.height)],
-          [(2000.0, 1350.0), (2200.0, 1800.0), (2800.0, 1100.0), (2400.0, 1350.0)]);
+          [(2000.0, 1350.0), (2200.0, 1800.0), (2800.0, 1100.0), (2800.0, 1350.0)]);
       for (final t in ArenaThemes.generated) {
         final cam = FollowCamera(worldWidth: t.width, worldHeight: t.height);
         expect(cam.lowestZoom * t.width, lessThanOrEqualTo(FollowCamera.viewWidth + 1e-6), reason: t.id);
@@ -140,8 +140,8 @@ void main() {
       }
     });
 
-    test('the kept arenas (made by the first generator) still load and keep their seeds', () {
-      expect([for (final a in Arenas.all) a.seed], [null, 5, 21, 0, 6]);
+    test('the kept arenas (picked in task 5.5) still load, keep their seeds and pass every check', () {
+      expect([for (final a in Arenas.all) a.seed], [null, 44, 35, 6, 14]);
       for (final a in Arenas.all) {
         expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
       }
@@ -289,7 +289,8 @@ void main() {
       final check = playtest(b.arena!, matches: ArenaBrowser.checkMatches); // (the same matches)
       final problems = ArenaChecks.playProblems(check);
       if (problems.isEmpty) {
-        expect((b.keptCount, b.takeKept(), b.notice), (1, ArenaCode.of(b.arena!), startsWith('check passed')));
+        expect((b.keptCount, b.takeKept()), (1, ArenaCode.of(b.arena!)));
+        expect(b.notice, startsWith('check passed'));
         expect(b.takeKept(), isNull); // (printed once)
       } else {
         expect((b.keptCount, b.notice), (0, 'WARNING: ${problems.join(', ')}. Enter again keeps it anyway'));

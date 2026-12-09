@@ -62,6 +62,17 @@ class GasTrail {
   /// The stretches of gasoline, in the order they were poured.
   final segments = <GasSegment>[];
 
+  /// [l] (a lift or ferry) moved this frame: the gasoline lying on it moves with it.
+  void carry(PlatformLedge l) {
+    for (final s in segments) {
+      if (s.ledge == l) {
+        s.lo += l.dx;
+        s.hi += l.dx;
+      }
+    }
+    if (_lastLedge == l && _lastX != null) _lastX = _lastX! + l.dx;
+  }
+
   /// Seconds since the first drop.
   double age = 0;
 

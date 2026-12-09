@@ -57,6 +57,11 @@ class ArenaTheme {
     this.sea = SeaPlan.none,
     this.seaWidth = (400, 600),
     this.lava = false,
+    this.ferries = false,
+    this.rockIsland = false,
+    this.lifts = (0, 0),
+    this.liftsBesideUpdrafts = false,
+    this.ferrySpeed = (MovingPlatform.minSpeed, MovingPlatform.maxSpeed),
     required this.backgroundColour,
     required this.floorColour,
   });
@@ -132,6 +137,17 @@ class ArenaTheme {
   final (double, double) seaWidth;
   final bool lava;
 
+  /// A ferry (instead of a bridge ledge) over each stretch of water between two islands, moving at [ferrySpeed] (min, max).
+  final bool ferries;
+  final (double, double) ferrySpeed;
+
+  /// With [SeaPlan.bothSides]: a rock island at one wall (a random side), out past its lake.
+  final bool rockIsland;
+
+  /// Lifts (min, max), each beside a ledge it rises to from near the floor; [liftsBesideUpdrafts]: beside the updrafts' ledges.
+  final (int, int) lifts;
+  final bool liftsBesideUpdrafts;
+
   /// Placeholder colours until the art.
   final Color backgroundColour;
   final Color floorColour;
@@ -157,6 +173,7 @@ class ArenaTheme {
     springBridges: true,
     downFansOverPits: (1, 2),
     bigBreakChance: 0.5,
+    lifts: (1, 1),
     itemWeights: {ItemKind.darts: 2, ItemKind.mine: 2},
     backgroundColour: Color(0xFF211B2D), // grey-purple stone
     floorColour: Color(0xFF4A405C),
@@ -180,6 +197,8 @@ class ArenaTheme {
     updrafts: (1, 2),
     sea: SeaPlan.oneSide,
     seaWidth: (400, 600),
+    lifts: (1, 2),
+    liftsBesideUpdrafts: true,
     // (More to fight with: stick, bomb and darts drop more, so rounds don't drag.)
     itemWeights: {ItemKind.jetpack: 2.5, ItemKind.stick: 1.3, ItemKind.bomb: 1.3, ItemKind.darts: 1.3},
     backgroundColour: Color(0xFF0E2C28), // jade
@@ -205,6 +224,7 @@ class ArenaTheme {
     windScale: 1.4,
     bigBreakInMiddle: true,
     sea: SeaPlan.ship,
+    ferries: true,
     itemWeights: {ItemKind.bomb: 2},
     backgroundColour: Color(0xFF0A2540), // sea blue
     floorColour: Color(0xFF2B5B79),
@@ -216,7 +236,7 @@ class ArenaTheme {
   static const volcano = ArenaTheme(
     id: 'volcano',
     name: 'Paper Volcano',
-    width: 2400,
+    width: 2800, // (was 2400: the rock island and its lake take 650-860, and the lava pits still need room)
     height: 1350,
     firstRow: (130, 150),
     rowGap: (140, 160),
@@ -232,6 +252,10 @@ class ArenaTheme {
     sea: SeaPlan.bothSides,
     seaWidth: (350, 520),
     lava: true,
+    rockIsland: true,
+    ferries: true,
+    ferrySpeed: (MovingPlatform.minSpeed, MovingPlatform.minSpeed), // (a slow one)
+    lifts: (1, 1),
     bigBreakChance: 0.4,
     itemWeights: {ItemKind.gasCan: 2},
     backgroundColour: Color(0xFF2A0E0E), // dark red
@@ -273,6 +297,12 @@ class ArenaGenerator {
   static const double oneSideExtra = 300; // with the sea on one side, the start there is 210-510 px from the water
   static const double bothSidesExtra = 400; // with a lake by each wall, each start is 210-610 px from its own (room for a lava pit between)
   static const double seaKeepOut = 120;
+  static const (double, double) rockIsland = (Sea.minIsland, 340); // the Volcano's rock island at the wall
+  static const (double, double) ferryHeight = (45, 70); // a ferry over the water this high above the floor
+  static const (double, double) liftBottom = (70, 110); // a lift comes down to this high (a jump from the floor gets on)...
+  static const (double, double) liftGap = (25, 60);
+  static const double liftStopClear = 70;
+  static const double liftFloorClear = 40; // a lift stays this far (sideways) from pits and the water // no other ledge over or under a lift's stops closer than this (in height) // ...beside the ledge it rises to, this far from its end
   static const double updraftFromStart = Fan.verticalWidth / 2 + Fighter.bodyWidth + 20; // an updraft's middle at least this far from each start (180)
   static const double updraftSpotHalf = 60; // an updraft on the floor needs this much room each side (plus the gaps freeSpot keeps) // springs, walls and fans on the floor stay this far from the water
 
@@ -357,17 +387,19 @@ class ArenaGenerator {
         }
       case SeaPlan.bothSides:
         // Each start about as far from its own lake (the danger check), and the starts far enough apart.
-        var (left, right) = (theme.seaWidth.$1, theme.seaWidth.$1);
+        // With a rock island, it stands at one wall (a random side) and that lake starts past it.
+        final rock = theme.rockIsland ? between(rockIsland) : 0.0, rockLeft = r.nextBool();
+        var (left, right) = (theme.seaWidth.$1, theme.seaWidth.$1); // where each lake ends, from its wall
         for (var i = 0; i < 20; i++) {
-          left = between(theme.seaWidth);
-          right = between(theme.seaWidth);
+          left = between(theme.seaWidth) + (rockLeft ? rock : 0);
+          right = between(theme.seaWidth) + (rockLeft ? 0 : rock);
           final d = startKeep + r.nextDouble() * bothSidesExtra;
           p1 = (left + d).roundToDouble();
           p2 = (w - right - d * (0.92 + r.nextDouble() * 0.16)).roundToDouble();
           if (p2 - p1 >= minStartGap) break;
         }
-        sea.add(Sea(fromX: 0, toX: left));
-        sea.add(Sea(fromX: w - right, toX: w));
+        sea.add(Sea(fromX: rockLeft ? rock : 0, toX: left));
+        sea.add(Sea(fromX: w - right, toX: rockLeft ? w : w - rock));
     }
     // How far [x] is from the nearest water (negative: in it; infinity with no sea).
     double toWater(double x) => sea.isEmpty
@@ -519,9 +551,21 @@ class ArenaGenerator {
       heights.add(h);
     }
 
-    // A bridge ledge over each stretch of water between two islands (the Ship's gangplanks), on the first row.
+    // Over each stretch of water between two islands: a ferry (from the shore nearer the middle across to the
+    // other side, just over the water), or a bridge ledge on the first row (the old gangplanks).
+    final platforms = <MovingPlatform>[];
     for (final s in sea) {
-      if (heights.isEmpty || s.left <= 0 || s.right >= w) continue;
+      if (s.left <= 0 || s.right >= w || !theme.ferries) continue;
+      final pw = between((MovingPlatform.minWidth, MovingPlatform.maxWidth));
+      if (s.width < pw + 20) continue;
+      final nearSide = (s.left + s.right) / 2 > w / 2 ? s.left + pw / 2 : s.right - pw / 2; // (starts by the middle)
+      final farSide = (s.left + s.right) / 2 > w / 2 ? s.right - pw / 2 : s.left + pw / 2;
+      final fh = between(ferryHeight);
+      platforms.add(MovingPlatform(
+          fromX: nearSide.roundToDouble(), fromHeight: fh, toX: farSide.roundToDouble(), toHeight: fh, width: pw, speed: between(theme.ferrySpeed)));
+    }
+    for (final s in sea) {
+      if (heights.isEmpty || s.left <= 0 || s.right >= w || theme.ferries) continue;
       for (final overlap in [between(bridgeOverlap), bridgeOverlap.$1]) {
         final b = Ledge(centreX: ((s.left + s.right) / 2).roundToDouble(), width: (s.width + 2 * overlap).roundToDouble(), height: heights.first);
         if (fans.any((f) => ArenaChecks.cutsFan(f, b, floorY))) continue; // (the side fans' drawings) try a shorter one
@@ -676,6 +720,47 @@ class ArenaGenerator {
       fans.add(fan);
     }
 
+    // Lifts: each beside the end of a ledge (an updraft's, for the Temple), rising to it from near the floor.
+    // Its whole path clear of other ledges, the starts, walls, winds, fans, pits and the water.
+    bool liftFits(MovingPlatform p, Ledge target) {
+      final lo = p.leftmost, hi = p.rightmost;
+      if (lo < 0 || hi > w) return false;
+      // (It passes through ledges on the way; only where it stops must be clear, so getting on and off is plain.)
+      if (ledges.any((l) =>
+          l != target && l.right > lo - 20 && l.left < hi + 20 && [p.lowest, p.highest].any((h) => (l.height - h).abs() < liftStopClear))) {
+        return false;
+      }
+      if ([p1, p2].any((x) => x > lo - ArenaChecks.platformFromStart - 20 && x < hi + ArenaChecks.platformFromStart + 20)) return false;
+      if ([...walls, ...barriers].any((b) => b.right > lo - Fighter.bodyWidth - 20 && b.left < hi + Fighter.bodyWidth + 20)) return false;
+      if (fans.any((f) => f.isUp && (f.x - (lo + hi) / 2).abs() < Fan.verticalWidth / 2 + p.width / 2 + Fighter.bodyWidth + 20)) return false;
+      final path = Rect.fromLTRB(lo, floorY - p.highest, hi, floorY - p.lowest + ArenaChecks.ledgeDrawnThickness);
+      if (fans.any((f) => f.drawnOver(path, floorY))) return false;
+      // (Off either side of its bottom stop, and from the floor under it, never by a pit or the water.)
+      if (pits.any((q) => q.right > lo - liftFloorClear && q.left < hi + liftFloorClear)) return false;
+      if (springs.any((q) => q.centreX > lo - 60 && q.centreX < hi + 60)) return false;
+      return platforms.every((o) => o.rightmost < lo - 60 || o.leftmost > hi + 60);
+    }
+    // (The Temple: beside its updrafts' ledges first; then, like the others, beside any ledge above the first row.)
+    final targets = [
+      if (theme.liftsBesideUpdrafts)
+        for (final s in shafts) ...ledges.where((l) => l.height == s.$2 && l.isOver(s.$1)),
+      ...([...ledges.where((l) => l.height >= heights.first + 100)]..shuffle(r)),
+    ];
+    for (var i = count(theme.lifts), k = 0; i > 0 && k < targets.length; k++) {
+      final target = targets[k];
+      final pw = between((MovingPlatform.minWidth, MovingPlatform.maxWidth));
+      final tries = [for (final g in [between(liftGap), liftGap.$2 + 60]) for (final left in r.nextBool() ? [true, false] : [false, true]) (g, left)];
+      for (final (gap, leftSide) in tries) {
+        final x = (leftSide ? target.left - gap - pw / 2 : target.right + gap + pw / 2).roundToDouble();
+        final lift = MovingPlatform(
+            fromX: x, fromHeight: between(liftBottom), toX: x, toHeight: target.height, width: pw, speed: between((MovingPlatform.minSpeed, MovingPlatform.maxSpeed)));
+        if (!liftFits(lift, target)) continue;
+        platforms.add(lift);
+        i--;
+        break;
+      }
+    }
+
     ledges.sort((a, b) => a.height != b.height ? a.height.compareTo(b.height) : a.centreX.compareTo(b.centreX));
     pits.sort((a, b) => a.centreX.compareTo(b.centreX));
     springs.sort((a, b) => a.centreX.compareTo(b.centreX));
@@ -697,6 +782,7 @@ class ArenaGenerator {
         pits: pits,
         sea: sea,
         lava: theme.lava,
+        platforms: platforms,
         ledges: ledges,
       ),
       p1StartX: p1,
@@ -751,6 +837,10 @@ class ArenaCode {
       ..writeln('    pits: [${[for (final x in l.pits) 'Pit(centreX: ${_n(x.centreX)}, width: ${_n(x.width)})'].join(', ')}],')
       ..writeln('    sea: [${[for (final x in l.sea) 'Sea(fromX: ${_n(x.fromX)}, toX: ${_n(x.toX)})'].join(', ')}],')
       ..writeln('    lava: ${l.lava},')
+      ..writeln('    platforms: [${[
+        for (final x in l.platforms)
+          'MovingPlatform(fromX: ${_n(x.fromX)}, fromHeight: ${_n(x.fromHeight)}, toX: ${_n(x.toX)}, toHeight: ${_n(x.toHeight)}, width: ${_n(x.width)}, speed: ${_n(x.speed)})'
+      ].join(', ')}],')
       ..writeln('    ledges: [')
       ..writeAll([for (final x in l.ledges) '      Ledge(centreX: ${_n(x.centreX)}, width: ${_n(x.width)}, height: ${_n(x.height)}),\n'])
       ..writeln('    ],')

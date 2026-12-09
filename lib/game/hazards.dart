@@ -12,7 +12,7 @@ enum FanMode { normal, alwaysLeft, alwaysRight }
 /// it to both fighters (and through them to bombs and darts). Only rules
 /// here; the game draws them.
 class Hazards {
-  Hazards(this.arena);
+  Hazards(this.arena) : platformLedges = [for (final p in arena.platforms) PlatformLedge(p)];
 
   /// The arena whose walls, springs, fans and pits these are (see [useArena]).
   ArenaLayout arena;
@@ -21,6 +21,7 @@ class Hazards {
   /// The Test Lab's on/off switches stay as they are.
   void useArena(ArenaLayout layout) {
     arena = layout;
+    platformLedges = [for (final p in layout.platforms) PlatformLedge(p)];
     startRound();
   }
 
@@ -263,11 +264,22 @@ class Hazards {
   /// The stretch of sea (or lava) under [x], if the sea is on.
   Sea? seaUnder(double x) => seaOn ? arena.seaUnder(x) : null;
 
+  // --- Moving platforms ---
+
+  /// Each lift and ferry as a ledge, where it is right now (moved every frame by the round clock, [fanClock]).
+  List<PlatformLedge> platformLedges;
+
+  /// The platform ledge that is [platform] right now.
+  PlatformLedge platformLedgeOf(MovingPlatform platform) => platformLedges.firstWhere((l) => l.platform == platform);
+
   // --- Time ---
 
   /// Runs every frame of the fight.
   void update(double dt) {
     fanClock += dt;
+    for (final l in platformLedges) {
+      l.moveTo(fanClock);
+    }
     for (final s in _squashAge.keys.toList()) {
       _squashAge[s] = _squashAge[s]! + dt;
     }
@@ -282,5 +294,8 @@ class Hazards {
     _cooldowns.clear();
     _squashAge.clear();
     fanClock = 0;
+    for (final l in platformLedges) {
+      l.reset();
+    }
   }
 }

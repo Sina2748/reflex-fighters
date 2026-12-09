@@ -205,6 +205,123 @@ class Pit {
   bool isOver(double x) => x >= left && x <= right;
 }
 
+/// A card ledge that moves along a straight line between two points and
+/// back, pausing [pauseTime] at each end: a lift (up and down) or a ferry
+/// (left and right). Where it is depends only on the round clock (see
+/// [at]), so every round goes the same way; each round starts with it at its
+/// start point. One-way like any ledge; what stands on it is carried (see
+/// [PlatformLedge] and hazards.dart). It passes through walls and other
+/// ledges and never squashes anyone. Only rules here; the game draws it.
+class MovingPlatform {
+  const MovingPlatform({
+    required this.fromX,
+    required this.fromHeight,
+    required this.toX,
+    required this.toHeight,
+    this.width = 200,
+    this.speed = 160,
+  });
+
+  // --- Tuning numbers ---
+  static const double pauseTime = 1; // it waits this long at each end
+  static const double minSpeed = 120; // pixels per second, set per platform between these
+  static const double maxSpeed = 200;
+  static const double minWidth = 180; // how wide, set per platform between these
+  static const double maxWidth = 240;
+
+  /// Its middle and height at the start point (where each round begins) and at the other end.
+  final double fromX, fromHeight, toX, toHeight;
+  final double width;
+
+  /// How fast it moves between the ends (pixels per second).
+  final double speed;
+
+  /// Up and down (a lift), or left and right (a ferry).
+  bool get isLift => fromX == toX;
+  bool get isFerry => !isLift;
+
+  /// How long one way takes, and a whole trip there and back with both pauses.
+  double get travelTime => sqrt((toX - fromX) * (toX - fromX) + (toHeight - fromHeight) * (toHeight - fromHeight)) / speed;
+  double get cycleTime => 2 * (travelTime + pauseTime);
+
+  /// How far along its path it is at round time [t]: 0 at the start, 1 at the
+  /// other end. It waits at the start for [pauseTime], moves at a steady
+  /// speed, waits at the end, and comes back.
+  double progress(double t) {
+    final c = t % cycleTime, go = travelTime;
+    if (c < pauseTime) return 0;
+    if (c < pauseTime + go) return (c - pauseTime) / go;
+    if (c < 2 * pauseTime + go) return 1;
+    return 1 - (c - 2 * pauseTime - go) / go;
+  }
+
+  /// Its middle x and height at round time [t].
+  (double, double) at(double t) {
+    final k = progress(t);
+    return (fromX + (toX - fromX) * k, fromHeight + (toHeight - fromHeight) * k);
+  }
+
+  /// Is it waiting at its start ([atEnd] false) or its other end at time [t], with at least [left] seconds of the wait to go?
+  bool waitingAt(bool atEnd, double t, {double left = 0}) {
+    final c = t % cycleTime, go = travelTime;
+    final (start, stop) = atEnd ? (pauseTime + go, 2 * pauseTime + go) : (0.0, pauseTime);
+    if (!atEnd && c >= cycleTime - 1e-9) return false;
+    return c >= start && c <= stop - left;
+  }
+
+  /// The ledge it makes when it is at its start ([atEnd] false) or its other end.
+  Ledge ledgeAt(bool atEnd) => Ledge(centreX: atEnd ? toX : fromX, width: width, height: atEnd ? toHeight : fromHeight);
+
+  /// The lowest and highest it goes, and the furthest left and right it reaches.
+  double get lowest => min(fromHeight, toHeight);
+  double get highest => max(fromHeight, toHeight);
+  double get leftmost => min(fromX, toX) - width / 2;
+  double get rightmost => max(fromX, toX) + width / 2;
+}
+
+/// A moving platform as a ledge, right now: the match keeps one for each
+/// platform (see Hazards.platformLedges) and moves it every frame, so
+/// fighters, items, mines and gasoline can stand on it like any ledge. [dx]
+/// and [dy] are how far it moved this frame (what it carries moves the same).
+class PlatformLedge extends Ledge {
+  PlatformLedge(this.platform)
+      : _x = platform.fromX,
+        _h = platform.fromHeight,
+        _lastH = platform.fromHeight,
+        super(centreX: platform.fromX, width: platform.width, height: platform.fromHeight);
+
+  final MovingPlatform platform;
+  double _x, _h, _lastH;
+
+  /// How far it moved this frame (x, and up in height).
+  double dx = 0, dy = 0;
+
+  @override
+  double get centreX => _x;
+  @override
+  double get height => _h;
+
+  /// Its top a frame ago (something falling onto it lands if it was above this).
+  double lastTop(double floorY) => floorY - _lastH;
+
+  /// Put it where it is at round time [t] (noting how far it moved).
+  void moveTo(double t) {
+    final (x, h) = platform.at(t);
+    dx = x - _x;
+    dy = h - _h;
+    _lastH = _h;
+    _x = x;
+    _h = h;
+  }
+
+  /// Back to its start point (a new round): nothing moved.
+  void reset() {
+    _x = platform.fromX;
+    _h = _lastH = platform.fromHeight;
+    dx = dy = 0;
+  }
+}
+
 /// A stretch of the floor that is water (or lava, see [ArenaLayout.lava])
 /// instead of solid ground, from [fromX] to [toX]. Feet reaching its surface
 /// is a KO, like a pit; a fight over it happens on ledges and islands (the
@@ -241,6 +358,7 @@ class ArenaLayout {
     this.pits = const [],
     this.sea = const [],
     this.lava = false,
+    this.platforms = const [],
     this.width = 1280,
     this.edgeMargin = 60,
     this.ceiling = double.infinity,
@@ -261,6 +379,9 @@ class ArenaLayout {
 
   /// The sea is lava instead (the same rules, only drawn red-orange and bubbling).
   final bool lava;
+
+  /// Lifts and ferries (where they are right now: Hazards.platformLedges).
+  final List<MovingPlatform> platforms;
 
   /// The world's width: walls at x 0 and here.
   final double width;
@@ -317,28 +438,36 @@ class ArenaLayout {
 
   /// The ledge that something at [x] lands on when it falls from [fromY] to
   /// [toY] this frame (its bottom edge), or null. One-way: only something
-  /// that was above the top the frame before lands on it.
-  Ledge? landingLedge(double x, double fromY, double toY, double floorY) {
+  /// that was above the top the frame before lands on it. [moving]: the
+  /// moving platforms where they are now (above their top a frame ago counts).
+  Ledge? landingLedge(double x, double fromY, double toY, double floorY, {List<PlatformLedge> moving = const []}) {
     Ledge? best;
     for (final l in ledges) {
       final top = l.top(floorY);
       if (l.isOver(x) && fromY <= top && toY >= top && (best == null || top < best.top(floorY))) best = l;
     }
+    for (final l in moving) {
+      final top = l.top(floorY);
+      if (l.isOver(x) && fromY <= max(top, l.lastTop(floorY)) + 0.001 && toY >= top && (best == null || top < best.top(floorY))) best = l;
+    }
     return best;
   }
 
   /// The ledge whose top something at [x] is resting on, with its bottom at [y] (null on the floor).
-  Ledge? ledgeUnder(double x, double y, double floorY) {
+  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const []}) {
     for (final l in ledges) {
+      if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001) return l;
+    }
+    for (final l in moving) {
       if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001) return l;
     }
     return null;
   }
 
   /// The y of the surface below [x] at or under height [y]: a ledge top or the floor.
-  double groundBelow(double x, double y, double floorY) {
+  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const []}) {
     var ground = floorY;
-    for (final l in ledges) {
+    for (final l in [...ledges, ...moving]) {
       final top = l.top(floorY);
       if (l.isOver(x) && top >= y - 0.001 && top < ground) ground = top;
     }

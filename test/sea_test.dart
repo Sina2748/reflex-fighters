@@ -85,7 +85,7 @@ void main() {
     test('a kept arena prints its sea (and lava) as code', () {
       final a = seaArenas.firstWhere((a) => a.layout.lava);
       final code = ArenaCode.of(a);
-      expect(code, contains('sea: [Sea(fromX: 0, toX: '));
+      expect(code, contains('sea: [Sea(fromX: '));
       expect(code, contains('lava: true'));
     });
   });

@@ -26,8 +26,8 @@ class Mine {
 
   final Fighter owner;
 
-  /// Where its middle is.
-  final double x;
+  /// Where its middle is (a lift or ferry it lies on carries it).
+  double x;
 
   /// The ledge it lies on (null: the floor).
   final Ledge? ledge;

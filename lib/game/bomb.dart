@@ -62,6 +62,9 @@ class Bomb {
   /// Lying on the floor or a ledge (after landing).
   bool landed = false;
 
+  /// The ledge it landed on (null: the floor or the sea). A lift or ferry carries it (see the match).
+  Ledge? onLedge;
+
   /// It landed in the sea (or lava): it fizzles out without a blast, floats for
   /// [floatTime] and sinks. (The match removes it once [sunkAway].)
   bool inSea = false;
@@ -145,12 +148,13 @@ class Bomb {
       if (fromASide) _speedX = -_speedX * barrierBounce; // hit its side: bounce back (coming down on top: just slide off)
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY) : null;
+    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges) : null;
     final restY = (ledge?.top(floorY) ?? floorY) - half;
     if (y >= restY) {
       y = restY; // landed: it sits there
       _speedX = _speedY = 0;
       landed = true;
+      onLedge = ledge;
     }
   }
 

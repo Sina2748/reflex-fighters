@@ -387,6 +387,7 @@ class MatchController {
 
   void _fight(double dt) {
     hazards.update(dt);
+    _carryOnPlatforms();
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
       if (p2IsCpu) p2.input.clear();
@@ -460,6 +461,35 @@ class MatchController {
     if (roundTimeLeft <= 0) {
       roundTimeLeft = 0;
       _endRound(0);
+    }
+  }
+
+  /// The lifts and ferries moved: what lies on them moves the same (the
+  /// fighters carry themselves, see Fighter.riding): items, darts and a bomb
+  /// that landed there, mines and gasoline.
+  void _carryOnPlatforms() {
+    for (final l in hazards.platformLedges) {
+      if (l.dx == 0 && l.dy == 0) continue;
+      for (final item in items) {
+        if (item.onFloor && item.ledge == l) item.x = item.x! + l.dx;
+      }
+      for (final d in darts) {
+        if (d.landed && d.onLedge == l) {
+          d.x += l.dx;
+          d.y -= l.dy;
+        }
+      }
+      final b = bomb;
+      if (b != null && b.landed && b.onLedge == l) {
+        b.x += l.dx;
+        b.y -= l.dy;
+      }
+      for (final m in mines) {
+        if (m.ledge == l) m.x += l.dx;
+      }
+      for (final t in trails) {
+        t.carry(l);
+      }
     }
   }
 

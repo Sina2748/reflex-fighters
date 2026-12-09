@@ -114,7 +114,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double ledgeTopThickness = 5; // a ledge: a cream top edge this thick...
   static const double ledgeFaceHeight = 14; // ...over a darker front face this tall
   static const Color ledgeFace = Color(0xFFB9A57E);
-  static const double arenaFadeOnWinner = 0.3; // the screen and ledges fade to this behind the winner text
+  static const double arenaFadeOnWinner = 0.3;
+  static const Color platformFace = Color(0xFF8FB3C9); // a lift or ferry: a blue-grey face, so it reads as moving...
+  static const Color platformPath = Color(0x55F3E9D2); // ...with faint dots along its path...
+  static const double platformDotGap = 24; // ...this far apart // the screen and ledges fade to this behind the winner text
 
   // --- Arrows at the screen edge pointing at items off screen ---
   static const int maxItemArrows = 3;
@@ -871,7 +874,7 @@ class _LabHitboxes extends PositionComponent {
     for (final b in game.arena.layout.barriers) {
       canvas.drawRect(b.rect(floor), outline(arenaColour));
     }
-    for (final l in game.arena.layout.ledges) {
+    for (final l in [...game.arena.layout.ledges, ...match.hazards.platformLedges]) {
       canvas.drawRect(Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight),
           outline(arenaColour));
     }
@@ -1034,6 +1037,7 @@ class _ArenaPieces extends PositionComponent {
       canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold); // the fold between top and face
       canvas.drawLine(Offset(l.left + 3, top + t + face * 0.6), Offset(l.right - 3, top + t + face * 0.6), crease);
     }
+    _platforms(canvas, floor, fold);
     for (final b in game.arena.layout.barriers) {
       final r = b.rect(floor);
       const n = FighterGame.screenPanels, zig = FighterGame.screenZigZag;
@@ -1053,6 +1057,47 @@ class _ArenaPieces extends PositionComponent {
       }
     }
     if (faded) canvas.restore();
+  }
+}
+
+extension on _ArenaPieces {
+  /// Lifts and ferries: a faint dotted line along each one's path, then the
+  /// card itself (where it is now) with a blue-grey face and little arrows
+  /// showing which way it goes.
+  void _platforms(Canvas canvas, double floor, Paint fold) {
+    final dots = Paint()..color = FighterGame.platformPath;
+    for (final l in game.match.hazards.platformLedges) {
+      final p = l.platform;
+      final a = Offset(p.fromX, floor - p.fromHeight + FighterGame.ledgeTopThickness), b = Offset(p.toX, floor - p.toHeight + FighterGame.ledgeTopThickness);
+      final n = max(1, ((b - a).distance / FighterGame.platformDotGap).floor());
+      for (var i = 0; i <= n; i++) {
+        canvas.drawCircle(Offset.lerp(a, b, i / n)!, 2.5, dots);
+      }
+      final top = l.top(floor);
+      const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
+      canvas.drawRect(Rect.fromLTWH(l.left, top + t, l.width, face), Paint()..color = FighterGame.platformFace);
+      canvas.drawRect(Rect.fromLTWH(l.left, top, l.width, t), Paint()..color = stickPaper);
+      canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold);
+      // Arrows on the face: up and down for a lift, left and right for a ferry.
+      final arrow = Paint()
+        ..color = stickLines
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      final cy = top + t + face / 2;
+      for (final dir in [-1.0, 1.0]) {
+        final cx = l.centreX + dir * l.width * 0.25;
+        final path = p.isLift
+            ? (Path()
+              ..moveTo(cx - 5, cy + dir * 3)
+              ..lineTo(cx, cy - dir * 3)
+              ..lineTo(cx + 5, cy + dir * 3))
+            : (Path()
+              ..moveTo(cx - dir * 3, cy - 5)
+              ..lineTo(cx + dir * 3, cy)
+              ..lineTo(cx - dir * 3, cy + 5));
+        canvas.drawPath(path, arrow);
+      }
+    }
   }
 }
 

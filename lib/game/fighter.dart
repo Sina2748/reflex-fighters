@@ -304,10 +304,16 @@ class Fighter extends PositionComponent with HasVisibility {
   double get heightAboveFloor => floorY - position.y;
 
   /// The ledge this fighter is standing on (null on the floor or in the air).
-  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY);
+  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges);
 
   /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
-  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY) - position.y;
+  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges) - position.y;
+
+  /// The lifts and ferries where they are right now (none without hazards).
+  List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
+
+  /// The lift or ferry this fighter stood on at the end of the last frame (it carries them; null: none).
+  PlatformLedge? riding;
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
@@ -380,6 +386,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _shovedThisDash = false;
     fellInPit = false;
     fellInSea = false;
+    riding = null;
     mineRefusedLeft = 0;
     sunk = 0;
     koCause = null;
@@ -511,6 +518,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
     final startX = position.x;
+    _ride();
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     sinceBlown += dt;
@@ -577,11 +585,25 @@ class Fighter extends PositionComponent with HasVisibility {
     if (canAct || state == FighterState.jumping) facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
 
     _touchHazards(dt);
+    final on = standingLedge;
+    riding = on is PlatformLedge ? on : null;
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
     input.dashPressed = false;
     input.jumpPressed = false;
+  }
+
+  /// Standing on a lift or ferry: carried with it (it has already moved this
+  /// frame), exactly as far as it went, so it is always smooth. If that
+  /// would push the body into a wall or barrier, the barrier rules hold it back
+  /// (see [_stayOutOfBarriers]) and the platform slides on from under the
+  /// feet: nobody is ever squashed. Riding up through a ledge is fine (ledges are one-way).
+  void _ride() {
+    final p = riding;
+    if (p == null || _airborne) return;
+    position.x += p.dx;
+    position.y = p.top(floorY);
   }
 
   /// Move up or down under gravity while in the air, and land on the floor
@@ -605,7 +627,7 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = top; // (only a jetpack gets that high)
       _verticalSpeed = max(0, _verticalSpeed);
     }
-    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY) : null;
+    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges) : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
       position.y = ground;

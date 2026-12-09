@@ -53,6 +53,9 @@ class Dart {
 
   bool landed = false;
 
+  /// The ledge it landed on (null: the floor or the sea). A lift or ferry carries it (see the match).
+  Ledge? onLedge;
+
   /// It landed in the sea (or lava): it floats, then sinks (see [floatTime]).
   bool inSea = false;
 
@@ -111,11 +114,14 @@ class Dart {
       if (arena.walls.contains(b)) thrower.hazards?.damageWall(b, Hazards.dartDamage); // a breakable wall takes the hit
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY) : null;
+    final ledge = _speedY > 0
+        ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY, moving: thrower.movingLedges)
+        : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (y >= ground - height / 2) {
       y = ground - height / 2; // lands, lying flat
       landed = true;
+      onLedge = ledge;
       inSea = ledge == null && arena.seaUnder(x) != null; // (on the water: it floats, then sinks)
     }
   }

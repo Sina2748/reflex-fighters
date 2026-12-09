@@ -11,7 +11,7 @@ import 'package:reflex_fighters/game/arena_playtest.dart';
 /// The ways of losing that must not take over an arena. (Hits with a punch or
 /// the stick are the normal way to win a round, so they aren't limited:
 /// the demo CPU likes the stick, which ends over 40% of rounds even on The Desk.)
-const limited = ['pit', 'fire', 'mine', 'bomb', 'dart'];
+const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'bomb', 'dart'];
 
 void main() {
   for (final arena in Arenas.all) {

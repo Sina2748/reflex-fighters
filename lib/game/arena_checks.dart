@@ -99,6 +99,14 @@ class ArenaChecks {
       }
     }
     out.addAll(fanOverlaps(arena));
+    for (final p in world.platforms) {
+      if (p.width < MovingPlatform.minWidth - 1e-6 || p.width > MovingPlatform.maxWidth + 1e-6) out.add('a platform is ${p.width} wide');
+      if (p.speed < MovingPlatform.minSpeed - 1e-6 || p.speed > MovingPlatform.maxSpeed + 1e-6) out.add('a platform moves at ${p.speed} px/s');
+      for (final f in world.fans) {
+        final path = Rect.fromLTRB(p.leftmost, arena.floorY - p.highest, p.rightmost, arena.floorY - p.lowest + ledgeDrawnThickness);
+        if (f.drawnOver(path, arena.floorY)) out.add('a platform passes through the fan at x ${f.x}');
+      }
+    }
     for (var i = 0; i < ledges.length; i++) {
       for (var j = i + 1; j < ledges.length; j++) {
         final a = ledges[i], b = ledges[j];
@@ -186,9 +194,25 @@ class ArenaChecks {
               if (graph.canUpdraft(f, islandOf(level), l)) reach(l);
             }
           }
+          for (final p in world.platforms) {
+            for (final m in graph.ridesFrom(islandOf(level), p)) {
+              final stop = p.ledgeAt(m.boardAtEnd);
+              if (!onStretch(stop.centreX.clamp(world.minX, world.maxX))) continue; // (got on from this stretch)
+              final off = p.ledgeAt(!m.boardAtEnd);
+              if (graph.isFloor(m.to)) {
+                final aim = graph.aimOnto(off, m.to);
+                if (aim != null) reach(segment(aim));
+              } else {
+                reach(m.to!);
+              }
+            }
+          }
         } else if (level is Ledge) {
           for (final move in graph.movesFrom(level)) {
-            if (move.isWalkOff && graph.isFloor(move.to)) {
+            if (move.isRide && graph.isFloor(move.to)) {
+              final aim = graph.aimOnto(move.platform!.ledgeAt(!move.boardAtEnd), move.to);
+              if (aim != null) reach(segment(aim));
+            } else if (move.isWalkOff && graph.isFloor(move.to)) {
               reach(segment(move.walkOffLeft! ? level.left - 1 : level.right + 1));
             } else if (move.to != null) {
               reach(move.to!);
@@ -275,6 +299,55 @@ class ArenaChecks {
     return out;
   }
 
+  // --- Moving platforms ---
+  static const double platformLowest = 40; // a lift or ferry never comes lower than this (a rider never touches the floor, the sea or a pit)
+  static const double platformFromStart = 100; // its whole path stays this far (sideways) from each start
+  static const double rideTime = 8; // a ride must be done within one trip there and back plus this long
+
+  /// The moving platforms' rules: low enough to board and high enough never
+  /// to carry a rider into the floor's hazards ([platformLowest]); under the
+  /// ceiling; its whole path clear of the starts; never pushing a rider into
+  /// a wall or barrier (no squashing, no sliding off into trouble); clear of
+  /// updrafts' wind; getting off at either end never lands right by a pit; and some ride on it goes somewhere.
+  static List<String> platformProblems(Arena arena) {
+    final world = arena.layout, out = <String>[];
+    final graph = LedgeGraph(world);
+    final levels = <Ledge?>[...(graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands), ...world.ledges];
+    for (final p in world.platforms) {
+      final name = '${p.isLift ? 'lift' : 'ferry'} at x ${p.fromX} h ${p.fromHeight}';
+      if (levels.every((l) => graph.ridesFrom(l, p).isEmpty)) out.add('nobody can ride the $name anywhere');
+      if (p.lowest < platformLowest) out.add('the $name comes down to ${p.lowest} above the floor');
+      if (p.highest + Fighter.bodyHeight > world.ceiling) out.add('the $name goes too close to the top');
+      if (p.leftmost < -1 || p.rightmost > arena.width + 1) out.add('the $name goes through the side of the world');
+      for (final x in [arena.p1StartX, arena.p2StartX]) {
+        if (x > p.leftmost - platformFromStart && x < p.rightmost + platformFromStart) out.add('the $name passes over the start at $x');
+      }
+      for (final b in [...world.barriers, ...world.walls]) {
+        if (b.height > p.lowest && b.right > p.leftmost - Fighter.bodyWidth && b.left < p.rightmost + Fighter.bodyWidth) {
+          out.add('the $name runs into the wall at ${b.centreX}');
+        }
+      }
+      for (final f in world.fans.where((f) => f.isUp)) {
+        final zone = f.zone(arena.floorY).inflate(Fighter.bodyWidth / 2);
+        final path = Rect.fromLTRB(p.leftmost, arena.floorY - p.highest - Fighter.bodyHeight, p.rightmost, arena.floorY - p.lowest);
+        if (zone.overlaps(path)) out.add('the $name goes through the updraft at ${f.x}');
+      }
+      for (final atEnd in [false, true]) {
+        final stop = p.ledgeAt(atEnd);
+        for (final x in [stop.left - 1, stop.right + 1]) {
+          final below = world.ledges.any((l) => l.height < stop.height && l.isOver(x));
+          if (below) continue;
+          for (final pit in world.pits) {
+            if (x > pit.left - walkOffClearance && x < pit.right + walkOffClearance) {
+              out.add('getting off the $name at its ${atEnd ? 'far end' : 'start'} lands by the pit at ${pit.centreX}');
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
   static const _cpu = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 1);
 
   /// Everything wrong with [arena] ([simulate]: also make every jump and
@@ -302,6 +375,7 @@ class ArenaChecks {
       if (floors.every((f) => graph.route(l, f) == null)) out.add('no way down from the ledge at x ${l.centreX}');
     }
     out.addAll(seaProblems(arena, graph));
+    out.addAll(platformProblems(arena));
 
     // Walking off a ledge end never lands on a pit.
     for (final l in world.ledges) {
@@ -399,7 +473,7 @@ class ArenaChecks {
         if (from != null && graph.isFloor(from)) {
           x = x.clamp(from.left + LedgeGraph.islandEdgeKeep, from.right - LedgeGraph.islandEdgeKeep); // (on its island)
         }
-        if (!_travel(arena, x, from, to, jumpTime)) {
+        if (!_travel(arena, graph, x, from, to, jumpTime)) {
           out.add('the jump from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} to x ${to.centreX} h ${to.height} fails');
         }
       }
@@ -410,7 +484,7 @@ class ArenaChecks {
         var x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
         final island = graph.islandAt(s.centreX);
         if (island != null) x = x.clamp(island.left + LedgeGraph.islandEdgeKeep, island.right - LedgeGraph.islandEdgeKeep);
-        if (!_travel(arena, x, island, to, springTime, springs: true)) {
+        if (!_travel(arena, graph, x, island, to, springTime, springs: true)) {
           out.add('the spring at ${s.centreX} to x ${to.centreX} h ${to.height} fails');
         }
       }
@@ -425,7 +499,34 @@ class ArenaChecks {
             final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : 10.0;
             x = x.clamp(from.left + keep, from.right - keep);
           }
-          if (!_travel(arena, x, from, to, springTime)) out.add('riding the updraft at ${f.x} to x ${to.centreX} h ${to.height} fails');
+          if (!_travel(arena, graph, x, from, to, springTime)) out.add('riding the updraft at ${f.x} to x ${to.centreX} h ${to.height} fails');
+        }
+      }
+    }
+    out.addAll(_ridesThatFail(arena, graph));
+    return out;
+  }
+
+  /// Every ride the graph allows, made by a real fighter (the CPU): from the
+  /// level it gets on from, near where it boards, to where it gets off.
+  static List<String> _ridesThatFail(Arena arena, LedgeGraph graph) {
+    final world = arena.layout, out = <String>[];
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
+    for (final from in <Ledge?>[...floors, ...world.ledges]) {
+      for (final p in world.platforms) {
+        for (final m in graph.ridesFrom(from, p)) {
+          final stop = p.ledgeAt(m.boardAtEnd);
+          var x = graph.aimOnto(from, stop) ?? stop.centreX;
+          x = graph.isFloor(from) ? x + (x < arena.width / 2 ? 150 : -150) : from!.centreX; // (a few steps away)
+          x = x.clamp(world.minX, world.maxX).toDouble();
+          if (from != null) {
+            final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : 10.0;
+            x = x.clamp(from.left + keep, from.right - keep).toDouble();
+          }
+          if (!_travel(arena, graph, x, from, m.to, p.cycleTime + rideTime, springs: true, ride: m)) {
+            out.add('riding the ${p.isLift ? 'lift' : 'ferry'} at x ${p.fromX} from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} '
+                'to ${m.to == null ? 'the floor' : 'x ${m.to!.centreX} h ${m.to!.height}'} fails');
+          }
         }
       }
     }
@@ -463,7 +564,8 @@ class ArenaChecks {
   }
 
   /// Can the CPU get from [x] on [from] to [to] in [seconds]?
-  static bool _travel(Arena arena, double x, Ledge? from, Ledge to, double seconds, {bool springs = false}) {
+  static bool _travel(Arena arena, LedgeGraph graph, double x, Ledge? from, Ledge? to, double seconds,
+      {bool springs = false, LevelMove? ride}) {
     const dt = 1 / 60;
     final world = arena.layout;
     final hazards = Hazards(world)
@@ -482,12 +584,15 @@ class ArenaChecks {
     final me = make(x);
     if (from != null) me.position.setValues(x, arena.floorY - from.height);
     final other = make(x < arena.width / 2 ? world.maxX : world.minX);
-    final brain = CpuBrain(_cpu, random: Random(1));
+    final brain = CpuBrain(_cpu, random: Random(1))..onlyMove = ride; // (a ride: that one, not some other way)
+    final targetX = to?.centreX ?? (ride == null ? x : graph.aimOnto(ride.platform!.ledgeAt(!ride.boardAtEnd), null) ?? x);
+    bool there() => !me.isAirborne && me.standingLedge is! PlatformLedge && graph.levelAt(me.standingLedge, me.position.x) == to;
     for (var t = 0.0; t < seconds; t += dt) {
-      if (!me.isAirborne && me.standingLedge == to) return true;
-      brain.travel(me, to.centreX, to);
+      if (there() && (ride == null || brain.rodeOnce)) return true;
+      brain.travel(me, targetX, to);
       hazards.update(dt);
       me.step(dt, other);
+      if (me.state == FighterState.defeated) return false;
     }
     return false;
   }

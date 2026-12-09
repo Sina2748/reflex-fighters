@@ -7,23 +7,43 @@ import 'fighter.dart';
 /// One move on the way from one level to another (a level is a ledge, or
 /// null for the floor): a jump up onto [to], walking off one end of the
 /// ledge you stand on (then [to] is where you land), stepping on a
-/// [spring] on the floor and steering onto [to] on the way down, or riding
-/// an updraft ([fan]) up and landing on [to].
+/// [spring] on the floor and steering onto [to] on the way down, riding
+/// an updraft ([fan]) up and landing on [to], or riding a lift or ferry
+/// ([platform]): jump on at one end ([boardAtEnd]: its far end), ride, and
+/// jump or step off onto [to] at the other.
 class LevelMove {
   const LevelMove.jump(this.to)
       : walkOffLeft = null,
         spring = null,
-        fan = null;
+        fan = null,
+        platform = null,
+        boardAtEnd = false;
   const LevelMove.walkOff({required bool left, required this.to})
       : walkOffLeft = left,
         spring = null,
-        fan = null;
+        fan = null,
+        platform = null,
+        boardAtEnd = false;
   const LevelMove.spring(Spring this.spring, Ledge this.to)
       : walkOffLeft = null,
-        fan = null;
+        fan = null,
+        platform = null,
+        boardAtEnd = false;
   const LevelMove.updraft(Fan this.fan, Ledge this.to)
       : walkOffLeft = null,
-        spring = null;
+        spring = null,
+        platform = null,
+        boardAtEnd = false;
+  const LevelMove.ride(MovingPlatform this.platform, {required this.boardAtEnd, required this.to})
+      : walkOffLeft = null,
+        spring = null,
+        fan = null;
+
+  /// For a ride: the lift or ferry. Null otherwise.
+  final MovingPlatform? platform;
+
+  /// For a ride: get on where it waits at its far end (true) or its start (false); get off at the other.
+  final bool boardAtEnd;
 
   /// Where the move ends up (null: the floor).
   final Ledge? to;
@@ -37,7 +57,8 @@ class LevelMove {
   /// For an updraft move: the up fan to ride. Null otherwise.
   final Fan? fan;
 
-  bool get isJump => walkOffLeft == null && spring == null && fan == null;
+  bool get isJump => walkOffLeft == null && spring == null && fan == null && platform == null;
+  bool get isRide => platform != null;
   bool get isWalkOff => walkOffLeft != null;
   bool get isSpring => spring != null;
   bool get isUpdraft => fan != null;
@@ -99,7 +120,12 @@ class LedgeGraph {
   }
 
   /// The level of something on [ledge] (null: the floor) at [x]: the ledge, or with sea the island there.
-  Ledge? levelAt(Ledge? ledge, double x) => ledge ?? islandAt(x);
+  /// (An island from another graph of the same arena counts as this graph's island in the same place.)
+  Ledge? levelAt(Ledge? ledge, double x) {
+    if (ledge == null) return islandAt(x);
+    if (ledge.height == 0 && ledge is! PlatformLedge && !islands.contains(ledge)) return islandAt(ledge.centreX) ?? ledge;
+    return ledge;
+  }
 
   static double _height(Ledge? level) => level?.height ?? 0;
 
@@ -115,6 +141,15 @@ class LedgeGraph {
     final gap = max(0.0, max(to.left - (from.right - keep), (from.left + keep) - to.right)); // 0 if one is over the other
     return gap <= jumpReach(rise) - reachMargin;
   }
+
+  /// How long a jump is in the air before it comes down through [rise] above where it took off.
+  static double jumpTime(double rise) {
+    const v = Fighter.jumpSpeed, g = Fighter.gravity;
+    return (v + sqrt(max(0.0, v * v - 2 * g * rise))) / g;
+  }
+
+  /// How far sideways stepping off an edge carries (steering all the way) before it has dropped [drop].
+  static double stepOffReach(double drop) => Fighter.airSpeed * sqrt(2 * max(0.0, drop) / Fighter.gravity);
 
   /// The top of a spring's throw: about 720 px above the floor.
   static double get springPeak => Spring.launchSpeed * Spring.launchSpeed / (2 * Fighter.gravity);
@@ -186,11 +221,91 @@ class LedgeGraph {
     return best ?? islandAt(x);
   }
 
+  // --- Riding a lift or ferry ---
+  static const double landingKeep = 20; // jumping onto something, aims this far inside its ends...
+  static const double islandLandingKeep = 40; // ...and this far from the water onto an island
+  static const double clearOfBody = 35; // jumping down off something, lands at least this far past its end (half a body and a bit)
+
+  /// Where to aim a jump from [from] (null: the floor) to land on [to] (null:
+  /// the floor), or null if no jump does it: [to] no more than [climbHeight]
+  /// higher and close enough sideways; landing on something level or lower
+  /// means landing past [from]'s ends (not back on it). For a ride, [from] or
+  /// [to] is where the platform waits ([MovingPlatform.ledgeAt]). [towardsX] picks between two sides.
+  double? aimOnto(Ledge? from, Ledge? to, {double? towardsX}) {
+    final rise = _height(to) - _height(from);
+    if (rise > climbHeight) return null;
+    final keep = isFloor(from) ? islandEdgeKeep : 0.0;
+    final fromL = from == null ? -double.infinity : from.left + keep, fromR = from == null ? double.infinity : from.right - keep;
+    final toKeep = isFloor(to) ? islandLandingKeep : landingKeep;
+    var toL = to == null ? arena.minX : to.left + toKeep, toR = to == null ? arena.maxX : to.right - toKeep;
+    if (toL > toR) return null;
+    final reach = jumpReach(max(0.0, rise)) - reachMargin;
+    final spots = <(double, double)>[];
+    if (rise > 0) {
+      spots.add((toL, toR));
+    } else {
+      // Past [from]'s ends only.
+      final cutL = (from?.left ?? double.infinity) - clearOfBody, cutR = (from?.right ?? -double.infinity) + clearOfBody;
+      if (toL < cutL) spots.add((toL, min(toR, cutL)));
+      if (toR > cutR) spots.add((max(toL, cutR), toR));
+    }
+    double? best;
+    for (final (lo, hi) in spots) {
+      if (lo > hi) continue;
+      // The point of [lo, hi] nearest to the take-off stretch, or nearest [towardsX] if it is right over it.
+      var x = towardsX == null ? (lo + hi) / 2 : towardsX.clamp(lo, hi).toDouble();
+      final gapNow = max(0.0, max(x - fromR, fromL - x));
+      if (gapNow > reach) x = x > fromR ? lo : hi;
+      final gap = max(0.0, max(x - fromR, fromL - x));
+      if (gap > reach) continue;
+      if (best == null || (towardsX != null && (x - towardsX).abs() < (best - towardsX).abs())) best = x;
+    }
+    return best;
+  }
+
+  /// Every ride on [platform] from [from]: get on at one end (a jump onto
+  /// where it waits), and off at the other onto any level a jump reaches.
+  /// Can a jump from [from] at [fromX] come down on [to] at [aim] without
+  /// landing on some other ledge first? (Anything above [to] and below the
+  /// jump's top, across the stretch it flies over, would catch it.)
+  bool flightClear(Ledge? from, Ledge? to, double fromX, double aim) {
+    final lo = min(fromX, aim) - clearOfBody, hi = max(fromX, aim) + clearOfBody;
+    final low = _height(to), high = _height(from) + jumpPeak;
+    return !arena.ledges.any((l) => l != from && l != to && l.height > low + 1 && l.height < high && l.right > lo && l.left < hi);
+  }
+
+  /// Only from next to where it waits: at most [climbHeight] above or below it (a longer drop takes longer than it waits).
+  /// A ferry is got on from beyond the end it waits at, and off beyond its other end (it carries you across).
+  List<LevelMove> ridesFrom(Ledge? from, MovingPlatform platform) {
+    final out = <LevelMove>[];
+    for (final atEnd in [false, true]) {
+      final on = platform.ledgeAt(atEnd), off = platform.ledgeAt(!atEnd);
+      if ((on.height - _height(from)).abs() > climbHeight) continue;
+      final across = (off.centreX - on.centreX).sign; // (0 for a lift)
+      final onAim = aimOnto(from, on, towardsX: on.centreX - across * on.width / 2);
+      if (onAim == null) continue;
+      final takeOff = from == null ? onAim : onAim.clamp(from.left, from.right).toDouble();
+      if (!flightClear(from, on, takeOff, onAim)) continue;
+      if (across != 0 && from != null && (across > 0 ? from.left >= on.left : from.right <= on.right)) continue; // (from the far side)
+      for (final to in <Ledge?>[...(islands.isEmpty ? const <Ledge?>[null] : islands), ...arena.ledges]) {
+        if (to == from) continue;
+        final offAim = aimOnto(off, to, towardsX: off.centreX + across * off.width / 2);
+        if (offAim == null || (across != 0 && (offAim - off.centreX) * across <= 0)) continue;
+        if (!flightClear(off, to, offAim.clamp(off.left, off.right).toDouble(), offAim)) continue;
+        out.add(LevelMove.ride(platform, boardAtEnd: atEnd, to: to));
+      }
+    }
+    return out;
+  }
+
   /// Every move from [from], the ones heading towards [towardsX] first.
   /// Springs in [skipSprings] are left out (switched off, or a wall in the
   /// way), and updrafts unless [updrafts] (fans switched off).
-  List<LevelMove> movesFrom(Ledge? from, {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
+  List<LevelMove> movesFrom(Ledge? from,
+      {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true, bool rides = true}) {
     final moves = <LevelMove>[
+      if (rides)
+        for (final p in arena.platforms) ...ridesFrom(from, p),
       for (final l in arena.ledges)
         if (l != from && canJump(from, l)) LevelMove.jump(l),
       if (isFloor(from))
@@ -207,7 +322,9 @@ class LedgeGraph {
           if (canWalkOff(from, left: left)) LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left)),
     ];
     if (towardsX != null) {
-      double where(LevelMove m) => m.isSpring
+      double where(LevelMove m) => m.isRide
+          ? m.platform!.ledgeAt(m.boardAtEnd).centreX
+          : m.isSpring
           ? m.spring!.centreX
           : m.isUpdraft
               ? m.fan!.x
@@ -226,28 +343,28 @@ class LedgeGraph {
   /// lands. Anything else (up, or across to another ledge) follows the
   /// shortest [route].
   LevelMove? nextMove(Ledge? from, Ledge? to,
-      {required double towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
+      {required double towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true, bool rides = true}) {
     if (from == to) return null;
     if (islands.isEmpty && from != null && _height(to) < from.height) { // (with sea, the route: the end you'd walk off may be over the wrong island)
       var left = from.isOver(towardsX) ? towardsX - from.left < from.right - towardsX : towardsX < from.left;
       if (!canWalkOff(from, left: left)) left = !left;
       if (canWalkOff(from, left: left)) return LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left));
     }
-    return route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts)?.firstOrNull;
+    return route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides)?.firstOrNull;
   }
 
   /// The shortest chain of moves from [from] to [to] (each null for the
   /// floor), found breadth-first: [] if already there, null if there is no
   /// way. On a tie, moves heading towards [towardsX] win.
   List<LevelMove>? route(Ledge? from, Ledge? to,
-      {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true}) {
+      {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true, bool rides = true}) {
     if (from == to) return const [];
     final cameBy = HashMap<Ledge?, (Ledge?, LevelMove)>(); // how each level was first reached
     final seen = <Ledge?>{from};
     final queue = Queue<Ledge?>()..add(from);
     while (queue.isNotEmpty) {
       final level = queue.removeFirst();
-      for (final move in movesFrom(level, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts)) {
+      for (final move in movesFrom(level, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides)) {
         if (!seen.add(move.to)) continue;
         cameBy[move.to] = (level, move);
         if (move.to == to) {
