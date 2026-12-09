@@ -286,9 +286,15 @@ class MatchController {
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
 
-  /// The items [f] could pick up (the CPU fetches only these): not a mine
-  /// while its own mine is still down.
+  /// The items [f] could pick up (the CPU fetches only these).
   List<double> itemsFor(Fighter f) => [for (final item in items) if (item.canTake(f)) ?item.x];
+
+  /// What kind each item [f] could pick up is, by where it lies (the CPU
+  /// weighs them up to decide whether to throw its own item away).
+  Map<double, ItemKind> itemKindsFor(Fighter f) => {
+        for (final item in items)
+          if (item.onFloor && item.canTake(f)) item.x!: item.kind,
+      };
 
   /// The items lying on top of a ledge: where each one is (also in [itemsOnFloor]) and on which ledge.
   Map<double, Ledge> get itemsOnLedges => {for (final item in items) if (item.ledge != null) item.x!: item.ledge!};
@@ -423,13 +429,26 @@ class MatchController {
     } else {
       if (p2IsCpu) {
         cpu.think(dt, p2, p1,
-            items: itemsFor(p2), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+            items: itemsFor(p2),
+            itemKinds: itemKindsFor(p2),
+            ledgeItems: itemsOnLedges,
+            bomb: bomb,
+            darts: darts,
+            mines: mines,
+            trails: trails);
       }
       if (p1IsCpu) {
         p1Cpu.think(dt, p1, p2,
-            items: itemsFor(p1), ledgeItems: itemsOnLedges, bomb: bomb, darts: darts, mines: mines, trails: trails);
+            items: itemsFor(p1),
+            itemKinds: itemKindsFor(p1),
+            ledgeItems: itemsOnLedges,
+            bomb: bomb,
+            darts: darts,
+            mines: mines,
+            trails: trails);
       }
     }
+    _syncOwnMines(); // (lifts and ferries may have carried some)
     p1.step(dt, p2);
     p2.step(dt, p1);
     // Each item on its own timer; a fighter with full hands walks over the others.
@@ -466,7 +485,7 @@ class MatchController {
       if (f.placedMine) {
         f.placedMine = false;
         mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
-        f.hasMineDown = true; // one mine each: no new mine pickup until this one is gone
+        _syncOwnMines(); // (at most 3 each, 120 px apart: see Fighter.canSetMineHere)
       }
       if (f.startedPour) {
         f.startedPour = false;
@@ -598,7 +617,7 @@ class MatchController {
   /// [m] goes off: everyone its small burst reaches is knocked out (no blocking it).
   void _burstMine(Mine m) {
     if (!mines.remove(m)) return;
-    m.owner.hasMineDown = false;
+    _syncOwnMines();
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && m.reaches(f.body)).toList();
     for (final f in caught) {
       f.takeHit(cause: KoCause.mine);
@@ -681,7 +700,17 @@ class MatchController {
 
   void _clearMines() {
     mines.clear();
-    p1.hasMineDown = p2.hasMineDown = false;
+    _syncOwnMines();
+  }
+
+  /// Tell each fighter where their own mines lie (see Fighter.ownMines).
+  void _syncOwnMines() {
+    for (final f in [p1, p2]) {
+      f.ownMines = [
+        for (final m in mines)
+          if (m.owner == f) Offset(m.x, m.surfaceY),
+      ];
+    }
   }
 
   void _reportFan(Fighter attacker, String what, Fighter defender) {

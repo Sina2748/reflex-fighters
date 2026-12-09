@@ -245,7 +245,7 @@ void main() {
         ..pickUpMine()
         ..input.attackPressed = true;
       run(f, h, dt);
-      expect((f.holdsMine, f.placedMine, refused), (true, false, 1));
+      expect((f.minesLeft, f.placedMine, refused), (Fighter.minesPerPack, false, 1)); // the pack keeps all its mines
       expect(f.mineRefusedLeft, greaterThan(0));
       run(f, h, Fighter.mineRefusedTime + dt);
       expect(f.mineRefusedLeft, 0);
@@ -254,7 +254,7 @@ void main() {
         ..pickUpMine()
         ..input.attackPressed = true;
       run(g, h, dt);
-      expect((g.holdsMine, g.placedMine), (false, true));
+      expect((g.minesLeft, g.placedMine), (Fighter.minesPerPack - 1, true));
     });
   });
 

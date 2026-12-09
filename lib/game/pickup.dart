@@ -44,7 +44,8 @@ abstract class FloorPickup {
   void giveTo(Fighter f);
 
   /// May [f] pick it up now (besides having free hands)? Yes, unless a kind
-  /// says otherwise (a mine: not while their own mine is still down).
+  /// says otherwise. (None does now: a mine pack can be picked up with your
+  /// mines still down; it's setting a 4th one down that is refused.)
   bool canTake(Fighter f) => true;
 
   final Random _random;
@@ -403,7 +404,7 @@ class JetpackPickup extends FloorPickup {
   void giveTo(Fighter f) => f.pickUpJetpack();
 }
 
-/// The folded paper pressure mine (see items.dart).
+/// A pack of [Fighter.minesPerPack] folded paper pressure mines (see items.dart).
 class MinePickup extends FloorPickup {
   MinePickup({super.random});
 
@@ -412,10 +413,10 @@ class MinePickup extends FloorPickup {
 
   static const double minWait = 3; // seconds before the round's first mine appears...
   static const double maxWait = 5;
-  static const double laterMinWait = 5; // ...and each later one, after the last was set down or went
+  static const double laterMinWait = 5; // ...and each later pack, after the last one's mines were all set down (or thrown away) or it went
   static const double laterMaxWait = 8;
   static const double pickupWidth = 40 * fighterScale; // in the open it's easy to see; once set down it lies flat and faint
-  static const double pickupHeight = 14 * fighterScale;
+  static const double pickupHeight = 26 * fighterScale; // a little stack of 3
 
   @override
   double get firstMinWait => minWait;
@@ -435,10 +436,6 @@ class MinePickup extends FloorPickup {
 
   @override
   void giveTo(Fighter f) => f.pickUpMine();
-
-  /// One mine each: with your mine still down, a new one stays on the floor.
-  @override
-  bool canTake(Fighter f) => !f.hasMineDown;
 }
 
 /// The folded paper gas can (see gas.dart for the trail and its fire).

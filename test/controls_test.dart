@@ -49,4 +49,21 @@ void main() {
     solo.clear();
     expect(solo.jumpPressed, isFalse);
   });
+
+  test('S throws the item away for P1, Down for P2, and either one in Survival', () {
+    final p1 = PlayerInput(), p2 = PlayerInput();
+    applyKeys(GameMode.twoPlayer, down(LogicalKeyboardKey.keyS), {LogicalKeyboardKey.keyS}, p1, p2);
+    expect((p1.throwAwayPressed, p2.throwAwayPressed), (true, false));
+    p1.clear();
+    applyKeys(GameMode.twoPlayer, down(LogicalKeyboardKey.arrowDown), {LogicalKeyboardKey.arrowDown}, p1, p2);
+    expect((p1.throwAwayPressed, p2.throwAwayPressed), (false, true));
+
+    for (final key in [LogicalKeyboardKey.keyS, LogicalKeyboardKey.arrowDown]) {
+      final solo = PlayerInput(), cpu = PlayerInput();
+      applyKeys(GameMode.survival, down(key), {key}, solo, cpu);
+      expect((solo.throwAwayPressed, cpu.throwAwayPressed), (true, false), reason: '$key');
+      solo.clear();
+      expect(solo.throwAwayPressed, isFalse);
+    }
+  });
 }

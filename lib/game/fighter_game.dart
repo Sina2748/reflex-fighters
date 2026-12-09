@@ -318,6 +318,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
       f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
+      f.onThrowAway = (kind) {
+        sounds.playCrumple();
+        world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
+      };
     }
     world.addAll([p1, p2]);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
@@ -584,6 +588,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ...world.children.whereType<_Burst>(),
       ...world.children.whereType<_Pop>(),
       ...world.children.whereType<_DroppedPack>(),
+      ...world.children.whereType<_BinnedItem>(),
       ...world.children.whereType<_Splash>(),
       ...world.children.whereType<_Whoosh>(),
     ]);
@@ -729,6 +734,7 @@ class _Screens extends PositionComponent {
     ('Attack', 'F', ',  or  1'),
     ('Block', 'G', '.  or  2'),
     ('Dash: shove!', 'H', '/  or  3'),
+    ('Throw item away', 'S', 'Down'),
     ('Pause', 'Esc', 'Esc'),
     ('Controls', 'Tab', 'Tab'),
   ];
@@ -736,7 +742,7 @@ class _Screens extends PositionComponent {
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
   void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
-    final p1X = left + 170, p2X = left + 300;
+    final p1X = left + 205, p2X = left + 335; // (room for "Throw item away")
     _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
@@ -755,7 +761,7 @@ class _Screens extends PositionComponent {
     const cx = FighterGame.arenaWidth / 2;
     _box(canvas, 560, 520);
     _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
-    _movesTable(canvas, cx - 210, 255, 46, survival: game.match.mode == GameMode.survival);
+    _movesTable(canvas, cx - 210, 245, 42, survival: game.match.mode == GameMode.survival);
     _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
   }
 
@@ -789,7 +795,7 @@ class _Screens extends PositionComponent {
     _write(canvas, 'HOW TO PLAY', cx, 70, 56);
 
     // Left: the moves, with each player's keys.
-    _movesTable(canvas, left, 205, 50, survival: false);
+    _movesTable(canvas, left, 205, 44, survival: false);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
@@ -798,7 +804,7 @@ class _Screens extends PositionComponent {
       (drawPaperBomb, smallItemDrawScale, ["Water bomb: thrown, can't be blocked"]),
       (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
       (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
-      (drawPaperMine, smallItemDrawScale, ['Mine: drop it, they walk in, boom']),
+      (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
       (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
     ];
     for (var i = 0; i < items.length; i++) {
@@ -987,7 +993,7 @@ class _FloorItems extends PositionComponent {
     _drawItem(canvas, game.match.dartPickup, DartPickup.bundleHeight, drawDartBundle);
     _drawItem(canvas, game.match.fanPickup, FanPickup.fanHeight, drawPaperFan);
     _drawItem(canvas, game.match.jetpackPickup, JetpackPickup.packHeight, drawJetpack);
-    _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawPaperMine); // (easy to see until it's set down)
+    _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawMinePack); // a stack of 3 (easy to see until set down)
     _drawItem(canvas, game.match.gasCanPickup, GasCanPickup.canHeight, drawGasCan);
   }
 
@@ -1576,7 +1582,7 @@ class _ItemArrows extends PositionComponent {
       (match.dartPickup, dartPaper, dartFold, drawDartBundle),
       (match.fanPickup, fanPaper, fanEdge, drawPaperFan),
       (match.jetpackPickup, jetPaper, stickLines, drawJetpack),
-      (match.minePickup, minePaper, stickLines, drawPaperMine),
+      (match.minePickup, minePaper, stickLines, drawMinePack),
       (match.gasCanPickup, canPaper, canFolds, drawGasCan),
     ];
     var drawn = 0;
@@ -1669,6 +1675,48 @@ class _DroppedPack extends PositionComponent {
     canvas.scale(fighterScale);
     draw(canvas, alpha: (1 - _age / life).clamp(0.0, 1.0));
     canvas.restore();
+  }
+}
+
+/// A thrown-away item (S / Down): it falls from the hand, crumples into a
+/// little paper ball and fades out over [life]. Only a drawing: nothing is
+/// left behind to pick up.
+class _BinnedItem extends PositionComponent {
+  _BinnedItem(Fighter f, this.kind)
+      : _floorY = f.position.y,
+        _startY = f.position.y - f.size.y * 0.6,
+        super(position: Vector2(f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12), f.position.y - f.size.y * 0.6),
+            priority: 4);
+  final ItemKind kind;
+  final double _floorY; // the feet: the ball lands here...
+  final double _startY; // ...falling from the hand
+  double _age = 0;
+
+  static const double life = 0.4; // seconds from the hand to gone
+  static const double crumpleShare = 0.5; // the first half it squashes into a ball, the rest the ball fades
+  static const double ballRadius = 7 * fighterScale;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    final t = (_age / life).clamp(0.0, 1.0);
+    position.y = _startY + (_floorY - ballRadius - _startY) * t * t; // falls faster and faster
+    if (_age >= life) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / life).clamp(0.0, 1.0);
+    final squash = (t / crumpleShare).clamp(0.0, 1.0); // 0: the item, 1: a ball
+    final fade = 1 - ((t - crumpleShare) / (1 - crumpleShare)).clamp(0.0, 1.0);
+    if (squash < 1) {
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - squash));
+      canvas.scale(fighterScale * (1 - 0.7 * squash));
+      canvas.rotate(squash * 1.5);
+      itemDrawing[kind]!(canvas);
+      canvas.restore();
+    }
+    canvas.drawCircle(Offset.zero, ballRadius * squash, Paint()..color = itemPaper[kind]!.withValues(alpha: fade));
   }
 }
 

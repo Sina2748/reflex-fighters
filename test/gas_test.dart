@@ -345,7 +345,6 @@ void main() {
       m.p1.position.x = 520;
       final mine = Mine.placedBy(m.p1)..age = Mine.armTime;
       m.mines.add(mine);
-      m.p1.hasMineDown = true;
       m.p1.position.x = 200;
       final trail = gasAt(m, m.p1, 480, 500, lit: false);
       final bursts = <Mine>[];

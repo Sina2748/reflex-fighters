@@ -8,6 +8,7 @@ import 'fighter.dart';
 import 'gas.dart';
 import 'items.dart';
 import 'ledge_graph.dart';
+import 'pickup.dart';
 import 'scale.dart';
 
 /// How good a CPU opponent is.
@@ -157,6 +158,7 @@ class CpuBrain {
   static const double mineMinDistance = 150; // sets a mine down when the player walks towards it from this far...
   static const double mineMaxDistance = 400; // ...up to this far
   static const double mineHoldLimit = 4; // ...or after holding it this long anyway, so it never stands there for ever
+  static const double mineGiveUpTime = mineHoldLimit + 1.5; // still can't set the next one down after this long: it throws the rest away
   static const double mineRetreatTime = 0.55; // then it backs away this long, out of its own blast before the player sets it off
   static const double jetOvershoot = 40; // flying up to a ledge, stops thrusting this far above its top
   static const double mineNoticeDistance = 150; // decides whether it notices the player's mine when it comes this close to its blast circle
@@ -164,6 +166,23 @@ class CpuBrain {
   static const double gasJumpWidth = 200; // jumps over gasoline or fire no wider than this (a jump carries ~280 px); waits at a wider one
   static const double gasMaxDistance = 450; // starts pouring with the player this close, on its level...
   static const double gasHoldLimit = 4; // ...or after holding the can this long anyway
+
+  // --- Swapping items: throwing away what it holds for something better close by ---
+  static const double swapReach = 250; // a better item this close (centre to centre, height counts too)...
+  static const double swapFightRange = 300; // ...and the player further than this (not fighting right now)...
+  static const double swapEvery = 4; // ...and not within this many seconds of the last swap: it throws its item away
+
+  /// How much it wants each item: it only swaps for one worth more than what it holds.
+  /// (A mine pack, a gas can or a jetpack get thrown away to go and get a stick or a bomb.)
+  static const Map<ItemKind, int> itemValue = {
+    ItemKind.stick: 3,
+    ItemKind.bomb: 3,
+    ItemKind.darts: 3,
+    ItemKind.fan: 2,
+    ItemKind.jetpack: 1,
+    ItemKind.mine: 1,
+    ItemKind.gasCan: 1,
+  };
 
   /// Time an attack takes from button press to being able to move again.
   static const double attackTime = Fighter.windupTime + Fighter.activeTime + Fighter.recoveryTime;
@@ -193,7 +212,11 @@ class CpuBrain {
   final _gasNoticed = <GasTrail, bool>{}; // for each trail: did it notice it? (decided once)
   final _minesNoticed = <Mine, bool>{}; // for each of the player's mines it has come near: did it notice it? (decided once)
   double _gasHeld = 0; // seconds it has been holding a full gas can
-  double _mineHeld = 0; // seconds it has been holding a mine
+  double _mineHeld = 0; // seconds it has been holding its next mine (from the pick-up, or since the last one went down)
+  int _minesLeftSeen = 0; // mines left in its pack last frame (one fewer: one went down)
+  double _sinceSwap = double.infinity; // seconds since it last threw its item away
+  double? _swapTarget; // the better item it threw its own away for (fetched first)
+  Map<double, ItemKind> _itemKinds = const {}; // what kind each item lying around is, by its x
   double _playerBlocking = 0; // seconds the player has been holding the shield up
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
@@ -214,6 +237,9 @@ class CpuBrain {
     _airGoal = null;
     _rideMove = null;
     _mineHeld = 0;
+    _minesLeftSeen = 0;
+    _sinceSwap = double.infinity;
+    _swapTarget = null;
     _gasHeld = 0;
     _gasNoticed.clear();
     _minesNoticed.clear();
@@ -242,10 +268,16 @@ class CpuBrain {
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
+  /// The item it just threw its own away for comes first; a mine pack is
+  /// left alone while all 3 of its mines are down (it couldn't set any).
   double? _itemToFetch(Fighter me, Fighter opponent, List<double> items) {
     if (me.holdsItem) return null;
+    if (_swapTarget != null && items.contains(_swapTarget)) return _swapTarget;
+    _swapTarget = null;
+    final minesFull = me.ownMines.length >= Fighter.maxMinesDown;
     double? best;
     for (final x in items) {
+      if (minesFull && _itemKinds[x] == ItemKind.mine) continue;
       final mine = (x - me.position.x).abs();
       if (!level.alwaysFetchItems && mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
       if (best == null || mine < (best - me.position.x).abs()) best = x;
@@ -256,9 +288,11 @@ class CpuBrain {
   /// Called every frame of the fight, before the fighters move. [items] are
   /// where items lie (on the floor or a ledge); [ledgeItems] says which ledge
   /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
-  /// [mines] are the mines on the ground.
+  /// [mines] are the mines on the ground. [itemKinds] says what kind each
+  /// item is (by its x), to decide whether to swap its own for it.
   void think(double dt, Fighter me, Fighter opponent,
       {List<double> items = const [],
+      Map<double, ItemKind> itemKinds = const {},
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
       List<Dart> darts = const [],
@@ -268,6 +302,10 @@ class CpuBrain {
     _noticeMines(me, mines);
     _noticeGas(me, trails);
     me.input.attack = false; // held only while it flies a jetpack (see [travel])
+    _itemKinds = itemKinds;
+    _sinceSwap += dt;
+    if (me.minesLeft < _minesLeftSeen) _mineHeld = 0; // one went down: the next one has its own time
+    _minesLeftSeen = me.minesLeft;
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
@@ -328,7 +366,7 @@ class CpuBrain {
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
       _thinkLeft = thinkEvery;
-      _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items));
+      _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items), ledgeItems);
     }
 
     // 3. Keep doing the current plan.
@@ -339,7 +377,7 @@ class CpuBrain {
         // Walk to the item; picking it up happens by itself on touching it.
         final itemX = _itemToFetch(me, opponent, items);
         if (itemX == null) {
-          _plan = _Plan.wait;
+          if (!input.throwAwayPressed) _plan = _Plan.wait; // (just threw its item away: fetch from the next frame, hands free)
           input.left = input.right = false;
         } else {
           travel(me, itemX, ledgeItems[itemX]); // (null: it's on the floor)
@@ -817,8 +855,51 @@ class CpuBrain {
     }
   }
 
-  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX) {
+  /// Should it throw its item away now, for a better one close by? Only
+  /// when not fighting right now (the player more than [swapFightRange] away
+  /// and not attacking), never within [swapEvery] s of the last time, and
+  /// only for an item worth more ([itemValue]) within [swapReach] that it
+  /// would go for (nearer to it than to the player, unless it fetches everything).
+  /// Returns where that item lies, or null.
+  double? _swapFor(Fighter me, Fighter opponent, double distance, Map<double, Ledge> ledgeItems) {
+    final held = me.heldKind;
+    if (held == null || !me.canThrowAway || _sinceSwap < swapEvery) return null;
+    if (distance <= swapFightRange || opponent.state == FighterState.attacking) return null;
+    final heldValue = itemValue[held] ?? 0;
+    double? best;
+    var bestGap = double.infinity;
+    for (final MapEntry(key: x, value: kind) in _itemKinds.entries) {
+      if ((itemValue[kind] ?? 0) <= heldValue) continue;
+      final dx = x - me.position.x, dy = (ledgeItems[x]?.height ?? 0) - me.heightAboveFloor;
+      final gap = sqrt(dx * dx + dy * dy);
+      if (gap > swapReach || gap >= bestGap) continue;
+      if (!level.alwaysFetchItems && (x - me.position.x).abs() >= (x - opponent.position.x).abs()) continue;
+      best = x;
+      bestGap = gap;
+    }
+    return best;
+  }
+
+  void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX, Map<double, Ledge> ledgeItems) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
+    final swapFor = _swapFor(me, opponent, distance, ledgeItems);
+    if (swapFor != null) {
+      input.throwAwayPressed = true; // bins it (S / Down)...
+      _sinceSwap = 0;
+      _swapTarget = swapFor;
+      _plan = _Plan.fetchItem; // ...and goes for the better one
+      return;
+    }
+    if (itemX != null && itemX == _swapTarget) {
+      _plan = _Plan.fetchItem; // still on its way to the item it swapped for
+      return;
+    }
+    if (me.holdsMine && me.ownMines.length >= Fighter.maxMinesDown && me.canThrowAway && _sinceSwap >= swapEvery) {
+      input.throwAwayPressed = true; // all 3 of its mines are down: this pack is no use to it now
+      _sinceSwap = 0;
+      _plan = _Plan.wait;
+      return;
+    }
     if (level.alwaysFetchItems && itemX != null) {
       _plan = _Plan.fetchItem; // the demo: every item gets picked up and used
       return;
@@ -856,7 +937,8 @@ class CpuBrain {
       return;
     }
     if (me.holdsMine) {
-      // Set it down in the player's way: when they walk towards it from 150-400 px (or it has held it long enough).
+      // Set the next one down in the player's way: when they walk towards it from 150-400 px (or it has held it
+      // long enough), then back away; the next one goes down further back, so the 3 end up spaced out between them.
       final comingAtMe = opponent.position.x > me.position.x ? opponent.input.left : opponent.input.right;
       final sameLevel = canPunchAcross(me, opponent);
       if (!sameLevel && _mineHeld < mineHoldLimit) {
@@ -866,8 +948,12 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > mineMaxDistance && _mineHeld < mineHoldLimit) {
         _plan = _Plan.approach;
-      } else if (me.hazards?.seaUnder(me.position.x) != null) {
-        _plan = _Plan.backOff; // over the sea it can't be set down: move on first
+      } else if (!me.canSetMineHere && _mineHeld >= mineGiveUpTime && me.canThrowAway) {
+        input.throwAwayPressed = true; // it has tried long enough (backed against a wall by its own mine, say): bin the rest
+        _sinceSwap = 0;
+        _plan = _Plan.wait;
+      } else if (!me.canSetMineHere) {
+        _plan = _Plan.backOff; // over the sea, or right by one of its own: it can't go down here, move on first
         _planLeft = tooCloseBackOffTime;
       } else if (comingAtMe || _mineHeld >= mineHoldLimit) {
         input.attackPressed = true; // sets it down at its feet...

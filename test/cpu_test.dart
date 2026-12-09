@@ -9,6 +9,7 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/pickup.dart';
 import 'package:reflex_fighters/game/scale.dart';
 
 const dt = 1 / 60;
@@ -270,5 +271,129 @@ void main() {
       }
       expect(m.p1.holdsStick || m.p2.holdsStick, isTrue, reason: 'nobody climbed up for the stick in 6 s');
     });
+  });
+
+
+  group('throwing its item away for a better one', () {
+    const calm = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 130 * fighterScale, aggression: 0);
+
+    /// The CPU at 900 holding [held], the player at [humanX]; one [kind] item lies at [itemX].
+    /// Thinks (without moving anyone) for [seconds]; returns when it threw its item away (each time
+    /// it is handed [held] again).
+    List<double> swaps(void Function(Fighter) held, {double humanX = 300, double itemX = 1050, ItemKind kind = ItemKind.stick, double seconds = 1, Fighter? humanFighter}) {
+      final cpu = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(900, 600), arena: const ArenaLayout(width: 2400));
+      final human = humanFighter ?? Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(humanX, 600), arena: const ArenaLayout(width: 2400));
+      final brain = CpuBrain(calm, random: Random(1));
+      held(cpu);
+      final times = <double>[];
+      for (var t = 0.0; t < seconds; t += dt) {
+        brain.think(dt, cpu, human, items: [itemX], itemKinds: {itemX: kind});
+        if (cpu.input.throwAwayPressed) {
+          times.add(t);
+          cpu.throwAway();
+          cpu.input.throwAwayPressed = false;
+          held(cpu); // (handed the same again, to see when it would do it next)
+        }
+      }
+      return times;
+    }
+
+    test('bins a mine pack or a gas can for a stick or a bomb 250 px away, when not fighting', () {
+      for (final held in <void Function(Fighter)>[(f) => f.pickUpMine(), (f) => f.pickUpGasCan(), (f) => f.pickUpJetpack()]) {
+        for (final kind in [ItemKind.stick, ItemKind.bomb]) {
+          expect(swaps(held, kind: kind), hasLength(1), reason: '$kind');
+        }
+      }
+      expect(CpuBrain.swapReach, 250);
+      expect(swaps((f) => f.pickUpMine(), itemX: 900 + 249), hasLength(1));
+      expect(swaps((f) => f.pickUpMine(), itemX: 900 + 251), isEmpty); // too far
+    });
+
+    test('only for something worth more: never a stick for darts, nor a mine for a gas can', () {
+      expect(swaps((f) => f.pickUpStick(), kind: ItemKind.darts), isEmpty);
+      expect(swaps((f) => f.pickUpStick(), kind: ItemKind.bomb), isEmpty);
+      expect(swaps((f) => f.pickUpMine(), kind: ItemKind.gasCan), isEmpty);
+      expect(swaps((f) => f.pickUpGasCan(), kind: ItemKind.mine), isEmpty);
+    });
+
+    test('never in the middle of a fight: the player close, or attacking', () {
+      expect(swaps((f) => f.pickUpMine(), humanX: 900 - CpuBrain.swapFightRange + 10), isEmpty);
+      final attacker = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(300, 600))
+        ..state = FighterState.attacking;
+      expect(swaps((f) => f.pickUpMine(), humanFighter: attacker), isEmpty);
+    });
+
+    test('never more than once every 4 s', () {
+      expect(CpuBrain.swapEvery, 4);
+      final times = swaps((f) => f.pickUpMine(), seconds: 10);
+      expect(times, hasLength(3)); // at the start, after ~4 s and after ~8 s
+      for (var i = 1; i < times.length; i++) {
+        expect(times[i] - times[i - 1], greaterThanOrEqualTo(CpuBrain.swapEvery - 1e-9));
+        expect(times[i] - times[i - 1], lessThan(CpuBrain.swapEvery + CpuBrain.thinkEvery + 0.05));
+      }
+    });
+
+    test('in a match: it throws the mine pack away and comes back holding the stick', () {
+      final human = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(300, 600), arena: const ArenaLayout(width: 2400));
+      final cpu = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(900, 600), arena: const ArenaLayout(width: 2400));
+      final m = MatchController(human, cpu, random: Random(1), cpu: CpuBrain(calm, random: Random(2)), levelFor: (_) => calm)
+        ..start(GameMode.survival);
+      for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+        m.update(dt);
+      }
+      for (final item in m.items) {
+        item.dropWeight = 0; // (nothing else drops)
+        item.reset();
+      }
+      final thrown = <ItemKind>[];
+      cpu.onThrowAway = thrown.add;
+      cpu.pickUpMine();
+      m.stick.place(1100);
+      for (var t = 0.0; t < 2 && !cpu.holdsStick; t += dt) {
+        m.update(dt);
+      }
+      expect(thrown, [ItemKind.mine]);
+      expect(cpu.holdsStick, isTrue);
+      expect(m.mines, isEmpty); // it didn't set any down first
+    });
+  });
+
+  test('with a mine pack it sets its 3 mines down spaced out between itself and the player, backing off after each', () {
+    final human = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(200, 600), arena: const ArenaLayout(width: 2400));
+    final cpu = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(1000, 600), arena: const ArenaLayout(width: 2400));
+    const level = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 130 * fighterScale, aggression: 0);
+    final m = MatchController(human, cpu, random: Random(1), cpu: CpuBrain(level, random: Random(2)), levelFor: (_) => level)
+      ..start(GameMode.survival);
+    for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+      m.update(dt);
+    }
+    for (final item in m.items) {
+      item.dropWeight = 0;
+      item.reset();
+    }
+    cpu.pickUpMine();
+    human.input.right = true; // walks towards it, then stops well short
+    var down = 0;
+    for (var t = 0.0; t < 20 && cpu.holdsMine; t += dt) {
+      if (human.position.x >= 500) human.input.right = false;
+      m.update(dt);
+      expect(m.mines.length, greaterThanOrEqualTo(down)); // (none set off by anyone)
+      down = m.mines.length;
+    }
+    for (var t = 0.0; t < CpuBrain.mineRetreatTime + 0.1; t += dt) {
+      m.update(dt); // it backs off after the last one too
+    }
+    expect(m.mines, hasLength(3));
+    expect(m.phase, MatchPhase.fighting);
+    final xs = [for (final x in m.mines) x.x]..sort();
+    for (var i = 1; i < xs.length; i++) {
+      expect(xs[i] - xs[i - 1], greaterThanOrEqualTo(Fighter.mineSpacing));
+    }
+    // All between the two, and it is out of reach of its own blasts.
+    expect(xs.first, greaterThan(human.position.x));
+    expect(xs.last, lessThan(cpu.position.x));
+    for (final mine in m.mines) {
+      expect(mine.reaches(cpu.body), isFalse);
+    }
   });
 }

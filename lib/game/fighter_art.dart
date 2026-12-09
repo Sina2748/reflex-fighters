@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'fighter.dart';
+import 'pickup.dart' show ItemKind;
 import 'scale.dart';
 
 // Every drawing in this file is made at the first version's size (a fighter
@@ -247,6 +248,40 @@ void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
         ..strokeWidth = 1);
 }
 
+/// A pack of three paper mines stacked on top of each other, centred on
+/// (0, 0) (about 40 x 26): how a mine pickup looks on the floor.
+void drawMinePack(Canvas canvas) {
+  for (var i = 0; i < 3; i++) {
+    canvas.save();
+    canvas.translate(i == 1 ? 2 : -1, 8 - i * 8); // the bottom one first, each a little off-centre
+    canvas.scale(0.85);
+    drawPaperMine(canvas);
+    canvas.restore();
+  }
+}
+
+/// The colour of each kind of item's paper (the ball it crumples into when thrown away).
+const Map<ItemKind, Color> itemPaper = {
+  ItemKind.stick: stickPaper,
+  ItemKind.bomb: bombPaper,
+  ItemKind.darts: dartPaper,
+  ItemKind.fan: fanPaper,
+  ItemKind.jetpack: jetPaper,
+  ItemKind.mine: minePaper,
+  ItemKind.gasCan: canPaper,
+};
+
+/// How each kind of item is drawn, centred on (0, 0) at the first version's size.
+const Map<ItemKind, void Function(Canvas)> itemDrawing = {
+  ItemKind.stick: drawPaperStick,
+  ItemKind.bomb: drawPaperBomb,
+  ItemKind.darts: drawDartBundle,
+  ItemKind.fan: drawPaperFan,
+  ItemKind.jetpack: drawJetpack,
+  ItemKind.mine: drawMinePack,
+  ItemKind.gasCan: drawGasCan,
+};
+
 const Color canPaper = Color(0xFFE0574F); // red folded paper...
 const Color canFolds = Color(0xFF9E3A34); // ...with darker folds
 const Color canBand = Color(0xFFF3E9D2); // a cream band round the middle
@@ -332,7 +367,7 @@ abstract class FighterArt {
   static const double throwLift = 34; // ...and this much higher
   static const Offset bombInHand = Offset(-8, -bombSize / 2 - 2); // held bomb's middle, from the fist tip (raised a little)
   static const Offset dartInHand = Offset(2, -10); // held dart's middle, from the fist tip
-  static const double dartPipSize = 3.5; // dots above the hand: darts left
+  static const double dartPipSize = 3.5; // dots above the hand: darts left (mines left in the pack too)
   static const double dartPipGap = 10;
 
   static const Color eyeColor = Color(0xFF0E1A2B);
@@ -616,13 +651,18 @@ abstract class FighterArt {
     canvas.restore();
   }
 
-  /// The mine held in the front hand.
+  /// A mine held in the front hand, with a dot above the hand for each
+  /// mine left in the pack (like the darts).
   void _drawHeldMine(Canvas canvas, Fighter f, Offset tip) {
     canvas.save();
     canvas.translate(tip.dx + 4, tip.dy - 6);
     canvas.scale(0.8);
     drawPaperMine(canvas);
     canvas.restore();
+    final pip = Paint()..color = minePaper;
+    for (var i = 0; i < f.minesLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
   }
 
   /// Where a held bomb's middle is in the world (standing still, no pose):

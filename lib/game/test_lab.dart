@@ -392,7 +392,7 @@ class TestLab {
       ..dartsLeft = 0
       ..fanUses = 0
       ..jetFuel = 0
-      ..holdsMine = false
+      ..minesLeft = 0
       ..holdsGasCan = false
       ..pourLeft = 0;
     switch (item) {

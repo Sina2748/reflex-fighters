@@ -7,6 +7,7 @@ import 'arena.dart';
 import 'controls.dart';
 import 'fighter_art.dart';
 import 'hazards.dart';
+import 'pickup.dart' show ItemKind;
 import 'scale.dart';
 
 /// What a fighter is doing at this moment.
@@ -105,10 +106,15 @@ class Fighter extends PositionComponent with HasVisibility {
   // --- The paper gas can (see pickup.dart and gas.dart): attack starts a pour ---
   static const double pourTime = 2; // seconds it pours after one press (see GasTrail.pourTime)
 
-  // --- The paper darts (see pickup.dart and dart.dart) ---
-  static const double mineRefusedTime = 0.3; // trying to set a mine down over the sea: a little shake this long...
+  // --- The paper mines (see pickup.dart and items.dart) ---
+  static const int minesPerPack = 3; // mines in a pack picked up from the floor (one set down per attack press)
+  static const int maxMinesDown = 3; // each fighter has at most this many of their own mines on the ground at once
+  static const double mineSpacing = 120; // never set one down this close to one of your own (they'd stack in one spot)
+  static const double mineRefusedTime = 0.3; // a mine that can't go down here (sea, too close, 3 down): a little shake this long...
   static const double mineShake = 4; // ...this far each way...
   static const double mineShakeSpeed = 60; // ...this fast
+
+  // --- The paper darts (see pickup.dart and dart.dart) ---
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
   static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
@@ -130,7 +136,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// This round ended with the fighter in the sea (or lava).
   bool fellInSea = false;
 
-  /// Seconds left of the little shake after trying to set a mine down over the sea (0: none).
+  /// Seconds left of the little shake after a mine couldn't be set down (0: none).
   double mineRefusedLeft = 0;
 
   /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it).
@@ -179,15 +185,29 @@ class Fighter extends PositionComponent with HasVisibility {
   /// The jetpack is firing this frame (attack held).
   bool thrusting = false;
 
-  /// Holding a paper mine (attack sets it down).
-  bool holdsMine = false;
+  /// Mines left in the pack (0 = none, so attack is a punch).
+  int minesLeft = 0;
+
+  /// Holding a pack with at least one mine left (attack sets one down).
+  bool get holdsMine => minesLeft > 0;
 
   /// Set when a mine is set down; the match takes it from here.
   bool placedMine = false;
 
-  /// This fighter's mine lies on the ground (set and cleared by the match):
-  /// then a new mine pickup is refused (one mine each).
-  bool hasMineDown = false;
+  /// Where this fighter's own mines lie on the ground (the middle of each,
+  /// on its surface). The match keeps this up to date; a new mine can't go
+  /// down within [mineSpacing] of one, nor once [maxMinesDown] are down.
+  List<Offset> ownMines = const [];
+
+  /// Can a mine be set down right here? Not over the sea (it would only
+  /// sink), not with [maxMinesDown] of your own already down, and not within
+  /// [mineSpacing] of one of them.
+  bool get canSetMineHere {
+    if (hazards?.seaUnder(position.x) != null) return false;
+    if (ownMines.length >= maxMinesDown) return false;
+    final here = Offset(position.x, position.y);
+    return !ownMines.any((m) => (m - here).distance < mineSpacing);
+  }
 
   /// Holding a full paper gas can (attack starts pouring).
   bool holdsGasCan = false;
@@ -252,7 +272,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter falls into the sea or lava ("SPLASH!").
   void Function()? onSea;
 
-  /// Called when setting a mine down is refused (over the sea).
+  /// Called when setting a mine down is refused (over the sea, too close to your own, or 3 already down).
   void Function()? onMineRefused;
 
   /// Called when the paper fan is used up (it crumples like the stick).
@@ -260,6 +280,9 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Called when the jetpack runs out of fuel (it falls off).
   void Function()? onJetpackEmpty;
+
+  /// Called when the held item is thrown away (S / Down), with what it was.
+  void Function(ItemKind kind)? onThrowAway;
 
   /// Holding a stick: either swings left, or the last swing is still going.
   bool get holdsStick => stickUses > 0 || _swingingStick;
@@ -374,9 +397,9 @@ class Fighter extends PositionComponent with HasVisibility {
     _swingingFan = false;
     jetFuel = 0;
     thrusting = false;
-    holdsMine = false;
+    minesLeft = 0;
     placedMine = false;
-    hasMineDown = false;
+    ownMines = const [];
     holdsGasCan = false;
     pourLeft = 0;
     startedPour = false;
@@ -416,8 +439,8 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Picked up a jetpack (full of fuel).
   void pickUpJetpack() => jetFuel = jetFuelTime;
 
-  /// Picked up a paper mine.
-  void pickUpMine() => holdsMine = true;
+  /// Picked up a pack of paper mines.
+  void pickUpMine() => minesLeft = minesPerPack;
 
   /// Picked up a paper gas can (full).
   void pickUpGasCan() => holdsGasCan = true;
@@ -427,6 +450,54 @@ class Fighter extends PositionComponent with HasVisibility {
     if (!isPouring) return;
     pourLeft = 0;
     onGasCanEmpty?.call();
+  }
+
+  /// What is in the hand right now (null: nothing). A gas can that is
+  /// pouring counts too (it can't be thrown away, see [canThrowAway]).
+  ItemKind? get heldKind => holdsStick
+      ? ItemKind.stick
+      : holdsBomb
+          ? ItemKind.bomb
+          : holdsDarts
+              ? ItemKind.darts
+              : holdsFan
+                  ? ItemKind.fan
+                  : holdsJetpack
+                      ? ItemKind.jetpack
+                      : holdsMine
+                          ? ItemKind.mine
+                          : holdsGasCan || isPouring
+                              ? ItemKind.gasCan
+                              : null;
+
+  /// Can the held item be thrown away now? Something in the hand, and not
+  /// while attacking, pouring, stunned (or being shoved) or knocked out. In the air is fine.
+  bool get canThrowAway =>
+      holdsItem &&
+      !isPouring &&
+      state != FighterState.attacking &&
+      state != FighterState.stunned &&
+      state != FighterState.defeated &&
+      !isShoved;
+
+  /// S / Down: the held item is gone for good (nothing is left on the floor;
+  /// the game only shows it crumpling away). A bomb doesn't go off; mines
+  /// already set down stay, only the ones left in the pack go. Hands free at
+  /// once. The item's spawner sees nobody holds it and starts its "later" wait.
+  void throwAway() {
+    if (!canThrowAway) return;
+    final kind = heldKind!;
+    stickUses = 0;
+    _swingingStick = false;
+    holdsBomb = false;
+    dartsLeft = 0;
+    fanUses = 0;
+    _swingingFan = false;
+    jetFuel = 0;
+    thrusting = false;
+    minesLeft = 0;
+    holdsGasCan = false;
+    onThrowAway?.call(kind);
   }
 
   /// The stick is gone (used up or knocked away).
@@ -452,7 +523,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _swingingFan = false;
     jetFuel = 0;
     thrusting = false;
-    holdsMine = false;
+    minesLeft = 0; // (mines already set down stay)
     holdsGasCan = false; // a full can is lost; a pour stops (what's poured stays)
     pourLeft = 0;
   }
@@ -524,6 +595,10 @@ class Fighter extends PositionComponent with HasVisibility {
     sinceBlown += dt;
     sinceShoved += dt;
     if (mineRefusedLeft > 0) mineRefusedLeft = max(0, mineRefusedLeft - dt);
+    if (input.throwAwayPressed) {
+      input.throwAwayPressed = false; // used (or ignored) at once
+      throwAway(); // (does nothing if it can't: see [canThrowAway])
+    }
     if (pourLeft > 0) {
       pourLeft -= dt;
       if (pourLeft <= 0) {
@@ -592,6 +667,7 @@ class Fighter extends PositionComponent with HasVisibility {
     input.attackPressed = false;
     input.dashPressed = false;
     input.jumpPressed = false;
+    input.throwAwayPressed = false;
   }
 
   /// Standing on a lift or ferry: carried with it (it has already moved this
@@ -713,9 +789,10 @@ class Fighter extends PositionComponent with HasVisibility {
     _dartCooldownLeft = dartThrowTime + dartCooldown;
   }
 
-  /// Set the paper mine down at the feet (the match places it).
+  /// Set one mine from the pack down at the feet (the match places it).
+  /// After the last one, attack punches again.
   void _startMinePlace() {
-    holdsMine = false;
+    minesLeft--;
     placedMine = true;
     state = FighterState.throwing;
     _stateTimer = throwDuration = dartThrowTime;
@@ -740,8 +817,8 @@ class Fighter extends PositionComponent with HasVisibility {
       return;
     }
     if (holdsMine) {
-      // Not over the sea: it would only sink. Refused, with a little shake.
-      if (hazards?.seaUnder(position.x) != null) {
+      // Not over the sea, not with 3 of your own down, not right next to one of them: refused, with a little shake (the mine stays in the pack).
+      if (!canSetMineHere) {
         mineRefusedLeft = mineRefusedTime;
         onMineRefused?.call();
         return;
