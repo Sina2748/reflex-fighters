@@ -224,11 +224,24 @@ void main() {
         // no pits), clear of the springs and the pits, so every trip crosses every pit.
         final pits = world.pits;
         (double, double) end(bool right) {
-          final seaAtWall = world.sea.any((w) => right ? w.right >= world.width : w.left <= 0);
-          if (seaAtWall) {
+          final middle = (arena.p1StartX + arena.p2StartX) / 2;
+          if (world.sea.any((w) => right ? w.left > middle : w.right < middle)) {
+            // Sea on that side: the outermost solid floor there (an island past the water is reached by a ferry),
+            // kept clear of its edges and of any pit on it.
             final (lo, hi) = right ? solid.last : solid.first;
             final keep = LedgeGraph.islandEdgeKeep + 20;
-            return right ? (max(lo + keep, hi - 200), min(hi, world.maxX) - keep) : (max(lo, world.minX) + keep, min(hi - keep, lo + 200));
+            var (a, b) = right ? (max(lo + keep, hi - 200), min(hi, world.maxX) - keep) : (max(lo, world.minX) + keep, min(hi - keep, lo + 200));
+            for (final p in pits) {
+              if (p.right > a - 40 && p.left < b + 40) {
+                if (right) {
+                  a = max(a, p.right + 40);
+                } else {
+                  b = min(b, p.left - 40);
+                }
+              }
+            }
+            expect(a, lessThan(b), reason: 'no room for the ${right ? 'right' : 'left'} end');
+            return (a, b);
           }
           if (pits.isEmpty) return right ? (world.maxX - 200, world.maxX - 100) : (world.minX + 100, world.minX + 200);
           final edge = right ? pits.map((p) => p.right).reduce(max) + 40 : pits.map((p) => p.left).reduce(min) - 40;
@@ -253,7 +266,7 @@ void main() {
             t += dt;
             expect(me.state, isNot(FighterState.defeated), reason: 'fell in at x ${me.position.x} on trip $trip');
           }
-          expect(t, lessThan(limit), reason: 'trip $trip did not get there');
+          expect(t, lessThan(limit), reason: 'trip $trip to x ${tx.round()} did not get there (at x ${me.position.x.round()}, height ${me.heightAboveFloor.round()})');
         }
       });
 

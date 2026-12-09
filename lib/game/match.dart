@@ -80,14 +80,30 @@ class MatchController {
   /// Off in most tests, which keep the layout their fighters were made with.
   bool arenasRotate = false;
 
-  /// 2 PLAYERS: the arena chosen on the main menu (null: Random, a new one each round).
-  Arena? arenaChoice;
+  /// The arenas the game loops through, in order: [Arenas.all] (tests may use another list).
+  List<Arena> arenas = Arenas.all;
 
-  /// Where the demo is in [Arenas.all] (each demo match is in the next arena).
-  int _demoArena = -1;
+  /// Where 2 PLAYERS is in [arenas]: each round is in the next one, wrapping
+  /// round at the end. It carries on from match to match until the page is
+  /// reloaded, so back-to-back matches keep showing new arenas (-1: no round
+  /// played yet: the first one is a random arena, and the loop goes on from there).
+  int _twoPlayerArena = -1;
 
-  /// The dice for Random arenas.
+  /// Survival: where this run starts in [arenas]. Opponent 1 fights there, and
+  /// each next opponent in the next arena. The first run after loading the page
+  /// starts in a random arena; every later run starts in the arena after the one
+  /// the last run ended in, so the next game is always somewhere new, even
+  /// right after losing.
+  int _survivalStart = 0;
+
+  /// Survival: the arena the latest run was in (-1: no run yet since loading).
+  int _survivalLast = -1;
+
+  /// The dice for where the 2 PLAYERS loop and each Survival run start.
   final Random _rng;
+
+  /// Where the demo is in [arenas] (each demo match is in the next arena).
+  int _demoArena = -1;
 
   /// Can the arena be pinned now? Only between matches: on the title phase,
   /// with no demo running (never in the middle of a round).
@@ -96,7 +112,7 @@ class MatchController {
   /// Turn on the game's arena rotation, starting in the first arena (the game does this once).
   void useArenas() {
     arenasRotate = true;
-    _applyArena(Arenas.all.first);
+    _applyArena(arenas.first);
   }
 
   /// Pin [a] for every round from now on (see [pinnedArena]) and move there
@@ -112,35 +128,43 @@ class MatchController {
   void unpinArena() => pinnedArena = null;
 
   /// The arena for the round about to start (null: stay where it is):
-  /// pinned, or by mode when the arenas rotate. 2 PLAYERS: the menu's
-  /// choice, or Random (a new one each round, never the same twice in a
-  /// row). Survival: opponent n fights in arena ((n - 1) mod 5) + 1. The
-  /// demo: each match in the next arena.
+  /// pinned, or by mode when the arenas rotate. Every mode goes through all
+  /// of [arenas] in order and round again, however many there are:
+  /// 2 PLAYERS: the first round in a random arena, then each round in the next
+  /// one (carrying on across matches).
+  /// Survival: opponent 1 in the run's first arena (see [_survivalStart]), then each opponent in the next one
+  /// (opponent n in arenas[(start + n - 1) mod the number of arenas]).
+  /// The demo: each match in the next arena. Called once at the start of each round.
   Arena? arenaForRound() {
     if (pinnedArena != null) return pinnedArena;
     if (!arenasRotate) return null;
-    const all = Arenas.all;
+    final all = arenas;
     if (demo) {
       if (round == 1) _demoArena = (_demoArena + 1) % all.length; // a new demo match: the next arena
       return all[max(0, _demoArena)];
     }
-    if (mode == GameMode.survival) return all[(run.opponent - 1) % all.length];
-    final chosen = arenaChoice;
-    if (chosen != null) return chosen;
-    final others = [for (final a in all) if (a != arena) a];
-    return others.isEmpty ? arena : others[_rng.nextInt(others.length)];
+    if (mode == GameMode.survival) {
+      _survivalLast = (_survivalStart + survivalPlace - 1) % all.length;
+      return all[_survivalLast];
+    }
+    // 2 PLAYERS: the very first round a random arena, then every round the next one.
+    _twoPlayerArena = _twoPlayerArena < 0 ? _rng.nextInt(all.length) : (_twoPlayerArena + 1) % all.length;
+    return all[_twoPlayerArena];
   }
 
   /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
   static const double arenaNameTime = 1.5;
+
+  /// Survival: the current opponent's arena's place in the run, 1 to the
+  /// number of arenas (1 is where the run started; after the last it is 1 again).
+  int get survivalPlace => (run.opponent - 1) % arenas.length + 1;
 
   /// The arena's name for the start of each round ('' otherwise): "Arena 3:
   /// Paper Temple" in Survival (its place in the run), just the name otherwise.
   String get arenaLine {
     final a = arena;
     if (a == null || phase != MatchPhase.countdown || countdownTime - phaseTimer >= arenaNameTime) return '';
-    final number = Arenas.all.indexOf(a) + 1;
-    return mode == GameMode.survival && !demo && number > 0 ? 'Arena $number: ${a.name}' : a.name;
+    return mode == GameMode.survival && !demo && arenasRotate && pinnedArena == null ? 'Arena $survivalPlace: ${a.name}' : a.name;
   }
 
   /// Move everything to [a]: the fighters to its starts (and its floor), the
@@ -912,5 +936,7 @@ class MatchController {
     matchWinner = 0;
     lastRoundWinner = 0;
     run.start(); // the best run stays
+    // A new Survival run: a random first arena the first time, then the arena after where the last run ended.
+    if (mode == GameMode.survival) _survivalStart = _survivalLast < 0 ? _rng.nextInt(arenas.length) : (_survivalLast + 1) % arenas.length;
   }
 }

@@ -228,11 +228,53 @@ class Arena {
       ],
     ),
   );
+  /// Paper Volcano II (generated, seed 1): a lava lake by each wall, a slow ferry over the left
+  /// one, a lift by the right one, and an updraft over a pit to the high ledge on the right.
+  /// The gas can drops more. Kept from the arena generator (arena_gen.dart); fixed here so it
+  /// never changes between builds. (Its generator id was 'volcano', like the first Volcano; it
+  /// is 'volcano2' here so each arena's id is its own.)
+  static const volcano2 = Arena(
+    id: 'volcano2',
+    name: 'Paper Volcano II',
+    width: 2800,
+    height: 1350,
+    seed: 1,
+    p1StartX: 1300,
+    p2StartX: 1905,
+    itemWeights: {ItemKind.gasCan: 2},
+    backgroundColour: Color(0xFF2A0E0E),
+    floorColour: Color(0xFF6B2415),
+    layout: ArenaLayout(
+      width: 2800,
+      edgeMargin: 30,
+      ceiling: 1230,
+      windScale: 1,
+      barriers: [Barrier(centreX: 1603, width: 24, height: 80)],
+      walls: [],
+      springs: [],
+      fans: [Fan(x: 2149, direction: FanDirection.up, alwaysOn: true, length: 547)],
+      pits: [Pit(centreX: 1068, width: 130), Pit(centreX: 2149, width: 130)],
+      sea: [Sea(fromX: 337, toX: 783), Sea(fromX: 2405, toX: 2800)],
+      lava: true,
+      platforms: [MovingPlatform(fromX: 674, fromHeight: 48, toX: 446, toHeight: 48, width: 218, speed: 120), MovingPlatform(fromX: 2475, fromHeight: 90, toX: 2475, toHeight: 607, width: 208, speed: 130)],
+      ledges: [
+        Ledge(centreX: 1603, width: 180, height: 120),
+        Ledge(centreX: 128, width: 256, height: 147),
+        Ledge(centreX: 1099.3, width: 530.5, height: 147),
+        Ledge(centreX: 123.5, width: 247, height: 307),
+        Ledge(centreX: 1350, width: 229, height: 307),
+        Ledge(centreX: 128.5, width: 257, height: 450),
+        Ledge(centreX: 1514.5, width: 385, height: 450),
+        Ledge(centreX: 1295, width: 205, height: 607),
+        Ledge(centreX: 2149, width: 360, height: 607),
+      ],
+    ),
+  );
 }
 
 /// Every arena the game has (the Test Lab can pick any of them; the tests check all of them).
 class Arenas {
-  static const all = [Arena.desk, Arena.dungeon, Arena.temple, Arena.ship, Arena.volcano];
+  static const all = [Arena.desk, Arena.dungeon, Arena.temple, Arena.ship, Arena.volcano, Arena.volcano2];
 
   /// The arena called [id] (The Desk if there is none).
   static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => Arena.desk);

@@ -55,8 +55,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double menuFontSize = 38;
   static const double menuTopY = 235; // the main menu's first line...
   static const double menuGap = 45; // ...and the space between its lines
-  static const double arenaLineRoom = 34; // room kept under 2 PLAYERS for the ARENA line (shown while it is highlighted)...
-  static const double arenaLineSize = 26; // ...in this size (before UiText.scale)
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
@@ -376,7 +374,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
-    match.useArenas(); // the arenas rotate: 2 PLAYERS by the menu's choice, Survival by opponent, the demo by match
+    match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
     lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store);
     camera.viewport.add(_Screens(this));
 
@@ -658,11 +656,9 @@ class _Screens extends PositionComponent {
   }
 
   /// A list of choices down the middle: the highlighted one white with a ">" in front, the others grey.
-  /// [roomAfterFirst]: extra space under the first choice (the main menu's ARENA line).
-  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size,
-      {double roomAfterFirst = 0}) {
+  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size) {
     for (var i = 0; i < labels.length; i++) {
-      final y = topY + i * gap + (i > 0 ? roomAfterFirst : 0);
+      final y = topY + i * gap;
       final chosen = i == selected;
       _write(canvas, labels[i], FighterGame.arenaWidth / 2, y, size, colour: chosen ? FighterGame.white : FighterGame.grey);
       if (chosen) {
@@ -696,13 +692,7 @@ class _Screens extends PositionComponent {
         break;
       case Screen.mainMenu:
         _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
-            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize,
-            roomAfterFirst: FighterGame.arenaLineRoom);
-        if (flow.showsArenaLine) {
-          // Under 2 PLAYERS (in the room kept for it): the arena to play in, changed with Left/Right.
-          _write(canvas, flow.arenaLabel, cx, FighterGame.menuTopY + FighterGame.menuGap * 0.5 + FighterGame.arenaLineRoom * 0.5 + 4,
-              FighterGame.arenaLineSize, colour: FighterGame.grey);
-        }
+            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
       case Screen.howToPlay:
         _howToPlay(canvas);
       case Screen.leaderboard:
@@ -920,7 +910,7 @@ class _LabPanel extends PositionComponent {
   void render(Canvas canvas) {
     final lab = game.lab;
     if (!lab.open) return;
-    final height = padding * 2 + 50 + lab.lines.length * lineHeight + 40;
+    final height = padding * 2 + 50 + lab.visibleLines.length * lineHeight + 40; // (only the lines on screen: the list scrolls)
     final box = Rect.fromCenter(
         center: const Offset(FighterGame.arenaWidth / 2, FighterGame.arenaHeight / 2), width: panelWidth, height: height);
     canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(12)), Paint()..color = panelColour);
@@ -934,13 +924,18 @@ class _LabPanel extends PositionComponent {
     final left = box.left + padding;
     var y = box.top + padding;
     style(28, const Color(0xFFFFEB3B)).render(canvas, 'TEST LAB', Vector2(left, y));
+    // Arrows on the right say more lines are hidden above or below.
+    final right = box.right - padding;
+    final more = style(18, const Color(0xFFFFEB3B));
+    if (lab.moreAbove) more.render(canvas, '\u25B2 more', Vector2(right, y + 30), anchor: Anchor.bottomRight);
     y += 50;
-    for (var i = 0; i < lab.lines.length; i++) {
+    for (final (i, line) in lab.visibleLines) {
       final chosen = i == lab.selected;
       style(22, chosen ? FighterGame.white : FighterGame.grey)
-          .render(canvas, '${chosen ? '>  ' : '    '}${lab.lines[i].text}', Vector2(left, y));
+          .render(canvas, '${chosen ? '>  ' : '    '}${line.text}', Vector2(left, y));
       y += lineHeight;
     }
+    if (lab.moreBelow) more.render(canvas, '\u25BC more', Vector2(right, y - 6), anchor: Anchor.bottomRight);
     style(17, FighterGame.grey).render(
         canvas, 'Up/Down choose    Left/Right change    Enter run    ` or Esc close', Vector2(left, y + 12));
   }

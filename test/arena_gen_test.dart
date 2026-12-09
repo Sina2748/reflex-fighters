@@ -141,7 +141,7 @@ void main() {
     });
 
     test('the kept arenas (picked in task 5.5) still load, keep their seeds and pass every check', () {
-      expect([for (final a in Arenas.all) a.seed], [null, 44, 35, 6, 14]);
+      expect([for (final a in Arenas.all) a.seed], [null, 44, 35, 6, 14, 1]);
       for (final a in Arenas.all) {
         expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
       }
@@ -225,7 +225,7 @@ void main() {
     });
 
     test('every arena in the game passes the checks, The Desk included', () {
-      expect(Arenas.all.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano']);
+      expect(Arenas.all.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2']);
       for (final a in Arenas.all) {
         expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
       }

@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 
-import 'arenas.dart';
 import 'attract.dart';
 import 'leaderboard.dart';
 import 'match.dart';
@@ -82,23 +81,6 @@ class ScreenFlow {
   MenuItem menuChoice = MenuItem.twoPlayer;
   PauseItem pauseChoice = PauseItem.resume;
   ResultsItem resultsChoice = ResultsItem.playAgain;
-
-  /// The ARENA line under 2 PLAYERS: 0 is Random, then each arena in [Arenas.all]
-  /// (kept until the page is reloaded, also when the game goes back to the title).
-  int arenaChoiceIndex = 0;
-
-  /// What the ARENA line says, e.g. "ARENA:  < Random >".
-  String get arenaLabel => 'ARENA:  < ${arenaChoiceIndex == 0 ? 'Random' : Arenas.all[arenaChoiceIndex - 1].name} >';
-
-  /// The ARENA line shows only while 2 PLAYERS is highlighted on the main menu.
-  bool get showsArenaLine => screen == Screen.mainMenu && menuChoice == MenuItem.twoPlayer;
-
-  /// Left (-1) or Right (+1) on the ARENA line: the arena before or after, wrapping round through Random.
-  void changeArena(int step) {
-    final count = Arenas.all.length + 1;
-    arenaChoiceIndex = (arenaChoiceIndex + step) % count;
-    match.arenaChoice = arenaChoiceIndex == 0 ? null : Arenas.all[arenaChoiceIndex - 1];
-  }
 
   /// Seconds since the last key (on a menu screen, or during a match).
   double idle = 0;
@@ -249,11 +231,8 @@ class ScreenFlow {
             _toTitle();
           case FlowKey.choose:
             _chooseMenu();
-          case FlowKey.left:
-          case FlowKey.right:
-            if (showsArenaLine) changeArena(key == FlowKey.left ? -1 : 1); // the ARENA line under 2 PLAYERS
           default:
-            break; // other keys do nothing here
+            break; // other keys do nothing here (the game picks the arenas by itself)
         }
         return true;
       case Screen.howToPlay:

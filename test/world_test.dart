@@ -389,7 +389,7 @@ void main() {
       () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
       (game) async {
         await game.ready();
-        game.match.arenaChoice = Arena.desk; // (the same arena both rounds: Random would change it)
+        game.match.pinnedArena = Arena.desk; // (the same arena both rounds: the loop would change it)
         game.flow.handleKey(FlowKey.choose);
         game.flow.handleKey(FlowKey.choose);
         game.update(dt);
