@@ -145,7 +145,7 @@ class TestLab {
 
   /// Keep the arena on show: print it as Dart code to the console and save it with the others.
   void keepArena() {
-    final code = browser.keep();
+    final code = browser.enter();
     // ignore: avoid_print
     if (code != null) print('[arena kept]\n$code,'); // (one console message, so it copies in one go)
   }
@@ -160,7 +160,11 @@ class TestLab {
 
   /// Runs every frame of game time (the browser counts how the rounds go).
   void update(double dt) {
-    if (browser.open) browser.update(match, dt);
+    if (!browser.open) return;
+    browser.update(match, dt);
+    final code = browser.takeKept(); // (the quick check passed and kept it)
+    // ignore: avoid_print
+    if (code != null) print('[arena kept]\n$code,');
   }
 
   /// A key while the browser is open: it's all the browser's.
@@ -197,6 +201,32 @@ class TestLab {
   int selected = 0;
 
   late final List<LabLine> lines;
+
+  /// The most lines the panel shows at once, so it fits on the screen. With
+  /// more lines than this the list scrolls: moving the highlight past the
+  /// bottom (or top) line brings the next ones into view.
+  static const int shownLines = 14;
+
+  int _firstShown = 0;
+
+  /// The first line the panel shows. It moves only when it has to, so the
+  /// highlighted line is always on screen.
+  int get firstShown {
+    if (selected < _firstShown) _firstShown = selected;
+    if (selected >= _firstShown + shownLines) _firstShown = selected - shownLines + 1;
+    _firstShown = _firstShown.clamp(0, max(0, lines.length - shownLines));
+    return _firstShown;
+  }
+
+  /// The lines the panel shows now, as (index, line), top to bottom.
+  List<(int, LabLine)> get visibleLines {
+    final first = firstShown;
+    return [for (var i = first; i < min(lines.length, first + shownLines); i++) (i, lines[i])];
+  }
+
+  /// Lines hidden above and below the panel's list (for its "more" arrows).
+  bool get moreAbove => firstShown > 0;
+  bool get moreBelow => firstShown + shownLines < lines.length;
 
   final _frames = <double>[]; // real seconds of the latest frames, newest last
 
@@ -307,11 +337,12 @@ class TestLab {
     final arena = match.p1.arena;
     final middle = (arena.minX + arena.maxX) / 2;
     const clear = StickPickup.stickWidth / 2 + 10; // the widest item, with room to spare
-    // Out of the way of barriers, walls and pits: moved towards the middle, past whatever is there.
+    // Out of the way of barriers, walls, pits and the sea: moved towards the middle, past whatever is there.
     double clearSpot(double x) {
       for (final (left, right) in [
         for (final b in [...arena.barriers, ...arena.walls]) (b.left, b.right),
         for (final p in arena.pits) (p.left, p.right),
+        for (final w in arena.sea) (w.left, w.right),
       ]) {
         if (x > left - clear && x < right + clear) x = x < middle ? right + clear : left - clear;
       }
@@ -464,6 +495,7 @@ class TestLab {
       LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
       LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),
       LabLine.toggle('Hazards: pits', isOn: () => match.hazards.pitsOn, turn: (on) => match.hazards.pitsOn = on),
+      LabLine.toggle('Hazards: sea', isOn: () => match.hazards.seaOn, turn: (on) => match.hazards.seaOn = on),
       LabLine('Fans',
           values: const ['normal (take turns)', 'left fan always blows', 'right fan always blows'],
           run: (i) => match.hazards.fanMode = FanMode.values[i],
@@ -471,8 +503,8 @@ class TestLab {
       LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
       LabLine('Light all gasoline now', run: (_) => match.labLightAllGas()),
       LabLine('Arena',
-          values: ['Normal (rotating)', for (final a in Arenas.all) a.name],
-          run: (i) => pickArena(i == 0 ? null : Arenas.all[i - 1])),
+          values: ['Normal (rotating)', for (final a in match.arenas) a.name],
+          run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),
       LabLine('Arena browser', run: (_) => openBrowser()),
       LabLine('Copy kept arenas', run: (_) => copyKept()),
       LabLine('Clear kept arenas', run: (_) => browser.clearKept()),

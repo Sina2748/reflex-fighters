@@ -55,8 +55,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double menuFontSize = 38;
   static const double menuTopY = 235; // the main menu's first line...
   static const double menuGap = 45; // ...and the space between its lines
-  static const double arenaLineRoom = 34; // room kept under 2 PLAYERS for the ARENA line (shown while it is highlighted)...
-  static const double arenaLineSize = 26; // ...in this size (before UiText.scale)
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
@@ -114,7 +112,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double ledgeTopThickness = 5; // a ledge: a cream top edge this thick...
   static const double ledgeFaceHeight = 14; // ...over a darker front face this tall
   static const Color ledgeFace = Color(0xFFB9A57E);
-  static const double arenaFadeOnWinner = 0.3; // the screen and ledges fade to this behind the winner text
+  static const double arenaFadeOnWinner = 0.3;
+  static const Color platformFace = Color(0xFF8FB3C9); // a lift or ferry: a blue-grey face, so it reads as moving...
+  static const Color platformPath = Color(0x55F3E9D2); // ...with faint dots along its path...
+  static const double platformDotGap = 24; // ...this far apart // the screen and ledges fade to this behind the winner text
 
   // --- Arrows at the screen edge pointing at items off screen ---
   static const int maxItemArrows = 3;
@@ -129,27 +130,40 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color trayColour = Color(0xFF15253A); // the pit's tray, set into the floor
   static const double tackSpacing = 15; // one tack every this many pixels
   // The desk fan is drawn as tall as its wind zone (Fan.zoneHeight, 260), so the wind clearly comes out of it:
-  static const double fanHeadY = 130; // the middle of its round blade guard, this high above the floor...
-  static const double fanHeadRadius = 105; // ...this big: its bottom stays above the spring (Spring.height + plate)
-  static const double fanHeadInset = 75; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
-  static const double fanBaseWidth = 50; // a flat base by the wall, with a slanted neck up to the guard
+  // (The sizes live in Fan, so the arena checks can keep ledges and walls out of the drawing.)
+  static const double fanHeadY = Fan.headY; // the middle of its round blade guard, this high above the floor...
+  static const double fanHeadRadius = Fan.headRadius; // ...this big: its bottom stays above the spring (Spring.height + plate)
+  static const double fanHeadInset = Fan.headInset; // ...and this far in from the fan's spot, so the wall at the world's edge doesn't cut it off
+  static const double fanBaseWidth = Fan.baseWidth; // a flat base by the wall, with a slanted neck up to the guard
 
   /// The middle of [fan]'s round blade guard, for a floor at [floorY].
   static Offset fanHeadCentre(Fan fan, double floorY) =>
-      Offset(fan.x + (fan.blowsRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
+      Offset(fan.x + (fan.pushesRight ? 1 : -1) * fanHeadInset, floorY - fanHeadY);
 
   /// Everything the fan drawing covers, base to the knob on top (it is only a drawing: nothing bumps into it).
-  static Rect fanDrawingBounds(Fan fan, double floorY) {
-    final c = fanHeadCentre(fan, floorY);
-    final guard = Rect.fromCircle(center: c, radius: fanHeadRadius);
-    final knob = Rect.fromCircle(center: c - const Offset(0, fanHeadRadius + 7), radius: 7); // the knob on top
-    final base = Rect.fromCenter(center: Offset(fan.x, floorY - 5), width: fanBaseWidth, height: 10);
-    return guard.expandToInclude(knob).expandToInclude(base);
-  }
+  static Rect fanDrawingBounds(Fan fan, double floorY) => fan.body(floorY);
   static const double fanSpinSpeed = 18; // radians per second while it spins
+  static const double verticalFanRadius = Fan.verticalRadius; // an up or down fan's guard (seen side on)...
+  static const double verticalFanStem = Fan.verticalStem; // ...this far from where it stands or hangs
   static const int windLines = 9; // faint lines drifting through a blowing fan's zone
   static const double windLineSpeed = 520; // pixels per second
   static const double popTime = 0.6; // the "POP!" stays this long
+
+  // --- The sea (rules in arena.dart: Sea) ---
+  static const Color seaDeep = Color(0xFF1B4F80); // folded blue paper waves...
+  static const Color seaLight = Color(0xFF4E9BD6); // ...a lighter row behind
+  static const Color seaFold = Color(0xFF123A60); // the creases
+  static const Color lavaDeep = Color(0xFFB8320F); // the Volcano's lava: red-orange...
+  static const Color lavaLight = Color(0xFFFF7A1A);
+  static const Color lavaFold = Color(0xFF7A1E08);
+  static const Color lavaBubble = Color(0xFFFFC94A);
+  static const double waveLength = 48; // one fold of a wave is this wide...
+  static const double waveHeight = 9; // ...its peaks this tall...
+  static const double waveBob = 4; // ...bobbing up and down this much...
+  static const double waveBobSpeed = 2.2; // ...this fast (radians per second)
+  static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
+  static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
+  static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
 
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
@@ -360,7 +374,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
-    match.useArenas(); // the arenas rotate: 2 PLAYERS by the menu's choice, Survival by opponent, the demo by match
+    match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
     lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store);
     camera.viewport.add(_Screens(this));
 
@@ -375,6 +389,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_GasStrips(this));
     world.add(_Flames(this));
     world.add(_Wind(this));
+    world.add(_SeaWater(this));
     match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
     for (final f in [p1, p2]) {
       f.onPit = () {
@@ -383,6 +398,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
         _shake(hitShakeStrength, hitShakeTime);
       };
+      f.onSea = () {
+        sounds.play(Sounds.hit);
+        world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.lava));
+        _shake(hitShakeStrength, hitShakeTime);
+      };
+      f.onMineRefused = () => sounds.play(Sounds.block);
     }
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
@@ -487,6 +508,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (wasDemo && !flow.demoRunning) _clearEffects();
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     super.update(frozen ? 0 : gameDt);
+    for (final f in [p1, p2]) {
+      if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
+    }
     _clock += dt;
     _updateShake(frozen ? 0 : gameDt);
 
@@ -560,6 +584,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ...world.children.whereType<_Burst>(),
       ...world.children.whereType<_Pop>(),
       ...world.children.whereType<_DroppedPack>(),
+      ...world.children.whereType<_Splash>(),
       ...world.children.whereType<_Whoosh>(),
     ]);
     _shakeLeft = 0;
@@ -631,11 +656,9 @@ class _Screens extends PositionComponent {
   }
 
   /// A list of choices down the middle: the highlighted one white with a ">" in front, the others grey.
-  /// [roomAfterFirst]: extra space under the first choice (the main menu's ARENA line).
-  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size,
-      {double roomAfterFirst = 0}) {
+  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size) {
     for (var i = 0; i < labels.length; i++) {
-      final y = topY + i * gap + (i > 0 ? roomAfterFirst : 0);
+      final y = topY + i * gap;
       final chosen = i == selected;
       _write(canvas, labels[i], FighterGame.arenaWidth / 2, y, size, colour: chosen ? FighterGame.white : FighterGame.grey);
       if (chosen) {
@@ -669,13 +692,7 @@ class _Screens extends PositionComponent {
         break;
       case Screen.mainMenu:
         _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
-            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize,
-            roomAfterFirst: FighterGame.arenaLineRoom);
-        if (flow.showsArenaLine) {
-          // Under 2 PLAYERS (in the room kept for it): the arena to play in, changed with Left/Right.
-          _write(canvas, flow.arenaLabel, cx, FighterGame.menuTopY + FighterGame.menuGap * 0.5 + FighterGame.arenaLineRoom * 0.5 + 4,
-              FighterGame.arenaLineSize, colour: FighterGame.grey);
-        }
+            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
       case Screen.howToPlay:
         _howToPlay(canvas);
       case Screen.leaderboard:
@@ -847,7 +864,7 @@ class _LabHitboxes extends PositionComponent {
     for (final b in game.arena.layout.barriers) {
       canvas.drawRect(b.rect(floor), outline(arenaColour));
     }
-    for (final l in game.arena.layout.ledges) {
+    for (final l in [...game.arena.layout.ledges, ...match.hazards.platformLedges]) {
       canvas.drawRect(Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight),
           outline(arenaColour));
     }
@@ -893,7 +910,7 @@ class _LabPanel extends PositionComponent {
   void render(Canvas canvas) {
     final lab = game.lab;
     if (!lab.open) return;
-    final height = padding * 2 + 50 + lab.lines.length * lineHeight + 40;
+    final height = padding * 2 + 50 + lab.visibleLines.length * lineHeight + 40; // (only the lines on screen: the list scrolls)
     final box = Rect.fromCenter(
         center: const Offset(FighterGame.arenaWidth / 2, FighterGame.arenaHeight / 2), width: panelWidth, height: height);
     canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(12)), Paint()..color = panelColour);
@@ -907,13 +924,18 @@ class _LabPanel extends PositionComponent {
     final left = box.left + padding;
     var y = box.top + padding;
     style(28, const Color(0xFFFFEB3B)).render(canvas, 'TEST LAB', Vector2(left, y));
+    // Arrows on the right say more lines are hidden above or below.
+    final right = box.right - padding;
+    final more = style(18, const Color(0xFFFFEB3B));
+    if (lab.moreAbove) more.render(canvas, '\u25B2 more', Vector2(right, y + 30), anchor: Anchor.bottomRight);
     y += 50;
-    for (var i = 0; i < lab.lines.length; i++) {
+    for (final (i, line) in lab.visibleLines) {
       final chosen = i == lab.selected;
       style(22, chosen ? FighterGame.white : FighterGame.grey)
-          .render(canvas, '${chosen ? '>  ' : '    '}${lab.lines[i].text}', Vector2(left, y));
+          .render(canvas, '${chosen ? '>  ' : '    '}${line.text}', Vector2(left, y));
       y += lineHeight;
     }
+    if (lab.moreBelow) more.render(canvas, '\u25BC more', Vector2(right, y - 6), anchor: Anchor.bottomRight);
     style(17, FighterGame.grey).render(
         canvas, 'Up/Down choose    Left/Right change    Enter run    ` or Esc close', Vector2(left, y + 12));
   }
@@ -1010,6 +1032,7 @@ class _ArenaPieces extends PositionComponent {
       canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold); // the fold between top and face
       canvas.drawLine(Offset(l.left + 3, top + t + face * 0.6), Offset(l.right - 3, top + t + face * 0.6), crease);
     }
+    _platforms(canvas, floor, fold);
     for (final b in game.arena.layout.barriers) {
       final r = b.rect(floor);
       const n = FighterGame.screenPanels, zig = FighterGame.screenZigZag;
@@ -1032,6 +1055,47 @@ class _ArenaPieces extends PositionComponent {
   }
 }
 
+extension on _ArenaPieces {
+  /// Lifts and ferries: a faint dotted line along each one's path, then the
+  /// card itself (where it is now) with a blue-grey face and little arrows
+  /// showing which way it goes.
+  void _platforms(Canvas canvas, double floor, Paint fold) {
+    final dots = Paint()..color = FighterGame.platformPath;
+    for (final l in game.match.hazards.platformLedges) {
+      final p = l.platform;
+      final a = Offset(p.fromX, floor - p.fromHeight + FighterGame.ledgeTopThickness), b = Offset(p.toX, floor - p.toHeight + FighterGame.ledgeTopThickness);
+      final n = max(1, ((b - a).distance / FighterGame.platformDotGap).floor());
+      for (var i = 0; i <= n; i++) {
+        canvas.drawCircle(Offset.lerp(a, b, i / n)!, 2.5, dots);
+      }
+      final top = l.top(floor);
+      const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
+      canvas.drawRect(Rect.fromLTWH(l.left, top + t, l.width, face), Paint()..color = FighterGame.platformFace);
+      canvas.drawRect(Rect.fromLTWH(l.left, top, l.width, t), Paint()..color = stickPaper);
+      canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold);
+      // Arrows on the face: up and down for a lift, left and right for a ferry.
+      final arrow = Paint()
+        ..color = stickLines
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      final cy = top + t + face / 2;
+      for (final dir in [-1.0, 1.0]) {
+        final cx = l.centreX + dir * l.width * 0.25;
+        final path = p.isLift
+            ? (Path()
+              ..moveTo(cx - 5, cy + dir * 3)
+              ..lineTo(cx, cy - dir * 3)
+              ..lineTo(cx + 5, cy + dir * 3))
+            : (Path()
+              ..moveTo(cx - dir * 3, cy - 5)
+              ..lineTo(cx + dir * 3, cy)
+              ..lineTo(cx - dir * 3, cy + 5));
+        canvas.drawPath(path, arrow);
+      }
+    }
+  }
+}
+
 /// The thrown bomb: it spins while flying, flashes red faster and faster as
 /// the fuse burns, and shows the blast circle in the last half second.
 class _ThrownBomb extends PositionComponent {
@@ -1046,6 +1110,17 @@ class _ThrownBomb extends PositionComponent {
     var at = bomb.centre;
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
     if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(bomb.thrower), at, leaving)!;
+    if (bomb.inSea) {
+      // Fizzled: it floats on the waves, then sinks and fades (no fuse, no danger circle).
+      canvas.save();
+      canvas.translate(at.dx, at.dy + Sea.surfaceDrop + bomb.sunk * 20);
+      canvas.scale(fighterScale);
+      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - bomb.sunk));
+      drawPaperBomb(canvas, red: 0);
+      canvas.restore();
+      canvas.restore();
+      return;
+    }
 
     if (bomb.fuseLeft <= FighterGame.dangerCircleTime) {
       final k = 1 - bomb.fuseLeft / FighterGame.dangerCircleTime; // 0 -> 1: stronger as the burst nears
@@ -1082,10 +1157,14 @@ class _ThrownDarts extends PositionComponent {
   @override
   void render(Canvas canvas) {
     for (final dart in game.match.darts) {
-      final fade = dart.landedAge <= Dart.landedTime ? 1.0 : 1 - (dart.landedAge - Dart.landedTime) / Dart.fadeTime;
+      final fade = dart.inSea
+          ? 1 - dart.sunk // floating on the waves, then sinking
+          : dart.landedAge <= Dart.landedTime
+              ? 1.0
+              : 1 - (dart.landedAge - Dart.landedTime) / Dart.fadeTime;
       final alpha = fade.clamp(0.0, 1.0);
       canvas.save();
-      canvas.translate(dart.x, dart.y);
+      canvas.translate(dart.x, dart.y + (dart.inSea ? Sea.surfaceDrop + dart.sunk * 16 : 0));
       canvas.rotate(dart.angle);
       canvas.scale(fighterScale); // the dart and its trail, drawn at the first version's size
       if (dart.flyingStraight) {
@@ -1132,7 +1211,8 @@ class _HazardPieces extends PositionComponent {
     }
     if (h.fansOn) {
       for (final fan in game.arena.layout.fans) {
-        _fan(canvas, fan, floor, h); // first, so the spring and everything else is in front
+        // First, so the spring and everything else is in front. (A sideways fan may stand on a ledge.)
+        fan.isVertical ? _verticalFan(canvas, fan, floor, h) : _fan(canvas, fan, floor - fan.height, h);
       }
     }
     if (h.springsOn) {
@@ -1197,7 +1277,7 @@ class _HazardPieces extends PositionComponent {
   /// whose four blades spin up a second before it blows; paper scraps
   /// flutter out of it into the wind.
   void _fan(Canvas canvas, Fan fan, double floor, Hazards h) {
-    final dir = fan.blowsRight ? 1.0 : -1.0;
+    final dir = fan.pushesRight ? 1.0 : -1.0;
     final head = FighterGame.fanHeadCentre(fan, floor);
     const r = FighterGame.fanHeadRadius;
     final dark = Paint()..color = FighterGame.ledgeFace;
@@ -1260,6 +1340,55 @@ class _HazardPieces extends PositionComponent {
     }
   }
 
+  /// An up fan standing on the floor or a ledge, its guard facing up (an
+  /// updraft), or a down fan hanging from a ledge's underside (or a cord),
+  /// its guard facing down. Smaller than a sideways desk fan, the same paper
+  /// style; scraps drift up or down out of it while it blows.
+  void _verticalFan(Canvas canvas, Fan fan, double floor, Hazards h) {
+    final mountY = floor - fan.height;
+    final up = fan.isUp;
+    final dir = up ? -1.0 : 1.0;
+    const r = FighterGame.verticalFanRadius;
+    final head = Offset(fan.x, mountY + dir * FighterGame.verticalFanStem);
+    final dark = Paint()..color = FighterGame.ledgeFace;
+    // A flat base on what it stands on (or a bracket under the ledge it hangs from), and a stem.
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(fan.x, mountY + dir * -4), width: Fan.verticalBaseWidth, height: 8),
+            const Radius.circular(3)),
+        dark);
+    canvas.drawLine(Offset(fan.x, mountY), head, Paint()
+      ..color = FighterGame.ledgeFace
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round);
+    // The guard seen side on: a flattened disc with the blades as stripes across it.
+    final guard = Rect.fromCenter(center: head, width: r * 2, height: r * 0.7);
+    canvas.drawOval(guard, Paint()..color = FighterGame.paperShade.withValues(alpha: 0.6));
+    final spin = _spin[fan] ?? 0;
+    for (var i = 0; i < 4; i++) {
+      final across = cos(spin + i * pi / 2) * r * 0.85; // the blades sweep across as they spin
+      canvas.drawLine(head + Offset(across, -r * 0.25), head + Offset(across, r * 0.25), Paint()
+        ..color = stickPaper
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.round);
+    }
+    canvas.drawOval(guard, Paint()
+      ..color = FighterGame.ledgeFace
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4);
+    if (h.isSpinning(fan)) {
+      for (var i = 0; i < 5; i++) {
+        final t = (_clock * 1.5 + i / 5) % 1; // each scrap drifts out of the guard and starts again
+        final x = head.dx + sin(_clock * 7 + i * 2) * 20 + (i - 2) * 22;
+        final y = head.dy + dir * (r * 0.4 + t * 150);
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.rotate(_clock * 6 + i);
+        canvas.drawRect(const Rect.fromLTWH(-5, -3, 10, 6), Paint()..color = bombPaper.withValues(alpha: 1 - t));
+        canvas.restore();
+      }
+    }
+  }
+
   /// A tall paper wall: two shades of panel and a fold, torn a little more with each hit.
   void _wall(Canvas canvas, Barrier w, double floor, int damage) {
     final r = w.rect(floor);
@@ -1312,19 +1441,27 @@ class _Wind extends PositionComponent {
   @override
   void render(Canvas canvas) {
     if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
-    final fan = game.match.hazards.blowingFan;
-    if (fan == null) return;
-    final zone = fan.zone(game.floorY);
     final paint = Paint()
       ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18)
       ..strokeWidth = 2
       ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < FighterGame.windLines; i++) {
-      final along = (_clock * FighterGame.windLineSpeed + i * Fan.reach / FighterGame.windLines) % Fan.reach;
-      final x = fan.blowsRight ? zone.left + along : zone.right - along;
-      final y = zone.bottom - 20 - ((i * 53) % (zone.height - 30)); // spread over the zone's height
-      final len = 30 + (i % 3) * 14;
-      canvas.drawLine(Offset(x, y), Offset(x - (fan.blowsRight ? len : -len), y), paint);
+    for (final fan in game.match.hazards.blowingFans) {
+      final zone = fan.zone(game.floorY);
+      for (var i = 0; i < FighterGame.windLines; i++) {
+        final len = 30 + (i % 3) * 14;
+        if (fan.isVertical) {
+          // Up or down along the zone, spread across its width.
+          final along = (_clock * FighterGame.windLineSpeed + i * zone.height / FighterGame.windLines) % zone.height;
+          final x = zone.left + 15 + ((i * 37) % (zone.width - 30));
+          final y = fan.isUp ? zone.bottom - along : zone.top + along;
+          canvas.drawLine(Offset(x, y), Offset(x, y + (fan.isUp ? len : -len)), paint);
+        } else {
+          final along = (_clock * FighterGame.windLineSpeed + i * Fan.reach / FighterGame.windLines) % Fan.reach;
+          final x = fan.pushesRight ? zone.left + along : zone.right - along;
+          final y = zone.bottom - 20 - ((i * 53) % (zone.height - 30)); // spread over the zone's height
+          canvas.drawLine(Offset(x, y), Offset(x - (fan.pushesRight ? len : -len), y), paint);
+        }
+      }
     }
   }
 }
@@ -1713,7 +1850,8 @@ class _LabBrowser extends PositionComponent {
   _LabBrowser(this.game) : super(priority: 60); // over the HUD, under the panel
   final FighterGame game;
 
-  static const double bandHeight = 92;
+  static const double bandHeight = 120;
+  static const Color warningColour = Color(0xFFFF9F43);
   static const Color bandColour = Color(0xCC081018);
   static const Color labelColour = Color(0xFFFFEB3B);
 
@@ -1726,5 +1864,126 @@ class _LabBrowser extends PositionComponent {
     UiText.paint(20, FighterGame.white).render(canvas, b.statsLine, Vector2(16, 44));
     UiText.paint(18, FighterGame.grey).render(canvas,
         'Left/Right theme   Up/Down seed   Enter keep (${b.keptCount} kept)   Esc close', Vector2(16, 70));
+    if (b.notice.isNotEmpty) {
+      UiText.paint(18, b.notice.startsWith('WARNING') ? warningColour : labelColour).render(canvas, b.notice, Vector2(16, 96));
+    }
+  }
+}
+
+/// The sea (or the Volcano's lava) over its stretches of floor: folded paper
+/// waves that bob gently, their surface [Sea.surfaceDrop] below the floor
+/// line; lava is red-orange with bubbles rising and popping. In front of the
+/// fighters, so one who falls in sinks out of sight. (Rules in arena.dart.)
+class _SeaWater extends PositionComponent {
+  _SeaWater(this.game) : super(priority: 4); // in front of the fighters, under the thrown things
+  final FighterGame game;
+  double _clock = 0;
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final layout = game.arena.layout;
+    if (layout.sea.isEmpty || game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    final floor = game.floorY, bottom = game.arena.height;
+    final lava = layout.lava;
+    final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
+    final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
+    final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
+    for (final w in layout.sea) {
+      // No floor band here: the arena's background down to the water.
+      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), Paint()..color = game.arena.backgroundColour);
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
+      final surface = floor + Sea.surfaceDrop;
+      _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
+      _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
+      if (lava) _bubbles(canvas, w, surface);
+      canvas.restore();
+    }
+  }
+
+  /// A row of folded waves from [top] down to [bottom]: a zig-zag top edge whose peaks bob up and down.
+  void _waves(Canvas canvas, Sea w, double top, double bottom, Color colour, {required double phase, Color? fold}) {
+    const len = FighterGame.waveLength;
+    final path = Path()..moveTo(w.left - len, bottom);
+    final peaks = <Offset>[];
+    for (var x = w.left - len - (w.left % len); x <= w.right + len; x += len / 2) {
+      final i = (x / (len / 2)).round();
+      final bob = sin(_clock * FighterGame.waveBobSpeed + i * 0.9 + phase) * FighterGame.waveBob;
+      final p = Offset(x, top + bob - (i.isEven ? FighterGame.waveHeight : 0));
+      if (i.isEven) peaks.add(p);
+      path.lineTo(p.dx, p.dy);
+    }
+    path
+      ..lineTo(w.right + len, bottom)
+      ..close();
+    canvas.drawPath(path, Paint()..color = colour);
+    if (fold == null) return;
+    final crease = Paint()
+      ..color = fold
+      ..strokeWidth = 2;
+    for (final p in peaks) {
+      canvas.drawLine(p, p + const Offset(0, FighterGame.waveHeight + 10), crease); // a fold down from each peak
+    }
+  }
+
+  /// Lava: bubbles that rise a little out of the surface and pop, each on its own clock.
+  void _bubbles(Canvas canvas, Sea w, double surface) {
+    final n = max(1, (w.width / FighterGame.lavaBubbleEvery).floor());
+    final paint = Paint()..color = FighterGame.lavaBubble;
+    for (var i = 0; i < n; i++) {
+      final x = w.left + w.width * (i + 0.5) / n + sin(i * 7.3) * 30;
+      final t = (_clock * 0.8 + i * 0.37) % 1; // 0 -> 1: grows, then pops
+      if (t > 0.85) continue;
+      canvas.drawCircle(Offset(x, surface + 6 - t * 10), 3 + 7 * t, paint..color = FighterGame.lavaBubble.withValues(alpha: 1 - t));
+    }
+  }
+}
+
+/// A fighter falling into the sea: "SPLASH!" (or "SIZZLE!" in lava), drops
+/// flying up, and paper ripples spreading out over the surface.
+class _Splash extends PositionComponent {
+  _Splash(Vector2 position, {required this.lava}) : super(position: position, priority: 10);
+  final bool lava;
+  double _age = 0;
+
+  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true);
+  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true);
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= FighterGame.splashTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final t = (_age / FighterGame.splashTime).clamp(0.0, 1.0);
+    final colour = (lava ? FighterGame.lavaBubble : FighterGame.splashBlue).withValues(alpha: 1 - t);
+    // Ripples: flat rings of paper spreading over the surface.
+    for (var k = 0; k < 3; k++) {
+      final r = (t * 1.4 - k * 0.2).clamp(0.0, 1.0);
+      if (r <= 0) continue;
+      canvas.drawOval(
+          Rect.fromCenter(center: Offset.zero, width: 40 + 180 * r, height: 10 + 26 * r),
+          Paint()
+            ..color = colour
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+    }
+    // Drops flying up and falling back.
+    final drop = Paint()..color = colour;
+    for (var i = 0; i < 8; i++) {
+      final a = -pi / 2 + (i - 3.5) * 0.28;
+      final v = Offset(cos(a), sin(a)) * (260 + 40 * (i % 3));
+      final p = v * _age + Offset(0, 900 * _age * _age);
+      canvas.drawCircle(p, 4, drop);
+    }
+    canvas.save();
+    canvas.scale(1 + 0.3 * t);
+    (lava ? _lava : _water).render(canvas, lava ? 'SIZZLE!' : 'SPLASH!', Vector2(0, -70 - 30 * t), anchor: Anchor.center);
+    canvas.restore();
   }
 }

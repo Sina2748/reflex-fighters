@@ -32,6 +32,8 @@ class Dart {
   static const double height = 8 * fighterScale;
   static const double bounceSpeedX = 150; // a blocked dart bounces back this fast...
   static const double bounceSpeedUp = 250; // ...and up, then falls
+  static const double floatTime = 1; // one that lands in the sea floats this long...
+  static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
 
   final Fighter thrower;
   final double floorY;
@@ -50,6 +52,15 @@ class Dart {
   double landedAge = 0;
 
   bool landed = false;
+
+  /// The ledge it landed on (null: the floor or the sea). A lift or ferry carries it (see the match).
+  Ledge? onLedge;
+
+  /// It landed in the sea (or lava): it floats, then sinks (see [floatTime]).
+  bool inSea = false;
+
+  /// How far it has sunk: 0 while it floats, up to 1 when it is gone.
+  double get sunk => inSea ? ((landedAge - floatTime) / sinkTime).clamp(0.0, 1.0) : 0;
 
   /// Bounced off a shield or stopped by a barrier: it falls and can't hit anyone any more.
   bool blocked = false;
@@ -76,12 +87,13 @@ class Dart {
     if (done) return;
     if (landed) {
       landedAge += dt;
-      if (landedAge >= landedTime + fadeTime) done = true;
+      if (landedAge >= (inSea ? floatTime + sinkTime : landedTime + fadeTime)) done = true;
       return;
     }
     age += dt;
     final startY = y;
-    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little)
+    x += (_speedX + (blocked ? 0 : thrower.hazards?.nudgeAt(Offset(x, y), floorY) ?? 0)) * dt; // (a fan nudges it a little,
+    if (!blocked) y += (thrower.hazards?.nudgeUpAt(Offset(x, y), floorY) ?? 0) * dt; // up or down too)
     if (blocked || age > straightTime) {
       // The exact formula for constant gravity, like a jump or the bomb.
       y += _speedY * dt + gravity * dt * dt / 2;
@@ -102,11 +114,15 @@ class Dart {
       if (arena.walls.contains(b)) thrower.hazards?.damageWall(b, Hazards.dartDamage); // a breakable wall takes the hit
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY) : null;
+    final ledge = _speedY > 0
+        ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY, moving: thrower.movingLedges)
+        : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (y >= ground - height / 2) {
       y = ground - height / 2; // lands, lying flat
       landed = true;
+      onLedge = ledge;
+      inSea = ledge == null && arena.seaUnder(x) != null; // (on the water: it floats, then sinks)
     }
   }
 

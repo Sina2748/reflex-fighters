@@ -342,9 +342,11 @@ void main() {
       () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
       (game) async {
         await game.ready();
-        expect(game.arena, Arena.desk);
-        expect((game.followCamera.worldWidth, game.followCamera.worldHeight), (Arena.desk.width, Arena.desk.height));
-        expect(game.backgroundColor(), Arena.desk.backgroundColour);
+        game.update(dt);
+        final a = game.arena; // wherever the demo started (a random arena)
+        expect(a, game.match.arena);
+        expect((game.followCamera.worldWidth, game.followCamera.worldHeight), (a.width, a.height));
+        expect(game.backgroundColor(), Arena.desk.backgroundColour); // (the page around the world; each arena paints its own sky)
         game.flow.handleKey(FlowKey.choose); // leave the demo for the main menu
         game.update(dt);
         expect(game.setArena(Arena.desk), isTrue);
@@ -389,20 +391,26 @@ void main() {
       () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
       (game) async {
         await game.ready();
-        game.match.arenaChoice = Arena.desk; // (the same arena both rounds: Random would change it)
-        game.flow.handleKey(FlowKey.choose);
-        game.flow.handleKey(FlowKey.choose);
+        game.match.pinnedArena = Arena.desk; // (the same arena both rounds: the loop would change it)
+        game.flow.handleKey(FlowKey.choose); // the main menu...
+        for (var t = 0.0; game.flow.ignoringKeys && t < 1; t += dt) {
+          game.update(dt); // (waiting out the short key guard after a screen appears)
+        }
+        game.flow.handleKey(FlowKey.choose); // ...2 PLAYERS
         game.update(dt);
+        expect((game.flow.screen, game.arena), (Screen.playing, Arena.desk));
         final start = (game.followCamera.centre, game.followCamera.zoom);
         game.p1.position.x = world.minX;
         for (var i = 0; i < 60; i++) {
           game.update(dt);
         }
         expect(game.followCamera.zoom, isNot(start.$2));
+        final rounds = game.match.roundsStarted; // (the demo's rounds count too)
         game.match.labEndRound(2);
-        for (var t = 0.0; t < 3 && game.match.roundsStarted < 2; t += dt) {
+        for (var t = 0.0; t < 10 && game.match.roundsStarted == rounds; t += dt) {
           game.update(dt);
         }
+        expect(game.match.roundsStarted, rounds + 1);
         game.update(dt);
         expect((game.followCamera.centre, game.followCamera.zoom), start);
       },

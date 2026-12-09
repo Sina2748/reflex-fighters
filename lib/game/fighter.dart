@@ -24,7 +24,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -106,6 +106,9 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double pourTime = 2; // seconds it pours after one press (see GasTrail.pourTime)
 
   // --- The paper darts (see pickup.dart and dart.dart) ---
+  static const double mineRefusedTime = 0.3; // trying to set a mine down over the sea: a little shake this long...
+  static const double mineShake = 4; // ...this far each way...
+  static const double mineShakeSpeed = 60; // ...this fast
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
   static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
@@ -123,6 +126,15 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// This round ended with the fighter on the tacks of a pit.
   bool fellInPit = false;
+
+  /// This round ended with the fighter in the sea (or lava).
+  bool fellInSea = false;
+
+  /// Seconds left of the little shake after trying to set a mine down over the sea (0: none).
+  double mineRefusedLeft = 0;
+
+  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it).
+  double sunk = 0;
 
   /// What knocked this fighter out this round (null: still standing).
   KoCause? koCause;
@@ -237,6 +249,12 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter lands on the tacks of a pit ("POP!").
   void Function()? onPit;
 
+  /// Called when this fighter falls into the sea or lava ("SPLASH!").
+  void Function()? onSea;
+
+  /// Called when setting a mine down is refused (over the sea).
+  void Function()? onMineRefused;
+
   /// Called when the paper fan is used up (it crumples like the stick).
   void Function()? onFanBreak;
 
@@ -286,10 +304,16 @@ class Fighter extends PositionComponent with HasVisibility {
   double get heightAboveFloor => floorY - position.y;
 
   /// The ledge this fighter is standing on (null on the floor or in the air).
-  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY);
+  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges);
 
   /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
-  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY) - position.y;
+  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges) - position.y;
+
+  /// The lifts and ferries where they are right now (none without hazards).
+  List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
+
+  /// The lift or ferry this fighter stood on at the end of the last frame (it carries them; null: none).
+  PlatformLedge? riding;
 
   bool get isAttackActive => state == FighterState.attacking && attackPhase == AttackPhase.active;
   bool get isBlocking => state == FighterState.blocking;
@@ -361,6 +385,10 @@ class Fighter extends PositionComponent with HasVisibility {
     sinceShoved = double.infinity;
     _shovedThisDash = false;
     fellInPit = false;
+    fellInSea = false;
+    riding = null;
+    mineRefusedLeft = 0;
+    sunk = 0;
     koCause = null;
     input.clear();
   }
@@ -490,10 +518,12 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
     final startX = position.x;
+    _ride();
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
+    if (mineRefusedLeft > 0) mineRefusedLeft = max(0, mineRefusedLeft - dt);
     if (pourLeft > 0) {
       pourLeft -= dt;
       if (pourLeft <= 0) {
@@ -502,6 +532,7 @@ class Fighter extends PositionComponent with HasVisibility {
       }
     }
     _thrust(dt);
+    _rideVerticalWind();
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
     switch (state) {
@@ -554,11 +585,25 @@ class Fighter extends PositionComponent with HasVisibility {
     if (canAct || state == FighterState.jumping) facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
 
     _touchHazards(dt);
+    final on = standingLedge;
+    riding = on is PlatformLedge ? on : null;
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
     input.dashPressed = false;
     input.jumpPressed = false;
+  }
+
+  /// Standing on a lift or ferry: carried with it (it has already moved this
+  /// frame), exactly as far as it went, so it is always smooth. If that
+  /// would push the body into a wall or barrier, the barrier rules hold it back
+  /// (see [_stayOutOfBarriers]) and the platform slides on from under the
+  /// feet: nobody is ever squashed. Riding up through a ledge is fine (ledges are one-way).
+  void _ride() {
+    final p = riding;
+    if (p == null || _airborne) return;
+    position.x += p.dx;
+    position.y = p.top(floorY);
   }
 
   /// Move up or down under gravity while in the air, and land on the floor
@@ -582,7 +627,7 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = top; // (only a jetpack gets that high)
       _verticalSpeed = max(0, _verticalSpeed);
     }
-    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY) : null;
+    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges) : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
       position.y = ground;
@@ -609,6 +654,24 @@ class Fighter extends PositionComponent with HasVisibility {
       jetFuel = 0;
       thrusting = false;
       onJetpackEmpty?.call(); // it falls off: hands free again
+    }
+  }
+
+  /// An up fan's wind lifts the fighter (off the ground too, as from a
+  /// jump: steering works, nothing else) at [Fan.upSpeed]; a down fan's
+  /// pushes a fighter in the air down at least [Fan.downSpeed]. A knocked-out fighter just falls.
+  void _rideVerticalWind() {
+    if (state == FighterState.defeated) return;
+    final v = hazards?.verticalWindOn(body, floorY, airborne: _airborne) ?? 0;
+    if (v < 0) {
+      if (!_airborne) {
+        _airborne = true; // lifted off
+        _verticalSpeed = 0;
+        if (canAct) state = FighterState.jumping;
+      }
+      _verticalSpeed = min(_verticalSpeed, v);
+    } else if (v > 0 && _airborne) {
+      _verticalSpeed = max(_verticalSpeed, v);
     }
   }
 
@@ -676,7 +739,15 @@ class Fighter extends PositionComponent with HasVisibility {
       if (_dartCooldownLeft <= 0) _startDartThrow();
       return;
     }
-    if (holdsMine) return _startMinePlace();
+    if (holdsMine) {
+      // Not over the sea: it would only sink. Refused, with a little shake.
+      if (hazards?.seaUnder(position.x) != null) {
+        mineRefusedLeft = mineRefusedTime;
+        onMineRefused?.call();
+        return;
+      }
+      return _startMinePlace();
+    }
     if (holdsGasCan) return _startPour();
     if (holdsJetpack) return;
     _startAttack();
@@ -746,7 +817,8 @@ class Fighter extends PositionComponent with HasVisibility {
     return hazards?.standingWalls.any((w) => edge.overlaps(w.rect(floorY))) ?? false;
   }
 
-  /// Feet on the floor over a pit's tacks: knocked out. Feet on a spring
+  /// Feet on the floor over the sea (or lava): knocked out, the same for
+  /// walking, landing, being shoved or being blown in. Feet on the floor over a pit's tacks: knocked out. Feet on a spring
   /// (and free to act): thrown straight up, steering as in a jump.
   void _touchHazards(double dt) {
     final h = hazards;
@@ -754,6 +826,12 @@ class Fighter extends PositionComponent with HasVisibility {
     if (!_airborne) h.groundTime(this, dt);
     final onFloor = !_airborne && position.y >= floorY - 0.001;
     if (!onFloor) return;
+    if (h.seaUnder(position.x) != null) {
+      takeHit(cause: KoCause.sea);
+      fellInSea = true;
+      onSea?.call();
+      return;
+    }
     if (h.pitUnder(position.x) != null) {
       takeHit(cause: KoCause.pit);
       fellInPit = true;
@@ -821,5 +899,13 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   @override
-  void render(Canvas canvas) => art.render(canvas, this);
+  void render(Canvas canvas) {
+    // (Drawing only: sinking into the sea, and the little shake of a refused mine.)
+    final shake = mineRefusedLeft > 0 ? sin(mineRefusedLeft * mineShakeSpeed) * mineShake : 0.0;
+    if (sunk == 0 && shake == 0) return art.render(canvas, this);
+    canvas.save();
+    canvas.translate(shake, sunk);
+    art.render(canvas, this);
+    canvas.restore();
+  }
 }

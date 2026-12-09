@@ -146,7 +146,12 @@ class CpuBrain {
   static const double airSteerSlack = 4; // in the air, stops steering this close above where it wants to land
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
   static const double pitJumpDistance = 60; // walking towards a pit, jumps once this close to its edge
-  static const double pitSafety = 4; // in the air, aims to come down at least this far outside a pit
+  static const double windGuard = 120; // a fan's wind pushing it towards a pit or the sea this close: it walks against it
+  static const double pitSafety = 4;
+  static const double boardMargin = 0.1; // jumps onto a waiting lift or ferry only if it waits this much longer than the jump takes...
+  static const double exitTime = 0.15; // ...and gets off one waiting at the other end with this long left
+  static const double stepOffMargin = 10; // ...stepping off it if that lands this much short of the furthest a step off carries
+  static const double rideSlack = 15; // riding, it keeps within this much of the platform's middle // in the air, aims to come down at least this far outside a pit
   static const double dashGuard = Fighter.dashSpeed * Fighter.dashTime + 30; // never dashes with a pit or mine closer ahead than this (a dash carries ~215 px)
   static const double fanTroubleDistance = Fighter.fanPush; // a fan swing is extra tempting with trouble this close behind the player
   static const double mineMinDistance = 150; // sets a mine down when the player walks towards it from this far...
@@ -175,6 +180,13 @@ class CpuBrain {
   bool _sawAttack = false; // already reacted to the player's current attack
   final _sawDarts = <Dart>{}; // incoming darts it already decided about
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
+  LevelMove? _rideMove; // the lift or ferry ride it got on for (null: none)
+
+  /// The arena checks: make this move (a ride) instead of finding the way, so that move itself is tested.
+  LevelMove? onlyMove;
+
+  /// It has stood on a lift or ferry since it was made (the checks: the ride really happened).
+  bool rodeOnce = false;
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
   List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
   List<GasTrail> _trails = const []; // gasoline on the ground
@@ -200,6 +212,7 @@ class CpuBrain {
     _sawAttack = false;
     _sawDarts.clear();
     _airGoal = null;
+    _rideMove = null;
     _mineHeld = 0;
     _gasHeld = 0;
     _gasNoticed.clear();
@@ -273,6 +286,7 @@ class CpuBrain {
 
     // 0. Its own bomb, or any bomb landing close by, is about to burst: get away (nothing else matters).
     if (bomb != null &&
+        !bomb.landsInSea && // (one coming down in the sea just fizzles)
         (bomb.thrower == me || (bomb.landingX - me.position.x).abs() <= Bomb.blastRadius + dangerMargin)) {
       _flee(me, bomb);
       return;
@@ -400,21 +414,55 @@ class CpuBrain {
       return;
     }
     _airGoal = null;
-    final mine = me.standingLedge;
-    var goal = targetX;
+    final graph = LedgeGraph.of(me.arena);
+    final to = graph.levelAt(target, targetX);
     final hazards = me.hazards;
+    final standing = me.standingLedge;
+    if (standing is PlatformLedge) {
+      rodeOnce = true;
+      if (hazards != null && standing != target) _rideOn(me, standing, graph, to, targetX, hazards.fanClock);
+      return;
+    }
+    _rideMove = null; // (off any platform)
+    final mine = graph.levelAt(standing, x); // (with sea, the floor is islands: see LedgeGraph.islands)
+    var goal = targetX;
     final skipSprings = {
       for (final s in me.arena.springs)
         if (hazards == null || !hazards.springsOn || hazards.wallBetween(x, s.centreX) != null) s, // off, or walled off
     };
-    final move = LedgeGraph.of(me.arena).nextMove(mine, target, towardsX: targetX, skipSprings: skipSprings);
-    if (move != null && move.isJump) {
+    final move = onlyMove != null && mine != to && graph.levelAt(onlyMove!.to, targetX) != mine
+        ? onlyMove
+        : graph.nextMove(mine, to,
+            towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: hazards != null);
+    if (move != null && move.isRide) {
+      // A lift or ferry: wait where it stops, jump on while it waits there, and ride (see [_rideOn]).
+      final p = move.platform!, stop = p.ledgeAt(move.boardAtEnd);
+      final aim = graph.aimOnto(mine, stop, towardsX: x) ?? stop.centreX;
+      goal = _takeOffSpot(graph, mine, stop, aim, me.arena);
+      if ((x - goal).abs() <= ledgeSpotSize) {
+        goal = x; // there: wait for it
+        // Only while it will still be there when the jump comes down onto it.
+        final airTime = LedgeGraph.jumpTime(stop.height - (mine?.height ?? 0));
+        if (me.canAct && p.waitingAt(move.boardAtEnd, hazards!.fanClock, left: airTime + boardMargin)) {
+          input.jumpPressed = true;
+          _airGoal = aim;
+          _rideMove = move;
+          input.left = aim < x;
+          input.right = aim > x;
+          return;
+        }
+      }
+    } else if (move != null && move.isJump) {
       // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
       final step = move.to!;
-      final aim = step == target ? targetX : step.centreX;
+      final aim = step == to ? targetX : step.centreX;
       final fromLeft = (x - step.left).abs() <= (x - step.right).abs();
       goal = fromLeft ? step.left - ledgeJumpGap : step.right + ledgeJumpGap;
-      if (mine != null) goal = goal.clamp(mine.left + ledgeEdgeKeep, mine.right - ledgeEdgeKeep); // don't walk off to get there
+      if (mine != null) {
+        // Don't walk off to get there (on an island: stop well short of the water, see LedgeGraph.islandEdgeKeep).
+        final keep = graph.isFloor(mine) ? LedgeGraph.islandEdgeKeep : ledgeEdgeKeep;
+        goal = goal.clamp(mine.left + keep, mine.right - keep);
+      }
       goal = goal.clamp(me.arena.minX, me.arena.maxX);
       if ((x - goal).abs() <= ledgeSpotSize) {
         input.jumpPressed = true; // up, and steer onto the ledge while in the air
@@ -428,8 +476,15 @@ class CpuBrain {
       final spring = move.spring!, step = move.to!;
       goal = spring.centreX;
       if (spring.isOver(x)) {
-        final aim = step == target ? targetX : step.centreX;
+        final aim = step == to ? targetX : step.centreX;
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
+      }
+    } else if (move != null && move.isUpdraft) {
+      // Into the updraft: it lifts the fighter; it stays over the fan and comes down onto the ledge.
+      final fan = move.fan!, step = move.to!;
+      goal = fan.x;
+      if ((x - fan.x).abs() < Fan.verticalWidth / 2 + 30) {
+        _airGoal = fan.x.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
       }
     } else if (move != null) {
       // Down: walk off that end of its ledge.
@@ -440,6 +495,77 @@ class CpuBrain {
     input.right = goal > x + airSteerSlack;
     _jumpBarrierOnTheWay(me, goal);
     _punchWallOnTheWay(me, goal);
+  }
+
+  /// Where to stand on [from] (null: the floor) to jump onto [onto], aiming
+  /// at [aim]: right under the spot if [from] reaches under it, otherwise
+  /// [from]'s end nearest it (on an island, well short of the water).
+  double _takeOffSpot(LedgeGraph graph, Ledge? from, Ledge onto, double aim, ArenaLayout arena) {
+    var lo = arena.minX, hi = arena.maxX;
+    if (from != null) {
+      final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : ledgeEdgeKeep;
+      lo = max(lo, from.left + keep);
+      hi = min(hi, from.right - keep);
+    }
+    if (onto.height > (from?.height ?? 0)) return aim.clamp(lo, hi).toDouble(); // (up: from under it, or as close as it gets)
+    return aim < lo ? lo : (aim > hi ? hi : aim); // (level or down: from the end)
+  }
+
+  /// Riding [on] (a lift or ferry): keep to its middle while it moves; when it
+  /// waits at an end, get off there onto where the ride was for (or, if it
+  /// got on some other way, the level from that end nearest the way to [to]):
+  /// walk off towards anything lower, or jump from the end onto anything level or higher.
+  void _rideOn(Fighter me, PlatformLedge on, LedgeGraph graph, Ledge? to, double targetX, double clock) {
+    final input = me.input, x = me.position.x, p = on.platform;
+    final ride = _rideMove?.platform == p ? _rideMove : null;
+    double goal = on.centreX; // (the middle: the wind and the ends can't push it off)
+    for (final atEnd in [false, true]) {
+      if (!p.waitingAt(atEnd, clock, left: exitTime)) continue;
+      if (ride != null && ride.boardAtEnd == atEnd) continue; // (just got on here)
+      final stop = p.ledgeAt(atEnd);
+      final exit = ride != null ? graph.levelAt(ride.to, targetX) : _bestExit(graph, stop, to, targetX);
+      if (exit == null && graph.islands.isNotEmpty) continue;
+      final across = (stop.centreX - p.ledgeAt(!atEnd).centreX).sign; // (a ferry: off beyond the end it came to)
+      final aim = graph.aimOnto(stop, exit, towardsX: across == 0 ? targetX : stop.centreX + across * stop.width / 2); // (just past its end)
+      if (aim == null) continue;
+      // Lower and close enough: step off the end and steer there (a jump could catch on a ledge over it).
+      final drop = on.height - (exit?.height ?? 0);
+      final past = aim > on.right ? aim - on.right : on.left - aim;
+      if (drop > 0 && past > 0 && past <= LedgeGraph.stepOffReach(drop) - stepOffMargin) {
+        goal = aim;
+        _airGoal = aim;
+        break;
+      }
+      // Otherwise jump from the end nearest it (or from right under it), steering there.
+      final spot = aim.clamp(on.left + ledgeEdgeKeep, on.right - ledgeEdgeKeep).toDouble();
+      goal = spot;
+      if ((x - spot).abs() <= ledgeSpotSize && me.canAct) {
+        input.jumpPressed = true;
+        _airGoal = aim;
+        goal = aim;
+      }
+      break;
+    }
+    _goalX = goal;
+    input.left = goal < x - (goal == on.centreX ? rideSlack : airSteerSlack);
+    input.right = goal > x + (goal == on.centreX ? rideSlack : airSteerSlack);
+  }
+
+  /// Getting off a platform waiting at [stop]: [to] if a jump reaches it from there, otherwise the level a jump reaches
+  /// with the shortest way on to [to].
+  Ledge? _bestExit(LedgeGraph graph, Ledge stop, Ledge? to, double targetX) {
+    if (graph.aimOnto(stop, to, towardsX: targetX) != null) return to;
+    Ledge? best;
+    var bestLength = 1 << 30;
+    for (final l in <Ledge?>[...(graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands), ...graph.arena.ledges]) {
+      if (graph.aimOnto(stop, l) == null) continue;
+      final length = graph.route(l, to, rides: false)?.length ?? 1000;
+      if (length < bestLength) {
+        bestLength = length;
+        best = l;
+      }
+    }
+    return best;
   }
 
   /// A breakable wall stands between it and [goalX], and it is right up
@@ -475,14 +601,19 @@ class CpuBrain {
       for (final pit in opponent.arena.pits) {
         if (hazards.pitsOn && (away > 0 ? pit.left - x : x - pit.right).abs() < reach && (pit.centreX - x) * away > 0) return true;
       }
+      for (final w in opponent.arena.sea) {
+        final edge = away > 0 ? w.left - x : x - w.right; // how far behind them the water starts
+        if (hazards.seaOn && edge >= 0 && edge < reach) return true;
+      }
     }
     for (final m in _mines) {
       // A mine the player doesn't own, on their floor or ledge, that a push this far would carry them into.
       if (!m.armed || m.owner == opponent || m.ledge != opponent.standingLedge || (m.x - x) * away <= 0) continue;
       if ((m.x - x).abs() - Mine.triggerHalfWidth(opponent) < reach) return true;
     }
-    final fan = hazards?.blowingFan;
-    return fan != null && (fan.blowsRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY));
+    return hazards != null &&
+        hazards.blowingFans.any((fan) =>
+            !fan.isVertical && (fan.pushesRight ? 1 : -1) == away && opponent.body.overlaps(fan.zone(opponent.floorY)));
   }
 
   /// Shove now? Both on the same floor or ledge, the player in front within
@@ -533,8 +664,15 @@ class CpuBrain {
   /// time after the pour, so it walks off before it lights) and fire count
   /// too, jumpable if no wider than [gasJumpWidth].
   List<(double, double, Ledge?, bool)> _dangers(Fighter me) => [
+        // The sea (or lava) is big and obvious: always noticed. Jumped only if narrow.
+        if (me.hazards?.seaOn ?? false)
+          for (final w in me.arena.sea) (w.left, w.right, null, w.width <= gasJumpWidth),
         if (me.hazards?.pitsOn ?? false)
-          for (final pit in me.arena.pits) (pit.left, pit.right, null, true),
+          for (final pit in me.arena.pits)
+            // (A pit under an updraft that blows all the time is safe: the wind floats you over it.
+            // Under a down fan that is blowing, or about to, it can't be jumped: wait for the calm.)
+            if (!me.hazards!.steadyUpdraftOver(pit.centreX))
+              (pit.left, pit.right, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
         for (final m in _mines)
           if (m.owner != me && (_minesNoticed[m] ?? false))
             (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),
@@ -560,8 +698,10 @@ class CpuBrain {
     final input = me.input;
     final x = me.position.x;
     if (me.isAirborne) {
-      final ground = me.arena.groundBelow(x, me.position.y, me.floorY);
-      final below = me.arena.ledgeUnder(x, ground, me.floorY); // where it will come down (null: the floor)
+      // Where it will come down (null: the floor): under where it is steering, if it aimed somewhere (a ledge, a ferry).
+      final probe = _airGoal ?? x;
+      final ground = me.arena.groundBelow(probe, me.position.y, me.floorY, moving: me.movingLedges);
+      final below = me.arena.ledgeUnder(probe, ground, me.floorY, moving: me.movingLedges);
       for (final (left, right, on, _) in dangers) {
         if (on != below) continue;
         final pit = (left: left, right: right);
@@ -614,12 +754,25 @@ class CpuBrain {
         if (edge >= -me.size.x && edge <= dashGuard) input.dashPressed = false;
       }
     }
+    // A desk fan's wind pushing it towards trouble close by on its surface (the sea's edge, a pit): walk against it.
+    final wind = me.hazards?.windOn(me.body, me.floorY, airborne: false) ?? 0;
+    if (wind != 0 && me.canAct && !input.jumpPressed) {
+      for (final (left, right, surface, _) in dangers) {
+        final ahead = wind > 0 ? left - x : x - right; // how far downwind its near edge is
+        if (surface == on && ahead >= 0 && ahead <= windGuard) {
+          input
+            ..right = wind < 0
+            ..left = wind > 0;
+          break;
+        }
+      }
+    }
   }
 
   /// The ledge [f] stands on or is above (null: the floor).
   static Ledge? _levelOf(Fighter f) {
-    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY);
-    return f.arena.ledgeUnder(f.position.x, ground, f.floorY);
+    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges);
+    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges);
   }
 
   /// From where it stands, could its attack reach [other]: a punch across
@@ -713,6 +866,9 @@ class CpuBrain {
         _planLeft = tooCloseBackOffTime;
       } else if (distance > mineMaxDistance && _mineHeld < mineHoldLimit) {
         _plan = _Plan.approach;
+      } else if (me.hazards?.seaUnder(me.position.x) != null) {
+        _plan = _Plan.backOff; // over the sea it can't be set down: move on first
+        _planLeft = tooCloseBackOffTime;
       } else if (comingAtMe || _mineHeld >= mineHoldLimit) {
         input.attackPressed = true; // sets it down at its feet...
         _plan = _Plan.backOff; // ...and backs away, out of its own blast

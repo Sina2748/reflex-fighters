@@ -92,10 +92,11 @@ void main() {
         }
       });
 
-      test('every ledge can be reached from the floor and left again', () {
+      test('every ledge can be reached from the floor and left again (with sea: from an island, and back to one)', () {
+        final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
         for (final l in world.ledges) {
-          expect(graph.route(null, l), isNotNull, reason: 'no way up to the ledge at x ${l.centreX}, ${l.height} high');
-          expect(graph.route(l, null), isNotNull, reason: 'no way down from the ledge at x ${l.centreX}');
+          expect(floors.any((f) => graph.route(f, l) != null), isTrue, reason: 'no way up to the ledge at x ${l.centreX}, ${l.height} high');
+          expect(floors.any((f) => graph.route(l, f) != null), isTrue, reason: 'no way down from the ledge at x ${l.centreX}');
         }
       });
 
@@ -150,7 +151,7 @@ void main() {
                 break;
               }
             }
-            expect(me.standingLedge, graph.landingAfterWalkOff(l, left: left));
+            expect(graph.levelAt(me.standingLedge, me.position.x), graph.landingAfterWalkOff(l, left: left));
             expect(me.fellInPit, isFalse, reason: 'walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} lands in a pit');
           }
         }
@@ -211,8 +212,11 @@ void main() {
         expect(cam.visible.height, greaterThanOrEqualTo(arena.height - 1e-6));
       });
 
-      test('walking back and forth across the world 50 times (fans off), the CPU never falls in a pit', () {
+      test('walking back and forth across the world 50 times (fans off), the CPU never falls in a pit or the sea', () {
         final h = only(arena, springs: true, pits: true);
+        // (With sea, the ends are the solid floor nearest each wall, and a trip may need a ferry: more time.)
+        final solid = world.solidFloor;
+        final limit = world.sea.isEmpty && world.platforms.isEmpty ? 15.0 : 30.0;
         final me = make(arena, arena.p1StartX, hazards: h);
         final brain = CpuBrain(CpuLevel.easy, random: Random(2));
         final r = Random(3);
@@ -220,6 +224,25 @@ void main() {
         // no pits), clear of the springs and the pits, so every trip crosses every pit.
         final pits = world.pits;
         (double, double) end(bool right) {
+          final middle = (arena.p1StartX + arena.p2StartX) / 2;
+          if (world.sea.any((w) => right ? w.left > middle : w.right < middle)) {
+            // Sea on that side: the outermost solid floor there (an island past the water is reached by a ferry),
+            // kept clear of its edges and of any pit on it.
+            final (lo, hi) = right ? solid.last : solid.first;
+            final keep = LedgeGraph.islandEdgeKeep + 20;
+            var (a, b) = right ? (max(lo + keep, hi - 200), min(hi, world.maxX) - keep) : (max(lo, world.minX) + keep, min(hi - keep, lo + 200));
+            for (final p in pits) {
+              if (p.right > a - 40 && p.left < b + 40) {
+                if (right) {
+                  a = max(a, p.right + 40);
+                } else {
+                  b = min(b, p.left - 40);
+                }
+              }
+            }
+            expect(a, lessThan(b), reason: 'no room for the ${right ? 'right' : 'left'} end');
+            return (a, b);
+          }
           if (pits.isEmpty) return right ? (world.maxX - 200, world.maxX - 100) : (world.minX + 100, world.minX + 200);
           final edge = right ? pits.map((p) => p.right).reduce(max) + 40 : pits.map((p) => p.left).reduce(min) - 40;
           var outer = right ? world.maxX - 20 : world.minX + 20;
@@ -235,7 +258,7 @@ void main() {
           final (lo, hi) = end(goRight);
           final tx = lo + r.nextDouble() * (hi - lo);
           var t = 0.0;
-          while (t < 15 && !(me.standingLedge == null && !me.isAirborne && (me.position.x - tx).abs() < 20)) {
+          while (t < limit && !(me.standingLedge == null && !me.isAirborne && (me.position.x - tx).abs() < 20)) {
             brain.travel(me, tx, null);
             brain.guardPits(me);
             h.update(dt);
@@ -243,7 +266,7 @@ void main() {
             t += dt;
             expect(me.state, isNot(FighterState.defeated), reason: 'fell in at x ${me.position.x} on trip $trip');
           }
-          expect(t, lessThan(15), reason: 'trip $trip did not get there');
+          expect(t, lessThan(limit), reason: 'trip $trip to x ${tx.round()} did not get there (at x ${me.position.x.round()}, height ${me.heightAboveFloor.round()})');
         }
       });
 

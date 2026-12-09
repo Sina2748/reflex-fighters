@@ -182,7 +182,10 @@ abstract class FloorPickup {
           for (final s in arena.springs) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
           for (final f in arena.fans) Barrier(centreX: f.x, width: 2 * fanClearance, height: 1), // nor a fan's base
         ],
-        pits: arena.pits);
+        pits: [
+          ...arena.pits,
+          for (final w in arena.sea) Pit(centreX: (w.fromX + w.toX) / 2, width: w.width + 40), // never on (or right at) the water
+        ]);
     return x == null ? null : (x, null);
   }
 

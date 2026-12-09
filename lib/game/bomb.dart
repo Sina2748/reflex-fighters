@@ -39,6 +39,8 @@ class Bomb {
   static const double gravity = 2200; // gentler than a jump's, so it's a lob: lands ~384 px ahead after ~0.59 s
   static const double fuseTime = 0.7; // seconds from the throw to the burst (it lands at ~0.59 s)
   static const double blastRadius = 150 * fighterScale; // pixels around the middle of the bomb (112.5)
+  static const double floatTime = 1; // one that lands in the sea floats this long (no blast: it fizzled)...
+  static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
   static const double barrierBounce = 0.5; // bouncing off a barrier keeps this much of its sideways speed (reversed)
 
   final Fighter thrower;
@@ -60,6 +62,22 @@ class Bomb {
   /// Lying on the floor or a ledge (after landing).
   bool landed = false;
 
+  /// The ledge it landed on (null: the floor or the sea). A lift or ferry carries it (see the match).
+  Ledge? onLedge;
+
+  /// It landed in the sea (or lava): it fizzles out without a blast, floats for
+  /// [floatTime] and sinks. (The match removes it once [sunkAway].)
+  bool inSea = false;
+
+  /// Seconds since it landed in the sea.
+  double seaAge = 0;
+
+  /// How far it has sunk: 0 while it floats, up to 1 when it is gone.
+  double get sunk => inSea ? ((seaAge - floatTime) / sinkTime).clamp(0.0, 1.0) : 0;
+
+  /// It fizzled in the sea and has sunk out of sight.
+  bool get sunkAway => inSea && seaAge >= floatTime + sinkTime;
+
   /// Seconds until it bursts.
   double get fuseLeft => fuseTime - age;
 
@@ -76,13 +94,32 @@ class Bomb {
     return copy.x;
   }
 
-  /// Move it along its arc. Returns true on the frame it bursts.
+  /// Will it come down in the sea (and fizzle, no blast)? It flies a copy of itself forward, like [landingX].
+  bool get landsInSea {
+    if (landed) return inSea;
+    final copy = Bomb._copy(this);
+    for (var i = 0; i < 1000 && !copy.landed; i++) {
+      copy._fly(1 / 120);
+    }
+    return arena.seaUnder(copy.x) != null && copy.y >= floorY - BombPickup.size / 2 - 0.5;
+  }
+
+  /// Move it along its arc. Returns true on the frame it bursts (never once it is in the sea).
   bool update(double dt) {
     if (burst) return false;
     age += dt;
+    if (inSea) {
+      seaAge += dt; // fizzled: it just floats and sinks
+      return false;
+    }
     if (!landed) {
-      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little
+      x += (thrower.hazards?.nudgeAt(centre, floorY) ?? 0) * dt; // a fan nudges it a little...
+      y += (thrower.hazards?.nudgeUpAt(centre, floorY) ?? 0) * dt; // ...up or down too
       _fly(dt);
+      if (landed && arena.seaUnder(x) != null && y >= floorY - BombPickup.size / 2 - 0.5) {
+        inSea = true; // splash: the fuse goes out
+        return false;
+      }
     }
     // A tiny allowance, because adding up 1/60 s sixty times isn't exactly 1.0.
     if (age >= fuseTime - 1e-6) {
@@ -111,12 +148,13 @@ class Bomb {
       if (fromASide) _speedX = -_speedX * barrierBounce; // hit its side: bounce back (coming down on top: just slide off)
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY) : null;
+    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges) : null;
     final restY = (ledge?.top(floorY) ?? floorY) - half;
     if (y >= restY) {
       y = restY; // landed: it sits there
       _speedX = _speedY = 0;
       landed = true;
+      onLedge = ledge;
     }
   }
 

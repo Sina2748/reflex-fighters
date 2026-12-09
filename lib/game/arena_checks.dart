@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 
 import 'arena.dart';
+import 'arena_playtest.dart';
 import 'arenas.dart';
 import 'controls.dart';
 import 'cpu.dart';
@@ -22,7 +23,330 @@ class ArenaChecks {
   static const double startClearance = 200; // the starts are at least this far from every pit and spring
   static const double walkOffClearance = 30; // walking off a ledge end lands at least this far from a pit's edge
   static const double jumpTime = 4; // a real fighter (the CPU) must make each jump in this long...
-  static const double springTime = 5; // ...and each spring move in this long
+  static const double springTime = 5; // ...and each spring or updraft move in this long
+
+  // --- Layout rules for generated arenas (The Desk and the first kept arenas were made before them) ---
+  static const double ledgeDrawnThickness = 19; // a ledge is drawn this thick under its top (5 cream top + 14 face)
+  static const double minLedgeWidth = 180; // every ledge at least this wide
+  static const double minGap = 140; // a gap in a row (or next to a wall or the world's edge) is 0 or at least this
+  static const double sameRow = 60; // ledges this close in height count as one row
+  static const double bigBreak = 500; // a gap this wide in a row is a big break (no jump crosses it)
+
+  // --- Fairness checks for generated arenas (they aren't mirrored) ---
+  static const double minStartGap = 600; // the fighters start at least this far apart
+  static const int routeSlack = 1; // from each start, the moves to reach the other fighter differ by at most this...
+  static const double dangerSlack = 0.25; // ...and the distance to the nearest pit by at most this share
+  static const int winMatches = 40; // the win check plays this many demo matches...
+  static const double winLow = 0.35; // ...and each side must win between this share of rounds...
+  static const double winHigh = 0.65; // ...and this
+  static const double shortestRound = 5; // rounds should last this long on average (seconds)...
+  static const double longestRound = 12; // ...up to this
+
+  /// A gap between [aLeft]-[aRight] and [bLeft]-[bRight] that is too small:
+  /// they overlap, or are between 0 and [minGap] apart. (Touching is fine.)
+  static bool badGap(double aLeft, double aRight, double bLeft, double bRight) {
+    final gap = max(aLeft - bRight, bLeft - aRight);
+    return gap < 0 || (gap > 0 && gap < minGap);
+  }
+
+  /// The layout rules a generated arena must keep (see the numbers above):
+  /// ledges wide enough, gaps in a row (and to walls and the world's edges)
+  /// either none or wide, and every big break crossable another way.
+  /// No ledge, wall, screen or spring may cut through a fan's drawing
+  /// ([Fan.body]; not its wind). The ledge a fan stands on or hangs from is
+  /// fine: its base touches it.
+  /// Does ledge [l] cut through [f]'s drawing? (Not the ledge it stands on or hangs from.)
+  static bool cutsFan(Fan f, Ledge l, double floorY) {
+    if (f.height > 0 && (l.height - f.height).abs() < 1 && l.isOver(f.x)) return false;
+    return f.drawnOver(Rect.fromLTRB(l.left, floorY - l.height, l.right, floorY - l.height + ledgeDrawnThickness), floorY);
+  }
+
+  static List<String> fanOverlaps(Arena arena) {
+    final world = arena.layout, floorY = arena.floorY, out = <String>[];
+    for (final f in world.fans) {
+      for (final l in world.ledges) {
+        if (cutsFan(f, l, floorY)) out.add('the ledge at x ${l.centreX} h ${l.height} cuts through the fan at x ${f.x}');
+      }
+      for (final b in [...world.walls, ...world.barriers]) {
+        if (f.drawnOver(Rect.fromLTRB(b.left, floorY - b.height, b.right, floorY), floorY)) {
+          out.add('the wall at ${b.centreX} cuts through the fan at x ${f.x}');
+        }
+      }
+      for (final s in world.springs) {
+        if (f.drawnOver(Rect.fromLTRB(s.left, floorY - Spring.height - 5, s.right, floorY), floorY)) {
+          out.add('the spring at ${s.centreX} is drawn inside the fan at x ${f.x}');
+        }
+      }
+    }
+    return out;
+  }
+
+  static List<String> layoutRules(Arena arena) {
+    final world = arena.layout, ledges = world.ledges;
+    final graph = LedgeGraph(world);
+    final out = <String>[];
+    for (final l in ledges) {
+      if (l.width < minLedgeWidth - 1e-6) out.add('the ledge at x ${l.centreX} h ${l.height} is only ${l.width} wide');
+      if (l.left > 0 && l.left < minGap) out.add('a ${l.left} px gap between the left wall and the ledge at x ${l.centreX}');
+      if (l.right < arena.width && arena.width - l.right < minGap) {
+        out.add('a ${arena.width - l.right} px gap between the ledge at x ${l.centreX} and the right wall');
+      }
+      for (final b in [...world.walls, ...world.barriers]) {
+        // (Only a wall standing up beside the ledge: a short screen under a step ledge is fine.)
+        if (b.height >= l.height && badGap(l.left, l.right, b.left, b.right)) {
+          out.add('the ledge at x ${l.centreX} h ${l.height} is too close to the wall at ${b.centreX}');
+        }
+      }
+    }
+    out.addAll(fanOverlaps(arena));
+    for (final p in world.platforms) {
+      if (p.width < MovingPlatform.minWidth - 1e-6 || p.width > MovingPlatform.maxWidth + 1e-6) out.add('a platform is ${p.width} wide');
+      if (p.speed < MovingPlatform.minSpeed - 1e-6 || p.speed > MovingPlatform.maxSpeed + 1e-6) out.add('a platform moves at ${p.speed} px/s');
+      for (final f in world.fans) {
+        final path = Rect.fromLTRB(p.leftmost, arena.floorY - p.highest, p.rightmost, arena.floorY - p.lowest + ledgeDrawnThickness);
+        if (f.drawnOver(path, arena.floorY)) out.add('a platform passes through the fan at x ${f.x}');
+      }
+    }
+    for (var i = 0; i < ledges.length; i++) {
+      for (var j = i + 1; j < ledges.length; j++) {
+        final a = ledges[i], b = ledges[j];
+        if ((a.height - b.height).abs() >= sameRow) continue;
+        final gap = max(a.left - b.right, b.left - a.right);
+        if (gap < 0) out.add('the ledges at x ${a.centreX} and ${b.centreX} overlap on one row');
+        if (gap > 0 && gap < minGap) out.add('a ${gap.round()} px gap between the ledges at x ${a.centreX} and ${b.centreX}');
+        if (gap >= bigBreak && (graph.route(a, b) == null || graph.route(b, a) == null)) {
+          out.add('the big break between the ledges at x ${a.centreX} and ${b.centreX} has no way round');
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The quick fairness checks for a layout that isn't mirrored: the starts
+  /// far enough apart, about as many moves from each start to the other
+  /// fighter, and about as far from each start to the nearest pit.
+  static List<String> fairness(Arena arena) {
+    final world = arena.layout;
+    final out = <String>[];
+    if (arena.p2StartX - arena.p1StartX < minStartGap) out.add('the starts are only ${arena.p2StartX - arena.p1StartX} px apart');
+    final there = movesBetween(arena, arena.p1StartX, arena.p2StartX), back = movesBetween(arena, arena.p2StartX, arena.p1StartX);
+    if (there == null || back == null) {
+      out.add('one fighter cannot reach the other');
+    } else if ((there - back).abs() > routeSlack) {
+      out.add('reaching the other fighter takes $there moves from the left and $back from the right');
+    }
+    if (world.pits.isNotEmpty || world.sea.isNotEmpty) {
+      // (The sea counts like a pit: the nearest edge of either.)
+      double nearest(double x) => [
+            for (final p in world.pits) max(0.0, (p.centreX - x).abs() - p.width / 2),
+            for (final w in world.sea) x < w.left ? w.left - x : (x > w.right ? x - w.right : 0.0),
+          ].reduce(min);
+      final l = nearest(arena.p1StartX), r = nearest(arena.p2StartX);
+      if ((l - r).abs() > dangerSlack * max(l, r)) {
+        out.add('the nearest pit or sea is ${l.round()} px from the left start and ${r.round()} px from the right');
+      }
+    }
+    return out;
+  }
+
+  /// The fewest moves (jumps, walk-offs, springs, updrafts) to get from the
+  /// floor at [from] to the floor at [to]: walking along the floor is free,
+  /// but a standing wall splits it, so getting past one means going over it
+  /// by the ledges or a spring. Null if there is no way.
+  static int? movesBetween(Arena arena, double from, double to) {
+    final world = arena.layout;
+    final graph = LedgeGraph(world);
+    final wallXs = [for (final w in world.walls) w.centreX]..sort();
+    // Which stretch of floor x is on: between walls, and with sea, on which island.
+    int island(double x) {
+      final i = graph.islandAt(x);
+      return i == null ? 0 : graph.islands.indexOf(i);
+    }
+    int segment(double x) => wallXs.where((w) => w < x).length + 1000 * island(x);
+    Ledge? islandOf(int level) => graph.islands.isEmpty ? null : graph.islands[level ~/ 1000];
+    final goal = segment(to);
+    // Levels: a stretch of floor (an int) or a ledge.
+    final seen = <Object>{segment(from)};
+    var frontier = <Object>[segment(from)];
+    for (var moves = 0; frontier.isNotEmpty; moves++) {
+      if (frontier.contains(goal)) return moves;
+      final next = <Object>[];
+      void reach(Object level) {
+        if (seen.add(level)) next.add(level);
+      }
+
+      for (final level in frontier) {
+        if (level is int) {
+          bool onStretch(double x) => segment(x) == level;
+          for (final l in world.ledges) {
+            final overStretch = onStretch(l.left) || onStretch(l.right) || onStretch(l.centreX);
+            if (overStretch && graph.canJump(islandOf(level), l)) reach(l);
+          }
+          for (final s in world.springs) {
+            if (!onStretch(s.centreX)) continue;
+            for (final l in world.ledges) {
+              if (graph.canSpring(s, l)) reach(l);
+            }
+          }
+          for (final f in world.fans) {
+            if (!onStretch(f.x)) continue;
+            for (final l in world.ledges) {
+              if (graph.canUpdraft(f, islandOf(level), l)) reach(l);
+            }
+          }
+          for (final p in world.platforms) {
+            for (final m in graph.ridesFrom(islandOf(level), p)) {
+              final stop = p.ledgeAt(m.boardAtEnd);
+              if (!onStretch(stop.centreX.clamp(world.minX, world.maxX))) continue; // (got on from this stretch)
+              final off = p.ledgeAt(!m.boardAtEnd);
+              if (graph.isFloor(m.to)) {
+                final aim = graph.aimOnto(off, m.to);
+                if (aim != null) reach(segment(aim));
+              } else {
+                reach(m.to!);
+              }
+            }
+          }
+        } else if (level is Ledge) {
+          for (final move in graph.movesFrom(level)) {
+            if (move.isRide && graph.isFloor(move.to)) {
+              final aim = graph.aimOnto(move.platform!.ledgeAt(!move.boardAtEnd), move.to);
+              if (aim != null) reach(segment(aim));
+            } else if (move.isWalkOff && graph.isFloor(move.to)) {
+              reach(segment(move.walkOffLeft! ? level.left - 1 : level.right + 1));
+            } else if (move.to != null) {
+              reach(move.to!);
+            }
+          }
+        }
+      }
+      frontier = next;
+    }
+    return null;
+  }
+
+  /// The slow fairness check, for kept arenas: in [winMatches] demo matches
+  /// (CPU vs CPU at the same level), each side must win between [winLow] and [winHigh] of the rounds.
+  static List<String> winProblems(Arena arena, {int matches = winMatches}) {
+    final stats = playtest(arena, matches: matches);
+    final (left, right) = stats.winSplit;
+    return left < winLow || left > winHigh
+        ? ['the left side wins ${(100 * left).round()}% of rounds and the right ${(100 * right).round()}%']
+        : [];
+  }
+
+  /// What's off about how [stats] went: a side winning outside [winLow]-[winHigh]
+  /// of the rounds, or an average round outside [shortestRound]-[longestRound] s.
+  static List<String> playProblems(ArenaPlaytest stats) {
+    final (left, right) = stats.winSplit;
+    final avg = stats.rounds == 0 ? 0.0 : stats.averageRound;
+    return [
+      if (left < winLow || left > winHigh) 'left/right wins ${(100 * left).round()}/${(100 * right).round()}% (want ${(100 * winLow).round()}-${(100 * winHigh).round()}%)',
+      if (avg < shortestRound || avg > longestRound) 'average round ${avg.toStringAsFixed(1)} s (want ${shortestRound.round()}-${longestRound.round()} s)',
+    ];
+  }
+
+  /// The sea's rules (nothing for an arena without sea): every solid stretch
+  /// of floor at least [Sea.minIsland] wide; the starts on solid floor at
+  /// least [Sea.startClearance] from the water; no ledge end you can walk off
+  /// that drops straight into the sea (and none landing within
+  /// [walkOffClearance] of the water's edge); and every island and ledge
+  /// reachable from both starts without touching the water.
+  static List<String> seaProblems(Arena arena, [LedgeGraph? g]) {
+    final world = arena.layout;
+    if (world.sea.isEmpty) return const [];
+    final graph = g ?? LedgeGraph(world);
+    final out = <String>[];
+    for (final i in graph.islands) {
+      if (i.width < Sea.minIsland - 1e-6) out.add('the solid floor from ${i.left} to ${i.right} is only ${i.width} wide');
+    }
+    for (final x in [arena.p1StartX, arena.p2StartX]) {
+      for (final w in world.sea) {
+        final d = x < w.left ? w.left - x : (x > w.right ? x - w.right : -1.0);
+        if (d < Sea.startClearance) out.add('start $x is ${d < 0 ? 'in' : 'only ${d.round()} px from'} the sea at ${w.left}-${w.right}');
+      }
+    }
+    for (final l in world.ledges) {
+      for (final left in [true, false]) {
+        final x = left ? l.left - 1 : l.right + 1;
+        final wallInTheWay = left ? l.left <= world.minX : l.right >= world.maxX;
+        if (wallInTheWay) continue;
+        if (graph.walkOffIntoSea(l, left: left)) {
+          out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} drops into the sea');
+        } else if (graph.isFloor(graph.landingAfterWalkOff(l, left: left)) &&
+            world.sea.any((w) => x > w.left - walkOffClearance && x < w.right + walkOffClearance)) {
+          out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands right at the water');
+        }
+      }
+    }
+    // Everything solid, reached from each start's island by the moves the graph knows (they never touch the water).
+    final everything = <Ledge>{...graph.islands, ...world.ledges};
+    for (final x in [arena.p1StartX, arena.p2StartX]) {
+      final start = graph.islandAt(x);
+      if (start == null) continue; // (in the sea: said above)
+      final seen = <Ledge?>{start};
+      final queue = [start];
+      while (queue.isNotEmpty) {
+        final at = queue.removeLast();
+        for (final m in graph.movesFrom(at)) {
+          if (m.to != null && seen.add(m.to)) queue.add(m.to!);
+        }
+      }
+      for (final l in everything.where((l) => !seen.contains(l))) {
+        out.add('from start $x there is no way to ${l.height == 0 ? 'the island at ${l.left}-${l.right}' : 'the ledge at x ${l.centreX} h ${l.height}'}');
+      }
+    }
+    return out;
+  }
+
+  // --- Moving platforms ---
+  static const double platformLowest = 40; // a lift or ferry never comes lower than this (a rider never touches the floor, the sea or a pit)
+  static const double platformFromStart = 100; // its whole path stays this far (sideways) from each start
+  static const double rideTime = 8; // a ride must be done within one trip there and back plus this long
+
+  /// The moving platforms' rules: low enough to board and high enough never
+  /// to carry a rider into the floor's hazards ([platformLowest]); under the
+  /// ceiling; its whole path clear of the starts; never pushing a rider into
+  /// a wall or barrier (no squashing, no sliding off into trouble); clear of
+  /// updrafts' wind; getting off at either end never lands right by a pit; and some ride on it goes somewhere.
+  static List<String> platformProblems(Arena arena) {
+    final world = arena.layout, out = <String>[];
+    final graph = LedgeGraph(world);
+    final levels = <Ledge?>[...(graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands), ...world.ledges];
+    for (final p in world.platforms) {
+      final name = '${p.isLift ? 'lift' : 'ferry'} at x ${p.fromX} h ${p.fromHeight}';
+      if (levels.every((l) => graph.ridesFrom(l, p).isEmpty)) out.add('nobody can ride the $name anywhere');
+      if (p.lowest < platformLowest) out.add('the $name comes down to ${p.lowest} above the floor');
+      if (p.highest + Fighter.bodyHeight > world.ceiling) out.add('the $name goes too close to the top');
+      if (p.leftmost < -1 || p.rightmost > arena.width + 1) out.add('the $name goes through the side of the world');
+      for (final x in [arena.p1StartX, arena.p2StartX]) {
+        if (x > p.leftmost - platformFromStart && x < p.rightmost + platformFromStart) out.add('the $name passes over the start at $x');
+      }
+      for (final b in [...world.barriers, ...world.walls]) {
+        if (b.height > p.lowest && b.right > p.leftmost - Fighter.bodyWidth && b.left < p.rightmost + Fighter.bodyWidth) {
+          out.add('the $name runs into the wall at ${b.centreX}');
+        }
+      }
+      for (final f in world.fans.where((f) => f.isUp)) {
+        final zone = f.zone(arena.floorY).inflate(Fighter.bodyWidth / 2);
+        final path = Rect.fromLTRB(p.leftmost, arena.floorY - p.highest - Fighter.bodyHeight, p.rightmost, arena.floorY - p.lowest);
+        if (zone.overlaps(path)) out.add('the $name goes through the updraft at ${f.x}');
+      }
+      for (final atEnd in [false, true]) {
+        final stop = p.ledgeAt(atEnd);
+        for (final x in [stop.left - 1, stop.right + 1]) {
+          final below = world.ledges.any((l) => l.height < stop.height && l.isOver(x));
+          if (below) continue;
+          for (final pit in world.pits) {
+            if (x > pit.left - walkOffClearance && x < pit.right + walkOffClearance) {
+              out.add('getting off the $name at its ${atEnd ? 'far end' : 'start'} lands by the pit at ${pit.centreX}');
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
 
   static const _cpu = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 1);
 
@@ -42,18 +366,21 @@ class ArenaChecks {
       out.add('the world does not fit on screen zoomed right out');
     }
 
-    // Every ledge can be reached from the floor and left again.
+    // Every ledge can be reached from the floor and left again (with sea: from an island, and back down to one).
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
     for (final l in world.ledges) {
-      if (l.left < world.minX - 1 || l.right > world.maxX + 1) out.add('ledge at x ${l.centreX} pokes through a wall');
+      if (l.left < -1 || l.right > arena.width + 1) out.add('ledge at x ${l.centreX} pokes through the side of the world');
       if (l.height + Fighter.bodyHeight > world.ceiling) out.add('ledge at x ${l.centreX} is too close to the top');
-      if (graph.route(null, l) == null) out.add('no way up to the ledge at x ${l.centreX}, ${l.height} high');
-      if (graph.route(l, null) == null) out.add('no way down from the ledge at x ${l.centreX}');
+      if (floors.every((f) => graph.route(f, l) == null)) out.add('no way up to the ledge at x ${l.centreX}, ${l.height} high');
+      if (floors.every((f) => graph.route(l, f) == null)) out.add('no way down from the ledge at x ${l.centreX}');
     }
+    out.addAll(seaProblems(arena, graph));
+    out.addAll(platformProblems(arena));
 
     // Walking off a ledge end never lands on a pit.
     for (final l in world.ledges) {
       for (final left in [true, false]) {
-        if (!graph.canWalkOff(l, left: left) || graph.landingAfterWalkOff(l, left: left) != null) continue;
+        if (!graph.canWalkOff(l, left: left) || !graph.isFloor(graph.landingAfterWalkOff(l, left: left))) continue;
         final x = left ? l.left - 1 : l.right + 1;
         for (final p in world.pits) {
           if (x > p.left - walkOffClearance && x < p.right + walkOffClearance) {
@@ -104,6 +431,20 @@ class ArenaChecks {
       }
     }
 
+    // Updrafts: nothing to stand on inside one's wind (you'd be lifted off it), and none at a start.
+    for (final f in world.fans.where((f) => f.isUp)) {
+      final zone = f.zone(arena.floorY);
+      for (final l in world.ledges) {
+        final top = arena.floorY - l.height;
+        if (l.right > zone.left - Fighter.bodyWidth / 2 && l.left < zone.right + Fighter.bodyWidth / 2 && top > zone.top && top < zone.bottom - 1) {
+          out.add('the ledge at x ${l.centreX} h ${l.height} is inside the updraft at ${f.x}');
+        }
+      }
+      for (final x in [arena.p1StartX, arena.p2StartX]) {
+        if ((x - f.x).abs() < Fan.verticalWidth / 2 + Fighter.bodyWidth) out.add('start $x is in the updraft at ${f.x}');
+      }
+    }
+
     if (simulate && out.isEmpty) out.addAll(_movesThatFail(arena, graph));
     return out;
   }
@@ -118,17 +459,21 @@ class ArenaChecks {
     for (final l in world.ledges) {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left)) continue;
-        final landed = _walkOff(arena, l, left: left);
+        final landed = graph.levelAt(_walkOff(arena, l, left: left), left ? l.left - 1 : l.right + 1);
         if (landed != graph.landingAfterWalkOff(l, left: left)) {
           out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands somewhere else than the graph says');
         }
       }
     }
-    for (final from in <Ledge?>[null, ...world.ledges]) {
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
+    for (final from in <Ledge?>[...floors, ...world.ledges]) {
       for (final to in world.ledges) {
         if (!graph.canJump(from, to)) continue;
-        final x = from == null ? (to.centreX + 300).clamp(world.minX, world.maxX) : from.centreX;
-        if (!_travel(arena, x, from, to, jumpTime)) {
+        var x = graph.isFloor(from) ? (to.centreX + 300).clamp(world.minX, world.maxX) : from!.centreX;
+        if (from != null && graph.isFloor(from)) {
+          x = x.clamp(from.left + LedgeGraph.islandEdgeKeep, from.right - LedgeGraph.islandEdgeKeep); // (on its island)
+        }
+        if (!_travel(arena, graph, x, from, to, jumpTime)) {
           out.add('the jump from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} to x ${to.centreX} h ${to.height} fails');
         }
       }
@@ -136,9 +481,52 @@ class ArenaChecks {
     for (final s in world.springs) {
       for (final to in world.ledges) {
         if (!graph.canSpring(s, to)) continue;
-        final x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
-        if (!_travel(arena, x, null, to, springTime, springs: true)) {
+        var x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
+        final island = graph.islandAt(s.centreX);
+        if (island != null) x = x.clamp(island.left + LedgeGraph.islandEdgeKeep, island.right - LedgeGraph.islandEdgeKeep);
+        if (!_travel(arena, graph, x, island, to, springTime, springs: true)) {
           out.add('the spring at ${s.centreX} to x ${to.centreX} h ${to.height} fails');
+        }
+      }
+    }
+    for (final f in world.fans) {
+      for (final from in <Ledge?>[...floors, ...world.ledges]) {
+        for (final to in world.ledges) {
+          if (!graph.canUpdraft(f, from, to)) continue;
+          // From a step or two beside the fan on what it stands on.
+          var x = f.x + (f.x < arena.width / 2 ? 1 : -1) * (Fan.verticalWidth / 2 + 80);
+          if (from != null) {
+            final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : 10.0;
+            x = x.clamp(from.left + keep, from.right - keep);
+          }
+          if (!_travel(arena, graph, x, from, to, springTime)) out.add('riding the updraft at ${f.x} to x ${to.centreX} h ${to.height} fails');
+        }
+      }
+    }
+    out.addAll(_ridesThatFail(arena, graph));
+    return out;
+  }
+
+  /// Every ride the graph allows, made by a real fighter (the CPU): from the
+  /// level it gets on from, near where it boards, to where it gets off.
+  static List<String> _ridesThatFail(Arena arena, LedgeGraph graph) {
+    final world = arena.layout, out = <String>[];
+    final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
+    for (final from in <Ledge?>[...floors, ...world.ledges]) {
+      for (final p in world.platforms) {
+        for (final m in graph.ridesFrom(from, p)) {
+          final stop = p.ledgeAt(m.boardAtEnd);
+          var x = graph.aimOnto(from, stop) ?? stop.centreX;
+          x = graph.isFloor(from) ? x + (x < arena.width / 2 ? 150 : -150) : from!.centreX; // (a few steps away)
+          x = x.clamp(world.minX, world.maxX).toDouble();
+          if (from != null) {
+            final keep = graph.isFloor(from) ? LedgeGraph.islandEdgeKeep : 10.0;
+            x = x.clamp(from.left + keep, from.right - keep).toDouble();
+          }
+          if (!_travel(arena, graph, x, from, m.to, p.cycleTime + rideTime, springs: true, ride: m)) {
+            out.add('riding the ${p.isLift ? 'lift' : 'ferry'} at x ${p.fromX} from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} '
+                'to ${m.to == null ? 'the floor' : 'x ${m.to!.centreX} h ${m.to!.height}'} fails');
+          }
         }
       }
     }
@@ -149,8 +537,14 @@ class ArenaChecks {
   static Ledge? _walkOff(Arena arena, Ledge ledge, {required bool left}) {
     const dt = 1 / 60;
     final world = arena.layout;
-    Fighter make(double at) =>
-        Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(at, arena.floorY), arena: world);
+    final hazards = Hazards(world)
+      ..wallsOn = false
+      ..springsOn = false
+      ..pitsOn = false
+      ..onlySteadyFans = true; // (an updraft under a ledge end catches you: that would be wrong)
+    Fighter make(double at) => Fighter(
+        color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(at, arena.floorY), arena: world)
+      ..hazards = hazards;
     final me = make(ledge.centreX)..position.y = arena.floorY - ledge.height;
     final other = make(ledge.centreX < arena.width / 2 ? world.maxX : world.minX);
     me.input
@@ -170,12 +564,14 @@ class ArenaChecks {
   }
 
   /// Can the CPU get from [x] on [from] to [to] in [seconds]?
-  static bool _travel(Arena arena, double x, Ledge? from, Ledge to, double seconds, {bool springs = false}) {
+  static bool _travel(Arena arena, LedgeGraph graph, double x, Ledge? from, Ledge? to, double seconds,
+      {bool springs = false, LevelMove? ride}) {
     const dt = 1 / 60;
     final world = arena.layout;
     final hazards = Hazards(world)
       ..wallsOn = false
-      ..fansOn = false
+      ..fansOn = true
+      ..onlySteadyFans = true // (updrafts that blow all the time are part of the layout; fans that take turns aren't)
       ..pitsOn = false
       ..springsOn = springs;
     Fighter make(double at) => Fighter(
@@ -188,12 +584,15 @@ class ArenaChecks {
     final me = make(x);
     if (from != null) me.position.setValues(x, arena.floorY - from.height);
     final other = make(x < arena.width / 2 ? world.maxX : world.minX);
-    final brain = CpuBrain(_cpu, random: Random(1));
+    final brain = CpuBrain(_cpu, random: Random(1))..onlyMove = ride; // (a ride: that one, not some other way)
+    final targetX = to?.centreX ?? (ride == null ? x : graph.aimOnto(ride.platform!.ledgeAt(!ride.boardAtEnd), null) ?? x);
+    bool there() => !me.isAirborne && me.standingLedge is! PlatformLedge && graph.levelAt(me.standingLedge, me.position.x) == to;
     for (var t = 0.0; t < seconds; t += dt) {
-      if (!me.isAirborne && me.standingLedge == to) return true;
-      brain.travel(me, to.centreX, to);
+      if (there() && (ride == null || brain.rodeOnce)) return true;
+      brain.travel(me, targetX, to);
       hazards.update(dt);
       me.step(dt, other);
+      if (me.state == FighterState.defeated) return false;
     }
     return false;
   }

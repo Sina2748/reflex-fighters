@@ -115,6 +115,33 @@ void main() {
       lab.handleKey(LogicalKeyboardKey.escape);
       expect(lab.open, isFalse);
     });
+
+    test('the list scrolls: it shows at most shownLines lines, and the highlighted one is always among them', () {
+      final (_, lab) = setup();
+      expect(lab.lines.length, greaterThan(TestLab.shownLines)); // (more lines than fit, so this test means something)
+      lab.handleKey(LogicalKeyboardKey.backquote);
+      expect(lab.visibleLines.first.$1, 0);
+      expect((lab.moreAbove, lab.moreBelow), (false, true));
+      // Down through every line and round again: the list follows, one line at a time, never jumping ahead.
+      var lastFirst = 0;
+      for (var n = 0; n < lab.lines.length * 2; n++) {
+        lab.handleKey(LogicalKeyboardKey.arrowDown);
+        final shown = lab.visibleLines;
+        expect(shown.length, lessThanOrEqualTo(TestLab.shownLines));
+        expect(shown.map((e) => e.$1), contains(lab.selected));
+        if (lab.selected != 0) expect(lab.firstShown - lastFirst, inInclusiveRange(0, 1));
+        lastFirst = lab.firstShown;
+      }
+      // Up from the top wraps to the last line: the end of the list shows.
+      lab.selected = 0;
+      lab.handleKey(LogicalKeyboardKey.arrowUp);
+      expect(lab.visibleLines.last.$1, lab.lines.length - 1);
+      expect((lab.moreAbove, lab.moreBelow), (true, false));
+      // Moving up inside the shown lines doesn't scroll.
+      final first = lab.firstShown;
+      lab.handleKey(LogicalKeyboardKey.arrowUp);
+      expect(lab.firstShown, first);
+    });
   });
 
   test('the game is paused while the panel is open, and opening and closing it changes nothing', () {

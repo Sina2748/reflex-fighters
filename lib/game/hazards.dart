@@ -12,7 +12,7 @@ enum FanMode { normal, alwaysLeft, alwaysRight }
 /// it to both fighters (and through them to bombs and darts). Only rules
 /// here; the game draws them.
 class Hazards {
-  Hazards(this.arena);
+  Hazards(this.arena) : platformLedges = [for (final p in arena.platforms) PlatformLedge(p)];
 
   /// The arena whose walls, springs, fans and pits these are (see [useArena]).
   ArenaLayout arena;
@@ -21,6 +21,7 @@ class Hazards {
   /// The Test Lab's on/off switches stay as they are.
   void useArena(ArenaLayout layout) {
     arena = layout;
+    platformLedges = [for (final p in layout.platforms) PlatformLedge(p)];
     startRound();
   }
 
@@ -29,6 +30,7 @@ class Hazards {
   bool springsOn = true;
   bool fansOn = true;
   bool pitsOn = true;
+  bool seaOn = true; // the sea (or lava) on the floor
   FanMode fanMode = FanMode.normal;
 
   // --- Breakable walls ---
@@ -145,6 +147,7 @@ class Hazards {
   static const double groundPush = 220; // wind on a fighter on the ground (half of walking: you can walk against it)
   static const double airPush = 380; // ...and in the air
   static const double thrownNudge = 60; // ...and on a flying bomb or dart: a gentle nudge
+  static const double thrownLift = 120; // an up (or down) fan nudges a flying bomb or dart this much
 
   /// Seconds of fighting this round (the fans' clock).
   double fanClock = 0;
@@ -152,48 +155,98 @@ class Hazards {
   /// Where in the left-right cycle the fans are: 0-3 left blows, 3-5 still, 5-8 right blows, 8-10 still.
   double get _cyclePos => (fanClock - firstBlowAt) % cycleTime;
 
-  Fan? _fan(bool blowsRight) => arena.fans.where((f) => f.blowsRight == blowsRight).firstOrNull;
+  /// The fans that take turns (the rest blow all the time): in the
+  /// layout's order, the first, third... blow first (The Desk's left fan),
+  /// the second, fourth... second.
+  List<Fan> get _turnTakers => [for (final f in arena.fans) if (!f.alwaysOn) f];
 
-  /// The fan blowing right now (null while both are still, or fans are off).
-  Fan? get blowingFan {
-    if (!fansOn) return null;
+  /// 0: blows in the first half of the cycle; 1: in the second.
+  int _turn(Fan fan) => _turnTakers.indexOf(fan) % 2;
+
+  /// Checks and tests: only the fans that blow all the time (no turn-takers), so nothing depends on the clock.
+  bool onlySteadyFans = false;
+
+  /// Is [fan] blowing right now?
+  bool isBlowing(Fan fan) {
+    if (!fansOn) return false;
+    if (fan.alwaysOn) return true;
+    if (onlySteadyFans) return false;
     switch (fanMode) {
       case FanMode.alwaysLeft:
-        return _fan(true);
+        return _turn(fan) == 0;
       case FanMode.alwaysRight:
-        return _fan(false);
+        return _turn(fan) == 1;
       case FanMode.normal:
         final p = _cyclePos;
-        if (p < blowTime) return _fan(true); // the left fan blows right
-        if (p >= blowTime + pauseTime && p < 2 * blowTime + pauseTime) return _fan(false);
-        return null;
+        return _turn(fan) == 0 ? p < blowTime : p >= blowTime + pauseTime && p < 2 * blowTime + pauseTime;
     }
   }
 
-  /// Is [fan] spinning up (the second before it blows)?
+  /// Every fan blowing right now.
+  List<Fan> get blowingFans => [for (final f in arena.fans) if (isBlowing(f)) f];
+
+  /// The sideways fan blowing right now (null while none is, or fans are off).
+  Fan? get blowingFan => blowingFans.where((f) => !f.isVertical).firstOrNull;
+
+  /// Is [fan] spinning up (the second before it blows)? (Fans that blow all the time never warn.)
   bool isWarning(Fan fan) {
-    if (!fansOn || fanMode != FanMode.normal) return false;
-    final starts = fan.blowsRight ? 0.0 : blowTime + pauseTime; // where it starts in the cycle
+    if (!fansOn || fanMode != FanMode.normal || fan.alwaysOn || onlySteadyFans) return false;
+    final starts = _turn(fan) == 0 ? 0.0 : blowTime + pauseTime; // where it starts in the cycle
     final untilStart = (starts - _cyclePos) % cycleTime;
     return untilStart > 0 && untilStart <= warnTime;
   }
 
   /// Are [fan]'s blades turning (warning or blowing)?
-  bool isSpinning(Fan fan) => blowingFan == fan || isWarning(fan);
+  bool isSpinning(Fan fan) => isBlowing(fan) || isWarning(fan);
 
-  /// Wind speed (pixels per second, + = right) on a body [body] for a floor at [floorY].
+  /// Sideways wind speed (pixels per second, + = right) on a body [body] for a floor at [floorY].
   double windOn(Rect body, double floorY, {required bool airborne}) {
-    final fan = blowingFan;
-    if (fan == null || !body.overlaps(fan.zone(floorY))) return 0;
-    return (fan.blowsRight ? 1 : -1) * (airborne ? airPush : groundPush) * arena.windScale;
+    var push = 0.0;
+    for (final fan in blowingFans) {
+      if (fan.isVertical || !body.overlaps(fan.zone(floorY))) continue;
+      push += (fan.pushesRight ? 1 : -1) * (airborne ? airPush : groundPush) * arena.windScale;
+    }
+    return push;
   }
 
-  /// Wind speed on a thrown bomb or dart at [p].
-  double nudgeAt(Offset p, double floorY) {
-    final fan = blowingFan;
-    if (fan == null || !fan.zone(floorY).contains(p)) return 0;
-    return (fan.blowsRight ? 1 : -1) * thrownNudge * arena.windScale;
+  /// Up or down wind on a body: the speed it is pushed at (negative = up:
+  /// an updraft lifts it, on the ground too; positive = down: a down fan
+  /// pushes it, only in the air), or 0.
+  double verticalWindOn(Rect body, double floorY, {required bool airborne}) {
+    var down = 0.0;
+    for (final fan in blowingFans) {
+      if (!fan.isVertical || !body.overlaps(fan.zone(floorY))) continue;
+      if (fan.isUp) return -Fan.upSpeed * arena.windScale; // an updraft wins
+      if (airborne) down = Fan.downSpeed * arena.windScale;
+    }
+    return down;
   }
+
+  /// Sideways wind speed on a thrown bomb or dart at [p].
+  double nudgeAt(Offset p, double floorY) {
+    var push = 0.0;
+    for (final fan in blowingFans) {
+      if (!fan.isVertical && fan.zone(floorY).contains(p)) push += (fan.pushesRight ? 1 : -1) * thrownNudge * arena.windScale;
+    }
+    return push;
+  }
+
+  /// Up (negative) or down wind speed on a thrown bomb or dart at [p]: a little nudge.
+  double nudgeUpAt(Offset p, double floorY) {
+    var push = 0.0;
+    for (final fan in blowingFans) {
+      if (fan.isVertical && fan.zone(floorY).contains(p)) push += (fan.isUp ? -1 : 1) * thrownLift * arena.windScale;
+    }
+    return push;
+  }
+
+  /// Is [x] (on the floor) under a down fan that is blowing or about to (the CPU won't jump a pit there)?
+  bool downDraftOver(double x, double floorY) => arena.fans.any((f) =>
+      f.isDown && (isBlowing(f) || isWarning(f)) && x >= f.x - Fan.verticalWidth / 2 && x <= f.x + Fan.verticalWidth / 2);
+
+  /// Is [x] (on the floor) under an updraft that blows all the time (a pit there is safe: you float over it)?
+  bool steadyUpdraftOver(double x) => arena.fans.any((f) =>
+      f.isUp && f.alwaysOn && f.height == 0 && fansOn && x >= f.x - Fan.verticalWidth / 2 && x <= f.x + Fan.verticalWidth / 2);
 
   // --- Pits ---
 
@@ -206,11 +259,27 @@ class Hazards {
     return null;
   }
 
+  // --- Sea ---
+
+  /// The stretch of sea (or lava) under [x], if the sea is on.
+  Sea? seaUnder(double x) => seaOn ? arena.seaUnder(x) : null;
+
+  // --- Moving platforms ---
+
+  /// Each lift and ferry as a ledge, where it is right now (moved every frame by the round clock, [fanClock]).
+  List<PlatformLedge> platformLedges;
+
+  /// The platform ledge that is [platform] right now.
+  PlatformLedge platformLedgeOf(MovingPlatform platform) => platformLedges.firstWhere((l) => l.platform == platform);
+
   // --- Time ---
 
   /// Runs every frame of the fight.
   void update(double dt) {
     fanClock += dt;
+    for (final l in platformLedges) {
+      l.moveTo(fanClock);
+    }
     for (final s in _squashAge.keys.toList()) {
       _squashAge[s] = _squashAge[s]! + dt;
     }
@@ -225,5 +294,8 @@ class Hazards {
     _cooldowns.clear();
     _squashAge.clear();
     fanClock = 0;
+    for (final l in platformLedges) {
+      l.reset();
+    }
   }
 }
