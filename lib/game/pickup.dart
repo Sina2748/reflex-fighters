@@ -114,10 +114,10 @@ abstract class FloorPickup {
       bool full = false,
       ArenaLayout arena = ArenaLayout.empty}) {
     if (onFloor) {
-      // Picked up? Body touching it, standing on the same floor or ledge, hands free.
+      // Picked up? Body touching it, hands free, standing on the same floor or ledge, or in the air (jumping through it).
       final r = rect(p1.floorY);
       for (final f in [p1, p2]) {
-        if (f.canPickUp && canTake(f) && f.standingLedge == ledge && f.body.overlaps(r)) {
+        if (f.canPickUp && canTake(f) && (f.isAirborne || f.standingLedge == ledge) && f.body.overlaps(r)) {
           giveTo(f);
           x = ledge = null;
           return f;

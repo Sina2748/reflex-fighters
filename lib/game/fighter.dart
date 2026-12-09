@@ -73,6 +73,10 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
   static const double maxFallSpeed = 2300; // falls never get faster than this (38 px a frame); only a fall from jetpack height gets there
 
+  // --- In the air: attack, block and pick up (Task 5.9) ---
+  static const double landingLag = 0.15; // landing while an air attack is winding up or recovering: can't act this long
+  static const double airBlockSteer = 0.5; // blocking in the air, you steer at half the air speed
+
   // --- The rolled-paper stick (see pickup.dart) ---
   static const int stickUsesPerPickup = 3; // swings before it crumples
   static const double stickReach = 130 * fighterScale; // instead of attackReach (97.5)
@@ -258,6 +262,19 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter's dash shoves [shoved] (the game plays a thump and flashes them).
   void Function(Fighter shoved)? onShove;
 
+  /// This jump's one air attack is used (a punch, swing, dart or grenade
+  /// wind-up started in the air). Landing, a spring or an updraft gives it back.
+  bool airAttackUsed = false;
+
+  bool _airAttack = false; // the current attack was started in the air
+  bool _wasInUpdraft = false; // an updraft was lifting this fighter last frame
+
+  /// The current attack is an air attack (started in the air).
+  bool get isAirAttack => state == FighterState.attacking && _airAttack;
+
+  /// This round ended with the fighter knocked out by an air attack (for the stats).
+  bool koByAirAttack = false;
+
   /// This dash has already shoved someone (one shove per dash).
   bool _shovedThisDash = false;
 
@@ -318,8 +335,8 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Holding at least one dart (attack throws one).
   bool get holdsDarts => dartsLeft > 0;
 
-  /// Can pick an item up: standing on the floor, not knocked out, hands free.
-  bool get canPickUp => !_airborne && state != FighterState.defeated && !holdsItem && !isShoved;
+  /// Can pick an item up: not knocked out, hands free (on the ground or in the air).
+  bool get canPickUp => state != FighterState.defeated && !holdsItem && !isShoved;
 
   /// Timings and reach of the current attack (a punch, or a stick swing).
   double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
@@ -425,6 +442,10 @@ class Fighter extends PositionComponent with HasVisibility {
     fellInPit = false;
     fellInSea = false;
     riding = null;
+    airAttackUsed = false;
+    _airAttack = false;
+    _wasInUpdraft = false;
+    koByAirAttack = false;
     mineRefusedLeft = 0;
     sunk = 0;
     koCause = null;
@@ -607,6 +628,8 @@ class Fighter extends PositionComponent with HasVisibility {
   void getBlocked() {
     state = FighterState.stunned;
     attackPhase = null;
+    _airAttack = false;
+    if (_airborne && _verticalSpeed < 0) _verticalSpeed = 0; // blocked in the air: no more rising, it starts to fall
     _stateTimer = blockedStunTime;
     _slide(facingRight ? -blockedKnockBack : blockedKnockBack, knockBackTime); // knocked back a little
   }
@@ -657,6 +680,7 @@ class Fighter extends PositionComponent with HasVisibility {
         _stateTimer -= dt;
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.attacking:
+        if (_airborne) _steerInAir(dt, airSpeed); // an air attack keeps the jump's arc
         _stepAttack(dt, opponent);
       case FighterState.dashing:
         _stateTimer -= dt;
@@ -668,7 +692,6 @@ class Fighter extends PositionComponent with HasVisibility {
       case FighterState.blocking:
         if (_airborne) {
           // In the air without having jumped (walked off a ledge, or a dash or stun ended mid-fall): like a jump.
-          state = FighterState.jumping;
           _stepAir(dt);
         } else {
           _stepFree(dt);
@@ -744,6 +767,17 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = ground;
       _verticalSpeed = 0;
       _airborne = false;
+      airAttackUsed = false; // a new jump gets its air attack again
+      if (isAirAttack) {
+        if (attackPhase == AttackPhase.active) {
+          _airAttack = false; // landed while the hit is out: it carries on as a ground attack
+        } else {
+          // Landed while winding up or recovering: the attack is over, and a short landing lag.
+          _endAttack();
+          state = FighterState.stunned;
+          _stateTimer = landingLag;
+        }
+      }
       if (state == FighterState.jumping) state = FighterState.idle; // landed
     }
   }
@@ -774,6 +808,8 @@ class Fighter extends PositionComponent with HasVisibility {
   void _rideVerticalWind() {
     if (state == FighterState.defeated) return;
     final v = hazards?.verticalWindOn(body, floorY, airborne: _airborne) ?? 0;
+    if (v < 0 && !_wasInUpdraft) airAttackUsed = false; // an updraft launching it gives the air attack back
+    _wasInUpdraft = v < 0;
     if (v < 0) {
       if (!_airborne) {
         _airborne = true; // lifted off
@@ -786,11 +822,50 @@ class Fighter extends PositionComponent with HasVisibility {
     }
   }
 
-  /// In the air: steer left/right at [airSpeed]. No attacking, blocking,
-  /// dashing or jumping again until landing.
+  /// In the air: steer left/right at [airSpeed]. Attack does its one air
+  /// attack of the jump ([airAttackUsed]); holding block raises the shield
+  /// (steering at half speed). No dashing or jumping again until landing.
   void _stepAir(double dt) {
+    if (input.attackPressed && !airAttackUsed && !isPouring && !isWindingUp && _airAction()) return;
+    if (input.block && !isWindingUp) {
+      state = FighterState.blocking; // the shield works in the air too, while falling
+      _steerInAir(dt, airSpeed * airBlockSteer);
+      return;
+    }
+    state = FighterState.jumping;
+    _steerInAir(dt, airSpeed);
+  }
+
+  void _steerInAir(double dt, double speed) {
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    position.x += dir * airSpeed * dt;
+    position.x += dir * speed * dt;
+  }
+
+  /// Attack pressed in the air: a punch or stick (or fan) swing straight
+  /// forward, a dart, or starting a grenade wind-up. That uses the jump's air
+  /// attack. A mine can't be set down in the air (a little shake), a gas can
+  /// doesn't pour, and with a jetpack attack is the fly button. Returns true
+  /// if it did something (then the state has changed).
+  bool _airAction() {
+    if (holdsMine) {
+      mineRefusedLeft = mineRefusedTime; // not in the air: refused, with a little shake
+      onMineRefused?.call();
+      return false;
+    }
+    if (holdsGasCan || holdsJetpack) return false;
+    if (holdsDarts && _dartCooldownLeft > 0) return false;
+    airAttackUsed = true;
+    if (holdsBomb) {
+      _windup = 0; // wind the throw up in the air; letting go throws from wherever it is then
+      return false;
+    }
+    if (holdsDarts) {
+      _startDartThrow();
+      return true;
+    }
+    _startAttack();
+    _airAttack = true;
+    return true;
   }
 
   void _startAttack() {
@@ -936,17 +1011,23 @@ class Fighter extends PositionComponent with HasVisibility {
         attackPhase = AttackPhase.recovery;
         _stateTimer = attackRecoveryTime;
       case AttackPhase.recovery:
-        attackPhase = null;
-        state = FighterState.idle;
-        if (_swingingStick && stickUses == 0) {
-          _loseStick(); // that was the last swing: it crumples
-        } else {
-          _swingingStick = false;
-        }
-        if (_swingingFan) {
-          _swingingFan = false;
-          if (fanUses == 0) onFanBreak?.call(); // the last swing: it crumples too
-        }
+        _endAttack();
+    }
+  }
+
+  /// The attack is over: back to idle; a stick (or fan) whose last swing it was crumples.
+  void _endAttack() {
+    attackPhase = null;
+    state = FighterState.idle;
+    _airAttack = false;
+    if (_swingingStick && stickUses == 0) {
+      _loseStick(); // that was the last swing: it crumples
+    } else {
+      _swingingStick = false;
+    }
+    if (_swingingFan) {
+      _swingingFan = false;
+      if (fanUses == 0) onFanBreak?.call(); // the last swing: it crumples too
     }
   }
 
@@ -983,6 +1064,7 @@ class Fighter extends PositionComponent with HasVisibility {
       attackPhase = null;
       _airborne = true;
       _verticalSpeed = -Spring.launchSpeed;
+      airAttackUsed = false; // a spring launch gives the air attack back
       onSpring?.call();
     }
   }

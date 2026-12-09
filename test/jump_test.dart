@@ -92,7 +92,7 @@ void main() {
     expect(blocker.isAirborne, isTrue);
   });
 
-  test('no double jump, no block and no dash in the air, but you can steer', () {
+  test('no double jump and no dash in the air; the shield works (steering at half speed), and you can steer', () {
     final f = make(400);
     f.input.jumpPressed = true;
     run(f, 0.05);
@@ -104,8 +104,14 @@ void main() {
 
     f.input.block = true;
     run(f, dt);
-    expect(f.isBlocking, isFalse);
-    f.input.block = false;
+    expect((f.isBlocking, f.isAirborne), (true, true)); // an air block
+    final bx = f.position.x;
+    f.input.right = true;
+    run(f, 0.05);
+    expect(f.position.x - bx, closeTo(Fighter.airSpeed * Fighter.airBlockSteer * 0.05, 4)); // half the air speed
+    f.input
+      ..right = false
+      ..block = false;
 
     f.input.dashPressed = true;
     run(f, dt);
@@ -117,18 +123,21 @@ void main() {
     expect(f.position.x, closeTo(x + Fighter.airSpeed * 0.1, 10));
   });
 
-  test('nobody can attack in the air', () {
+  test('one attack per jump: pressing on every frame of a jump gives a single air attack', () {
     final f = make(400);
-    final target = make(400 + near, facingRight: false);
+    final target = make(400 + 600, facingRight: false); // (out of reach: nothing is hit)
     f.input.jumpPressed = true;
     runBoth(f, target, dt);
-    var attacked = false;
+    var starts = 0;
+    var was = false;
     while (f.isAirborne) {
       f.input.attackPressed = true; // pressed on every frame of the jump
       runBoth(f, target, dt);
-      attacked |= f.isAirborne && f.state == FighterState.attacking;
+      final now = f.isAirborne && f.state == FighterState.attacking;
+      if (now && !was) starts++;
+      was = now;
     }
-    expect(attacked, isFalse); // (a press on the landing frame is a normal ground punch)
+    expect(starts, 1);
   });
 
   test('an attack pressed in the air is not saved up for the landing', () {

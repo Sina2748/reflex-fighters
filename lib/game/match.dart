@@ -693,6 +693,7 @@ class MatchController {
       onFanHit?.call(defender);
     } else {
       defender.takeHit(cause: attacker.isStickSwing ? KoCause.stick : KoCause.punch);
+      defender.koByAirAttack = attacker.isAirAttack; // (for the stats)
       hitStopLeft = hitStopTime;
       onHit?.call(defender);
     }

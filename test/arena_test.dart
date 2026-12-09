@@ -316,8 +316,8 @@ void main() {
         human.step(dt, cpu);
         s.update(dt, human, cpu, arena: arena);
       }
-      expect(cpu.holdsStick, isTrue);
-      expect(cpu.standingLedge, leftLedge);
+      expect(cpu.holdsStick, isTrue); // (grabbed on the ledge, or jumping up through it)
+      expect(cpu.position.y, lessThanOrEqualTo(leftLedge.top(floor) + 1)); // up at the ledge's height, not from below
     });
 
     /// Run [brain] for [cpu] against a [human] who stands still for [seconds];

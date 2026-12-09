@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' show Offset;
 
 import 'arena.dart';
 import 'bomb.dart';
@@ -23,6 +24,7 @@ class CpuLevel {
     this.shoveChance = 0,
     this.noticeChance = 1,
     this.aimError = 60,
+    this.jumpAttackChance = 0,
   });
 
   /// Seconds between seeing the player's attack start and raising the shield.
@@ -64,6 +66,11 @@ class CpuLevel {
   /// throw aims at a spot up to this far from the player, picked at random.
   final double aimError;
 
+  /// 0..1: each time it decides, the chance it jumps at a player who has
+  /// been blocking a while on the ground in reach, to punch them from the air.
+  /// (A player on a ledge just above it it always jumps at, when keen.)
+  final double jumpAttackChance;
+
   /// Noticing: [noticeFirst] at opponent 1, [noticeStep] more for each
   /// opponent after, up to [noticeMax].
   static const double noticeFirst = 0.3;
@@ -73,11 +80,11 @@ class CpuLevel {
   /// Opponent 1 in Survival. Every opponent reacts fast enough to block a
   /// punch (reactionTime under [blockLimit]); harder ones block more often.
   static const easy =
-      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15, noticeChance: noticeFirst, aimError: 90);
+      CpuLevel(reactionTime: 0.07, blockChance: 0.3, attackRange: 130 * fighterScale, aggression: 0.5, shoveChance: 0.15, noticeChance: noticeFirst, aimError: 90, jumpAttackChance: 0.05);
 
   /// The hardest it gets, from opponent [maxOpponent] on.
   static const hardest =
-      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4, noticeChance: noticeMax, aimError: 25);
+      CpuLevel(reactionTime: 0.04, blockChance: 0.7, attackRange: 140 * fighterScale, aggression: 0.85, shoveChance: 0.4, noticeChance: noticeMax, aimError: 25, jumpAttackChance: 0.25);
 
   /// The title screen's demo: blocks a lot and fast, attacks rarely, grabs
   /// every item and waits a moment before attacking, so a round lasts long
@@ -94,6 +101,7 @@ class CpuLevel {
     shoveChance: 0.15,
     noticeChance: 0.6,
     aimError: 60,
+    jumpAttackChance: 0.1,
   );
 
   /// An attack can land 0.10 s after it starts (as soon as the windup ends),
@@ -116,6 +124,7 @@ class CpuLevel {
       shoveChance: steps(easy.shoveChance, hardest.shoveChance, maxOpponent),
       noticeChance: min(noticeMax, noticeFirst + noticeStep * (max(n, 1) - 1)),
       aimError: steps(easy.aimError, hardest.aimError, maxOpponent),
+      jumpAttackChance: steps(easy.jumpAttackChance, hardest.jumpAttackChance, maxOpponent),
     );
   }
 }
@@ -141,6 +150,8 @@ class CpuBrain {
   static const double shoveBlockTime = 0.4; // the player has held the shield this long: worth a shove
   static const double throwMinDistance = 220; // throws a grenade when the player is this far (closer, it would be in its own blast)...
   static const double throwMaxDistance = Bomb.maxDistance; // ...up to this far (a full hold)
+  static const double jumpAttackAbove = 140; // jumps to punch a player standing on a ledge up to this much higher (a punch from the ground reaches ~90)...
+  static const double jumpAttackRange = 140; // ...or blocking on its own level, from this close (centre to centre)
   static const double bombHoldLimit = 2; // held a grenade this long with no good throw: it throws the best safe one anyway
   static const double selfBlastMargin = 20; // never aims where its own body would be this close to the blast circle
   static const double tooCloseBackOffTime = 0.3; // seconds it steps back when too close to throw
@@ -231,6 +242,7 @@ class CpuBrain {
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
   double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
   double _bombHeld = 0; // seconds it has been holding a grenade
+  bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
   bool get _holdingFire => _roundTime < level.firstAttackDelay;
@@ -253,6 +265,7 @@ class CpuBrain {
     _swapTarget = null;
     _holdGoal = null;
     _bombHeld = 0;
+    _jumpAttack = false;
     _gasHeld = 0;
     _gasNoticed.clear();
     _minesNoticed.clear();
@@ -373,14 +386,17 @@ class CpuBrain {
     final opponentAttacking = opponent.state == FighterState.attacking;
     if (opponentAttacking && !_sawAttack) {
       _sawAttack = true;
-      if (distance <= threatRange && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
+      if (distance <= threatRange && _canReachMe(opponent, me) && _random.nextDouble() < level.blockChance) _blockIn = level.reactionTime;
     } else if (!opponentAttacking) {
       _sawAttack = false;
     }
     // ...and the same for a dart coming at it: decide once per dart.
     _sawDarts.retainWhere(darts.contains);
     for (final dart in darts) {
-      final comingAtMe = dart.thrower != me && dart.dangerous && dart.goingRight == (dart.x < me.position.x);
+      final comingAtMe = dart.thrower != me &&
+          dart.dangerous &&
+          dart.goingRight == (dart.x < me.position.x) &&
+          (dart.box.bottom > me.body.top && dart.box.top < me.body.bottom); // (not one flying under or over it)
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
       if (_random.nextDouble() < level.blockChance) _blockIn ??= level.reactionTime;
     }
@@ -393,13 +409,28 @@ class CpuBrain {
     }
     if (_blockLeft > 0) {
       _blockLeft -= dt;
-      input
-        ..left = false
-        ..right = false
-        ..block = true;
-      return;
+      input.block = true;
+      if (!me.isAirborne) {
+        input
+          ..left = false
+          ..right = false;
+        return;
+      }
+      // Blocking in the air: it keeps steering where it was going (at half speed, see Fighter.airBlockSteer).
+    } else {
+      input.block = false;
     }
-    input.block = false;
+
+    // 1b. Jumped at the player to punch them from the air: steer to keep in
+    // reach and press attack the moment the punch would land.
+    if (_jumpAttack) {
+      if (!me.isAirborne && me.state != FighterState.jumping) {
+        if (me.canAct) _jumpAttack = false; // landed (or never got off the ground): back to normal
+      } else {
+        _stepJumpAttack(me, opponent, distance);
+        return;
+      }
+    }
 
     // 2. Every so often, decide what to do next.
     _thinkLeft -= dt;
@@ -944,6 +975,56 @@ class CpuBrain {
     return best;
   }
 
+  /// Could [attacker]'s attack reach [me] at the height it is at? (Its hit
+  /// box against my body, give or take a little: when one of them is high in
+  /// the air or on a ledge, a punch passes under or over.)
+  static bool _canReachMe(Fighter attacker, Fighter me) {
+    final box = attacker.attackBox.inflate(20);
+    return box.bottom > me.body.top && box.top < me.body.bottom;
+  }
+
+  /// In the air on a jump attack: steer towards the player until just in
+  /// reach, and press attack once the punch, coming out after its wind-up,
+  /// would touch their body (or as it starts to come down, close enough).
+  void _stepJumpAttack(Fighter me, Fighter opponent, double distance) {
+    final input = me.input;
+    final towards = opponent.position.x > me.position.x;
+    final reach = attackRangeFor(me);
+    input
+      ..right = towards && distance > reach - 10
+      ..left = !towards && distance > reach - 10;
+    if (me.airAttackUsed || me.state != FighterState.jumping) return;
+    if (_willPunchLand(me, opponent) || (me.verticalSpeed > 0 && distance <= reach && canPunchAcrossInAir(me, opponent))) {
+      input.attackPressed = true;
+      _jumpAttack = false;
+    }
+  }
+
+  /// Would a punch started now, in the air, touch [other]'s body when it comes
+  /// out (after the wind-up, with the fall in between)?
+  static bool _willPunchLand(Fighter me, Fighter other) {
+    const t = Fighter.windupTime;
+    final dy = me.verticalSpeed * t + Fighter.gravity * t * t / 2;
+    return me.attackBox.shift(Offset(0, dy)).overlaps(other.body);
+  }
+
+  /// In the air: is the player's body at a height a punch from here can reach?
+  static bool canPunchAcrossInAir(Fighter me, Fighter other) {
+    final box = me.attackBox;
+    return box.bottom > other.body.top && box.top < other.body.bottom;
+  }
+
+  /// Should it jump to punch the player from the air? When keen and they
+  /// stand on a ledge just above it (out of a ground punch's reach), or now
+  /// and then ([CpuLevel.jumpAttackChance]) when they have been blocking a while on its level.
+  bool _wantsToJumpAttack(Fighter me, Fighter opponent, double distance, bool keen) {
+    if (_holdingFire || me.isAirborne || opponent.isAirborne || me.holdsItem && !me.holdsStick) return false;
+    if (opponent.state == FighterState.defeated || distance > jumpAttackRange) return false;
+    final above = (_levelOf(opponent)?.height ?? 0) - (_levelOf(me)?.height ?? 0);
+    if (keen && above > 0 && above <= jumpAttackAbove && !canPunchAcross(me, opponent)) return true;
+    return above.abs() < 1 && _playerBlocking >= shoveBlockTime && _random.nextDouble() < level.jumpAttackChance;
+  }
+
   void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX, Map<double, Ledge> ledgeItems) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
     final swapFor = _swapFor(me, opponent, distance, ledgeItems);
@@ -1062,6 +1143,13 @@ class CpuBrain {
       _plan = _Plan.approach; // travel flies it up if the player is higher...
       final higher = (_levelOf(opponent)?.height ?? 0) > (me.standingLedge?.height ?? 0) + 0.5;
       _burnJet = !higher; // ...otherwise it burns the fuel off (it can't punch until the pack is gone)
+      return;
+    }
+    final keenNow = _random.nextDouble() < level.aggression;
+    if (_wantsToJumpAttack(me, opponent, distance, keenNow)) {
+      input.jumpPressed = true; // up at them; the punch comes in the air (see [_stepJumpAttack])
+      _jumpAttack = true;
+      _plan = _Plan.wait;
       return;
     }
     if (_wantsToShove(me, opponent, distance)) {

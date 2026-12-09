@@ -803,6 +803,8 @@ class _Screens extends PositionComponent {
 
     // Left: the moves, with each player's keys.
     _movesTable(canvas, left, 205, 44, survival: false);
+    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 44 - 8, itemTextSize,
+        colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
