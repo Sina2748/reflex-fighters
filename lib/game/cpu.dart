@@ -152,6 +152,9 @@ class CpuBrain {
   static const double throwMaxDistance = Bomb.maxDistance; // ...up to this far (a full hold)
   static const double jumpAttackAbove = 140; // jumps to punch a player standing on a ledge up to this much higher (a punch from the ground reaches ~90)...
   static const double jumpAttackRange = 140; // ...or blocking on its own level, from this close (centre to centre)
+  static const double sawRunRange = 40; // runs its chainsaw when the player is within its cutting reach plus this much
+  static const double sawKeepAway = 200;
+  static const double sawHoldLimit = 5; // held a chainsaw this long without catching the player: it throws it away (no endless chases) // keeps at least this far from a player holding a chainsaw (on its level)
   static const double bombHoldLimit = 2; // held a grenade this long with no good throw: it throws the best safe one anyway
   static const double selfBlastMargin = 20; // never aims where its own body would be this close to the blast circle
   static const double tooCloseBackOffTime = 0.3; // seconds it steps back when too close to throw
@@ -202,6 +205,7 @@ class CpuBrain {
     ItemKind.jetpack: 1,
     ItemKind.mine: 1,
     ItemKind.gasCan: 1,
+    ItemKind.saw: 4,
   };
 
   /// Time an attack takes from button press to being able to move again.
@@ -242,6 +246,8 @@ class CpuBrain {
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
   double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
   double _bombHeld = 0; // seconds it has been holding a grenade
+  double _sawSeenFor = 0;
+  double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
   bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
@@ -265,6 +271,8 @@ class CpuBrain {
     _swapTarget = null;
     _holdGoal = null;
     _bombHeld = 0;
+    _sawSeenFor = 0;
+    _sawHeld = 0;
     _jumpAttack = false;
     _gasHeld = 0;
     _gasNoticed.clear();
@@ -280,9 +288,15 @@ class CpuBrain {
               ? Fighter.fanReach - Fighter.attackReach
               : 0);
 
+  /// Is the player close enough, on its level, for its chainsaw to be worth running?
+  static bool _sawInReach(Fighter me, Fighter opponent) =>
+      (opponent.position.x - me.position.x).abs() <= me.size.x + Fighter.sawReach + sawRunRange && canPunchAcross(me, opponent);
+
   /// Distance at which it stops walking in: throwing distance with a bomb or
   /// darts, mine distance with a mine, attack range otherwise.
-  double _stopRangeFor(Fighter me) => me.holdsBomb
+  double _stopRangeFor(Fighter me) => me.holdsSaw
+      ? me.size.x + Fighter.sawReach / 2 // (walks right into its chainsaw's reach)
+      : me.holdsBomb
       ? throwMaxDistance
       : me.holdsDarts
           ? dartMaxDistance
@@ -335,10 +349,12 @@ class CpuBrain {
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
     _bombHeld = me.holdsBomb ? _bombHeld + dt : 0;
+    _sawHeld = me.holdsSaw ? _sawHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
     if (!me.holdsJetpack) _burnJet = false;
     if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
+    if (me.holdsSaw && _sawInReach(me, opponent)) me.input.attack = true; // runs the chainsaw only when it can cut (saves fuel)
     guardPits(me); // whatever it decided, never into a pit or onto the player's mine
   }
 
@@ -367,6 +383,20 @@ class CpuBrain {
         return;
       }
     }
+    // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
+    // reaction time; never blocking it). One whose blade points away can be punched from behind.
+    final sawPointsAtMe = opponent.facingRight == (me.position.x > opponent.position.x);
+    if (opponent.holdsSaw && canPunchAcross(me, opponent) && distance < sawKeepAway + 60) {
+      _sawSeenFor += dt;
+    } else {
+      _sawSeenFor = 0;
+    }
+    if (_sawSeenFor >= level.reactionTime && distance < sawKeepAway && sawPointsAtMe) {
+      final close = distance <= me.size.x + Fighter.sawReach + 10;
+      _flee(me, opponent.position.x, awayIfLevel: opponent.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
+      return;
+    }
+
     // ...and the player winding one up: keep out of their aiming cross. While
     // they still hold, the cross keeps moving away from them (faster than it can
     // walk), so it steps towards them and lets it pass over; once it is at full
@@ -1119,6 +1149,15 @@ class CpuBrain {
       } else {
         _plan = _Plan.wait;
       }
+      return;
+    }
+    if (me.holdsSaw) {
+      if (_sawHeld >= sawHoldLimit && me.canThrowAway) {
+        input.throwAwayPressed = true; // it can't catch them: bin it rather than chase for ever
+        _plan = _Plan.wait;
+        return;
+      }
+      _plan = _Plan.approach; // a chainsaw: walk at them (it runs the saw once they are close, see [think])
       return;
     }
     if (me.isPouring) {

@@ -35,6 +35,7 @@ class MatchController {
         jetpackPickup = JetpackPickup(random: random),
         minePickup = MinePickup(random: random),
         gasCanPickup = GasCanPickup(random: random),
+        sawPickup = SawPickup(random: random),
         hazards = Hazards(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
   }
@@ -252,6 +253,12 @@ class MatchController {
   /// while one is held, pouring, or its trail is still on the ground).
   final GasCanPickup gasCanPickup;
 
+  /// The paper chainsaw: rare, one in the world at a time.
+  final SawPickup sawPickup;
+
+  /// Called when a running chainsaw cuts a fighter (they are knocked out).
+  void Function(Fighter cut)? onSawCut;
+
   /// Gasoline trails: being poured, waiting to light, burning, or fading to ash.
   final trails = <GasTrail>[];
 
@@ -281,7 +288,7 @@ class MatchController {
 
   /// Every kind of item that lands on the floor.
   List<FloorPickup> get items =>
-      [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup];
+      [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup, sawPickup];
 
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
@@ -452,8 +459,9 @@ class MatchController {
     p1.step(dt, p2);
     p2.step(dt, p1);
     // Each item on its own timer; a fighter with full hands walks over the others.
-    final lying = items.where((i) => i.onFloor).length;
+    var lying = items.where((i) => i.onFloor).length;
     for (final item in items) {
+      final wasOnFloor = item.onFloor;
       final others = [for (final other in items) if (other != item) ?other.x];
       final otherSpots = [
         for (final other in items)
@@ -465,6 +473,7 @@ class MatchController {
           inUse: (item == bombPickup && bomb != null) || (item == gasCanPickup && trails.isNotEmpty),
           full: lying >= FloorPickup.maxOnFloor, // (at most 5 lie around at once)
           arena: p1.arena);
+      if (item.onFloor != wasOnFloor) lying += item.onFloor ? 1 : -1; // (counted as it changes, so two can't appear on the same frame past the limit)
       if (picker != null) onPickup?.call(picker);
     }
     _updateBomb(dt);
@@ -493,6 +502,8 @@ class MatchController {
       }
     }
     _updateGas(dt);
+    _resolveSaw(p1, p2); // (before the punches: a punch into the front of a running chainsaw is cut first)
+    _resolveSaw(p2, p1);
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -648,6 +659,22 @@ class MatchController {
       }
     }
     darts.removeWhere((d) => d.done);
+  }
+
+  /// A running chainsaw (past its start-up) cuts: a breakable wall it
+  /// touches breaks at once, and the other fighter touching its zone is
+  /// knocked out. Blocking doesn't help.
+  void _resolveSaw(Fighter holder, Fighter other) {
+    if (!holder.sawCutting || holder.state == FighterState.defeated) return;
+    final box = holder.sawBox;
+    for (final wall in hazards.standingWalls) {
+      if (box.overlaps(wall.rect(holder.floorY))) hazards.damageWall(wall, Hazards.wallStrength); // cut through in one touch
+    }
+    if (other.state == FighterState.defeated || !box.overlaps(other.body)) return;
+    other.takeHit(cause: KoCause.saw);
+    hitStopLeft = hitStopTime;
+    onHit?.call(other);
+    onSawCut?.call(other);
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
@@ -829,6 +856,7 @@ class MatchController {
     _clearMines();
     trails.clear(); // gasoline and fire too (the booth is reset)
     gasCanPickup.reset();
+    sawPickup.reset();
     if (mode == GameMode.survival) cpu.level = p1Cpu.level = levelFor(run.opponent);
     if (demo) cpu.level = p1Cpu.level = CpuLevel.demo;
     roundTimeLeft = roundTime;
@@ -900,6 +928,7 @@ class MatchController {
     minePickup.reset();
     _clearMines();
     gasCanPickup.reset();
+    sawPickup.reset();
     trails.clear();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;

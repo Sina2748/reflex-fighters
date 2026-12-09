@@ -6,7 +6,7 @@ import 'fighter.dart';
 import 'scale.dart';
 
 /// The kinds of item (an arena can make each drop more or less often, see arenas.dart).
-enum ItemKind { stick, bomb, darts, fan, jetpack, mine, gasCan }
+enum ItemKind { stick, bomb, darts, fan, jetpack, mine, gasCan, saw }
 
 /// Something that now and then lands on the arena floor for a fighter to pick
 /// up: the rolled-paper [StickPickup], the paper [BombPickup], the
@@ -246,7 +246,7 @@ class StickPickup extends FloorPickup {
   static const double maxWait = 2; // ...picked at random in between
   static const double laterMinWait = 2; // seconds before each later stick in the same round...
   static const double laterMaxWait = 4; // ...after the last one is gone
-  static const double stickWidth = 90 * fighterScale; // size on the floor (scale.dart)
+  static const double stickWidth = 110 * fighterScale; // size on the floor (scale.dart; 90 before the longer stick)
   static const double stickHeight = 14 * fighterScale;
 
   @override
@@ -436,6 +436,41 @@ class MinePickup extends FloorPickup {
 
   @override
   void giveTo(Fighter f) => f.pickUpMine();
+}
+
+/// The paper chainsaw (see the saw numbers in fighter.dart). Rare, like the
+/// jetpack, and only one in the world at a time (none drops while one is held).
+class SawPickup extends FloorPickup {
+  SawPickup({super.random});
+
+  @override
+  ItemKind get kind => ItemKind.saw;
+
+  static const double minWait = 3; // seconds before the round's first chainsaw appears...
+  static const double maxWait = 6;
+  static const double laterMinWait = 5; // ...and each later one, after the last ran out of fuel, was thrown away or went
+  static const double laterMaxWait = 8;
+  static const double sawWidth = 56 * fighterScale; // lying on its side
+  static const double sawHeight = 24 * fighterScale;
+
+  @override
+  double get firstMinWait => minWait;
+  @override
+  double get firstMaxWait => maxWait;
+  @override
+  double get nextMinWait => laterMinWait;
+  @override
+  double get nextMaxWait => laterMaxWait;
+  @override
+  double get width => sawWidth;
+  @override
+  double get height => sawHeight;
+
+  @override
+  bool heldBy(Fighter f) => f.holdsSaw;
+
+  @override
+  void giveTo(Fighter f) => f.pickUpSaw();
 }
 
 /// The folded paper gas can (see gas.dart for the trail and its fire).

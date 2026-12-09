@@ -417,6 +417,11 @@ void main() {
     test('it drops in a match like the other items and counts towards the 5 on the floor', () {
       final m = fight(100, 1200, layout: ArenaLayout.standard);
       expect(m.items, contains(m.gasCanPickup));
+      for (final other in m.items.where((i) => i != m.gasCanPickup)) {
+        other
+          ..dropWeight = 0 // (the quicker items would fill the 5 places on the floor before the can's first wait is over)
+          ..reset();
+      }
       run(m, GasCanPickup.maxWait + 0.1);
       expect(m.gasCanPickup.onFloor, isTrue);
     });

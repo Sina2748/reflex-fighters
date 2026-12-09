@@ -15,7 +15,7 @@ void main() {
     final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 600));
     expect((f.size.x, f.size.y), (60, 120));
     expect(Fighter.attackReach, 52.5);
-    expect(Fighter.stickReach, 97.5);
+    expect(Fighter.stickReach, 120); // (97.5 before Task 5.10)
   });
 
   // Each size is the first version's number times fighterScale, so trying
@@ -23,12 +23,13 @@ void main() {
   test('every size, reach and push follows fighterScale', () {
     expect((Fighter.bodyWidth, Fighter.bodyHeight), (80 * fighterScale, 160 * fighterScale));
     expect(Fighter.attackReach, 70 * fighterScale);
-    expect(Fighter.stickReach, 130 * fighterScale);
+    expect(Fighter.stickReach, 160 * fighterScale);
+    expect(Fighter.sawReach, 110 * fighterScale);
     expect(Fighter.stickBlockPush, 60 * fighterScale);
     expect(Fighter.blockedKnockBack, 40 * fighterScale);
     expect(Bomb.blastRadius, 150 * fighterScale);
     expect(BombPickup.size, 36 * fighterScale);
-    expect((StickPickup.stickWidth, StickPickup.stickHeight), (90 * fighterScale, 14 * fighterScale));
+    expect((StickPickup.stickWidth, StickPickup.stickHeight), (110 * fighterScale, 14 * fighterScale));
     expect((DartPickup.bundleWidth, DartPickup.bundleHeight), (40 * fighterScale, 22 * fighterScale));
     expect((Dart.width, Dart.height), (24 * fighterScale, 8 * fighterScale));
     expect(CpuBrain.threatRange, 160 * fighterScale);

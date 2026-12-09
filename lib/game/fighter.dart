@@ -25,7 +25,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -79,7 +79,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The rolled-paper stick (see pickup.dart) ---
   static const int stickUsesPerPickup = 3; // swings before it crumples
-  static const double stickReach = 130 * fighterScale; // instead of attackReach (97.5)
+  static const double stickReach = 160 * fighterScale; // instead of attackReach (120; it was 130 x fighterScale = 97.5 before Task 5.10)
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;
   static const double stickRecoveryTime = 0.30;
@@ -108,6 +108,13 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jetFuelTime = 1.8; // seconds of thrust in a pack
   static const double jetClimbSpeed = 900; // it climbs at up to this speed (pixels per second)...
   static const double jetLift = gravity + 3000; // ...pushing up harder than gravity pulls down, so it gets there fast
+
+  // --- The paper chainsaw (see pickup.dart): hold attack to run it ---
+  static const double sawReach = 110 * fighterScale; // its cutting zone reaches this far past the body (82.5): more than a punch (52.5), less than the stick (120)
+  static const double sawZoneHeight = 0.85; // the zone is this much of the body's height tall, from the feet up (a little under head height)
+  static const double sawStartup = 0.15; // seconds after it starts before it cuts (the teeth get going)
+  static const double sawFuelTime = 2; // seconds of running in a full saw (in total: letting go saves the rest; 3 at first, too strong)
+  static const double sawSpeedFactor = 0.6; // while it runs, the holder walks at 60% speed (and can't jump, dash or block)
 
   // --- The paper gas can (see pickup.dart and gas.dart): attack starts a pour ---
   static const double pourTime = 2; // seconds it pours after one press (see GasTrail.pourTime)
@@ -226,6 +233,36 @@ class Fighter extends PositionComponent with HasVisibility {
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
   }
 
+  /// Seconds of chainsaw fuel left (0 = no chainsaw).
+  double sawFuel = 0;
+
+  double _sawRun = -1; // seconds the chainsaw has been running (negative: off)
+
+  /// Holding a chainsaw with fuel left.
+  bool get holdsSaw => sawFuel > 0;
+
+  /// The chainsaw is running (attack held).
+  bool get sawRunning => _sawRun >= 0;
+
+  /// The chainsaw has been running long enough to cut ([sawStartup]).
+  bool get sawCutting => _sawRun >= sawStartup;
+
+  /// Called when the chainsaw starts running.
+  void Function()? onSawStart;
+
+  /// Called when the chainsaw runs out of fuel (it sputters and is gone).
+  void Function()? onSawEmpty;
+
+  /// Where the running chainsaw cuts: in front of the body, out to
+  /// [sawReach], [sawZoneHeight] of the body tall from the feet up.
+  Rect get sawBox {
+    final h = size.y * sawZoneHeight;
+    final top = position.y - h;
+    return facingRight
+        ? Rect.fromLTWH(position.x + size.x / 2, top, sawReach, h)
+        : Rect.fromLTWH(position.x - size.x / 2 - sawReach, top, sawReach, h);
+  }
+
   /// Holding a full paper gas can (attack starts pouring).
   bool holdsGasCan = false;
 
@@ -330,7 +367,8 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get holdsJetpack => jetFuel > 0;
 
   /// Holding any item (a fighter holds at most one).
-  bool get holdsItem => holdsStick || holdsBomb || holdsDarts || holdsFan || holdsJetpack || holdsMine || holdsGasCan || isPouring;
+  bool get holdsItem =>
+      holdsStick || holdsBomb || holdsDarts || holdsFan || holdsJetpack || holdsMine || holdsGasCan || isPouring || holdsSaw;
 
   /// Holding at least one dart (attack throws one).
   bool get holdsDarts => dartsLeft > 0;
@@ -435,6 +473,8 @@ class Fighter extends PositionComponent with HasVisibility {
     holdsGasCan = false;
     pourLeft = 0;
     startedPour = false;
+    sawFuel = 0;
+    _sawRun = -1;
     fellInFire = false;
     sinceBlown = double.infinity;
     sinceShoved = double.infinity;
@@ -478,6 +518,9 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Picked up a pack of paper mines.
   void pickUpMine() => minesLeft = minesPerPack;
 
+  /// Picked up a paper chainsaw (full of fuel).
+  void pickUpSaw() => sawFuel = sawFuelTime;
+
   /// Picked up a paper gas can (full).
   void pickUpGasCan() => holdsGasCan = true;
 
@@ -504,7 +547,9 @@ class Fighter extends PositionComponent with HasVisibility {
                           ? ItemKind.mine
                           : holdsGasCan || isPouring
                               ? ItemKind.gasCan
-                              : null;
+                              : holdsSaw
+                                  ? ItemKind.saw
+                                  : null;
 
   /// Can the held item be thrown away now? Something in the hand, and not
   /// while attacking, pouring, stunned (or being shoved) or knocked out. In the air is fine.
@@ -534,6 +579,8 @@ class Fighter extends PositionComponent with HasVisibility {
     thrusting = false;
     minesLeft = 0;
     holdsGasCan = false;
+    sawFuel = 0;
+    _sawRun = -1;
     onThrowAway?.call(kind);
   }
 
@@ -552,6 +599,8 @@ class Fighter extends PositionComponent with HasVisibility {
     minesLeft = 0;
     holdsGasCan = false;
     pourLeft = 0;
+    sawFuel = 0;
+    _sawRun = -1;
   }
 
   /// The stick is gone (used up or knocked away).
@@ -581,6 +630,8 @@ class Fighter extends PositionComponent with HasVisibility {
     minesLeft = 0; // (mines already set down stay)
     holdsGasCan = false; // a full can is lost; a pour stops (what's poured stays)
     pourLeft = 0;
+    sawFuel = 0; // so is a chainsaw
+    _sawRun = -1;
   }
 
   /// Called on the blocker when a stick (or fan) swing hits the shield:
@@ -592,6 +643,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when a paper fan swing lands: blown back (further in the air),
   /// sliding over [fanPushTime] and unable to act until it ends. No KO.
   void blownBackBy(Fighter attacker) {
+    _sawRun = -1;
     final away = attacker.position.x < position.x ? 1 : -1;
     _slide(away * (_airborne ? fanAirPush : fanPush), fanPushTime);
     state = FighterState.stunned;
@@ -616,6 +668,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// cancelled, held items stay held, and it never knocks anyone out by itself
   /// (only what it pushes them into: tacks, a mine, off a ledge).
   void shovedBy(Fighter shover) {
+    _sawRun = -1; // a shove stops the chainsaw
     final away = shover.position.x < position.x ? 1 : -1;
     _slide(away * shoveDistance, shoveTime);
     state = FighterState.stunned;
@@ -665,6 +718,7 @@ class Fighter extends PositionComponent with HasVisibility {
       }
     }
     _thrust(dt);
+    _stepSaw(dt);
     _rideVerticalWind();
     fall(dt); // gravity works in every state, so a fighter hit in the air falls down
 
@@ -715,7 +769,11 @@ class Fighter extends PositionComponent with HasVisibility {
     // into a breakable wall (then face it, to punch it down).
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
-    if (canAct || state == FighterState.jumping) facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
+    if (sawRunning) {
+      if (dir != 0) facingRight = dir > 0; // a running chainsaw points the way you walk (so it can be got round)
+    } else if (canAct || state == FighterState.jumping) {
+      facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
+    }
 
     _touchHazards(dt);
     final on = standingLedge;
@@ -802,6 +860,35 @@ class Fighter extends PositionComponent with HasVisibility {
     }
   }
 
+  /// Attack held with a chainsaw (free to act, or in the air): it runs,
+  /// burning fuel; after [sawStartup] it cuts (the match does the cutting).
+  /// Starting it in the air uses the jump's air attack. Letting go, being
+  /// stunned or shoved stops it at once; when the fuel is gone it sputters
+  /// and is gone.
+  void _stepSaw(double dt) {
+    final canRun = holdsSaw && input.attack && (canAct || state == FighterState.jumping) && !isShoved;
+    if (!canRun) {
+      _sawRun = -1;
+      return;
+    }
+    if (_sawRun < 0) {
+      if (_airborne) {
+        if (airAttackUsed) return; // (the jump's air attack is used up)
+        airAttackUsed = true;
+      }
+      _sawRun = 0;
+      onSawStart?.call();
+    } else {
+      _sawRun += dt;
+    }
+    sawFuel -= dt;
+    if (sawFuel <= 0) {
+      sawFuel = 0;
+      _sawRun = -1;
+      onSawEmpty?.call(); // out of fuel: it sputters and is gone
+    }
+  }
+
   /// An up fan's wind lifts the fighter (off the ground too, as from a
   /// jump: steering works, nothing else) at [Fan.upSpeed]; a down fan's
   /// pushes a fighter in the air down at least [Fan.downSpeed]. A knocked-out fighter just falls.
@@ -827,7 +914,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// (steering at half speed). No dashing or jumping again until landing.
   void _stepAir(double dt) {
     if (input.attackPressed && !airAttackUsed && !isPouring && !isWindingUp && _airAction()) return;
-    if (input.block && !isWindingUp) {
+    if (input.block && !isWindingUp && !sawRunning) {
       state = FighterState.blocking; // the shield works in the air too, while falling
       _steerInAir(dt, airSpeed * airBlockSteer);
       return;
@@ -852,7 +939,7 @@ class Fighter extends PositionComponent with HasVisibility {
       onMineRefused?.call();
       return false;
     }
-    if (holdsGasCan || holdsJetpack) return false;
+    if (holdsGasCan || holdsJetpack || holdsSaw) return false; // (a chainsaw runs while attack is held, see [_stepSaw])
     if (holdsDarts && _dartCooldownLeft > 0) return false;
     airAttackUsed = true;
     if (holdsBomb) {
@@ -956,11 +1043,18 @@ class Fighter extends PositionComponent with HasVisibility {
       return _startMinePlace();
     }
     if (holdsGasCan) return _startPour();
-    if (holdsJetpack) return;
+    if (holdsJetpack || holdsSaw) return; // (a chainsaw runs while attack is held, see [_stepSaw])
     _startAttack();
   }
 
   void _stepFree(double dt) {
+    if (sawRunning) {
+      // The chainsaw runs: walk at 60% speed, nothing else (no jump, dash or block). Letting go stops it.
+      final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      position.x += dir * walkSpeed * sawSpeedFactor * dt;
+      state = dir == 0 ? FighterState.idle : FighterState.walking;
+      return;
+    }
     if (isWindingUp) {
       // Winding a grenade throw up: walk at half speed, nothing else (letting go of attack throws, see [_stepWindup]).
       final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -1075,7 +1169,10 @@ class Fighter extends PositionComponent with HasVisibility {
   /// landing on top of something never jumps across in one frame.
   double _towards(double target, double startX, double dt) {
     final budget = (position.x - startX).abs() + unstickSpeed * dt;
-    return position.x + (target - position.x).clamp(-budget, budget);
+    // Measured from where the frame started, so a slide (a shove, a push) already
+    // made this frame isn't counted twice: one frame never moves more than the
+    // slide plus the small unstick step (it once reached 54 px: shoved while overlapped).
+    return target.clamp(startX - budget, startX + budget);
   }
 
   /// A barrier is solid: a body that ends up inside one goes back to the

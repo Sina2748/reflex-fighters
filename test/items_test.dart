@@ -748,6 +748,7 @@ void main() {
           ItemKind.jetpack => f.pickUpJetpack(),
           ItemKind.mine => f.pickUpMine(),
           ItemKind.gasCan => f.pickUpGasCan(),
+          ItemKind.saw => f.pickUpSaw(),
         };
 
     FloorPickup spawnerOf(MatchController m, ItemKind kind) =>
@@ -791,6 +792,11 @@ void main() {
 
     test('its spawner treats it as used up: the "later" wait starts, then a new one drops', () {
       final m = fight(400, 1100);
+      for (final other in m.items.where((i) => i != m.stick)) {
+        other
+          ..dropWeight = 0 // (only the stick drops: the small test floor has no room for all the others too)
+          ..reset();
+      }
       m.stick.place(400);
       run(m, dt);
       expect(m.p1.holdsStick, isTrue);

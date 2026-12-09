@@ -319,6 +319,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
       f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
+      f.onSawStart = () => sounds.play(Sounds.dash); // a short buzz as the teeth get going
+      f.onSawEmpty = () {
+        sounds.playCrumple();
+        world.add(_BinnedItem(f, ItemKind.saw)); // out of fuel: it sputters and is gone
+      };
       f.onThrowAway = (kind) {
         sounds.playCrumple();
         world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
@@ -648,9 +653,9 @@ class _Screens extends PositionComponent {
   static const double howToPlayLeft = 110; // the moves column...
   static const double howToPlayRight = 690; // ...and the items column
   static const double stickDrawScale = 1.2; // items are drawn bigger than in the arena (the small ones more so)...
-  static const double smallItemDrawScale = 1.6; // ...but small enough that all six fit one under another
+  static const double smallItemDrawScale = 1.6; // ...but small enough that all seven fit one under another
   static const double itemRowTop = 196; // the first item's row...
-  static const double itemRowGap = 62; // ...and the gap between rows
+  static const double itemRowGap = 54; // ...and the gap between rows (seven items)
   static const double itemTextSize = 20;
   static const double itemLineGap = 24; // between the two lines of an item's description
   static const double initialsY = 420; // the three big letters...
@@ -802,8 +807,8 @@ class _Screens extends PositionComponent {
     _write(canvas, 'HOW TO PLAY', cx, 70, 56);
 
     // Left: the moves, with each player's keys.
-    _movesTable(canvas, left, 205, 44, survival: false);
-    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 44 - 8, itemTextSize,
+    _movesTable(canvas, left, 205, 42, survival: false);
+    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 42 - 6, itemTextSize,
         colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
     // Right: every item, each with its real shape.
@@ -815,6 +820,7 @@ class _Screens extends PositionComponent {
       (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
       (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
       (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
+      (drawPaperSaw, smallItemDrawScale, ["Chainsaw: hold attack to cut. Can't be blocked: run!"]),
     ];
     for (var i = 0; i < items.length; i++) {
       final (draw, size, lines) = items[i];
@@ -831,7 +837,7 @@ class _Screens extends PositionComponent {
     }
 
     // Bottom: how to win, and the way back.
-    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 560,
+    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 592,
         22);
     _backHint(canvas);
   }
@@ -1005,6 +1011,7 @@ class _FloorItems extends PositionComponent with FightOnly {
     _drawItem(canvas, game.match.jetpackPickup, JetpackPickup.packHeight, drawJetpack);
     _drawItem(canvas, game.match.minePickup, MinePickup.pickupHeight, drawMinePack); // a stack of 3 (easy to see until set down)
     _drawItem(canvas, game.match.gasCanPickup, GasCanPickup.canHeight, drawGasCan);
+    _drawItem(canvas, game.match.sawPickup, SawPickup.sawHeight, drawPaperSaw);
   }
 
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
@@ -1625,6 +1632,7 @@ class _ItemArrows extends PositionComponent with FightOnly {
       (match.jetpackPickup, jetPaper, stickLines, drawJetpack),
       (match.minePickup, minePaper, stickLines, drawMinePack),
       (match.gasCanPickup, canPaper, canFolds, drawGasCan),
+      (match.sawPickup, sawPaper, sawFolds, drawPaperSaw),
     ];
     var drawn = 0;
     final pulse = 1 + FighterGame.itemArrowPulse * sin(2 * pi * FighterGame.itemArrowPulsesPerSecond * _clock);

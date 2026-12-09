@@ -13,7 +13,7 @@ import 'scale.dart';
 // --- The rolled-paper stick (on the floor and in the hand) ---
 const Color stickPaper = Color(0xFFF3E9D2); // cream paper
 const Color stickLines = Color(0xFFB3A27F); // darker diagonal folds
-const double stickLength = 90; // pixels
+const double stickLength = 110; // pixels (90 until Task 5.10 made the stick reach further)
 const double stickThickness = 14;
 
 /// A rolled-paper tube centred on (0, 0), lying along the x axis: a cream
@@ -286,6 +286,7 @@ const Map<ItemKind, Color> itemPaper = {
   ItemKind.jetpack: jetPaper,
   ItemKind.mine: minePaper,
   ItemKind.gasCan: canPaper,
+  ItemKind.saw: sawPaper,
 };
 
 /// How each kind of item is drawn, centred on (0, 0) at the first version's size.
@@ -297,7 +298,61 @@ const Map<ItemKind, void Function(Canvas)> itemDrawing = {
   ItemKind.jetpack: drawJetpack,
   ItemKind.mine: drawMinePack,
   ItemKind.gasCan: drawGasCan,
+  ItemKind.saw: drawPaperSaw,
 };
+
+// --- The paper chainsaw (on the floor and in the hand) ---
+const Color sawPaper = Color(0xFFE9A23B); // orange folded paper body...
+const Color sawFolds = Color(0xFFA86E1F); // ...with darker folds
+const Color sawBlade = Color(0xFFE4E1DA); // a pale grey paper blade
+const Color sawTeeth = Color(0xFF8E897E); // zig-zag paper teeth
+
+/// A cartoony folded-paper chainsaw centred on (0, 0), about 56 x 24, the
+/// blade pointing forward (+x): a boxy body with a loop handle on top and a
+/// short rounded blade with zig-zag teeth along both edges. [spin] (seconds
+/// it has been running) moves the teeth along; [white] is the hit flash.
+void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false}) {
+  Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  final fold = Paint()
+    ..color = a(sawFolds)
+    ..strokeWidth = 1.5
+    ..style = PaintingStyle.stroke;
+  // The blade, behind the body.
+  final blade = RRect.fromRectAndRadius(const Rect.fromLTWH(-6, -5, 34, 10), const Radius.circular(5));
+  canvas.drawRRect(blade, Paint()..color = a(sawBlade));
+  // Teeth along the top and bottom edge, moving forward along the top while it runs.
+  final teeth = Path();
+  const gap = 5.0;
+  final shift = (spin * 90) % gap;
+  for (var x = -4.0 + shift; x < 25; x += gap) {
+    teeth
+      ..moveTo(x, -5)
+      ..lineTo(x + gap / 2, -8)
+      ..lineTo(x + gap, -5)
+      ..moveTo(x, 5)
+      ..lineTo(x + gap / 2, 8)
+      ..lineTo(x + gap, 5);
+  }
+  canvas.drawPath(
+      teeth,
+      Paint()
+        ..color = a(sawTeeth)
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke);
+  canvas.drawRRect(blade, fold..color = a(sawTeeth));
+  // The body and its folds.
+  final body = RRect.fromRectAndRadius(const Rect.fromLTWH(-28, -10, 26, 20), const Radius.circular(3));
+  canvas.drawRRect(body, Paint()..color = a(sawPaper));
+  canvas.drawRRect(body, fold..color = a(sawFolds));
+  canvas.drawLine(const Offset(-20, -10), const Offset(-14, 10), fold);
+  // The loop handle on top.
+  canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(-25, -17, 16, 9), const Radius.circular(4)),
+      Paint()
+        ..color = a(sawFolds)
+        ..strokeWidth = 2.5
+        ..style = PaintingStyle.stroke);
+}
 
 const Color canPaper = Color(0xFFE0574F); // red folded paper...
 const Color canFolds = Color(0xFF9E3A34); // ...with darker folds
@@ -505,6 +560,7 @@ abstract class FighterArt {
       if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
       if (f.holdsMine) _drawHeldMine(canvas, f, tip);
       if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
+      if (f.holdsSaw) _drawHeldSaw(canvas, f, tip);
       canvas.restore();
     } else {
       // While attacking, the fist (and stick or fan) are drawn exactly where the attack hitbox is.
@@ -648,6 +704,28 @@ abstract class FighterArt {
     drawPaperFan(canvas, open: f.isFanSwing ? 1 : 0.35, alpha: alpha, white: f.isFlashing);
     canvas.restore();
     _stickCentre = Offset(tip.dx + 14, tip.dy - 14); // a used-up fan crumples here (see [_drawCrumple])
+  }
+
+  /// The chainsaw held in the front hand, blade forward, with its fuel bar
+  /// above the head. Running, it shakes a little and paper shreds fly off the teeth.
+  void _drawHeldSaw(Canvas canvas, Fighter f, Offset tip) {
+    final shake = f.sawRunning ? sin(_clock * 90) * 1.2 : 0.0;
+    canvas.save();
+    canvas.translate(tip.dx + 14, tip.dy - 2 + shake);
+    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing);
+    if (f.sawRunning) {
+      final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);
+      for (var i = 0; i < 5; i++) {
+        final t = (_clock * 3 + i / 5) % 1; // each shred flies off and fades, one after another
+        final p = Offset(28 + t * 30, (i.isEven ? -1 : 1) * (6 + t * 22) + sin(i * 2.3) * 4);
+        canvas.drawRect(Rect.fromCenter(center: p, width: 4, height: 3), shred..color = sawBlade.withValues(alpha: 1 - t));
+      }
+    }
+    canvas.restore();
+    // The fuel bar over the head (like the jetpack's strip, lying flat).
+    const w = 40.0, top = -186.0;
+    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), Paint()..color = const Color(0xFF3A3328).withValues(alpha: 0.6));
+    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), Paint()..color = fuelGreen);
   }
 
   /// The gas can held in the front hand: upright when full, tipped forward
