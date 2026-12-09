@@ -267,12 +267,27 @@ void main() {
     return perMatch;
   }
 
-  test('the demo plays each match in the next arena, through all of Arenas.all and round again (all the rounds of a match in the same one)', () {
-    expect(demoMatches(rotating()), [...Arenas.all, Arenas.all[0], Arenas.all[1]]);
+  /// [seen] goes through [list] in order from wherever it started, wrapping round.
+  void inOrder(List<Arena?> seen, List<Arena> list) {
+    final first = list.indexOf(seen.first!);
+    expect(seen, [for (var i = 0; i < seen.length; i++) list[(first + i) % list.length]]);
+  }
+
+  test('the first demo match after loading is in a random arena (each one can come first)', () {
+    final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..startDemo()).arena};
+    expect(firsts, Arenas.all.toSet());
+  });
+
+  test('then the demo plays each match in the next arena, through all of Arenas.all and round again (all the rounds of a match in the same one)', () {
+    for (final seed in [1, 2]) {
+      inOrder(demoMatches(rotating(seed: seed)), Arenas.all);
+    }
   });
 
   test('with 7 arenas the demo goes through all 7 and round again', () {
-    expect(demoMatches(rotating(arenas: sevenArenas)), [...sevenArenas, sevenArenas[0], sevenArenas[1]]);
+    final seen = demoMatches(rotating(arenas: sevenArenas));
+    expect(seen, hasLength(9));
+    inOrder(seen, sevenArenas);
   });
 
   test('a new arena between rounds starts clean: nothing is left over from the last one', () {

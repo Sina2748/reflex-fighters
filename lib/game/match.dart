@@ -99,10 +99,12 @@ class MatchController {
   /// Survival: the arena the latest run was in (-1: no run yet since loading).
   int _survivalLast = -1;
 
-  /// The dice for where the 2 PLAYERS loop and each Survival run start.
+  /// The dice for where the 2 PLAYERS loop, the first Survival run and the demo start.
   final Random _rng;
 
-  /// Where the demo is in [arenas] (each demo match is in the next arena).
+  /// Where the demo is in [arenas]: the first demo match after loading the
+  /// page is in a random arena, then each demo match in the next one
+  /// (-1: no demo match yet).
   int _demoArena = -1;
 
   /// Can the arena be pinned now? Only between matches: on the title phase,
@@ -134,13 +136,15 @@ class MatchController {
   /// one (carrying on across matches).
   /// Survival: opponent 1 in the run's first arena (see [_survivalStart]), then each opponent in the next one
   /// (opponent n in arenas[(start + n - 1) mod the number of arenas]).
-  /// The demo: each match in the next arena. Called once at the start of each round.
+  /// The demo: the first match in a random arena, then each match in the next one.
+  /// Called once at the start of each round.
   Arena? arenaForRound() {
     if (pinnedArena != null) return pinnedArena;
     if (!arenasRotate) return null;
     final all = arenas;
     if (demo) {
-      if (round == 1) _demoArena = (_demoArena + 1) % all.length; // a new demo match: the next arena
+      // A new demo match: a random arena the first time, then the next one.
+      if (round == 1) _demoArena = _demoArena < 0 ? _rng.nextInt(all.length) : (_demoArena + 1) % all.length;
       return all[max(0, _demoArena)];
     }
     if (mode == GameMode.survival) {
