@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'dart:ui' show Offset;
+import 'dart:ui' show Offset, Rect;
+import 'arena.dart';
 import 'arena_checks.dart';
 import 'arena_pieces.dart';
 import 'arenas.dart';
+import 'fighter.dart';
 import 'leaderboard.dart';
 import 'pickup.dart';
 
@@ -236,7 +238,9 @@ class ArenaBuilder {
     } else {
       p.values['x'] = _limit(k, 'x', snap(x, free: free));
     }
-    if (k.heightKeys.length == 1) {
+    if (k.snapsOnTop) {
+      p.values['height'] = supportUnder(p.num_('x'), height, except: p); // (a station sits on whatever is under it)
+    } else if (k.heightKeys.length == 1) {
       p.values[k.heightKeys.single] = _limit(k, k.heightKeys.single, snap(height, free: free));
     } else if (k.heightKeys.length == 2) {
       final a = p.num_(k.heightKeys[0]), b = p.num_(k.heightKeys[1]);
@@ -278,7 +282,22 @@ class ArenaBuilder {
     for (final key in k.heightKeys) {
       p.values[key] = _limit(k, key, snap(p.num_(key) + dh, free: free));
     }
+    if (k.snapsOnTop) p.values['height'] = supportUnder(p.num_('x'), p.num_('height'), except: p);
     _keepInWorld(p);
+  }
+
+  static const double snapSlack = 30; // let go of a station up to this far below a ledge's top, and it still sits on it
+
+  /// The top of what stands under [x] at height [h] (or a little below, see
+  /// [snapSlack]): the highest ledge, floor block, branch or trunk top there, or the floor (0).
+  /// Lifts and ferries don't count: a station doesn't ride. [except] (the piece being placed) is left out.
+  double supportUnder(double x, double h, {Piece? except}) {
+    final others = [for (final p in pieces) if (!identical(p, except)) p];
+    var best = 0.0;
+    for (final l in Arena.fromPieces(id: id, name: name, width: width, height: height, pieces: others).layout.ledges) {
+      if (l.isOver(x) && l.height <= h + snapSlack && l.height > best) best = l.height;
+    }
+    return best;
   }
 
   /// Move piece [i] so its middle is at ([x], [h] above the floor). (Call [checkpoint] first.)
@@ -369,6 +388,18 @@ class ArenaBuilder {
     for (var i = 0; i < pieces.length; i++) {
       final p = pieces[i], b = p.bounds(floorY);
       if (b.left < -1 || b.right > width + 1 || b.top < floorY - ceiling - 1) texts.add('piece outside the world: ${p.kind.label} at x ${_n(p.x)}');
+    }
+    // Stations: on something, with room in front of them to stand and get in.
+    for (final st in a.layout.stations) {
+      final label = '${st.kind.name[0].toUpperCase()}${st.kind.name.substring(1)} station at x ${_n(st.x)}';
+      if (st.height > 0 && !a.layout.ledges.any((l) => (l.height - st.height).abs() < 0.5 && l.isOver(st.x))) {
+        texts.add('station floating: $label');
+      }
+      final spot = Rect.fromLTWH(st.x - Fighter.bodyWidth / 2, floorY - st.height - Fighter.bodyHeight, Fighter.bodyWidth, Fighter.bodyHeight);
+      final solids = <Solid>[...a.layout.fixedSolids, ...a.layout.walls, ...a.layout.blocks];
+      final blocked = solids.any((b) => spot.deflate(1).overlaps(b.rect(floorY))) ||
+          (st.height == 0 && (a.layout.seaUnder(st.x) != null || a.layout.pits.any((p) => p.isOver(st.x))));
+      if (blocked) texts.add("station's front is blocked: $label");
     }
     final starts = [(a.p1StartX, 'P1'), (a.p2StartX, 'P2')];
     for (final (x, who) in starts) {

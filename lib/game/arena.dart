@@ -142,6 +142,46 @@ class Tree {
   Barrier get trunk => Barrier(centreX: x, width: trunkWidth, height: trunkHeight, material: WallMaterial.cement);
 }
 
+/// What a station sends out (see stations.dart).
+enum StationKind {
+  /// A guided paper missile, steered with left / right.
+  missile,
+
+  /// A small paper robot, driven about; it shoots darts.
+  robot,
+
+  /// A paper catapult that throws grenades all over the arena.
+  launcher,
+}
+
+/// A station: a small folded-paper booth standing on the floor, a ledge, a
+/// floor block or a branch ([height] above the floor). A fighter standing in
+/// front of it holds S / Down to get in and uses it for a few seconds (the
+/// rules are in stations.dart). It isn't solid: fighters walk past it.
+class Station {
+  const Station({required this.kind, required this.x, this.height = 0});
+
+  static const double width = 80;
+  static const double boothHeight = 100;
+
+  final StationKind kind;
+
+  /// Its middle.
+  final double x;
+
+  /// How high what it stands on is (0: the floor).
+  final double height;
+
+  double get left => x - width / 2;
+  double get right => x + width / 2;
+
+  /// The y of what it stands on, for a floor at [floorY].
+  double surfaceY(double floorY) => floorY - height;
+
+  /// The booth, for a floor at [floorY].
+  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - height - boothHeight, width, boothHeight);
+}
+
 /// A folded paper spring lying on the floor: a fighter who walks or lands on
 /// it is thrown straight up (see hazards.dart for the cooldown).
 class Spring {
@@ -458,6 +498,7 @@ class ArenaLayout {
     this.platforms = const [],
     this.trees = const [],
     this.spikeWalls = const [],
+    this.stations = const [],
     this.width = 1280,
     this.edgeMargin = 60,
     this.ceiling = double.infinity,
@@ -479,6 +520,7 @@ class ArenaLayout {
         platforms: platforms,
         trees: trees,
         spikeWalls: spikeWalls,
+        stations: stations,
         width: width,
         edgeMargin: edgeMargin,
         ceiling: ceiling,
@@ -506,6 +548,9 @@ class ArenaLayout {
 
   /// Walls covered in paper thumbtacks: solid, never break, and touching one is a KO.
   final List<Barrier> spikeWalls;
+
+  /// Booths to get into (see stations.dart).
+  final List<Station> stations;
 
   /// The trees' branches and tops, for telling them apart from the other ledges (drawing).
   Set<Ledge> get treeLedges => {

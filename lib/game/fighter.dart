@@ -25,7 +25,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, robot }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -377,8 +377,58 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Holding at least one dart (attack throws one).
   bool get holdsDarts => dartsLeft > 0;
 
-  /// Can pick an item up: not knocked out, hands free (on the ground or in the air).
-  bool get canPickUp => state != FighterState.defeated && !holdsItem && !isShoved;
+  /// Can pick an item up: not knocked out, hands free (on the ground or in the air), not inside a station.
+  bool get canPickUp => state != FighterState.defeated && !holdsItem && !isShoved && inStation == null;
+
+  // --- Stations (rules in stations.dart) ---
+  static const double stationPopSpeed = 450; // leaving a station, the fighter pops up out of it (a ~30 px hop)
+
+  /// The station this fighter is inside (null: none). Inside, it stands still
+  /// in the booth; the keys drive the station instead (the match does that).
+  Station? inStation;
+
+  /// Could it get into a station now? On the ground, free to act, and not
+  /// busy with an item (winding a throw up, pouring, a running chainsaw).
+  bool get canEnterStation =>
+      inStation == null && !_airborne && canAct && !isWindingUp && !isPouring && !sawRunning && !thrusting && !isShoved;
+
+  /// Get into [s]: stand in its booth (held items stay in the hand, unused).
+  void enterStation(Station s) {
+    inStation = s;
+    position.setValues(s.x, s.surfaceY(floorY));
+    state = FighterState.idle;
+    attackPhase = null;
+    _windup = null;
+    _sawRun = -1;
+    thrusting = false;
+    _slideLeft = 0;
+    _airborne = false;
+    _verticalSpeed = 0;
+    input.clear();
+  }
+
+  /// Out of the station: it pops up out of the booth. [stun]: it can't act this long (the booth broke under it).
+  void leaveStation({double stun = 0}) {
+    if (inStation == null) return;
+    inStation = null;
+    if (state == FighterState.defeated) return;
+    _airborne = true;
+    _verticalSpeed = -stationPopSpeed;
+    airAttackUsed = true; // (no attack from the pop)
+    attackPhase = null;
+    state = stun > 0 ? FighterState.stunned : FighterState.jumping;
+    _stateTimer = stun;
+  }
+
+  /// Inside a station: it stands still in the booth; only the timers run.
+  void _stepInStation(double dt) {
+    _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
+    if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    sinceBlown += dt;
+    sinceShoved += dt;
+    if (state != FighterState.defeated) state = FighterState.idle;
+    input.attackPressed = input.dashPressed = input.jumpPressed = input.throwAwayPressed = false;
+  }
 
   /// Timings and reach of the current attack (a punch, or a stick swing).
   double get attackWindupTime => _swingingStick ? stickWindupTime : windupTime;
@@ -499,6 +549,7 @@ class Fighter extends PositionComponent with HasVisibility {
     mineRefusedLeft = 0;
     sunk = 0;
     koCause = null;
+    inStation = null;
     input.clear();
   }
 
@@ -709,6 +760,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Runs every frame while the round is being fought.
   void step(double dt, Fighter opponent) {
+    if (inStation != null) return _stepInStation(dt);
     final startX = position.x;
     _ride();
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);

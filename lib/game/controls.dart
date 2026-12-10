@@ -21,8 +21,11 @@ class PlayerInput {
   /// Throw away the held item (S for player 1, Down for player 2).
   bool throwAwayPressed = false;
 
+  /// S / Down is held (held 0.3 s in front of a station, it gets you in; see stations.dart).
+  bool down = false;
+
   void clear() {
-    left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = false;
+    left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = down = false;
   }
 }
 
@@ -69,6 +72,7 @@ class KeyMap {
     input.right = any(right);
     input.block = any(block);
     input.attack = any(attack);
+    input.down = any(throwAway);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;

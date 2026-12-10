@@ -445,7 +445,8 @@ void main() {
       final m = game.match;
       expect(game.fightOnScreen, isFalse, reason: where);
       final pieces = [...game.world.children, ...game.camera.viewport.children].whereType<FightOnly>().toList();
-      expect(pieces.length, 9, reason: where); // items, grenade, aiming arc, darts, item arrows, mines, gasoline, fire, wind
+      expect(pieces.length, 11, reason: where); // items, grenade, aiming arc, darts, item arrows, mines, gasoline, fire, wind, station fronts, station shots
+      expect([m.stations.missiles.length, m.stations.robots.length, m.stations.bombs.length], [0, 0, 0], reason: where);
       expect([for (final p in pieces) if (p.isDrawn) p.runtimeType], isEmpty, reason: where);
       expect((m.trails.length, m.mines.length, m.bomb, m.darts.length), (0, 0, null, 0), reason: where);
       expect(m.items.any((i) => i.onFloor), isFalse, reason: where);

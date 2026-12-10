@@ -49,7 +49,12 @@ class PieceKind {
     this.stretchKeys = const [],
     this.unique = false,
     this.presets = const [],
+    this.snapsOnTop = false,
   });
+
+  /// Dropped or moved, it sits on top of whatever is under it (the floor, a
+  /// ledge, a floor block or a branch), whatever height it was let go at (the stations).
+  final bool snapsOnTop;
 
   /// Its name in the JSON, e.g. 'ledge'.
   final String id;
@@ -111,6 +116,7 @@ class LayoutParts {
   final platforms = <MovingPlatform>[];
   final trees = <Tree>[];
   final spikeWalls = <Barrier>[];
+  final stations = <Station>[];
   double? p1x, p1h, p2x, p2h;
 }
 
@@ -150,6 +156,10 @@ class Piece {
         final t = Pieces.treeOf(values);
         return [t.trunk.rect(floorY), for (final b in t.branches) Rect.fromLTWH(b.left, floorY - b.height, b.width, 20)]
             .reduce((a, b) => a.expandToInclude(b));
+      case 'missile':
+      case 'robot':
+      case 'launcher':
+        return Pieces.stationOf(this).rect(floorY);
       case 'spring':
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - Spring.height, v('width'), Spring.height);
       case 'fan':
@@ -228,6 +238,25 @@ void _spikeIcon(Canvas c, Rect b) {
     c.drawLine(Offset(r.left, y), Offset(r.left - 4, y), pin);
     c.drawLine(Offset(r.right, y), Offset(r.right + 4, y), pin);
     c.drawCircle(Offset(r.center.dx, y), 1.8, Paint()..color = const Color(0xFFD9483B));
+  }
+}
+
+/// A station's icon: a small paper booth with its own sign on the front.
+void _stationIcon(Canvas c, Rect b, StationKind kind) {
+  final booth = Rect.fromLTWH(b.center.dx - 11, b.top + 5, 22, b.height - 8);
+  c.drawRect(booth, Paint()..color = _paper);
+  c.drawRect(booth, Paint()..color = _line..style = PaintingStyle.stroke..strokeWidth = 1.2);
+  final mark = Paint()..color = const Color(0xFF5C6F87);
+  final m = Offset(booth.center.dx, booth.top + 9);
+  switch (kind) {
+    case StationKind.missile:
+      c.drawPath(Path()..moveTo(m.dx + 7, m.dy)..lineTo(m.dx - 5, m.dy - 4)..lineTo(m.dx - 5, m.dy + 4)..close(), Paint()..color = const Color(0xFFD9483B));
+    case StationKind.robot:
+      c.drawRect(Rect.fromCenter(center: m, width: 9, height: 8), mark);
+      c.drawLine(m - const Offset(0, 4), m - const Offset(0, 8), mark..strokeWidth = 1.5);
+    case StationKind.launcher:
+      c.drawLine(m + const Offset(-6, 4), m + const Offset(6, -4), mark..strokeWidth = 2);
+      c.drawCircle(m + const Offset(6, -5), 2.5, Paint()..color = const Color(0xFF2E7D32));
   }
 }
 
@@ -372,6 +401,28 @@ class Pieces {
         centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: WallMaterial.cement)),
   );
 
+  static const _height = PieceField('height', 'Height (what it stands on)', max: 3000, vertical: true);
+
+  /// A station: a booth 80 x 100 on the floor, a ledge, a floor block or a branch (see stations.dart).
+  static PieceKind _station(String id, String label, StationKind kind) => PieceKind(
+        id: id,
+        label: label,
+        fields: const [_x, _height],
+        defaults: const {'x': 0, 'height': 0},
+        heightKeys: const ['height'],
+        snapsOnTop: true,
+        icon: (c, b) => _stationIcon(c, b, kind),
+        addTo: (v, p) => p.stations.add(Station(kind: kind, x: _n(v, 'x'), height: _n(v, 'height'))),
+      );
+
+  static final missile = _station('missile', 'Missile station', StationKind.missile);
+  static final robot = _station('robot', 'Robot station', StationKind.robot);
+  static final launcher = _station('launcher', 'Launcher station', StationKind.launcher);
+
+  /// The game's station for a station piece.
+  static Station stationOf(Piece p) => Station(
+      kind: StationKind.values.byName(p.kind.id), x: p.num_('x'), height: p.num_('height'));
+
   /// The game's tree for a tree piece's values.
   static Tree treeOf(Map<String, Object> v) => Tree(x: _n(v, 'x'), flipped: v['flip'] == true);
 
@@ -495,7 +546,7 @@ class Pieces {
   );
 
   /// Every kind, in the palette's order.
-  static final all = [ledge, barrier, wall, floor, tree, spikes, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
+  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, robot, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
 
   /// The kind called [id], or null.
   static PieceKind? byId(String id) {
@@ -528,6 +579,9 @@ class Pieces {
         for (final b in l.blocks) Piece(floor, {'x': b.centreX, 'height': b.height, 'material': b.material.name}),
         for (final t in l.trees) Piece(tree, {'x': t.x, 'flip': t.flipped}),
         for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX}),
+        for (final st in l.stations)
+          Piece(switch (st.kind) { StationKind.missile => missile, StationKind.robot => robot, StationKind.launcher => launcher },
+              {'x': st.x, 'height': st.height}),
         for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width}),
         for (final f in l.fans)
           Piece(fan, {'x': f.x, 'height': f.height, 'direction': f.blows.name, 'alwaysOn': f.alwaysOn, 'length': f.length}),

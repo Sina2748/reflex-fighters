@@ -33,6 +33,8 @@ import 'pickup.dart';
 import 'scale.dart';
 import 'screens.dart';
 import 'sounds.dart';
+import 'station_art.dart';
+import 'stations.dart';
 import 'test_lab.dart';
 import 'ui_text.dart';
 
@@ -179,6 +181,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
   static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
   static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
+
+  // --- Stations (rules in stations.dart, drawings in station_art.dart) ---
+  static const double puffRadius = 24; // a missile popping or a robot breaking: a little puff this big
+  static const double rechargeFade = 0.45; // a recharging booth is drawn this faint
+  static const double rechargeRingAbove = 48; // its countdown ring is this far above the booth's top
 
   // --- Thrown darts ---
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
@@ -437,6 +444,33 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
       f.onMineRefused = () => sounds.play(Sounds.block);
     }
+    world.add(_StationBooths(this));
+    world.add(_StationFronts(this));
+    world.add(_StationShots(this));
+    match.stations
+      ..onEnter = (f, s) {
+        sounds.playPickup();
+        if (s.station.kind == StationKind.missile) sounds.playThrow(); // whoosh: the missile is off
+      }
+      ..onLeave = ((_, _) => sounds.play(Sounds.dash))
+      ..onStrike = (s, broke) {
+        if (broke) {
+          sounds.playCrumple();
+          _shake(blockShakeStrength, blockShakeTime);
+        } else {
+          sounds.play(Sounds.block);
+        }
+      }
+      ..onMissilePop = (m) {
+        sounds.playThump();
+        world.add(_Burst(Vector2(m.x, m.y), radius: FighterGame.puffRadius)); // a small puff, no blast
+      }
+      ..onRobotShoot = ((_) => sounds.playDart())
+      ..onRobotBroken = (r) {
+        sounds.playCrumple();
+        world.add(_Burst(Vector2(r.x, r.y - Robot.height / 2), radius: FighterGame.puffRadius));
+      }
+      ..onLaunch = ((_) => sounds.playThrow());
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_AimArcs(this));
@@ -864,6 +898,9 @@ class _Screens extends PositionComponent {
     }
   }
 
+  /// How to Play's line about the stations (see stations.dart).
+  static const stationsLine = 'Stations: hold S / Down to get in, use them for 3 s.';
+
   /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
   static const moves = [
     ('Move', 'A  D', 'Arrows'),
@@ -935,6 +972,7 @@ class _Screens extends PositionComponent {
     _movesTable(canvas, left, 205, 42, survival: false);
     _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 42 - 6, itemTextSize,
         colour: FighterGame.grey, anchor: Anchor.centerLeft);
+    _write(canvas, stationsLine, left, 205 + moves.length * 42 + 22, itemTextSize, colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
     // Right: every item, each with its real shape.
     _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
@@ -2330,5 +2368,140 @@ mixin FightOnly on PositionComponent {
   @override
   void renderTree(Canvas canvas) {
     if (isDrawn) super.renderTree(canvas);
+  }
+}
+
+/// The stations' booths (rules in stations.dart), behind the fighters: a
+/// charge bar over one in use, a faded booth with a countdown ring while it
+/// recharges, cracks as strikes add up, a crumpled heap once broken. (A
+/// booth with someone inside gets its front drawn over them: [_StationFronts].)
+class _StationBooths extends PositionComponent {
+  _StationBooths(this.game) : super(priority: -1);
+  final FighterGame game;
+
+  static final _number = UiText.paint(15, FighterGame.white, title: true);
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return;
+    final floor = game.floorY;
+    final trim = boothTrim(game.arena.floorColour);
+    final stations = game.match.stations;
+    for (final s in stations.all) {
+      final r = s.station.rect(floor);
+      if (s.broken) {
+        drawBrokenBooth(canvas, r, trim, s.brokenAge!);
+        continue;
+      }
+      final recharging = s.rechargeLeft > 0;
+      if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
+      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes);
+      if (recharging) {
+        canvas.restore();
+        final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (above the head of someone standing in front)
+        drawRechargeRing(canvas, c, s.rechargeLeft / Stations.rechargeTime);
+        _number.render(canvas, '${s.rechargeLeft.ceil()}', Vector2(c.dx, c.dy), anchor: Anchor.center);
+      }
+      if (s.inUse) drawChargeBar(canvas, r, s.useLeft / Stations.useTime);
+    }
+    // Holding S / Down in front of one: its bar fills up.
+    for (final f in [game.p1, game.p2]) {
+      final held = stations.enterHeldBy(f);
+      final s = held > 0 ? stations.at(f) : null;
+      if (s != null) drawChargeBar(canvas, s.station.rect(floor), held / Stations.enterHoldTime);
+    }
+  }
+}
+
+/// The front of a booth with someone inside, over them (so they stand in it).
+class _StationFronts extends PositionComponent with FightOnly {
+  _StationFronts(this.game) : super(priority: 1);
+  @override
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    for (final s in game.match.stations.all) {
+      if (s.inUse && !s.broken) drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes);
+    }
+  }
+}
+
+/// What the stations send out: missiles, robots, and the launcher's
+/// grenades with their dotted arcs and landing crosses (both players see
+/// them), plus a faint cross where the launcher's next grenade will go.
+class _StationShots extends PositionComponent with FightOnly {
+  _StationShots(this.game) : super(priority: 5); // in front of the fighters
+  @override
+  final FighterGame game;
+
+  Color _colour(Fighter f) => f == game.p1 ? FighterGame.blue : FighterGame.orange;
+
+  void _cross(Canvas canvas, Offset at, Color colour) {
+    const c = FighterGame.aimCrossSize;
+    final line = Paint()
+      ..color = colour
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
+    canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final stations = game.match.stations;
+    for (final s in stations.all) {
+      final m = s.missile;
+      if (m != null) {
+        canvas.save();
+        canvas.translate(m.x, m.y);
+        drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
+        canvas.restore();
+      }
+      final r = s.robot;
+      if (r != null) {
+        canvas.save();
+        canvas.translate(r.x, r.y);
+        drawRobot(canvas, facingRight: r.facingRight, step: r.walking && !r.airborne ? r.age * 14 : 0);
+        canvas.restore();
+      }
+      final u = s.user;
+      if (u != null && s.station.kind == StationKind.launcher && s.shotsFired < Stations.launcherShots) {
+        final next = stations.launchFor(s, s.shotsFired).landingSpot + const Offset(0, BombPickup.size / 2);
+        _cross(canvas, next, _colour(u).withValues(alpha: 0.4)); // where the next one goes (left / right move it)
+      }
+    }
+    for (final b in stations.bombs) {
+      final colour = _colour(b.thrower).withValues(alpha: 0.85);
+      if (b.inSea) {
+        canvas.save();
+        canvas.translate(b.x, b.y + Sea.surfaceDrop + b.sunk * 20);
+        canvas.scale(fighterScale);
+        canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - b.sunk));
+        drawPaperBomb(canvas, pin: false);
+        canvas.restore();
+        canvas.restore();
+        continue;
+      }
+      final path = b.pathAhead;
+      final dot = Paint()..color = colour;
+      for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+        canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
+      }
+      if (!b.landsInSea) {
+        _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
+        final left = b.timeToLand;
+        if (left <= FighterGame.dangerCircleTime) {
+          final k = 1 - left / FighterGame.dangerCircleTime;
+          canvas.drawCircle(path.last, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
+        }
+      }
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      canvas.rotate(FighterGame.bombSpin * b.age * (b.goingRight ? 1 : -1));
+      canvas.scale(fighterScale);
+      drawPaperBomb(canvas, pin: false);
+      canvas.restore();
+    }
   }
 }

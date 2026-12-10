@@ -98,7 +98,7 @@ void main() {
 
   test('the piece list: every kind has a palette name, an icon, defaults for its fields, and builds into a layout', () {
     expect([for (final k in Pieces.all) k.id],
-        ['ledge', 'barrier', 'wall', 'floor', 'tree', 'spikes', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2']);
+        ['ledge', 'barrier', 'wall', 'floor', 'tree', 'spikes', 'missile', 'robot', 'launcher', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2']);
     for (final k in Pieces.all) {
       expect(k.label, isNotEmpty);
       for (final f in k.fields) {
@@ -106,7 +106,7 @@ void main() {
       }
       final parts = Pieces.parts([Piece(k, k.defaults)]);
       final made = (k == Pieces.tree ? 0 : parts.ledges.length) + parts.trees.length + parts.spikeWalls.length + parts.barriers.length + parts.walls.length + parts.springs.length + parts.fans.length +
-          parts.pits.length + parts.sea.length + parts.platforms.length + (parts.p1x != null ? 1 : 0) + (parts.p2x != null ? 1 : 0);
+          parts.pits.length + parts.sea.length + parts.platforms.length + parts.stations.length + (parts.p1x != null ? 1 : 0) + (parts.p2x != null ? 1 : 0);
       expect(made, 1, reason: k.id);
     }
     expect((Pieces.ledgeShort, Pieces.ledgeMedium, Pieces.ledgeLong), (180, 240, 320));

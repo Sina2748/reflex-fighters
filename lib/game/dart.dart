@@ -18,7 +18,16 @@ class Dart {
         arena = thrower.arena,
         x = thrower.position.x + (thrower.facingRight ? 1 : -1) * (thrower.size.x / 2 + width / 2),
         y = thrower.position.y - thrower.size.y * 0.625,
-        _speedX = thrower.facingRight ? speed : -speed;
+        _speedX = thrower.facingRight ? speed : -speed,
+        cause = KoCause.dart,
+        robot = null;
+
+  /// Shot by a station's robot ([robot]) driven by [thrower], from ([x], [y]) the way [right] says.
+  Dart.shotBy(this.thrower, this.robot, this.x, this.y, {required bool right})
+      : floorY = thrower.floorY,
+        arena = thrower.arena,
+        _speedX = right ? speed : -speed,
+        cause = KoCause.robot;
 
   // --- Tuning numbers ---
   static const double speed = 900; // pixels per second forwards
@@ -35,6 +44,12 @@ class Dart {
   static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
 
   final Fighter thrower;
+
+  /// What a hit with it counts as (a robot's dart: "robot").
+  final KoCause cause;
+
+  /// The robot that shot it (null: thrown by hand). It goes when the robot's station time is up.
+  final Object? robot;
   final double floorY;
   final ArenaLayout arena;
 
