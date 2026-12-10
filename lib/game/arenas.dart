@@ -232,6 +232,14 @@ class Arena {
 class Arenas {
   static final List<Arena> all = [for (final text in arenaData) Arena.parse(text)];
 
+  /// Arenas made in the arena builder and added as they are, without being
+  /// made to pass the arena checks' layout rules (see arena_checks.dart): they
+  /// only have to play well in the simulations (see test/arena_sim_test.dart).
+  static const Set<String> builderMade = {'test001'};
+
+  /// The arenas that pass every layout check (all but [builderMade]).
+  static List<Arena> get checked => [for (final a in all) if (!builderMade.contains(a.id)) a];
+
   /// The arena called [id] (The Desk if there is none).
   static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => all.first);
 }

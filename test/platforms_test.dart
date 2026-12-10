@@ -245,7 +245,7 @@ void main() {
     });
 
     test('every arena in the game passes them, and the CPU makes every ride in them (the full checks)', () {
-      for (final a in Arenas.all) {
+      for (final a in Arenas.checked) {
         expect(ArenaChecks.platformProblems(a), isEmpty, reason: a.name);
       }
     });

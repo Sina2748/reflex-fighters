@@ -493,7 +493,9 @@ void main() {
           [(StationKind.missile, 500, 0), (StationKind.robot, 900, 150), (StationKind.launcher, 1300, 0)]);
       expect(back.toJsonText(), a.toJsonText());
       for (final game in Arenas.all) {
-        expect(Arena.parse(game.toJsonText()).layout.stations, isEmpty, reason: '${game.id}: the game\'s arenas have no stations');
+        final kinds = [for (final s in Arena.parse(game.toJsonText()).layout.stations) s.kind];
+        // Only test 001 (added from the builder) has stations, one of each.
+        expect(kinds, game.id == 'test001' ? [StationKind.missile, StationKind.robot, StationKind.launcher] : isEmpty, reason: game.id);
       }
       expect(Station.width, 80);
       expect(Station.boothHeight, 100);

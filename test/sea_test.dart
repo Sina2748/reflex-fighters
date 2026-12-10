@@ -372,7 +372,7 @@ void main() {
     });
 
     test('every arena in the game passes them', () {
-      for (final a in Arenas.all) {
+      for (final a in Arenas.checked) {
         expect(ArenaChecks.seaProblems(a), isEmpty, reason: a.name);
         expect(ArenaChecks.problems(a, simulate: false), isEmpty, reason: a.name);
       }

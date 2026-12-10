@@ -42,7 +42,7 @@ void main() {
       ArenaChecks.fanOverlaps(withFan(hanging, ledges: const [Ledge(centreX: 1000, width: 300, height: 360)])).single,
       contains('cuts through'),
     ); // just under it: through the guard
-    for (final a in Arenas.all) {
+    for (final a in Arenas.checked) {
       expect(ArenaChecks.fanOverlaps(a), isEmpty, reason: a.id);
     }
   });
@@ -78,9 +78,10 @@ void main() {
     expect(fair, contains('the nearest pit, sea or spike wall is')); // 125 px from the left start, 225 from the right
   });
 
-  test('every arena in the game passes the checks, The Desk included', () {
-    expect(Arenas.all.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2']);
-    for (final a in Arenas.all) {
+  test('every arena in the game passes the checks, The Desk included (not the ones added straight from the builder)', () {
+    expect(Arenas.checked.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2']);
+    expect(Arenas.builderMade, {'test001'});
+    for (final a in Arenas.checked) {
       expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
     }
   });

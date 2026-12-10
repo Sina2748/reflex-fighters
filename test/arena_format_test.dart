@@ -25,8 +25,8 @@ List<Object> describe(ArenaLayout l) => [
 
 void main() {
   test('the six arenas from arena_data.dart are exactly the ones in v0.16.0: every piece, the starts, sizes and item weights', () {
-    expect([for (final a in Arenas.all) a.id], [for (final l in legacyArenas) l.id]);
-    expect([for (final a in Arenas.all) a.id], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2']);
+    expect([for (final a in Arenas.all.take(legacyArenas.length)) a.id], [for (final l in legacyArenas) l.id]);
+    expect([for (final a in Arenas.all) a.id], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001']);
     for (var i = 0; i < legacyArenas.length; i++) {
       final a = Arenas.all[i], old = legacyArenas[i];
       expect((a.name, a.width, a.height, a.p1StartX, a.p2StartX, a.p1StartHeight, a.p2StartHeight),
@@ -38,7 +38,7 @@ void main() {
   });
 
   test('each arena keeps its old colours through its theme; both Volcanoes use the Volcano theme', () {
-    expect([for (final a in Arenas.all) a.themeId], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano']);
+    expect([for (final a in Arenas.all) a.themeId], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano', 'desk']);
     const old = {
       'desk': (0xFF0E1A2B, 0xFF1F3A5F),
       'dungeon': (0xFF211B2D, 0xFF4A405C),
@@ -47,7 +47,7 @@ void main() {
       'volcano': (0xFF2A0E0E, 0xFF6B2415),
       'volcano2': (0xFF2A0E0E, 0xFF6B2415),
     };
-    for (final a in Arenas.all) {
+    for (final a in Arenas.checked) { // (the six old ones; test 001 uses The Desk's theme)
       expect((a.backgroundColour.toARGB32(), a.floorColour.toARGB32()), old[a.id], reason: a.id);
     }
   });

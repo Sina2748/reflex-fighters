@@ -191,4 +191,50 @@ const volcano2Json = r'''
 ''';
 
 /// Every arena in the game, in the arena loop's order.
-const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json];
+// test 001 (made in the arena builder; its id was "new", the builder's id for a new arena, so it is "test001" here).
+const test001Json = r'''
+{
+  "id": "test001",
+  "name": "test 001",
+  "theme": "desk",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":850,"height":0},
+  "p2": {"x":1550,"height":0},
+  "itemWeights": {},
+  "pieces": [
+    {"kind":"wall","x":290,"material":"brick"},
+    {"kind":"wall","x":450,"material":"brick"},
+    {"kind":"wall","x":1390,"material":"paper"},
+    {"kind":"wall","x":1040,"material":"paper"},
+    {"kind":"floor","x":1040,"height":650,"material":"paper"},
+    {"kind":"floor","x":570,"height":650,"material":"paper"},
+    {"kind":"floor","x":690,"height":840,"material":"cement"},
+    {"kind":"floor","x":980,"height":840,"material":"cement"},
+    {"kind":"floor","x":1270,"height":840,"material":"cement"},
+    {"kind":"floor","x":1560,"height":840,"material":"cement"},
+    {"kind":"floor","x":1460,"height":650,"material":"paper"},
+    {"kind":"floor","x":650,"height":490,"material":"brick"},
+    {"kind":"floor","x":1050,"height":490,"material":"brick"},
+    {"kind":"floor","x":1490,"height":490,"material":"brick"},
+    {"kind":"missile","x":680,"height":840},
+    {"kind":"robot","x":970,"height":840},
+    {"kind":"launcher","x":1570,"height":840},
+    {"kind":"fan","x":510,"height":0,"direction":"right","alwaysOn":false,"length":700},
+    {"kind":"liftV","x":1950,"from":70,"to":1160,"width":200,"speed":150},
+    {"kind":"liftV","x":270,"from":380,"to":1160,"width":200,"speed":150},
+    {"kind":"liftH","from":270,"to":2110,"height":1060,"width":200,"speed":150},
+    {"kind":"ledge","x":310,"height":300,"width":320},
+    {"kind":"ledge","x":2180,"height":300,"width":320},
+    {"kind":"ledge","x":1730,"height":300,"width":320},
+    {"kind":"ledge","x":1280,"height":300,"width":320},
+    {"kind":"ledge","x":790,"height":300,"width":320},
+    {"kind":"ledge","x":1040,"height":170,"width":180},
+    {"kind":"ledge","x":1530,"height":170,"width":180},
+    {"kind":"ledge","x":2130,"height":170,"width":180}
+  ]
+}
+''';
+
+const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json];

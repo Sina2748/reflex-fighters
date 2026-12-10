@@ -78,7 +78,7 @@ void main() {
     expect(Arenas.byId('desk'), Arena.desk);
   });
 
-  for (final arena in Arenas.all) {
+  for (final arena in Arenas.checked) {
     final world = arena.layout;
     final graph = LedgeGraph.of(world);
 

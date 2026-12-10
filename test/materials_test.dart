@@ -197,11 +197,12 @@ void main() {
     });
 
     test('the six arenas load, and their walls are brick (3 hits, as before)', () {
-      expect(Arenas.all.length, 6);
-      final walls = [for (final a in Arenas.all) ...a.layout.walls];
+      final six = Arenas.checked;
+      expect(six.length, 6);
+      final walls = [for (final a in six) ...a.layout.walls];
       expect(walls.length, 4);
       expect(walls.every((w) => w.material == WallMaterial.brick), isTrue);
-      expect(Arenas.all.every((a) => a.layout.blocks.isEmpty && a.layout.trees.isEmpty && a.layout.spikeWalls.isEmpty), isTrue);
+      expect(six.every((a) => a.layout.blocks.isEmpty && a.layout.trees.isEmpty && a.layout.spikeWalls.isEmpty), isTrue);
     });
   });
 
