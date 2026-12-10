@@ -300,7 +300,7 @@ void main() {
     m.mines.add(Mine.placedBy(m.p1));
     m.trails.add(GasTrail.pouredBy(m.p2));
     m.p1.pickUpDarts();
-    if (first.layout.walls.isNotEmpty) m.hazards.damageWall(first.layout.walls.first, 2);
+    if (first.layout.walls.isNotEmpty) m.hazards.hitWall(first.layout.walls.first);
     nextRound(m);
     final next = m.arena!;
     expect(next, isNot(first));
@@ -311,7 +311,7 @@ void main() {
     expect(m.p1.holdsItem, isFalse);
     expect(m.p1.ownMines, isEmpty);
     for (final w in next.layout.walls) {
-      expect(m.hazards.damageOf(w), 0);
+      expect(m.hazards.hitsOf(w), 0);
     }
     for (final item in m.items) {
       expect(item.dropWeight, next.itemWeight(item.kind));

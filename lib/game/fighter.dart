@@ -25,7 +25,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -334,6 +334,9 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when a spring throws this fighter up.
   void Function()? onSpring;
 
+  /// Called when this fighter touches a spike wall ("POP!", like a pit).
+  void Function()? onSpikes;
+
   /// Called when this fighter lands on the tacks of a pit ("POP!").
   void Function()? onPit;
 
@@ -396,13 +399,16 @@ class Fighter extends PositionComponent with HasVisibility {
   double get heightAboveFloor => floorY - position.y;
 
   /// The ledge this fighter is standing on (null on the floor or in the air).
-  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges);
+  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges);
 
   /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
-  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges) - position.y;
+  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges) - position.y;
 
   /// The lifts and ferries where they are right now (none without hazards).
   List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
+
+  /// The floor blocks broken right now (nothing stands on them).
+  Set<Ledge> get goneLedges => hazards?.brokenBlocks ?? const {};
 
   /// The lift or ferry this fighter stood on at the end of the last frame (it carries them; null: none).
   PlatformLedge? riding;
@@ -416,7 +422,10 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get canAct => state == FighterState.idle || state == FighterState.walking || state == FighterState.blocking;
 
   /// What stops a body, a dart or a bomb: the barriers, and the walls still standing.
-  List<Barrier> get solidBarriers => [...arena.barriers, ...?hazards?.standingWalls];
+  List<Solid> get solidBarriers => hazards?.solids ?? [...arena.fixedSolids, ...arena.blocks];
+
+  /// What stops a dart or a grenade: the barriers, walls still standing, whole tree trunks, spike walls and floor blocks.
+  List<Solid> get projectileSolids => hazards?.projectileSolids ?? [...arena.fixedProjectileSolids, ...arena.blocks];
 
   /// Body rectangle in world coordinates.
   Rect get body => Rect.fromLTWH(position.x - size.x / 2, position.y - size.y, size.x, size.y);
@@ -821,7 +830,8 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = top; // (only a jetpack gets that high)
       _verticalSpeed = max(0, _verticalSpeed);
     }
-    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges) : null;
+    if (position.y < before) _bumpHead(before); // rising: a floor block above stops the head
+    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges) : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
       position.y = ground;
@@ -839,6 +849,21 @@ class Fighter extends PositionComponent with HasVisibility {
         }
       }
       if (state == FighterState.jumping) state = FighterState.idle; // landed
+    }
+  }
+
+  /// Rising into a floor block from below (it isn't one-way like a ledge):
+  /// the head stops at its underside and the fighter starts to fall.
+  void _bumpHead(double feetBefore) {
+    final half = size.x / 2;
+    for (final b in hazards?.intactBlocks ?? arena.blocks) {
+      final r = b.rect(floorY);
+      if (position.x + half <= r.left || position.x - half >= r.right) continue;
+      final headBefore = feetBefore - size.y, headNow = position.y - size.y;
+      if (headBefore >= r.bottom - 0.5 && headNow < r.bottom) {
+        position.y = r.bottom + size.y;
+        _verticalSpeed = max(0, _verticalSpeed);
+      }
     }
   }
 
@@ -1127,10 +1152,12 @@ class Fighter extends PositionComponent with HasVisibility {
     }
   }
 
-  /// Is a standing breakable wall right against the body on that side?
+  /// Is a standing breakable wall (or floor block) right against the body on that side?
   bool _wallAhead(bool right) {
     final edge = Rect.fromLTWH(right ? body.right : body.left - 2, body.top, 2, body.height);
-    return hazards?.standingWalls.any((w) => edge.overlaps(w.rect(floorY))) ?? false;
+    final h = hazards;
+    if (h == null) return false;
+    return [...h.standingWalls, ...h.intactBlocks].any((w) => edge.overlaps(w.rect(floorY)));
   }
 
   /// Feet on the floor over the sea (or lava): knocked out, the same for
@@ -1139,6 +1166,14 @@ class Fighter extends PositionComponent with HasVisibility {
   void _touchHazards(double dt) {
     final h = hazards;
     if (h == null || state == FighterState.defeated) return;
+    // Touching a spike wall (walking, shoved, knocked or flown into it): knocked out.
+    final touch = body.inflate(1);
+    for (final w in arena.spikeWalls) {
+      if (!touch.overlaps(w.rect(floorY))) continue;
+      takeHit(cause: KoCause.spikes);
+      onSpikes?.call();
+      return;
+    }
     if (!_airborne) h.groundTime(this, dt);
     final onFloor = !_airborne && position.y >= floorY - 0.001;
     if (!onFloor) return;

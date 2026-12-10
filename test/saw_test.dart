@@ -7,6 +7,7 @@ import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
@@ -144,15 +145,32 @@ void main() {
     expect(Fighter.sawFuelTime, 2);
   });
 
-  test('it cuts through a breakable paper wall in one touch', () {
-    const wall = Barrier(centreX: 700, width: 30, height: 300);
-    const layout = ArenaLayout(walls: [wall]);
-    final m = fight(700 - 15 - 30 - 20, 1200, layout: layout); // right up against it
-    expect(m.hazards.isStanding(wall), isTrue);
-    m.p1.pickUpSaw();
-    m.p1.input.attack = true;
-    run(m, 0.25);
-    expect(m.hazards.isStanding(wall), isFalse);
+  test('it cuts a wall one hit per 0.25 s: paper at once, brick in 3 hits, cement never', () {
+    for (final (material, standsAfter) in [
+      (WallMaterial.paper, 0.0),
+      (WallMaterial.brick, 2 * Hazards.sawHitEvery),
+      (WallMaterial.cement, double.infinity),
+    ]) {
+      final wall = Barrier(centreX: 700, width: 30, height: 220, material: material);
+      final m = fight(700 - 15 - 30 - 20, 1200, layout: ArenaLayout(walls: [wall])); // right up against it
+      expect(m.hazards.isStanding(wall), isTrue);
+      m.p1.pickUpSaw();
+      m.p1.input.attack = true;
+      // Until the blade first touches (start-up), then one hit per 0.25 s.
+      var t = 0.0;
+      double? touched;
+      for (; t < 3 && m.hazards.isStanding(wall); t += 1 / 120) {
+        m.update(1 / 120);
+        if (touched == null && (m.hazards.hitsOf(wall) > 0 || !m.hazards.isStanding(wall) || (m.p1.sawCutting && m.p1.sawBox.overlaps(wall.rect(m.p1.floorY))))) touched = t;
+      }
+      if (standsAfter.isInfinite) {
+        expect(m.hazards.isStanding(wall), isTrue, reason: '$material');
+        expect(m.hazards.hitsOf(wall), 0, reason: '$material');
+      } else {
+        expect(m.hazards.isStanding(wall), isFalse, reason: '$material');
+        expect(t - touched!, closeTo(standsAfter, 0.03), reason: '$material');
+      }
+    }
   });
 
   test('a punch from behind beats a running saw; a punch into its front loses', () {

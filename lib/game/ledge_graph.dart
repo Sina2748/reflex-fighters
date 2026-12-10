@@ -77,14 +77,23 @@ class LevelMove {
 class LedgeGraph {
   LedgeGraph(this.arena);
 
-  /// The graph for [arena], worked out once.
-  factory LedgeGraph.of(ArenaLayout arena) => _graphs[arena] ??= LedgeGraph(arena);
+  /// The graph for [arena], worked out once; with [gone] (broken floor blocks), for the arena without them.
+  factory LedgeGraph.of(ArenaLayout arena, {Set<Ledge> gone = const {}}) {
+    if (gone.isEmpty) return _graphs[arena] ??= LedgeGraph(arena);
+    final key = [for (var i = 0; i < arena.ledges.length; i++) if (gone.contains(arena.ledges[i])) i].join(',');
+    final byGone = _without[arena] ??= {};
+    return byGone[key] ??= LedgeGraph(arena.withoutLedges(gone));
+  }
   static final _graphs = HashMap<ArenaLayout, LedgeGraph>.identity();
+  static final _without = HashMap<ArenaLayout, Map<String, LedgeGraph>>.identity();
 
   // --- Tuning numbers ---
   static const double headroom = 25; // a jump onto a ledge has to clear its top by this much...
   static const double reachMargin = 40; // ...and land this far short of the furthest it could carry sideways
   static const double islandEdgeKeep = 70; // on an island, jumps from at least this far from the water (the CPU stops short of it)
+  static const double blockTakeOff = 48; // onto a floor block: takes off this far outside its end (clear of it: see Cpu.blockJumpGap)...
+  static const double blockSideways = 70; // ...so the jump must carry this far sideways once above its top
+  static const double takeOffColumn = 60; // a jump onto a ledge takes off from within this far outside its end (Cpu.ledgeJumpGap and a body)
 
   /// The top of a jump: about 195 px above take-off.
   static double get jumpPeak => Fighter.jumpSpeed * Fighter.jumpSpeed / (2 * Fighter.gravity);
@@ -103,10 +112,24 @@ class LedgeGraph {
 
   final ArenaLayout arena;
 
-  /// The solid stretches of floor, as levels at height 0, when the floor has sea (empty without: then null is the floor).
-  late final List<Ledge> islands = arena.sea.isEmpty
+  /// The solid stretches of floor, as levels at height 0, when the floor has
+  /// sea or is split by walls nothing gets past (cement or spikes, see
+  /// [ArenaLayout.floorDividers]). Empty without: then null is the floor.
+  late final List<Ledge> islands = arena.sea.isEmpty && arena.floorDividers.isEmpty
       ? const []
-      : [for (final (l, r) in arena.solidFloor) Ledge(centreX: (l + r) / 2, width: r - l, height: 0)];
+      : [for (final (l, r) in _stretches()) Ledge(centreX: (l + r) / 2, width: r - l, height: 0)];
+
+  /// [ArenaLayout.solidFloor] with the dividers cut out.
+  List<(double, double)> _stretches() {
+    var out = arena.solidFloor;
+    for (final w in arena.floorDividers) {
+      out = [
+        for (final (l, r) in out)
+          if (w.right <= l || w.left >= r) (l, r) else ...[if (w.left > l) (l, w.left), if (w.right < r) (w.right, r)],
+      ];
+    }
+    return [for (final (l, r) in out) if (r - l > 1) (l, r)];
+  }
 
   /// Is [level] the floor (null, or an island)?
   bool isFloor(Ledge? level) => level == null || (level.height == 0 && islands.contains(level));
@@ -136,10 +159,55 @@ class LedgeGraph {
   bool canJump(Ledge? from, Ledge to) {
     final rise = to.height - _height(from);
     if (rise <= 0 || rise > climbHeight) return false;
+    if (!_blockRulesAllow(from, to, rise)) return false;
     if (from == null) return true;
     final keep = isFloor(from) ? islandEdgeKeep : 0.0; // (from an island: not from right at the water's edge)
     final gap = max(0.0, max(to.left - (from.right - keep), (from.left + keep) - to.right)); // 0 if one is over the other
     return gap <= jumpReach(rise) - reachMargin;
+  }
+
+  /// The floor blocks' part of [canJump]: you can't jump up through a floor
+  /// block. A jump takes off from just outside one end of [to] (within
+  /// [takeOffColumn]; for a floor block, [blockTakeOff] outside, and it must
+  /// still carry [blockSideways] once above its top), and there has to be such
+  /// a spot on [from] with no floor block over it that the head would hit on the way up.
+  bool _blockRulesAllow(Ledge? from, Ledge to, double rise) => takeOffSides(from, to, rise: rise).isNotEmpty;
+
+  /// From which ends of [to] a jump from [from] can be made (true: from its
+  /// left end, false: its right end): see [_blockRulesAllow]. Also not from a
+  /// spot taken by a tree's trunk, a spike wall or a cement wall. Both ends in
+  /// an arena with none of those (all the old arenas).
+  List<bool> takeOffSides(Ledge? from, Ledge to, {double? rise}) {
+    final blocks = arena.blocks;
+    final solid = [for (final t in arena.trees) t.base, ...arena.floorDividers];
+    if (blocks.isEmpty && solid.isEmpty) return const [true, false];
+    rise ??= to.height - _height(from);
+    final fromH = _height(from);
+    if (to is SolidLedge) {
+      final window = 2 * sqrt(max(0.0, Fighter.jumpSpeed * Fighter.jumpSpeed - 2 * Fighter.gravity * (rise + 5))) / Fighter.gravity;
+      if (Fighter.airSpeed * window < blockSideways) return const []; // too high to get up beside it and then over it
+    }
+    final out = to is SolidLedge ? blockTakeOff + Fighter.bodyWidth / 2 : takeOffColumn;
+    final inner = to is SolidLedge ? blockTakeOff - Fighter.bodyWidth / 2 : 0.0;
+    final keep = from != null && isFloor(from) ? islandEdgeKeep : 0.0;
+    final fromL = from == null ? arena.minX : max(arena.minX, from.left + keep), fromR = from == null ? arena.maxX : min(arena.maxX, from.right - keep);
+    bool clear(double lo, double hi) {
+      if (hi <= fromL - Fighter.bodyWidth / 2 || lo >= fromR + Fighter.bodyWidth / 2) return false; // (not on [from])
+      final top = fromH + jumpPeak + Fighter.bodyHeight;
+      if (blocks.any((b) => b != to && b != from && b.height - SolidLedge.thickness > fromH && b.height - SolidLedge.thickness < top && b.right > lo && b.left < hi)) {
+        return false;
+      }
+      // Standing room: the spot must not be inside a trunk or wall (on the floor) — the CPU couldn't stand there.
+      if (isFloor(from)) {
+        final spot = (lo + hi) / 2;
+        if (solid.any((w) => spot + Fighter.bodyWidth / 2 > w.left && spot - Fighter.bodyWidth / 2 < w.right)) return false;
+      }
+      return true;
+    }
+    return [
+      if (clear(to.left - out, to.left - inner)) true,
+      if (clear(to.right + inner, to.right + out)) false,
+    ];
   }
 
   /// How long a jump is in the air before it comes down through [rise] above where it took off.

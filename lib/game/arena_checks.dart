@@ -56,6 +56,10 @@ class ArenaChecks {
   /// ([Fan.body]; not its wind). The ledge a fan stands on or hangs from is
   /// fine: its base touches it.
   /// Does ledge [l] cut through [f]'s drawing? (Not the ledge it stands on or hangs from.)
+  /// Everything standing up from the floor: screens, walls (any material), spike walls and tree trunks.
+  static List<Barrier> upright(ArenaLayout world) =>
+      [...world.walls, ...world.barriers, ...world.spikeWalls, for (final t in world.trees) t.trunk];
+
   static bool cutsFan(Fan f, Ledge l, double floorY) {
     if (f.height > 0 && (l.height - f.height).abs() < 1 && l.isOver(f.x)) return false;
     return f.drawnOver(Rect.fromLTRB(l.left, floorY - l.height, l.right, floorY - l.height + ledgeDrawnThickness), floorY);
@@ -67,7 +71,7 @@ class ArenaChecks {
       for (final l in world.ledges) {
         if (cutsFan(f, l, floorY)) out.add('the ledge at x ${l.centreX} h ${l.height} cuts through the fan at x ${f.x}');
       }
-      for (final b in [...world.walls, ...world.barriers]) {
+      for (final b in upright(world)) {
         if (f.drawnOver(Rect.fromLTRB(b.left, floorY - b.height, b.right, floorY), floorY)) {
           out.add('the wall at ${b.centreX} cuts through the fan at x ${f.x}');
         }
@@ -85,13 +89,15 @@ class ArenaChecks {
     final world = arena.layout, ledges = world.ledges;
     final graph = LedgeGraph(world);
     final out = <String>[];
+    final treeLedges = world.treeLedges;
     for (final l in ledges) {
+      if (treeLedges.contains(l)) continue; // (a tree's branches and top are fixed, and touch its trunk)
       if (l.width < minLedgeWidth - 1e-6) out.add('the ledge at x ${l.centreX} h ${l.height} is only ${l.width} wide');
       if (l.left > 0 && l.left < minGap) out.add('a ${l.left} px gap between the left wall and the ledge at x ${l.centreX}');
       if (l.right < arena.width && arena.width - l.right < minGap) {
         out.add('a ${arena.width - l.right} px gap between the ledge at x ${l.centreX} and the right wall');
       }
-      for (final b in [...world.walls, ...world.barriers]) {
+      for (final b in upright(world)) {
         // (Only a wall standing up beside the ledge: a short screen under a step ledge is fine.)
         if (b.height >= l.height && badGap(l.left, l.right, b.left, b.right)) {
           out.add('the ledge at x ${l.centreX} h ${l.height} is too close to the wall at ${b.centreX}');
@@ -135,15 +141,16 @@ class ArenaChecks {
     } else if ((there - back).abs() > routeSlack) {
       out.add('reaching the other fighter takes $there moves from the left and $back from the right');
     }
-    if (world.pits.isNotEmpty || world.sea.isNotEmpty) {
+    if (world.pits.isNotEmpty || world.sea.isNotEmpty || world.spikeWalls.isNotEmpty) {
       // (The sea counts like a pit: the nearest edge of either.)
       double nearest(double x) => [
             for (final p in world.pits) max(0.0, (p.centreX - x).abs() - p.width / 2),
             for (final w in world.sea) x < w.left ? w.left - x : (x > w.right ? x - w.right : 0.0),
+            for (final w in world.spikeWalls) max(0.0, (w.centreX - x).abs() - w.width / 2),
           ].reduce(min);
       final l = nearest(arena.p1StartX), r = nearest(arena.p2StartX);
       if ((l - r).abs() > dangerSlack * max(l, r)) {
-        out.add('the nearest pit or sea is ${l.round()} px from the left start and ${r.round()} px from the right');
+        out.add('the nearest pit, sea or spike wall is ${l.round()} px from the left start and ${r.round()} px from the right');
       }
     }
     return out;
@@ -151,12 +158,13 @@ class ArenaChecks {
 
   /// The fewest moves (jumps, walk-offs, springs, updrafts) to get from the
   /// floor at [from] to the floor at [to]: walking along the floor is free,
-  /// but a standing wall splits it, so getting past one means going over it
-  /// by the ledges or a spring. Null if there is no way.
+  /// but a cement or spike wall splits it (paper and brick walls are broken
+  /// on the way), so getting past one means going over it by the ledges or a
+  /// spring. Null if there is no way.
   static int? movesBetween(Arena arena, double from, double to) {
     final world = arena.layout;
     final graph = LedgeGraph(world);
-    final wallXs = [for (final w in world.walls) w.centreX]..sort();
+    final wallXs = [for (final w in world.floorDividers) w.centreX]..sort(); // (cement and spike walls: paper and brick get broken on the way)
     // Which stretch of floor x is on: between walls, and with sea, on which island.
     int island(double x) {
       final i = graph.islandAt(x);
@@ -322,7 +330,7 @@ class ArenaChecks {
       for (final x in [arena.p1StartX, arena.p2StartX]) {
         if (x > p.leftmost - platformFromStart && x < p.rightmost + platformFromStart) out.add('the $name passes over the start at $x');
       }
-      for (final b in [...world.barriers, ...world.walls]) {
+      for (final b in upright(world)) {
         if (b.height > p.lowest && b.right > p.leftmost - Fighter.bodyWidth && b.left < p.rightmost + Fighter.bodyWidth) {
           out.add('the $name runs into the wall at ${b.centreX}');
         }
@@ -399,7 +407,7 @@ class ArenaChecks {
       for (final s in world.springs) {
         if ((s.centreX - x).abs() < startClearance) out.add('start $x is near the spring at ${s.centreX}');
       }
-      for (final b in [...world.barriers, ...world.walls]) {
+      for (final b in upright(world)) {
         if (x > b.left - Fighter.bodyWidth / 2 && x < b.right + Fighter.bodyWidth / 2) out.add('start $x is in a wall');
       }
     }
@@ -413,7 +421,10 @@ class ArenaChecks {
       }
     }
     for (final w in world.walls) {
-      if (w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a paper wall stands between the starts at ${w.centreX}');
+      if (w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a ${w.material.name} wall stands between the starts at ${w.centreX}');
+    }
+    for (final w in world.spikeWalls) {
+      if (w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a spike wall stands between the starts at ${w.centreX}');
     }
 
     // Hazards don't sit on each other.

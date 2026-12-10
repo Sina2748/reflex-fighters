@@ -14,7 +14,7 @@ import 'legacy_arenas_v016.dart';
 List<Object> describe(ArenaLayout l) => [
       'width', l.width, 'edge', l.edgeMargin, 'ceiling', l.ceiling, 'wind', l.windScale,
       for (final b in l.barriers) ['barrier', b.centreX, b.width, b.height],
-      for (final w in l.walls) ['wall', w.centreX, w.width, w.height],
+      for (final w in l.walls) ['wall', w.centreX, w.width, w.height, w.material.name],
       for (final s in l.springs) ['spring', s.centreX, s.width],
       for (final f in l.fans) ['fan', f.x, f.blows.name, f.height, f.alwaysOn, f.length, f.blowsRight],
       for (final p in l.pits) ['pit', p.centreX, p.width],
@@ -78,7 +78,7 @@ void main() {
       ('not json at all', 'not valid JSON'),
       ('[1, 2]', 'not an arena'),
       ('{"id": "x", "name": "X", "width": 2400, "height": 1350, "p1": {"x": 800}, "p2": {"x": 1600}}', '"pieces"'),
-      ('{"id": "x", "name": "X", "width": 2400, "height": 1350, "p1": {"x": 800}, "p2": {"x": 1600}, "pieces": [{"kind": "tree"}]}', 'unknown piece kind'),
+      ('{"id": "x", "name": "X", "width": 2400, "height": 1350, "p1": {"x": 800}, "p2": {"x": 1600}, "pieces": [{"kind": "rocket"}]}', 'unknown piece kind'),
       ('{"id": "x", "name": "X", "width": 2400, "height": 1350, "p1": {"x": 800}, "p2": {"x": 1600}, "pieces": [{"kind": "ledge", "x": "a"}]}', 'ledge'),
       ('{"id": "x", "name": "X", "width": 2400, "height": 1350, "p2": {"x": 1600}, "pieces": []}', '"p1"'),
     ]) {
@@ -97,14 +97,15 @@ void main() {
   });
 
   test('the piece list: every kind has a palette name, an icon, defaults for its fields, and builds into a layout', () {
-    expect([for (final k in Pieces.all) k.id], ['ledge', 'barrier', 'wall', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2']);
+    expect([for (final k in Pieces.all) k.id],
+        ['ledge', 'barrier', 'wall', 'floor', 'tree', 'spikes', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2']);
     for (final k in Pieces.all) {
       expect(k.label, isNotEmpty);
       for (final f in k.fields) {
         expect(k.defaults.containsKey(f.key), isTrue, reason: '${k.id}.${f.key}');
       }
       final parts = Pieces.parts([Piece(k, k.defaults)]);
-      final made = parts.ledges.length + parts.barriers.length + parts.walls.length + parts.springs.length + parts.fans.length +
+      final made = (k == Pieces.tree ? 0 : parts.ledges.length) + parts.trees.length + parts.spikeWalls.length + parts.barriers.length + parts.walls.length + parts.springs.length + parts.fans.length +
           parts.pits.length + parts.sea.length + parts.platforms.length + (parts.p1x != null ? 1 : 0) + (parts.p2x != null ? 1 : 0);
       expect(made, 1, reason: k.id);
     }

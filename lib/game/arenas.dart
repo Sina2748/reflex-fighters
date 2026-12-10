@@ -190,6 +190,8 @@ class Arena {
         pits: p.pits,
         sea: p.sea,
         platforms: p.platforms,
+        trees: p.trees,
+        spikeWalls: p.spikeWalls,
         ledges: p.ledges,
       ),
     );

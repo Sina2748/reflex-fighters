@@ -201,10 +201,16 @@ class Bomb {
       y = top;
       if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
     }
-    // Barriers and paper walls: their sides bounce it back, their top is ground.
-    for (final b in thrower.solidBarriers) {
+    // Barriers, walls, trunks, spike walls and floor blocks: their sides bounce it back, their top is ground,
+    // and the underside of a floor block bounces it back down.
+    for (final b in thrower.projectileSolids) {
       final r = b.rect(floorY);
       if (!Rect.fromCenter(center: centre, width: BombPickup.size, height: BombPickup.size).overlaps(r)) continue;
+      if (startY - half >= r.bottom - 0.5) {
+        y = r.bottom + half; // came up into it from below
+        if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
+        continue;
+      }
       if (startY + half <= r.top + 0.5) {
         y = r.top - half; // came down on top of it: that's the ground
         _land(null);
@@ -215,7 +221,7 @@ class Bomb {
       _speedX = -_speedX * wallBounce;
     }
     // Comes down onto a ledge (a moving one too), otherwise the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges) : null;
+    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges, gone: thrower.goneLedges) : null;
     final restY = (ledge?.top(floorY) ?? floorY) - half;
     if (y >= restY) {
       y = restY;

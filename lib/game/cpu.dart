@@ -167,6 +167,7 @@ class CpuBrain {
   static const double barrierJumpDistance = 140; // jumps a barrier in its way once its body is this close to it
   static const double ledgeJumpGap = 30; // to reach an item on a ledge, jumps from this far outside the ledge's end...
   static const double ledgeSpotSize = 12; // ...give or take this much
+  static const double blockJumpGap = Fighter.bodyWidth / 2 + ledgeSpotSize + 6; // onto a floor block: from clear of its end (48)
   static const double airSteerSlack = 4; // in the air, stops steering this close above where it wants to land
   static const double ledgeEdgeKeep = 8; // jumping from a ledge (or landing on one), stays this far inside its ends
   static const double pitJumpDistance = 60; // walking towards a pit, jumps once this close to its edge
@@ -356,6 +357,31 @@ class CpuBrain {
     if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
     if (me.holdsSaw && _sawInReach(me, opponent)) me.input.attack = true; // runs the chainsaw only when it can cut (saves fuel)
     guardPits(me); // whatever it decided, never into a pit or onto the player's mine
+    guardSpikes(me); // ...and never into a spike wall
+  }
+
+  static const double spikeKeep = 14; // the CPU never walks, jumps or flies closer than this to a spike wall
+
+  /// Whatever it decided: never move sideways into a spike wall (walking,
+  /// in a jump or flying a jetpack). Above one (its feet over the top) is fine.
+  /// (Public so the simulations' scripted players can use it too.)
+  void guardSpikes(Fighter me) {
+    final walls = me.arena.spikeWalls;
+    if (walls.isEmpty) return;
+    final input = me.input;
+    final body = me.body;
+    for (final w in walls) {
+      final r = w.rect(me.floorY);
+      if (body.bottom <= r.top - 2) continue; // above it
+      if (input.right && body.right <= r.left && r.left - body.right < spikeKeep) input.right = false;
+      if (input.left && body.left >= r.right && body.left - r.right < spikeKeep) input.left = false;
+      if (me.isAirborne && body.bottom > r.top - 2) {
+        // Drifting towards it in the air with nothing held: steer away.
+        final gapRight = r.left - body.right, gapLeft = body.left - r.right;
+        if (gapRight >= 0 && gapRight < spikeKeep && !input.left) input.left = true;
+        if (gapLeft >= 0 && gapLeft < spikeKeep && !input.right) input.right = true;
+      }
+    }
   }
 
   void _think(double dt, Fighter me, Fighter opponent,
@@ -550,10 +576,11 @@ class CpuBrain {
       final aim = _airGoal ?? targetX;
       input.left = aim < x - airSteerSlack;
       input.right = aim > x + airSteerSlack;
+      _waitBesideBlock(me, aim);
       return;
     }
     _airGoal = null;
-    final graph = LedgeGraph.of(me.arena);
+    final graph = LedgeGraph.of(me.arena, gone: me.goneLedges); // (without broken floor blocks)
     final to = graph.levelAt(target, targetX);
     final hazards = me.hazards;
     final standing = me.standingLedge;
@@ -595,8 +622,11 @@ class CpuBrain {
       // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
       final step = move.to!;
       final aim = step == to ? targetX : step.centreX;
-      final fromLeft = (x - step.left).abs() <= (x - step.right).abs();
-      goal = fromLeft ? step.left - ledgeJumpGap : step.right + ledgeJumpGap;
+      final sides = graph.takeOffSides(mine, step); // (a floor block over one end, or the trunk at it: from the other)
+      final nearerLeft = (x - step.left).abs() <= (x - step.right).abs();
+      final fromLeft = sides.contains(nearerLeft) || sides.isEmpty ? nearerLeft : !nearerLeft;
+      final gap = step is SolidLedge ? blockJumpGap : ledgeJumpGap; // (a floor block can't be jumped through from below)
+      goal = fromLeft ? step.left - gap : step.right + gap;
       if (mine != null) {
         // Don't walk off to get there (on an island: stop well short of the water, see LedgeGraph.islandEdgeKeep).
         final keep = graph.isFloor(mine) ? LedgeGraph.islandEdgeKeep : ledgeEdgeKeep;
@@ -634,6 +664,19 @@ class CpuBrain {
     input.right = goal > x + airSteerSlack;
     _jumpBarrierOnTheWay(me, goal);
     _punchWallOnTheWay(me, goal);
+  }
+
+  /// Jumping onto a floor block from beside it: go straight up until the feet
+  /// are above its top, and only then steer over it (sideways too soon, the
+  /// head bumps its underside or the body its side).
+  void _waitBesideBlock(Fighter me, double aim) {
+    final body = me.body, input = me.input;
+    for (final b in me.hazards?.intactBlocks ?? me.arena.blocks) {
+      final r = b.rect(me.floorY);
+      if (body.bottom <= r.top - 1 || body.top > r.bottom + Fighter.bodyHeight) continue; // above it, or well below
+      if (input.right && aim > r.left && body.right <= r.left + 0.5 && r.left - body.right < 8) input.right = false;
+      if (input.left && aim < r.right && body.left >= r.right - 0.5 && body.left - r.right < 8) input.left = false;
+    }
   }
 
   /// Where to stand on [from] (null: the floor) to jump onto [onto], aiming
@@ -710,11 +753,24 @@ class CpuBrain {
   /// A breakable wall stands between it and [goalX], and it is right up
   /// against it: punch (it keeps walking into the wall, so it faces it).
   void _punchWallOnTheWay(Fighter me, double goalX) {
-    final wall = me.hazards?.wallBetween(me.position.x, goalX);
-    if (wall == null || !me.canAct || me.isAirborne || me.heightAboveFloor >= wall.height) return;
+    if (!me.canAct || me.isAirborne) return;
     final half = me.size.x / 2;
-    final gap = goalX > me.position.x ? wall.left - (me.position.x + half) : (me.position.x - half) - wall.right;
-    if (gap <= 2) me.input.attackPressed = true;
+    final wall = me.hazards?.wallBetween(me.position.x, goalX, breakable: true); // (cement: it goes round, see LedgeGraph)
+    if (wall != null && me.heightAboveFloor < wall.height) {
+      final gap = goalX > me.position.x ? wall.left - (me.position.x + half) : (me.position.x - half) - wall.right;
+      if (gap <= 2) me.input.attackPressed = true;
+      return;
+    }
+    // A breakable floor block low enough to bump into, right in front.
+    final body = me.body;
+    for (final b in me.hazards?.intactBlocks ?? const <SolidLedge>[]) {
+      if (b.material.hitsToBreak == null) continue;
+      final r = b.rect(me.floorY);
+      if (r.bottom <= body.top || r.top >= body.bottom) continue;
+      final gap = goalX > me.position.x ? r.left - body.right : body.left - r.right;
+      final ahead = goalX > me.position.x ? r.left < goalX : r.right > goalX;
+      if (ahead && gap >= -1 && gap <= 2) me.input.attackPressed = true;
+    }
   }
 
   /// Backing away from [opponent] is no use: the world's edge or a standing
@@ -724,7 +780,9 @@ class CpuBrain {
     final x = me.position.x;
     if (awayRight ? x >= me.arena.maxX - edgeMargin : x <= me.arena.minX + edgeMargin) return true;
     final wall = me.hazards?.wallBetween(x, x + (awayRight ? 60 : -60));
-    return wall != null && me.heightAboveFloor < wall.height;
+    if (wall != null && me.heightAboveFloor < wall.height) return true;
+    final lo = min(x, x + (awayRight ? 60 : -60)), hi = max(x, x + (awayRight ? 60 : -60));
+    return me.arena.spikeWalls.any((w) => w.right > lo && w.left < hi); // (backing onto the tacks is no way out either)
   }
 
   /// Is there trouble right behind [opponent] for a fan swing to blow them
@@ -957,7 +1015,11 @@ class CpuBrain {
     if (mine != _levelOf(other)) return false;
     final dartHeight = (mine?.height ?? 0) + me.size.y * 0.625; // see Dart.thrownBy
     final lo = min(me.position.x, other.position.x), hi = max(me.position.x, other.position.x);
-    return !me.solidBarriers.any((b) => b.right > lo && b.left < hi && b.height > dartHeight); // (walls too)
+    final y = me.floorY - dartHeight;
+    return !me.projectileSolids.any((b) {
+      final r = b.rect(me.floorY);
+      return b.right > lo && b.left < hi && r.top < y && r.bottom > y; // (walls, trunks and floor blocks too)
+    });
   }
 
   /// Are the two on levels close enough in height for a punch to connect?
@@ -972,7 +1034,7 @@ class CpuBrain {
   void _jumpBarrierOnTheWay(Fighter me, double goalX) {
     if (me.isAirborne || !me.canAct) return;
     final x = me.position.x, half = me.size.x / 2;
-    for (final b in me.arena.barriers) {
+    for (final b in [...me.arena.barriers, for (final t in me.arena.trees) t.base]) {
       final gap = goalX > x
           ? (b.left >= x && b.left < goalX ? b.left - (x + half) : null)
           : (b.right <= x && b.right > goalX ? (x - half) - b.right : null);

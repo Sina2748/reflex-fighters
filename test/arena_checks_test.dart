@@ -75,7 +75,7 @@ void main() {
     expect(rules, contains('too close to the wall at 500.0')); // (the ledge at 380 ends 105 px from it)
     final fair = ArenaChecks.fairness(bad).join(' | ');
     expect(fair, contains('only 500.0 px apart'));
-    expect(fair, contains('the nearest pit or sea is')); // 125 px from the left start, 225 from the right
+    expect(fair, contains('the nearest pit, sea or spike wall is')); // 125 px from the left start, 225 from the right
   });
 
   test('every arena in the game passes the checks, The Desk included', () {

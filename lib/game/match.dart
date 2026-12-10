@@ -434,6 +434,7 @@ class MatchController {
 
   void _fight(double dt) {
     hazards.update(dt);
+    hazards.comeBack([p1.body, p2.body], p1.floorY); // floor blocks broken last round, once nobody is in their space
     _carryOnPlatforms();
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
@@ -508,8 +509,9 @@ class MatchController {
       }
     }
     _updateGas(dt);
-    _resolveSaw(p1, p2); // (before the punches: a punch into the front of a running chainsaw is cut first)
-    _resolveSaw(p2, p1);
+    _resolveSaw(p1, p2, dt); // (before the punches: a punch into the front of a running chainsaw is cut first)
+    _resolveSaw(p2, p1, dt);
+    _sawLetGo();
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
 
@@ -567,8 +569,8 @@ class MatchController {
       return;
     }
     bomb = null;
-    for (final wall in hazards.standingWalls) {
-      if (b.reaches(wall.rect(p1.floorY))) hazards.damageWall(wall, Hazards.bombDamage); // a blast breaks a wall it reaches
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      if (b.reaches(part.rect(p1.floorY))) hazards.hit(part, blast: true); // a blast breaks a paper or brick wall or block it reaches
     }
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
     for (final f in caught) {
@@ -667,20 +669,34 @@ class MatchController {
     darts.removeWhere((d) => d.done);
   }
 
-  /// A running chainsaw (past its start-up) cuts: a breakable wall it
-  /// touches breaks at once, and the other fighter touching its zone is
-  /// knocked out. Blocking doesn't help.
-  void _resolveSaw(Fighter holder, Fighter other) {
-    if (!holder.sawCutting || holder.state == FighterState.defeated) return;
+  /// A running chainsaw (past its start-up) cuts: a wall or floor block it
+  /// touches takes a hit at once and another every Hazards.sawHitEvery, and
+  /// the other fighter touching its zone is knocked out. Blocking doesn't help.
+  void _resolveSaw(Fighter holder, Fighter other, double dt) {
+    final cutting = holder.sawCutting && holder.state != FighterState.defeated;
     final box = holder.sawBox;
-    for (final wall in hazards.standingWalls) {
-      if (box.overlaps(wall.rect(holder.floorY))) hazards.damageWall(wall, Hazards.wallStrength); // cut through in one touch
+    if (!cutting) return;
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      if (box.overlaps(part.rect(holder.floorY))) hazards.sawTouch(part, dt);
     }
     if (other.state == FighterState.defeated || !box.overlaps(other.body)) return;
     other.takeHit(cause: KoCause.saw);
     hitStopLeft = hitStopTime;
     onHit?.call(other);
     onSawCut?.call(other);
+  }
+
+  static const double punchUpReach = 40; // a punch thrown under a floor block hits it if the head is this close below (a raised fist)
+
+  /// The strip just over [f]'s head (a punch from under a floor block reaches it).
+  static Rect _overHead(Fighter f) => Rect.fromLTRB(f.body.left + 5, f.body.top - punchUpReach, f.body.right - 5, f.body.top);
+
+  /// A wall or block no running chainsaw touches any more: its next touch hits at once again.
+  void _sawLetGo() {
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      final touched = [p1, p2].any((f) => f.sawCutting && f.state != FighterState.defeated && f.sawBox.overlaps(part.rect(f.floorY)));
+      if (!touched) hazards.sawLeft(part);
+    }
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
@@ -694,13 +710,15 @@ class MatchController {
     final hitsDefender = box.overlaps(defender.body);
     // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
     // A fan's wind blows over a paper wall: it reaches someone right behind it.
-    final wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x);
+    final Solid? wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x) ??
+        (hitsDefender ? null : hazards.blockTouching(box, attacker.floorY, fromX: attacker.position.x)) ?? // a floor block's side...
+        (hitsDefender ? null : hazards.blockTouching(_overHead(attacker), attacker.floorY, fromX: attacker.position.x)); // ...or from right under it
     final wallInTheWay = hitsDefender && !attacker.isFanSwing
         ? hazards.wallBetween(attacker.position.x, defender.position.x) == wall
         : !hitsDefender;
     if (wall != null && wallInTheWay) {
       attacker.attackResolved = true;
-      hazards.damageWall(wall, attacker.isStickSwing ? Hazards.stickDamage : Hazards.punchDamage);
+      hazards.hit(wall); // one hit (a punch or a stick alike)
       if (attacker.isFanSwing) _reportFan(attacker, 'stopped by wall', defender);
       return;
     }
@@ -847,6 +865,7 @@ class MatchController {
     hazards.startRound(); // walls whole again, fans calm, springs ready
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
+    hazards.comeBack([p1.body, p2.body], p1.floorY); // broken floor blocks are back (unless a fighter starts in one's space)
     cpu.reset();
     p1Cpu
       ..reset()

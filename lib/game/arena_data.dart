@@ -20,8 +20,8 @@ const deskJson = r'''
   "itemWeights": {},
   "pieces": [
     {"kind":"barrier","x":1200,"width":24,"height":80},
-    {"kind":"wall","x":250,"width":30,"height":220},
-    {"kind":"wall","x":2150,"width":30,"height":220},
+    {"kind":"wall","x":250,"material":"brick"},
+    {"kind":"wall","x":2150,"material":"brick"},
     {"kind":"spring","x":120,"width":60},
     {"kind":"spring","x":2280,"width":60},
     {"kind":"fan","x":40,"height":0,"direction":"right","alwaysOn":false,"length":700},
@@ -57,8 +57,8 @@ const dungeonJson = r'''
   "itemWeights": {"darts":2,"mine":2},
   "pieces": [
     {"kind":"barrier","x":981,"width":24,"height":80},
-    {"kind":"wall","x":321,"width":30,"height":220},
-    {"kind":"wall","x":1752,"width":30,"height":220},
+    {"kind":"wall","x":321,"material":"brick"},
+    {"kind":"wall","x":1752,"material":"brick"},
     {"kind":"liftV","x":130,"from":108,"to":389,"width":192,"speed":179},
     {"kind":"ledge","x":981,"height":120,"width":180},
     {"kind":"ledge","x":592,"height":133,"width":198},

@@ -69,10 +69,8 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
   String _checkText = '';
 
   static final _palette = [
-    _PaletteItem(Pieces.ledge, 'Ledge short (180)', {'width': Pieces.ledgeShort}),
-    _PaletteItem(Pieces.ledge, 'Ledge medium (240)', {'width': Pieces.ledgeMedium}),
-    _PaletteItem(Pieces.ledge, 'Ledge long (320)', {'width': Pieces.ledgeLong}),
-    for (final k in Pieces.all.where((k) => k != Pieces.ledge)) _PaletteItem(k, k.label),
+    for (final k in Pieces.all)
+      if (k.presets.isEmpty) _PaletteItem(k, k.label) else for (final (label, values) in k.presets) _PaletteItem(k, label, values),
   ];
 
   @override
@@ -517,9 +515,10 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
       style: TextButton.styleFrom(
         foregroundColor: strong ? Colors.black : ink,
         backgroundColor: strong ? accent : const Color(0xFF1E2A3C),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        minimumSize: const Size(0, 30),
-        textStyle: const TextStyle(fontSize: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4), // (small: the whole bar fits at 1280 wide)
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const TextStyle(fontSize: 12),
       ),
       child: Text(label),
     ),
@@ -572,9 +571,9 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
       children: [
         const Text(
           'ARENA BUILDER',
-          style: TextStyle(color: accent, fontWeight: FontWeight.bold),
+          style: TextStyle(color: accent, fontWeight: FontWeight.bold, fontSize: 13),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 8),
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -588,7 +587,7 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
                 _button('Delete', _delete),
                 _button('Export', _export),
                 _button('Import', _import),
-                const SizedBox(width: 10),
+                const SizedBox(width: 6),
                 _button(
                   'Undo',
                   model.canUndo
@@ -607,17 +606,17 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
                         }
                       : null,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 6),
                 _button('Watch CPU vs CPU', () => game.startBuilderTest(BuilderTest.watch), strong: true),
                 _button('Play vs CPU', () => game.startBuilderTest(BuilderTest.vsCpu), strong: true),
                 _button('2 players', () => game.startBuilderTest(BuilderTest.twoPlayers), strong: true),
-                _button('Quick check (20 matches)', _check == null ? _quickCheck : null),
-                const SizedBox(width: 10),
-                _button('Leave', _leave),
+                _button('Quick check', _check == null ? _quickCheck : null), // (20 matches)
               ],
             ),
           ),
         ),
+        const SizedBox(width: 6),
+        _button('Leave', _leave), // (outside the scrolling part: always on screen)
       ],
     ),
   );
@@ -930,7 +929,7 @@ class _IconPainter extends CustomPainter {
       canvas.drawRect(r, Paint()..color = const Color(0xFFF3E9D2));
       return;
     }
-    item.kind.icon(canvas, box);
+    item.kind.drawIcon(canvas, box, {...item.kind.defaults, ...item.values});
     if (item.kind.unique) {
       final tp = TextPainter(
         text: TextSpan(

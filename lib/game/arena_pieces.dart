@@ -48,6 +48,7 @@ class PieceKind {
     this.heightKeys = const [],
     this.stretchKeys = const [],
     this.unique = false,
+    this.presets = const [],
   });
 
   /// Its name in the JSON, e.g. 'ledge'.
@@ -65,6 +66,13 @@ class PieceKind {
   /// Draws its small palette icon inside a box.
   final void Function(Canvas canvas, Rect box) icon;
 
+  /// Draws its icon for a piece with [values] (a wall or floor block in its material's colour).
+  void drawIcon(Canvas canvas, Rect box, Map<String, Object> values) => switch (id) {
+        'wall' => _wallIcon(canvas, box, values['material']),
+        'floor' => _floorIcon(canvas, box, values['material']),
+        _ => icon(canvas, box),
+      };
+
   /// Puts it into a layout being built.
   final void Function(Map<String, Object> v, LayoutParts parts) addTo;
 
@@ -79,6 +87,10 @@ class PieceKind {
 
   /// Exactly one in every arena (the P1 and P2 starts).
   final bool unique;
+
+  /// The palette's entries for it, each a name and the values that differ
+  /// from [defaults] (e.g. "Brick wall" with material brick). None: one entry, [label].
+  final List<(String, Map<String, Object>)> presets;
 
   /// The field called [key].
   PieceField field(String key) => fields.firstWhere((f) => f.key == key);
@@ -97,6 +109,8 @@ class LayoutParts {
   final pits = <Pit>[];
   final sea = <Sea>[];
   final platforms = <MovingPlatform>[];
+  final trees = <Tree>[];
+  final spikeWalls = <Barrier>[];
   double? p1x, p1h, p2x, p2h;
 }
 
@@ -126,8 +140,16 @@ class Piece {
       case 'ledge':
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - v('height'), v('width'), 20);
       case 'barrier':
-      case 'wall':
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - v('height'), v('width'), v('height'));
+      case 'wall':
+      case 'spikes':
+        return Rect.fromLTWH(v('x') - ArenaLayout.wallWidth / 2, floorY - ArenaLayout.wallHeight, ArenaLayout.wallWidth, ArenaLayout.wallHeight);
+      case 'floor':
+        return Rect.fromLTWH(v('x') - SolidLedge.blockWidth / 2, floorY - v('height'), SolidLedge.blockWidth, SolidLedge.thickness);
+      case 'tree':
+        final t = Pieces.treeOf(values);
+        return [t.trunk.rect(floorY), for (final b in t.branches) Rect.fromLTWH(b.left, floorY - b.height, b.width, 20)]
+            .reduce((a, b) => a.expandToInclude(b));
       case 'spring':
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - Spring.height, v('width'), Spring.height);
       case 'fan':
@@ -168,10 +190,45 @@ void _ledgeIcon(Canvas c, Rect b, double frac) {
 void _screenIcon(Canvas c, Rect b) =>
     c.drawRect(Rect.fromLTWH(b.center.dx - 4, b.top + b.height * 0.45, 8, b.height * 0.5), Paint()..color = _paper);
 
-void _wallIcon(Canvas c, Rect b) {
+/// A material's colour for the icons.
+Color _materialColour(Object? m) => switch (m) {
+      'brick' => const Color(0xFFC8664A),
+      'cement' => const Color(0xFFA9ABAD),
+      _ => _paper,
+    };
+
+void _wallIcon(Canvas c, Rect b, [Object? material]) {
+  final r = Rect.fromLTWH(b.center.dx - 6, b.top + 4, 12, b.height - 8);
+  c.drawRect(r, Paint()..color = _materialColour(material));
+  c.drawLine(r.topLeft + const Offset(2, 8), r.bottomRight - const Offset(2, 8), Paint()..color = _line..strokeWidth = 1.5);
+}
+
+void _floorIcon(Canvas c, Rect b, [Object? material]) {
+  final r = Rect.fromCenter(center: b.center, width: b.width * 0.8, height: 9);
+  c.drawRect(r, Paint()..color = _materialColour(material));
+  c.drawRect(r, Paint()..color = _line..style = PaintingStyle.stroke..strokeWidth = 1.2);
+}
+
+void _treeIcon(Canvas c, Rect b) {
+  final bark = Paint()..color = const Color(0xFFB08458);
+  c.drawRect(Rect.fromLTWH(b.center.dx - 2.5, b.top + 6, 5, b.height - 8), bark);
+  for (var i = 0; i < 3; i++) {
+    final y = b.bottom - 8 - i * 8;
+    final left = i.isEven;
+    c.drawRect(Rect.fromLTWH(left ? b.center.dx - 13 : b.center.dx, y, 13, 2.5), bark);
+  }
+  c.drawCircle(Offset(b.center.dx, b.top + 6), 5, Paint()..color = const Color(0xFF7DBE6A));
+}
+
+void _spikeIcon(Canvas c, Rect b) {
   final r = Rect.fromLTWH(b.center.dx - 6, b.top + 4, 12, b.height - 8);
   c.drawRect(r, Paint()..color = _paper);
-  c.drawLine(r.topLeft + const Offset(2, 8), r.bottomRight - const Offset(2, 8), Paint()..color = _line..strokeWidth = 1.5);
+  final pin = Paint()..color = const Color(0xFF9E9E9E)..strokeWidth = 1.5;
+  for (var y = r.top + 4; y < r.bottom; y += 6) {
+    c.drawLine(Offset(r.left, y), Offset(r.left - 4, y), pin);
+    c.drawLine(Offset(r.right, y), Offset(r.right + 4, y), pin);
+    c.drawCircle(Offset(r.center.dx, y), 1.8, Paint()..color = const Color(0xFFD9483B));
+  }
 }
 
 void _springIcon(Canvas c, Rect b) {
@@ -236,6 +293,11 @@ class Pieces {
   static const double ledgeShort = 180, ledgeMedium = 240, ledgeLong = 320; // the palette's ledge widths
 
   static const _x = PieceField('x', 'X', max: 10000);
+  static const _material = PieceField('material', 'Material', type: FieldType.choice, choices: ['paper', 'brick', 'cement']);
+
+  /// The material called [name] (brick if it isn't one).
+  static WallMaterial materialOf(Object? name) =>
+      WallMaterial.values.firstWhere((m) => m.name == name, orElse: () => WallMaterial.brick);
 
   static final ledge = PieceKind(
     id: 'ledge',
@@ -244,6 +306,11 @@ class Pieces {
     defaults: const {'x': 0, 'height': 150, 'width': ledgeMedium},
     heightKeys: const ['height'],
     icon: (c, b) => _ledgeIcon(c, b, 0.8),
+    presets: const [
+      ('Ledge short (180)', {'width': ledgeShort}),
+      ('Ledge medium (240)', {'width': ledgeMedium}),
+      ('Ledge long (320)', {'width': ledgeLong}),
+    ],
     addTo: (v, p) => p.ledges.add(Ledge(centreX: _n(v, 'x'), width: _n(v, 'width'), height: _n(v, 'height'))),
   );
 
@@ -256,14 +323,57 @@ class Pieces {
     addTo: (v, p) => p.barriers.add(Barrier(centreX: _n(v, 'x'), width: _n(v, 'width'), height: _n(v, 'height'))),
   );
 
+  /// A breakable wall, 30 x 220 (ArenaLayout.wallWidth x wallHeight): paper breaks in 1 hit, brick in 3, cement never.
   static final wall = PieceKind(
     id: 'wall',
-    label: 'Paper wall',
-    fields: const [_x, PieceField('width', 'Width', min: 10, max: 400), PieceField('height', 'Height', min: 20, max: 3000)],
-    defaults: const {'x': 0, 'width': ArenaLayout.wallWidth, 'height': ArenaLayout.wallHeight},
+    label: 'Wall',
+    fields: const [_x, _material],
+    defaults: const {'x': 0, 'material': 'brick'},
     icon: _wallIcon,
-    addTo: (v, p) => p.walls.add(Barrier(centreX: _n(v, 'x'), width: _n(v, 'width'), height: _n(v, 'height'))),
+    presets: const [('Paper wall', {'material': 'paper'}), ('Brick wall', {'material': 'brick'}), ('Cement wall', {'material': 'cement'})],
+    addTo: (v, p) => p.walls.add(Barrier(
+        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: materialOf(v['material']))),
   );
+
+  /// A floor block: a 240 x 30 slab to stand on that is solid from below and the sides, and breaks like a wall.
+  static final floor = PieceKind(
+    id: 'floor',
+    label: 'Floor block',
+    fields: const [_x, PieceField('height', 'Height', min: 30, max: 3000, vertical: true), _material],
+    defaults: const {'x': 0, 'height': 150, 'material': 'brick'},
+    heightKeys: const ['height'],
+    icon: _floorIcon,
+    presets: const [('Paper floor', {'material': 'paper'}), ('Brick floor', {'material': 'brick'}), ('Cement floor', {'material': 'cement'})],
+    addTo: (v, p) => p.ledges.add(SolidLedge(centreX: _n(v, 'x'), height: _n(v, 'height'), material: materialOf(v['material']))),
+  );
+
+  /// A tree: a solid trunk (40 x 400, its top to stand on) with three branches like ledges.
+  static final tree = PieceKind(
+    id: 'tree',
+    label: 'Tree',
+    fields: const [_x, PieceField('flip', 'Flip (lowest branch on the right)', type: FieldType.toggle)],
+    defaults: const {'x': 0, 'flip': false},
+    icon: _treeIcon,
+    addTo: (v, p) {
+      final t = treeOf(v);
+      p.trees.add(t);
+      p.ledges.addAll([...t.branches, t.top]);
+    },
+  );
+
+  /// A spike wall, the size of a wall: never breaks, and touching it is a KO.
+  static final spikes = PieceKind(
+    id: 'spikes',
+    label: 'Spike wall',
+    fields: const [_x],
+    defaults: const {'x': 0},
+    icon: _spikeIcon,
+    addTo: (v, p) => p.spikeWalls.add(Barrier(
+        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: WallMaterial.cement)),
+  );
+
+  /// The game's tree for a tree piece's values.
+  static Tree treeOf(Map<String, Object> v) => Tree(x: _n(v, 'x'), flipped: v['flip'] == true);
 
   static final spring = PieceKind(
     id: 'spring',
@@ -385,7 +495,7 @@ class Pieces {
   );
 
   /// Every kind, in the palette's order.
-  static final all = [ledge, barrier, wall, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
+  static final all = [ledge, barrier, wall, floor, tree, spikes, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
 
   /// The kind called [id], or null.
   static PieceKind? byId(String id) {
@@ -410,9 +520,14 @@ class Pieces {
   }
 
   /// The pieces a layout is made of, kind by kind (each list's order kept), plus the two starts.
-  static List<Piece> fromLayout(ArenaLayout l, {required double p1x, double p1h = 0, required double p2x, double p2h = 0}) => [
+  static List<Piece> fromLayout(ArenaLayout l, {required double p1x, double p1h = 0, required double p2x, double p2h = 0}) {
+    final treeLedges = l.treeLedges;
+    return [
         for (final b in l.barriers) Piece(barrier, {'x': b.centreX, 'width': b.width, 'height': b.height}),
-        for (final w in l.walls) Piece(wall, {'x': w.centreX, 'width': w.width, 'height': w.height}),
+        for (final w in l.walls) Piece(wall, {'x': w.centreX, 'material': w.material.name}),
+        for (final b in l.blocks) Piece(floor, {'x': b.centreX, 'height': b.height, 'material': b.material.name}),
+        for (final t in l.trees) Piece(tree, {'x': t.x, 'flip': t.flipped}),
+        for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX}),
         for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width}),
         for (final f in l.fans)
           Piece(fan, {'x': f.x, 'height': f.height, 'direction': f.blows.name, 'alwaysOn': f.alwaysOn, 'length': f.length}),
@@ -422,10 +537,12 @@ class Pieces {
           m.isLift
               ? Piece(liftV, {'x': m.fromX, 'from': m.fromHeight, 'to': m.toHeight, 'width': m.width, 'speed': m.speed})
               : Piece(liftH, {'from': m.fromX, 'to': m.toX, 'height': m.fromHeight, 'width': m.width, 'speed': m.speed}),
-        for (final e in l.ledges) Piece(ledge, {'x': e.centreX, 'height': e.height, 'width': e.width}),
+        for (final e in l.ledges)
+          if (e is! SolidLedge && !treeLedges.contains(e)) Piece(ledge, {'x': e.centreX, 'height': e.height, 'width': e.width}),
         Piece(p1, {'x': p1x, 'height': p1h}),
         Piece(p2, {'x': p2x, 'height': p2h}),
       ];
+  }
 
   /// Build the game's layout (and find the starts) from [pieces].
   static LayoutParts parts(List<Piece> pieces) {

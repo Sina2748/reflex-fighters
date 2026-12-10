@@ -364,7 +364,7 @@ void main() {
       gasAt(m, m.p1, 560, 980);
       run(m, 1);
       expect(m.hazards.isStanding(wall), isTrue);
-      expect(m.hazards.damageOf(wall), 0);
+      expect(m.hazards.hitsOf(wall), 0);
     });
 
     test('nothing is left at the end of the round: no gasoline, fire, can or pour', () {

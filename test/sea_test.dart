@@ -368,7 +368,7 @@ void main() {
 
     test('the sea counts like a pit in the fairness check', () {
       final a = arena(const ArenaLayout(width: 2000, sea: [Sea(fromX: 0, toX: 300)]), p1: 520, p2: 1300);
-      expect(ArenaChecks.fairness(a).join(), contains('the nearest pit or sea is 220 px from the left start'));
+      expect(ArenaChecks.fairness(a).join(), contains('the nearest pit, sea or spike wall is 220 px from the left start'));
     });
 
     test('every arena in the game passes them', () {

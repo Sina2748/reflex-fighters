@@ -415,7 +415,7 @@ void main() {
     test('repair walls puts every wall back up', () {
       final (m, lab) = setup();
       for (final w in arena.walls) {
-        m.hazards.damageWall(w, Hazards.bombDamage);
+        m.hazards.hitWall(w, blast: true);
       }
       expect(m.hazards.standingWalls, isEmpty);
       runLine(lab, 'Repair walls');

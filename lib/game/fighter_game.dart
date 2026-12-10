@@ -130,6 +130,19 @@ class FighterGame extends FlameGame with KeyboardEvents {
   // --- How the hazards look (rules in hazards.dart) ---
   static const Color tackPin = Color(0xFF9E9E9E); // the grey pins of the thumbtacks
   static const Color trayColour = Color(0xFF15253A); // the pit's tray, set into the floor
+  // Wall and floor-block materials, the tree and the spike wall.
+  static const Color brickLight = Color(0xFFC8664A);
+  static const Color brickDark = Color(0xFFA8503A);
+  static const Color brickMortar = Color(0xFFEFE2CF);
+  static const Color cementLight = Color(0xFFA9ABAD);
+  static const Color cementDark = Color(0xFF8C8E91);
+  static const Color cementSpeck = Color(0xFF6E7073);
+  static const Color barkLight = Color(0xFFB08458);
+  static const Color barkDark = Color(0xFF8C6640);
+  static const Color leafLight = Color(0xFF7DBE6A);
+  static const Color leafDark = Color(0xFF5E9E50);
+  static const Color thumbtackHead = Color(0xFFD9483B);
+  static const double thumbtackSpacing = 22; // between the rows of tacks on a spike wall
   static const double tackSpacing = 15; // one tack every this many pixels
   // The desk fan is drawn as tall as its wind zone (Fan.zoneHeight, 260), so the wind clearly comes out of it:
   // (The sizes live in Fan, so the arena checks can keep ledges and walls out of the drawing.)
@@ -403,7 +416,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Wind(this));
     world.add(_SeaWater(this));
     match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
+    match.hazards.onBlockHit = (block, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
     for (final f in [p1, p2]) {
+      f.onSpikes = () {
+        sounds.play(Sounds.hit);
+        f.flash();
+        world.add(_Pop(Vector2(f.position.x, f.position.y - f.size.y / 2)));
+        _shake(hitShakeStrength, hitShakeTime);
+      };
       f.onPit = () {
         sounds.play(Sounds.hit);
         f.flash();
@@ -1152,7 +1172,13 @@ class _ArenaPieces extends PositionComponent {
     final crease = Paint()
       ..color = stickLines.withValues(alpha: 0.5)
       ..strokeWidth = 1;
-    for (final l in game.arena.layout.ledges) {
+    final layout = game.arena.layout;
+    for (final tree in layout.trees) {
+      _tree(canvas, tree, floor);
+    }
+    final treeLedges = layout.treeLedges;
+    for (final l in layout.ledges) {
+      if (l is SolidLedge || treeLedges.contains(l)) continue; // (floor blocks: with the walls; trees: above)
       final top = l.top(floor);
       const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
       canvas.drawRect(Rect.fromLTWH(l.left, top + t, l.width, face), Paint()..color = FighterGame.ledgeFace);
@@ -1179,11 +1205,79 @@ class _ArenaPieces extends PositionComponent {
         if (i > 0) canvas.drawLine(Offset(x0, y0), Offset(x0, r.bottom), fold); // the fold
       }
     }
+    for (final w in layout.spikeWalls) {
+      _spikeWall(canvas, w.rect(floor));
+    }
     if (faded) canvas.restore();
   }
 }
 
 extension on _ArenaPieces {
+  /// A folded-paper tree: a brown trunk with a centre fold, three branches
+  /// (flat paper ledges, so they read as places to stand) and paper leaves at
+  /// each branch's tip and on top.
+  void _tree(Canvas canvas, Tree tree, double floor) {
+    final trunk = tree.trunk.rect(floor);
+    canvas.drawRect(Rect.fromLTRB(trunk.left, trunk.top, trunk.center.dx, trunk.bottom), Paint()..color = FighterGame.barkLight);
+    canvas.drawRect(Rect.fromLTRB(trunk.center.dx, trunk.top, trunk.right, trunk.bottom), Paint()..color = FighterGame.barkDark);
+    final line = Paint()
+      ..color = stickLines
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRect(trunk, line);
+    for (final b in tree.branches) {
+      final top = b.top(floor);
+      const t = FighterGame.ledgeTopThickness, face = FighterGame.ledgeFaceHeight;
+      final branch = Rect.fromLTWH(b.left, top, b.width, t + face);
+      canvas.drawRect(Rect.fromLTWH(b.left, top + t, b.width, face), Paint()..color = FighterGame.barkDark);
+      canvas.drawRect(Rect.fromLTWH(b.left, top, b.width, t), Paint()..color = FighterGame.barkLight);
+      canvas.drawRect(branch, line);
+      final tipX = b.centreX < tree.x ? b.left + 14 : b.right - 14;
+      _leaves(canvas, Offset(tipX, top - 4), 0.8);
+    }
+    _leaves(canvas, Offset(tree.x, trunk.top - 6), 1.4);
+  }
+
+  /// A clump of folded-paper leaves (green diamonds) round [at], above it.
+  void _leaves(Canvas canvas, Offset at, double scale) {
+    const spots = [(-18.0, -6.0), (0.0, -16.0), (18.0, -6.0), (-9.0, -28.0), (9.0, -28.0)];
+    final vein = Paint()
+      ..color = stickLines.withValues(alpha: 0.5)
+      ..strokeWidth = 1;
+    for (var i = 0; i < spots.length; i++) {
+      final c = at + Offset(spots[i].$1, spots[i].$2) * scale;
+      final r = 13.0 * scale;
+      final leaf = Path()
+        ..moveTo(c.dx, c.dy - r)
+        ..lineTo(c.dx + r * 0.7, c.dy)
+        ..lineTo(c.dx, c.dy + r)
+        ..lineTo(c.dx - r * 0.7, c.dy)
+        ..close();
+      canvas.drawPath(leaf, Paint()..color = i.isEven ? FighterGame.leafLight : FighterGame.leafDark);
+      canvas.drawLine(Offset(c.dx, c.dy - r), Offset(c.dx, c.dy + r), vein);
+    }
+  }
+
+  /// A paper wall studded with thumbtacks: cream paper with rows of round red
+  /// heads, and grey pins sticking out of both sides.
+  void _spikeWall(Canvas canvas, Rect r) {
+    canvas.drawRect(Rect.fromLTRB(r.left, r.top, r.center.dx, r.bottom), Paint()..color = stickPaper);
+    canvas.drawRect(Rect.fromLTRB(r.center.dx, r.top, r.right, r.bottom), Paint()..color = FighterGame.paperShade);
+    canvas.drawRect(r, Paint()
+      ..color = stickLines
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
+    final pin = Paint()
+      ..color = FighterGame.tackPin
+      ..strokeWidth = 2;
+    final head = Paint()..color = FighterGame.thumbtackHead;
+    for (var y = r.top + 12; y < r.bottom - 4; y += FighterGame.thumbtackSpacing) {
+      canvas.drawLine(Offset(r.left, y), Offset(r.left - 9, y), pin); // pins pointing out each side
+      canvas.drawLine(Offset(r.right, y), Offset(r.right + 9, y), pin);
+      canvas.drawCircle(Offset(r.center.dx, y), 5, head); // the tack's head on the paper
+    }
+  }
+
   /// Lifts and ferries: a faint dotted line along each one's path, then the
   /// card itself (where it is now) with a blue-grey face and little arrows
   /// showing which way it goes.
@@ -1379,10 +1473,20 @@ class _HazardPieces extends PositionComponent {
     }
     for (final w in game.arena.layout.walls) {
       if (h.isStanding(w)) {
-        _wall(canvas, w, floor, h.damageOf(w));
+        _wall(canvas, w.rect(floor), w.material, h.hitsOf(w));
       } else {
         final age = h.crumbleAge(w);
-        if (age != null) _crumble(canvas, w, floor, age);
+        if (age != null) _crumble(canvas, w.centreX, floor, w.material, age);
+      }
+    }
+    final broken = h.brokenBlocks;
+    for (final b in game.arena.layout.blocks) {
+      final r = b.rect(floor);
+      if (!broken.contains(b)) {
+        _wall(canvas, r, b.material, h.hitsOf(b));
+      } else {
+        final age = h.crumbleAge(b);
+        if (age != null) _crumble(canvas, b.centreX, r.bottom + age * 300, b.material, age, wide: true); // (the scraps fall)
       }
     }
   }
@@ -1546,11 +1650,43 @@ class _HazardPieces extends PositionComponent {
     }
   }
 
-  /// A tall paper wall: two shades of panel and a fold, torn a little more with each hit.
-  void _wall(Canvas canvas, Barrier w, double floor, int damage) {
-    final r = w.rect(floor);
-    canvas.drawRect(Rect.fromLTRB(r.left, r.top, r.center.dx, r.bottom), Paint()..color = stickPaper);
-    canvas.drawRect(Rect.fromLTRB(r.center.dx, r.top, r.right, r.bottom), Paint()..color = FighterGame.paperShade);
+  /// A wall or floor block in its material's look: paper (cream, two-tone
+  /// like the screen), brick (red paper printed with bricks), cement (grey
+  /// card with specks). One jagged crack per hit taken.
+  void _wall(Canvas canvas, Rect r, WallMaterial m, int hits) {
+    final (light, dark) = switch (m) {
+      WallMaterial.paper => (stickPaper, FighterGame.paperShade),
+      WallMaterial.brick => (FighterGame.brickLight, FighterGame.brickDark),
+      WallMaterial.cement => (FighterGame.cementLight, FighterGame.cementDark),
+    };
+    final tall = r.height >= r.width;
+    if (tall) {
+      canvas.drawRect(Rect.fromLTRB(r.left, r.top, r.center.dx, r.bottom), Paint()..color = light);
+      canvas.drawRect(Rect.fromLTRB(r.center.dx, r.top, r.right, r.bottom), Paint()..color = dark);
+    } else {
+      canvas.drawRect(Rect.fromLTRB(r.left, r.top, r.right, r.center.dy), Paint()..color = light);
+      canvas.drawRect(Rect.fromLTRB(r.left, r.center.dy, r.right, r.bottom), Paint()..color = dark);
+    }
+    if (m == WallMaterial.brick) {
+      final mortar = Paint()
+        ..color = FighterGame.brickMortar
+        ..strokeWidth = 1.5;
+      const rowH = 15.0, brickW = 30.0;
+      var row = 0;
+      for (var y = r.top; y < r.bottom - 1; y += rowH, row++) {
+        if (y > r.top) canvas.drawLine(Offset(r.left, y), Offset(r.right, y), mortar);
+        for (var x = r.left + (row.isOdd ? brickW / 2 : brickW); x < r.right - 1; x += brickW) {
+          canvas.drawLine(Offset(x, y), Offset(x, min(r.bottom, y + rowH)), mortar);
+        }
+      }
+    } else if (m == WallMaterial.cement) {
+      final speck = Paint()..color = FighterGame.cementSpeck;
+      for (var i = 0; i < (r.width * r.height / 300).round(); i++) {
+        final x = r.left + 3 + ((i * 37) % max(1, (r.width - 6).round()));
+        final y = r.top + 3 + ((i * 53) % max(1, (r.height - 6).round()));
+        canvas.drawCircle(Offset(x, y), 1.4, speck);
+      }
+    }
     canvas.drawRect(r, Paint()
       ..color = stickLines
       ..style = PaintingStyle.stroke
@@ -1559,24 +1695,38 @@ class _HazardPieces extends PositionComponent {
       ..color = const Color(0xFF3A3328)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-    for (var i = 0; i < damage; i++) {
-      final y = r.top + r.height * (0.25 + 0.25 * i); // one jagged tear per hit, lower down each time
-      final crack = Path()..moveTo(r.left, y);
-      for (var k = 1; k <= 4; k++) {
-        crack.lineTo(r.left + r.width * k / 4, y + (k.isOdd ? -9 : 7) * (i.isEven ? 1 : -1));
+    for (var i = 0; i < hits; i++) {
+      final crack = Path();
+      if (tall) {
+        final y = r.top + r.height * (0.25 + 0.25 * i); // one jagged crack per hit, lower down each time
+        crack.moveTo(r.left, y);
+        for (var k = 1; k <= 4; k++) {
+          crack.lineTo(r.left + r.width * k / 4, y + (k.isOdd ? -9 : 7) * (i.isEven ? 1 : -1));
+        }
+      } else {
+        final x = r.left + r.width * (0.25 + 0.25 * i); // left to right along a floor block
+        crack.moveTo(x, r.top);
+        for (var k = 1; k <= 4; k++) {
+          crack.lineTo(x + (k.isOdd ? -9 : 7) * (i.isEven ? 1 : -1), r.top + r.height * k / 4);
+        }
       }
       canvas.drawPath(crack, tear);
     }
   }
 
-  /// A broken wall: a short pile of scraps that slump and fade out.
-  void _crumble(Canvas canvas, Barrier w, double floor, double age) {
+  /// Something broken: a short pile of scraps (in its material's colour) that slump and fade out.
+  void _crumble(Canvas canvas, double centreX, double baseY, WallMaterial m, double age, {bool wide = false}) {
     final t = age / Hazards.crumbleTime;
-    final paint = Paint()..color = stickPaper.withValues(alpha: (1 - t).clamp(0.0, 1.0));
+    final colour = switch (m) {
+      WallMaterial.paper => stickPaper,
+      WallMaterial.brick => FighterGame.brickLight,
+      WallMaterial.cement => FighterGame.cementLight,
+    };
+    final paint = Paint()..color = colour.withValues(alpha: (1 - t).clamp(0.0, 1.0));
     for (var i = 0; i < 9; i++) {
-      final spread = (i - 4) * 9.0 * (0.4 + t);
-      final x = w.centreX + spread;
-      final y = floor - 6 - (i % 3) * 7 * (1 - t);
+      final spread = (i - 4) * (wide ? 26.0 : 9.0) * (0.4 + t);
+      final x = centreX + spread;
+      final y = baseY - 6 - (i % 3) * 7 * (1 - t);
       canvas.save();
       canvas.translate(x, y);
       canvas.rotate(i * 0.7 + t * 2);

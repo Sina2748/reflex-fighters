@@ -1,6 +1,7 @@
 import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arena_builder.dart';
 import 'package:reflex_fighters/game/arena_pieces.dart';
 import 'package:reflex_fighters/game/arenas.dart';
@@ -189,7 +190,10 @@ void main() {
       b.add(Pieces.p2, 1200, 0); // 350 from P1
       expect(b.warnings().any((w) => w.text.startsWith('starts closer than 600 px')), isTrue);
       b.add(Pieces.p2, 1600, 0);
-      final wall = b.add(Pieces.wall, 1200, 0); // a paper wall too tall to jump, and nothing to climb over it
+      final brick = b.add(Pieces.wall, 1200, 0, values: const {'material': 'brick'}); // a brick wall: it gets broken on the way
+      expect(b.warnings().any((w) => w.text.startsWith("P1 can't reach P2")), isFalse);
+      b.delete(brick);
+      final wall = b.add(Pieces.wall, 1200, 0, values: const {'material': 'cement'}); // cement: too tall to jump, never breaks, nothing to climb over it
       expect(b.warnings().any((w) => w.text.startsWith("P1 can't reach P2")), isTrue);
       b.delete(wall);
       final screen = b.add(Pieces.barrier, 1200, 0);
@@ -241,5 +245,27 @@ void main() {
     b.setWeight(ItemKind.stick, 1);
     expect(b.toArena().itemWeights, {ItemKind.saw: 0.0});
     expect(b.toArena().itemWeight(ItemKind.stick), 1);
+  });
+
+  test('Task 6.1: each new palette entry adds its piece with its material; the material drop-down changes it; undo puts it back', () {
+    final b = ArenaBuilder();
+    for (final k in [Pieces.wall, Pieces.floor]) {
+      for (final (label, values) in k.presets) {
+        final i = b.add(k, 600, k == Pieces.floor ? 150 : 0, values: values);
+        expect(b.pieces[i].values['material'], values['material'], reason: label);
+      }
+    }
+    final w = b.add(Pieces.wall, 1000, 0, values: const {'material': 'paper'});
+    b.setValue(w, 'material', 'cement');
+    expect(b.toArena().layout.walls.last.material, WallMaterial.cement);
+    b.undo();
+    expect(b.pieces[w].values['material'], 'paper');
+    final t = b.add(Pieces.tree, 1400, 0);
+    b.setValue(t, 'flip', true);
+    expect(b.toArena().layout.trees.single.flipped, isTrue);
+    b.add(Pieces.spikes, 2200, 0);
+    final a = b.toArena();
+    expect((a.layout.walls.length, a.layout.blocks.length, a.layout.trees.length, a.layout.spikeWalls.length), (4, 3, 1, 1));
+    expect(Arena.parse(a.toJsonText()).toJsonText(), a.toJsonText());
   });
 }
