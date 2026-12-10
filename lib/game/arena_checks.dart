@@ -13,8 +13,8 @@ import 'follow_camera.dart';
 import 'hazards.dart';
 import 'ledge_graph.dart';
 
-/// The safety checks every arena must pass (the generator runs them on each
-/// layout it makes, and the tests run them on every arena in [Arenas.all]).
+/// The safety checks every arena must pass (the arena builder shows them as
+/// warnings while you build, and the tests run them on every arena in [Arenas.all]).
 /// [problems] says what is wrong, in words; an empty list means it's fine.
 /// The slower checks with whole matches (the CPU crossing the world, demo
 /// matches) live in the tests.
@@ -25,14 +25,14 @@ class ArenaChecks {
   static const double jumpTime = 4; // a real fighter (the CPU) must make each jump in this long...
   static const double springTime = 5; // ...and each spring or updraft move in this long
 
-  // --- Layout rules for generated arenas (The Desk and the first kept arenas were made before them) ---
+  // --- Layout rules (the arena builder warns about these; The Desk was made before them) ---
   static const double ledgeDrawnThickness = 19; // a ledge is drawn this thick under its top (5 cream top + 14 face)
   static const double minLedgeWidth = 180; // every ledge at least this wide
   static const double minGap = 140; // a gap in a row (or next to a wall or the world's edge) is 0 or at least this
   static const double sameRow = 60; // ledges this close in height count as one row
   static const double bigBreak = 500; // a gap this wide in a row is a big break (no jump crosses it)
 
-  // --- Fairness checks for generated arenas (they aren't mirrored) ---
+  // --- Fairness checks (an arena needn't be mirrored, but both sides should play alike) ---
   static const double minStartGap = 600; // the fighters start at least this far apart
   static const int routeSlack = 1; // from each start, the moves to reach the other fighter differ by at most this...
   static const double dangerSlack = 0.25; // ...and the distance to the nearest pit by at most this share
@@ -49,7 +49,7 @@ class ArenaChecks {
     return gap < 0 || (gap > 0 && gap < minGap);
   }
 
-  /// The layout rules a generated arena must keep (see the numbers above):
+  /// The layout rules an arena should keep (see the numbers above):
   /// ledges wide enough, gaps in a row (and to walls and the world's edges)
   /// either none or wide, and every big break crossable another way.
   /// No ledge, wall, screen or spring may cut through a fan's drawing

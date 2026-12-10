@@ -317,7 +317,7 @@ void main() {
 
     test('it fizzles in the sea and in lava: no blast', () {
       for (final lava in [false, true]) {
-        final layout = ArenaLayout(sea: const [Sea(fromX: 600, toX: 1000)], lava: lava);
+        final layout = ArenaLayout(sea: [Sea(fromX: 600, toX: 1000, lava: lava)]);
         final b = Bomb.droppedAt(make(400, layout: layout), 800, floor - 200);
         expect(flyToGround(b).$2, isFalse);
         expect((b.inSea, b.burst), (true, false), reason: 'lava $lava');

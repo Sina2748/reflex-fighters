@@ -107,7 +107,7 @@ class FollowCamera {
     centre = _clamped(Offset.lerp(centre, c, k)!, zoom); // still inside the world while zooming
   }
 
-  /// Zoom right out, the whole world on screen (the Test Lab's arena browser).
+  /// Zoom right out, the whole world on screen.
   void showAll() {
     zoom = lowestZoom;
     centre = Offset(worldWidth / 2, worldHeight / 2);

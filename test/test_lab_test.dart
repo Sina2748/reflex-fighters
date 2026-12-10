@@ -4,6 +4,7 @@ import 'package:flame/components.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/arena_builder.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
@@ -13,7 +14,7 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
 
 const dt = 1 / 60;
-const arena = ArenaLayout.standard;
+final arena = ArenaLayout.standard;
 
 Fighter make(double x, {bool facingRight = true}) => Fighter(
     color: const Color(0xFF000000),
@@ -462,5 +463,41 @@ void main() {
     expect(m.trails.single.isLit, isFalse);
     runLine(lab, 'Light all gasoline now');
     expect(m.trails.single.isLit, isTrue);
+  });
+
+  group('arena builder test matches', () {
+    test('watch, vs CPU and 2 players: every round in the builder\'s arena, and nothing counts towards a streak', () {
+      final (m, lab) = setup();
+      final arena = ArenaBuilder().toArena();
+      lab.startBuilderTest(arena, BuilderTest.vsCpu);
+      expect((m.mode, m.practice, m.cpuPlaysP2, m.p2IsCpu, m.p1IsCpu, m.pinnedArena), (GameMode.twoPlayer, true, true, true, false, arena));
+      m.labEndRound(1);
+      run(m, lab, MatchController.roundOverTime + dt);
+      m.labEndRound(1);
+      run(m, lab, MatchController.roundOverTime + dt);
+      expect(m.phase, MatchPhase.matchOver);
+      expect(m.streak.count, 0); // a test match never starts a streak
+      lab.endBuilderTest();
+      expect((m.practice, m.cpuPlaysP2, m.cpuVsCpu, m.phase), (false, false, false, MatchPhase.title));
+      lab.startBuilderTest(arena, BuilderTest.watch);
+      expect((m.p1IsCpu, m.p2IsCpu, m.cpuLoop), (true, true, true));
+      lab.endBuilderTest();
+      lab.startBuilderTest(arena, BuilderTest.twoPlayers);
+      expect((m.p1IsCpu, m.p2IsCpu), (false, false));
+    });
+
+    test('the Test Lab has an "Arena builder" line (and no arena browser)', () {
+      var opened = 0;
+      final m = MatchController(make(300), make(980, facingRight: false), random: Random(1));
+      final lab = TestLab(m, enabled: true, openBuilder: () => opened++);
+      final line = lab.lines.indexWhere((l) => l.title == 'Arena builder');
+      expect(line, greaterThanOrEqualTo(0));
+      expect(lab.lines.any((l) => l.title.toLowerCase().contains('browser')), isFalse);
+      lab.handleKey(LogicalKeyboardKey.backquote); // open the panel
+      lab.selected = line;
+      lab.handleKey(LogicalKeyboardKey.enter);
+      expect(opened, 1);
+      expect(lab.open, isFalse); // (the builder takes over the screen)
+    });
   });
 }

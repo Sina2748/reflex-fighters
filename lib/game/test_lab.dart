@@ -3,8 +3,8 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import 'arena.dart';
-import 'arena_browser.dart';
 import 'arenas.dart';
+import 'cpu.dart';
 import 'env.dart';
 import 'hazards.dart';
 import 'leaderboard.dart';
@@ -58,6 +58,9 @@ class LabLine {
   String get text => values.isEmpty ? title : '$title:  < ${values[choice]} >';
 }
 
+/// The arena builder's test matches (see [TestLab.startBuilderTest]).
+enum BuilderTest { watch, vsCpu, twoPlayers }
+
 /// The items, in the order the panel lists them.
 enum LabItem { stick, bomb, darts, fan, jetpack, mine, gasCan, saw }
 
@@ -70,10 +73,9 @@ enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, cl
 /// On prod ([enabled] false) it does nothing at all and ignores every key.
 class TestLab {
   TestLab(this.match,
-      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, ScoreStore? store, bool? enabled})
+      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, this.store, this.openBuilder, bool? enabled})
       : enabled = enabled ?? !isProd,
-        _setArena = setArena ?? match.setArena,
-        browser = ArenaBrowser(store: store) {
+        _setArena = setArena ?? match.setArena {
     lines = _buildLines();
   }
 
@@ -109,83 +111,42 @@ class TestLab {
     flow?.labFollowMatch();
   }
 
-  /// The arena browser (a generated arena, fully zoomed out, with CPU vs CPU playing in it).
-  final ArenaBrowser browser;
+  /// Where the arena builder keeps its saved arenas (the browser's storage on the web; tests may leave it out).
+  final ScoreStore? store;
 
-  /// The arena pinned before the browser opened (it comes back when it closes; null: the arenas rotated).
-  Arena? _arenaBeforeBrowser;
+  /// "Arena builder": the game opens it (tests may leave it out).
+  final void Function()? openBuilder;
 
-  /// Is the arena browser showing? (Then the game zooms right out and draws its labels.)
-  bool get browserOpen => browser.open;
-
-  /// "Arena browser": open it on the current theme's first arena.
-  void openBrowser() {
-    _arenaBeforeBrowser = match.pinnedArena;
-    browser.open = true;
-    _showInBrowser(browser.arena ?? browser.generate(0));
-  }
-
-  /// Play [a] in the browser: CPU vs CPU, one match after another, counting afresh.
-  void _showInBrowser(Arena a) {
+  /// A test match from the arena builder ("Watch CPU vs CPU", "Play vs CPU", "2 players"): every
+  /// round in [a], nothing counting towards a streak or the leaderboard. Esc goes back to the builder.
+  void startBuilderTest(Arena a, BuilderTest test) {
     match.labGoToTitle();
     _setArena(a);
+    match.practice = true;
     match.labStartMatch(GameMode.twoPlayer);
-    match.labSetCpuLoop(true);
-    browser.resetStats();
+    match.cpuPlaysP2 = test == BuilderTest.vsCpu;
+    if (test == BuilderTest.vsCpu) match.cpu.level = CpuLevel.forOpponent(builderCpuOpponent);
+    match.labSetCpuVsCpu(test == BuilderTest.watch);
+    match.labSetCpuLoop(test == BuilderTest.watch);
     flow?.labFollowMatch();
   }
 
-  /// Close the browser: back to the title, in the arena played before.
-  void closeBrowser() {
-    browser.open = false;
-    match.labSetCpuLoop(false);
-    match.labSetCpuVsCpu(false);
-    pickArena(_arenaBeforeBrowser);
+  /// The end of a builder test match: back to the title phase, everything normal again.
+  void endBuilderTest() {
+    match
+      ..labSetCpuLoop(false)
+      ..labSetCpuVsCpu(false)
+      ..cpuPlaysP2 = false
+      ..practice = false
+      ..labGoToTitle();
+    flow?.labFollowMatch();
   }
 
-  /// Keep the arena on show: print it as Dart code to the console and save it with the others.
-  void keepArena() {
-    final code = browser.enter();
-    // ignore: avoid_print
-    if (code != null) print('[arena kept]\n$code,'); // (one console message, so it copies in one go)
-  }
+  /// "Play vs CPU" in the builder: the CPU plays like this Survival opponent (a middling one).
+  static const int builderCpuOpponent = 3;
 
-  /// "Copy kept arenas": every kept arena as Dart code, onto the clipboard (and to the console).
-  void copyKept() {
-    final code = browser.keptCode;
-    // ignore: avoid_print
-    print('[kept arenas: ${browser.kept.length}]\n$code');
-    Clipboard.setData(ClipboardData(text: code)).catchError((Object _) {}); // (the browser may refuse: it's in the console too)
-  }
-
-  /// Runs every frame of game time (the browser counts how the rounds go).
-  void update(double dt) {
-    if (!browser.open) return;
-    browser.update(match, dt);
-    final code = browser.takeKept(); // (the quick check passed and kept it)
-    // ignore: avoid_print
-    if (code != null) print('[arena kept]\n$code,');
-  }
-
-  /// A key while the browser is open: it's all the browser's.
-  void _browserKey(LabKey? key) {
-    switch (key) {
-      case LabKey.left:
-        _showInBrowser(browser.changeTheme(-1));
-      case LabKey.right:
-        _showInBrowser(browser.changeTheme(1));
-      case LabKey.up:
-        _showInBrowser(browser.nextSeed());
-      case LabKey.down:
-        _showInBrowser(browser.previousSeed());
-      case LabKey.enter:
-        keepArena();
-      case LabKey.close:
-        closeBrowser();
-      default:
-        break; // anything else: swallowed
-    }
-  }
+  /// Runs every frame of game time (nothing to do now; kept for the game's loop).
+  void update(double dt) {}
 
   /// The panel is showing (the game is paused).
   bool open = false;
@@ -250,10 +211,6 @@ class TestLab {
   bool handleKey(LogicalKeyboardKey key) {
     if (!enabled) return false;
     final lab = keyFor(key);
-    if (browser.open && !open) {
-      _browserKey(lab);
-      return true;
-    }
     switch (lab) {
       case LabKey.panel:
         open = !open;
@@ -501,9 +458,10 @@ class TestLab {
       LabLine('Arena',
           values: ['Normal (rotating)', for (final a in match.arenas) a.name],
           run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),
-      LabLine('Arena browser', run: (_) => openBrowser()),
-      LabLine('Copy kept arenas', run: (_) => copyKept()),
-      LabLine('Clear kept arenas', run: (_) => browser.clearKept()),
+      LabLine('Arena builder', run: (_) {
+        open = false; // (the builder takes over the screen)
+        openBuilder?.call();
+      }),
       LabLine('Add fake scores', run: (_) {
         final board = flow?.leaderboard;
         if (board != null) addFakeScores(board);

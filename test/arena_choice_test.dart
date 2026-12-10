@@ -46,9 +46,7 @@ final sevenArenas = [
         height: Arena.desk.height,
         layout: Arena.desk.layout,
         p1StartX: Arena.desk.p1StartX,
-        p2StartX: Arena.desk.p2StartX,
-        backgroundColour: Arena.desk.backgroundColour,
-        floorColour: Arena.desk.floorColour),
+        p2StartX: Arena.desk.p2StartX),
 ];
 
 /// Play [rounds] rounds of 2 PLAYERS from the main start (a new match when one ends) and list each round's arena.

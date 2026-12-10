@@ -4,4 +4,5 @@
 /// what you get when you run the game on your own computer.
 const String appEnv = String.fromEnvironment('ENV', defaultValue: 'dev');
 
-bool get isProd => appEnv == 'prod';
+/// A constant, so a prod build leaves out what only QA and dev use (the Test Lab, the arena builder).
+const bool isProd = appEnv == 'prod';

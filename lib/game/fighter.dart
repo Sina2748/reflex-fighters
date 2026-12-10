@@ -159,6 +159,7 @@ class Fighter extends PositionComponent with HasVisibility {
   KoCause? koCause;
   final PlayerInput input;
   final Vector2 _start;
+  double _startHeight = 0; // how high above the floor it starts each round (on a ledge), see [moveToArena]
   final bool _startFacingRight;
   bool facingRight;
 
@@ -443,7 +444,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Put the fighter back at the start of a round.
   void reset() {
-    position.setFrom(_start);
+    position.setValues(_start.x, _start.y - _startHeight); // (starting up on a ledge, it stands on it; with no ledge there it drops)
     facingRight = _startFacingRight;
     state = FighterState.idle;
     attackPhase = null;
@@ -494,9 +495,10 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// A new arena (between matches only): its layout, and where this fighter
   /// starts each round there (also its floor line). Back at the start, fresh.
-  void moveToArena(ArenaLayout layout, Vector2 start) {
+  void moveToArena(ArenaLayout layout, Vector2 start, {double startHeight = 0}) {
     arena = layout;
     _start.setFrom(start);
+    _startHeight = startHeight;
     reset();
   }
 

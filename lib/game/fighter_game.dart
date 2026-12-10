@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
+import 'arena_builder.dart';
 import 'arenas.dart';
 import 'board_art.dart';
 import 'bomb.dart';
@@ -40,9 +41,9 @@ import 'ui_text.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds, Arena arena = Arena.desk})
+  FighterGame({Sounds? sounds, Arena? arena})
       : sounds = sounds ?? Sounds(),
-        _arena = arena, // ignore: prefer_initializing_formals (a private field: the public getter is [arena])
+        _arena = arena ?? Arena.desk,
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280; // the screen (the world is bigger, see arena.dart)
@@ -385,7 +386,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _live = LiveReporter(store);
     flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
-    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store);
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder);
+    arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
     _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
@@ -410,7 +412,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
       f.onSea = () {
         sounds.play(Sounds.hit);
-        world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.lava));
+        world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.seaUnder(f.position.x)?.lava ?? false));
         _shake(hitShakeStrength, hitShakeTime);
       };
       f.onMineRefused = () => sounds.play(Sounds.block);
@@ -443,7 +445,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!isProd) {
       world.add(_LabHitboxes(this)); // in the world, so they follow the camera
       camera.viewport.add(_LabLabels(this)); // fixed on screen
-      camera.viewport.add(_LabBrowser(this));
       camera.viewport.add(_LabPanel(this));
     }
 
@@ -457,9 +458,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// of gliding, so a round always starts from its start view.
   void _updateCamera(double dt) {
     final a = p1.body, b = p2.body;
-    if (!isProd && lab.browserOpen) {
-      followCamera.showAll(); // the arena browser: the whole world, all the time
-    } else if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
+    if (builderOpen) return _builderCamera();
+    if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b);
     } else {
@@ -511,7 +511,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
     final gameDt = isProd ? dt : lab.gameTime(dt);
-    if (!isProd) lab.update(gameDt); // (the arena browser counts how the rounds go)
+    if (!isProd) lab.update(gameDt);
+    if (builderOpen) return _builderUpdate(dt);
+    if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     sounds.silenced = flow.demoRunning; // the demo is silent (the SOUND setting stays as it is)
     final wasDemo = flow.demoRunning;
     flow.update(gameDt); // moves the match on, unless it is paused
@@ -596,6 +598,104 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _shakeOffset = Vector2.zero();
   }
 
+  // --- The arena builder (Test Lab, QA and dev only; see arena_builder.dart and arena_builder_ui.dart) ---
+
+  /// The name of the builder's screen (a Flutter overlay over the game).
+  static const String builderOverlay = 'arenaBuilder';
+
+  /// The arena being built (kept while a test match runs, undo history and all).
+  late final ArenaBuilder builder = ArenaBuilder();
+
+  /// Saved arenas (the browser's storage, key rf_arenas).
+  late final ArenaLibrary arenaLibrary;
+
+  /// The builder is showing: the match stands still and the world shows the arena being built.
+  bool builderOpen = false;
+
+  /// A test match from the builder is running (Esc goes back to the builder).
+  bool get inBuilderTest => _builderTest;
+  bool _builderTest = false;
+
+  /// The builder's view: the world point shown at the middle of [builderView], how many
+  /// screen pixels a world pixel is, and the canvas area on the screen (in the game widget's pixels).
+  Offset builderFocus = const Offset(1200, 675);
+  double builderScale = 0.4;
+  Rect builderView = Rect.zero;
+
+  /// Gives the keyboard back to the game after the builder's screen (main.dart sets it).
+  void Function()? refocus;
+
+  /// "Arena builder" (Test Lab): stop whatever is going on and show the builder.
+  void openBuilder() {
+    if (isProd) return;
+    lab.open = false;
+    match.labGoToTitle(); // (the screens stand still while building: the title's demo doesn't start underneath)
+    builderOpen = true;
+    showBuilderArena();
+    if (overlays.registeredOverlays.contains(builderOverlay)) overlays.add(builderOverlay); // (tests have no screen for it)
+  }
+
+  /// Show the arena being built in the world (after every change).
+  void showBuilderArena() {
+    if (!builderOpen) return;
+    setArena(builder.toArena());
+  }
+
+  /// Leave the builder: back to the title, the arenas looping as normal.
+  void closeBuilder() {
+    builderOpen = false;
+    overlays.remove(builderOverlay);
+    lab.pickArena(null);
+    refocus?.call();
+  }
+
+  /// Start a test match in the arena being built.
+  void startBuilderTest(BuilderTest test) {
+    builderOpen = false;
+    overlays.remove(builderOverlay);
+    _builderTest = true;
+    lab.startBuilderTest(builder.toArena(), test);
+    refocus?.call();
+  }
+
+  /// The test match is over (Esc): back to the builder with the layout as it was.
+  void endBuilderTest() {
+    _builderTest = false;
+    lab.endBuilderTest();
+    _clearEffects();
+    openBuilder();
+  }
+
+  /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
+  void _builderUpdate(double dt) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, _p1Corner, _p2Corner, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
+      t.text = '';
+    }
+    p1.isVisible = p2.isVisible = false;
+    _followArena();
+    _builderCamera();
+    super.update(dt);
+  }
+
+  /// The camera shows what the builder's view says (see [builderFocus]):
+  /// [builderScale] screen pixels for each world pixel, and [builderFocus] at
+  /// the middle of [builderView]. Worked out with the camera's own
+  /// conversions, so it matches the builder's drawing whatever the window's size.
+  void _builderCamera() {
+    final v = camera.viewfinder;
+    Offset toScreen(Offset w) {
+      final g = camera.localToGlobal(Vector2(w.dx, w.dy));
+      return Offset(g.x, g.y);
+    }
+
+    v.position = Vector2(builderFocus.dx, builderFocus.dy);
+    final perZoom = (toScreen(builderFocus + const Offset(100, 0)) - toScreen(builderFocus)).dx / 100 / v.zoom; // screen px per world px at zoom 1
+    v.zoom = builderScale / perZoom;
+    final landed = toScreen(builderFocus);
+    final shift = (landed - builderView.center) / builderScale;
+    v.position = Vector2(builderFocus.dx + shift.dx, builderFocus.dy + shift.dy);
+  }
+
   /// Is the fight on screen? During a match (playing, paused, the Tab
   /// controls box or "Still there?") and in the title screen's demo. On the
   /// menus, How to Play, the leaderboard, the initials and the results
@@ -615,6 +715,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
+    if (_builderTest && event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && !lab.open) {
+      endBuilderTest(); // a test match from the arena builder: Esc goes back to the builder
+      return KeyEventResult.handled;
+    }
+    if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -1037,7 +1142,7 @@ class _ArenaPieces extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return; // the letters need the room
+    if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return; // the letters need the room
     final faded = game.match.phase == MatchPhase.matchOver;
     if (faded) canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner));
     final floor = game.floorY;
@@ -1253,7 +1358,7 @@ class _HazardPieces extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return;
     final h = game.match.hazards;
     final floor = game.floorY;
     if (h.pitsOn) {
@@ -1944,32 +2049,6 @@ class _Whoosh extends PositionComponent {
   }
 }
 
-/// Test Lab: the arena browser's labels over the zoomed-out arena: the theme,
-/// seed and size, how the CPU vs CPU rounds are going, and the keys.
-class _LabBrowser extends PositionComponent {
-  _LabBrowser(this.game) : super(priority: 60); // over the HUD, under the panel
-  final FighterGame game;
-
-  static const double bandHeight = 120;
-  static const Color warningColour = Color(0xFFFF9F43);
-  static const Color bandColour = Color(0xCC081018);
-  static const Color labelColour = Color(0xFFFFEB3B);
-
-  @override
-  void render(Canvas canvas) {
-    final b = game.lab.browser;
-    if (!b.open) return;
-    canvas.drawRect(const Rect.fromLTWH(0, 0, FighterGame.arenaWidth, bandHeight), Paint()..color = bandColour);
-    UiText.paint(26, labelColour, title: true).render(canvas, 'ARENA BROWSER   ${b.title}', Vector2(16, 10));
-    UiText.paint(20, FighterGame.white).render(canvas, b.statsLine, Vector2(16, 44));
-    UiText.paint(18, FighterGame.grey).render(canvas,
-        'Left/Right theme   Up/Down seed   Enter keep (${b.keptCount} kept)   Esc close', Vector2(16, 70));
-    if (b.notice.isNotEmpty) {
-      UiText.paint(18, b.notice.startsWith('WARNING') ? warningColour : labelColour).render(canvas, b.notice, Vector2(16, 96));
-    }
-  }
-}
-
 /// The sea (or the Volcano's lava) over its stretches of floor: folded paper
 /// waves that bob gently, their surface [Sea.surfaceDrop] below the floor
 /// line; lava is red-orange with bubbles rising and popping. In front of the
@@ -1985,13 +2064,13 @@ class _SeaWater extends PositionComponent {
   @override
   void render(Canvas canvas) {
     final layout = game.arena.layout;
-    if (layout.sea.isEmpty || game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials) return;
+    if (layout.sea.isEmpty || (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials))) return;
     final floor = game.floorY, bottom = game.arena.height;
-    final lava = layout.lava;
-    final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
-    final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
-    final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
     for (final w in layout.sea) {
+      final lava = w.lava; // (each stretch is water or lava)
+      final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
+      final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
+      final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
       // No floor band here: the arena's background down to the water.
       canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), Paint()..color = game.arena.backgroundColour);
       canvas.save();

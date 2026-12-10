@@ -74,7 +74,7 @@ class MatchController {
   Arena? arena;
 
   /// Played in every round from now on, whatever the mode (the Test Lab's
-  /// "Arena" line and arena browser, and tests). Null: the arenas rotate (see [arenasRotate]).
+  /// "Arena" line and the arena builder's test matches, and tests). Null: the arenas rotate (see [arenasRotate]).
   Arena? pinnedArena;
 
   /// The game's arenas rotate: each round picks its arena (see [arenaForRound]).
@@ -178,8 +178,8 @@ class MatchController {
   /// to the new world; the CPU's ledge graph is per layout.)
   void _applyArena(Arena a) {
     arena = a;
-    p1.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY));
-    p2.moveToArena(a.layout, Vector2(a.p2StartX, a.floorY));
+    p1.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY), startHeight: a.p1StartHeight);
+    p2.moveToArena(a.layout, Vector2(a.p2StartX, a.floorY), startHeight: a.p2StartHeight);
     hazards.useArena(a.layout);
     for (final item in [...items, if (!fanItemOn) fanPickup]) {
       item
@@ -209,6 +209,12 @@ class MatchController {
   /// Test Lab: CPU vs CPU, starting a new match by itself after each results screen.
   bool cpuLoop = false;
 
+  /// Test Lab (the arena builder's "Play vs CPU"): the CPU plays player 2 in a 2 PLAYERS match.
+  bool cpuPlaysP2 = false;
+
+  /// Test Lab (the arena builder's test matches): nothing counts, no streak (and no Survival, so no leaderboard).
+  bool practice = false;
+
   /// The title screen's demo ("attract mode"): both fighters are played by
   /// the CPU at [CpuLevel.demo], with 2 PLAYERS rules, one match after another.
   /// Nothing in it counts: no streak, no best run, no leaderboard.
@@ -221,7 +227,7 @@ class MatchController {
   bool get p1IsCpu => cpuVsCpu || demo;
 
   /// Is player 2 played by the CPU right now?
-  bool get p2IsCpu => mode == GameMode.survival || p1IsCpu;
+  bool get p2IsCpu => mode == GameMode.survival || p1IsCpu || cpuPlaysP2;
 
   /// How good Survival opponent n is (tests can swap in their own levels).
   final CpuLevel Function(int opponent) levelFor;
@@ -828,7 +834,7 @@ class MatchController {
     if (demo) {
       demoMatchesPlayed++; // the demo never counts towards a streak
     } else {
-      streak.recordWin(matchWinner); // streaks are a 2 player thing for now
+      if (!practice) streak.recordWin(matchWinner); // streaks are a 2 player thing for now (a builder test match doesn't count)
     }
     onMatchWon?.call();
   }

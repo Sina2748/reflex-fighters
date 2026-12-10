@@ -18,7 +18,7 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
 
 const dt = 1 / 60;
-const world = ArenaLayout.standard;
+final world = ArenaLayout.standard;
 const floor = worldFloorY;
 final leftWall = world.walls.firstWhere((w) => w.centreX < worldWidth / 2);
 final leftSpring = world.springs.firstWhere((s) => s.centreX < worldWidth / 2);
@@ -26,17 +26,17 @@ final leftPit = world.pits.firstWhere((p) => p.centreX < worldWidth / 2);
 final leftFan = world.fans.firstWhere((f) => f.blowsRight);
 
 /// A fighter on the floor at [x] in [layout], feeling [hazards].
-Fighter make(double x, Hazards? hazards, {ArenaLayout layout = world, bool facingRight = true}) => Fighter(
+Fighter make(double x, Hazards? hazards, {ArenaLayout? layout, bool facingRight = true}) => Fighter(
     color: const Color(0xFF000000),
     input: PlayerInput(),
     facingRight: facingRight,
     startPosition: Vector2(x, floor),
-    arena: layout)
+    arena: layout ?? world)
   ..hazards = hazards;
 
 /// Hazards with only the kinds named switched on.
-Hazards only({bool walls = false, bool springs = false, bool fans = false, bool pits = false, ArenaLayout layout = world}) =>
-    Hazards(layout)
+Hazards only({bool walls = false, bool springs = false, bool fans = false, bool pits = false, ArenaLayout? layout}) =>
+    Hazards(layout ?? world)
       ..wallsOn = walls
       ..springsOn = springs
       ..fansOn = fans
@@ -53,7 +53,7 @@ void run(Fighter f, Hazards h, double seconds, {Fighter? other, void Function()?
 }
 
 /// A 2 PLAYERS match in [layout] with fighters at [x1] and [x2], skipped to "FIGHT!".
-MatchController fight(double x1, double x2, {ArenaLayout layout = world}) {
+MatchController fight(double x1, double x2, {ArenaLayout? layout}) {
   final m = MatchController(make(x1, null, layout: layout), make(x2, null, layout: layout, facingRight: false),
       random: Random(1))
     ..start(GameMode.twoPlayer);

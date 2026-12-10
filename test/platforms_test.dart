@@ -168,9 +168,7 @@ void main() {
           height: floor + Arena.floorFromBottom,
           layout: layout,
           p1StartX: 200,
-          p2StartX: 1450,
-          backgroundColour: const Color(0xFF000000),
-          floorColour: const Color(0xFF000000)));
+          p2StartX: 1450));
       m.start(GameMode.twoPlayer);
       for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
         m.update(dt);
@@ -231,9 +229,7 @@ void main() {
         height: floor + Arena.floorFromBottom,
         layout: world,
         p1StartX: 200,
-        p2StartX: 1450,
-        backgroundColour: const Color(0xFF000000),
-        floorColour: const Color(0xFF000000));
+        p2StartX: 1450);
 
     test('each rule says what is wrong', () {
       String problems(MovingPlatform p, {List<Barrier> walls = const [], List<Ledge> ledges = const []}) => ArenaChecks.platformProblems(

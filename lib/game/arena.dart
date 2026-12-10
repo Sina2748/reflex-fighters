@@ -322,12 +322,14 @@ class PlatformLedge extends Ledge {
   }
 }
 
-/// A stretch of the floor that is water (or lava, see [ArenaLayout.lava])
-/// instead of solid ground, from [fromX] to [toX]. Feet reaching its surface
-/// is a KO, like a pit; a fight over it happens on ledges and islands (the
-/// solid stretches left between, see [ArenaLayout.solidFloor]).
+/// A stretch of the floor that is water (or, with [lava], lava) instead of
+/// solid ground, from [fromX] to [toX]. Feet reaching its surface is a KO,
+/// like a pit; a fight over it happens on ledges and islands (the solid
+/// stretches left between, see [ArenaLayout.solidFloor]). Sea and lava have
+/// the same rules; lava is only drawn red-orange and bubbling (and says
+/// "SIZZLE!"). One arena can have both.
 class Sea {
-  const Sea({required this.fromX, required this.toX});
+  const Sea({required this.fromX, required this.toX, this.lava = false});
 
   // --- Tuning numbers ---
   static const double surfaceDrop = 30; // the water is drawn this far below the floor line
@@ -336,6 +338,9 @@ class Sea {
 
   final double fromX;
   final double toX;
+
+  /// Lava instead of water.
+  final bool lava;
 
   double get left => fromX;
   double get right => toX;
@@ -357,7 +362,6 @@ class ArenaLayout {
     this.fans = const [],
     this.pits = const [],
     this.sea = const [],
-    this.lava = false,
     this.platforms = const [],
     this.width = 1280,
     this.edgeMargin = 60,
@@ -374,11 +378,8 @@ class ArenaLayout {
   final List<Fan> fans;
   final List<Pit> pits;
 
-  /// Stretches of the floor that are water: falling in is a KO.
+  /// Stretches of the floor that are water or lava: falling in is a KO.
   final List<Sea> sea;
-
-  /// The sea is lava instead (the same rules, only drawn red-orange and bubbling).
-  final bool lava;
 
   /// Lifts and ferries (where they are right now: Hazards.platformLedges).
   final List<MovingPlatform> platforms;
@@ -433,8 +434,8 @@ class ArenaLayout {
   static const double wallWidth = 30; // a breakable paper wall...
   static const double wallHeight = 220; // ...too tall to jump over (a jump climbs ~170)
 
-  /// The Desk's layout (the first arena; its recipe is [Arena.desk] in arenas.dart).
-  static const standard = deskLayout;
+  /// The Desk's layout (the first arena, see arena_data.dart).
+  static ArenaLayout get standard => Arena.desk.layout;
 
   /// The ledge that something at [x] lands on when it falls from [fromY] to
   /// [toY] this frame (its bottom edge), or null. One-way: only something
