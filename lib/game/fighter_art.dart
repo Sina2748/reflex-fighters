@@ -422,6 +422,7 @@ abstract class FighterArt {
   static const double afterimageLife = 0.12;
   static const int afterimageCount = 3;
   static const double restReach = 4; // fist sticks out this far when not attacking
+  static const Offset sawOffset = Offset(14, -2); // the held chainsaw's middle, from the fist (see Fighter.sawBladeArt)
   static const double jumpLean = 0.05; // radians forward while in the air
   static const double jumpStretch = 0.12; // taller by this much at take-off
   static const double jumpTuck = 0.08; // shorter by this much at the top of the jump
@@ -560,8 +561,9 @@ abstract class FighterArt {
       if (f.holdsFan) _drawHeldFan(canvas, f, tip, 1 - defeat);
       if (f.holdsMine) _drawHeldMine(canvas, f, tip);
       if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
-      if (f.holdsSaw) _drawHeldSaw(canvas, f, tip);
       canvas.restore();
+      // The chainsaw at the fist's rest spot, without the body's bob, lean or breathing: exactly where it cuts (Fighter.sawBladeArt).
+      if (f.holdsSaw) _drawHeldSaw(canvas, f, Offset(front + restReach, fistY));
     } else {
       // While attacking, the fist (and stick or fan) are drawn exactly where the attack hitbox is.
       drawFist(canvas, tip, colors, drift);
@@ -707,11 +709,11 @@ abstract class FighterArt {
   }
 
   /// The chainsaw held in the front hand, blade forward, with its fuel bar
-  /// above the head. Running, it shakes a little and paper shreds fly off the teeth.
+  /// above the head. Running, paper shreds fly off the teeth. Its blade
+  /// (teeth included) is exactly Fighter.sawBladeArt: [sawOffset] from the fist plus drawPaperSaw's shape.
   void _drawHeldSaw(Canvas canvas, Fighter f, Offset tip) {
-    final shake = f.sawRunning ? sin(_clock * 90) * 1.2 : 0.0;
     canvas.save();
-    canvas.translate(tip.dx + 14, tip.dy - 2 + shake);
+    canvas.translate(tip.dx + sawOffset.dx, tip.dy + sawOffset.dy);
     drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing);
     if (f.sawRunning) {
       final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);

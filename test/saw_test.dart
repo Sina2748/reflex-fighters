@@ -55,15 +55,14 @@ void step(Fighter f, double seconds, {Fighter? other}) {
 double apart(double gap) => Fighter.bodyWidth + gap;
 
 void main() {
-  test('its reach: shorter than the (longer) stick, longer than a punch', () {
-    expect(Fighter.sawReach, 110 * fighterScale);
-    expect(Fighter.sawReach, lessThan(Fighter.stickReach));
-    expect(Fighter.sawReach, greaterThan(Fighter.attackReach));
+  test('its reach is the drawn blade: its tip 36 px past the body (shorter than a punch since Task 6.5)', () {
+    expect(Fighter.sawReach, 88 * fighterScale - Fighter.bodyWidth / 2);
+    expect(Fighter.sawReach, lessThan(Fighter.attackReach));
     expect(Fighter.stickReach, 120);
   });
 
   test('holding attack runs it; a touch before 0.15 s does nothing, after it is a KO at once', () {
-    final m = fight(600, 600 + apart(40)); // well inside the cutting zone
+    final m = fight(600, 600 + apart(20)); // well inside the blade
     m.p1.pickUpSaw();
     m.p1.input
       ..attackPressed = true
@@ -185,17 +184,24 @@ void main() {
     expect(back.p1.state, FighterState.defeated);
     expect(back.p2.state, isNot(FighterState.defeated));
 
-    // Into the front: the punch has to reach past the blade.
+    // Walking into its front: cut.
     final front = fight(600, 600 + apart(70));
     front.p1.pickUpSaw();
     front.p1.input.attack = true;
     run(front, Fighter.sawStartup + dt);
-    front.p2.input
-      ..left = true
-      ..attackPressed = true;
+    front.p2.input.left = true;
     run(front, 0.4);
     expect(front.p2.state, FighterState.defeated);
     expect(front.p1.state, isNot(FighterState.defeated));
+    // A punch from just outside the blade (a punch reaches further than the blade since Task 6.5): it wins.
+    final outside = fight(600, 600 + apart(Fighter.sawReach + 10));
+    outside.p1.pickUpSaw();
+    outside.p1.input.attack = true;
+    run(outside, Fighter.sawStartup + dt);
+    outside.p2.input.attackPressed = true;
+    run(outside, 0.4);
+    expect(outside.p1.state, FighterState.defeated);
+    expect(outside.p2.state, isNot(FighterState.defeated));
   });
 
   test('a shove stops it, and it never runs while stunned', () {
@@ -285,6 +291,49 @@ void main() {
       expect(m.p1.state, FighterState.defeated);
       expect(m.p1.koCause, KoCause.saw);
       expect(ranFar, isFalse); // it saves its fuel while the player is far
+    });
+  });
+
+  group('its cutting zone is exactly the drawn blade (Task 6.5)', () {
+    test('the zone is the blade, teeth included: in front of the body at hand height, the way it faces', () {
+      final f = make(600)..pickUpSaw();
+      final b = f.sawBox;
+      expect(b.left, closeTo(600 + 52 * fighterScale, 1e-9));
+      expect(b.right, closeTo(600 + Fighter.bodyWidth / 2 + Fighter.sawReach, 1e-9));
+      expect((floor - b.bottom, floor - b.top), (94 * fighterScale, 110 * fighterScale));
+      f.facingRight = false;
+      expect(f.sawBox.right, closeTo(600 - 52 * fighterScale, 1e-9));
+    });
+
+    test('a fighter 1 px beyond the blade tip is safe; one overlapping the blade is knocked out', () {
+      for (final (gap, cut) in [(Fighter.sawReach + 1, false), (Fighter.sawReach - 1, true)]) {
+        final m = fight(600, 600 + apart(gap));
+        m.p1.pickUpSaw();
+        m.p1.input.attack = true;
+        run(m, 0.5);
+        expect(m.p2.state == FighterState.defeated, cut, reason: 'gap $gap');
+      }
+    });
+
+    test('a fighter above the blade or below it is safe (and right in front of it is cut)', () {
+      // Above: the other fighter on a low ledge just over the blade's top (100 px up; the blade is 70-83 px up).
+      const ledgeAbove = ArenaLayout(width: 1280, edgeMargin: 60, ledges: [Ledge(centreX: 760, width: 180, height: 100)]);
+      final above = fight(600, 600 + apart(10), layout: ledgeAbove);
+      above.p2.position.y = floor - 100;
+      above.p1.pickUpSaw();
+      above.p1.input.attack = true;
+      run(above, 0.5);
+      expect(above.p2.body.bottom, lessThan(above.p1.sawBox.top));
+      expect(above.p2.state, isNot(FighterState.defeated));
+      // Below: the saw's holder up on a ledge 150 px high, the other on the floor beside it: the blade passes over their head.
+      const ledgeBelow = ArenaLayout(width: 1280, edgeMargin: 60, ledges: [Ledge(centreX: 600, width: 180, height: 150)]);
+      final below = fight(600, 600 + apart(10), layout: ledgeBelow);
+      below.p1.position.y = floor - 150;
+      below.p1.pickUpSaw();
+      below.p1.input.attack = true;
+      run(below, 0.5);
+      expect(below.p1.sawBox.bottom, lessThan(below.p2.body.top));
+      expect(below.p2.state, isNot(FighterState.defeated));
     });
   });
 }

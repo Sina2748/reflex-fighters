@@ -329,7 +329,8 @@ void main() {
       expect(times, hasLength(3)); // at the start, after ~4 s and after ~8 s
       for (var i = 1; i < times.length; i++) {
         expect(times[i] - times[i - 1], greaterThanOrEqualTo(CpuBrain.swapEvery - 1e-9));
-        expect(times[i] - times[i - 1], lessThan(CpuBrain.swapEvery + CpuBrain.thinkEvery + 0.05));
+        // (its decisions come 70-130% of thinkEvery apart, and one after the player starts a move waits a little: see CpuBrain.reactionDelayMax)
+        expect(times[i] - times[i - 1], lessThan(CpuBrain.swapEvery + CpuBrain.thinkEvery * (1 + CpuBrain.thinkJitter) + CpuBrain.reactionDelayMax + 0.05));
       }
     });
 

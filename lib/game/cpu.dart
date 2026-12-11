@@ -1,5 +1,5 @@
 import 'dart:math';
-import 'dart:ui' show Offset;
+import 'dart:ui' show Offset, Rect;
 
 import 'arena.dart';
 import 'bomb.dart';
@@ -133,6 +133,9 @@ class CpuLevel {
 /// What the CPU is doing between decisions.
 enum _Plan { wait, approach, backOff, fetchItem, useStation }
 
+/// Ways out of a missile's path (see CpuBrain._dodgeMissiles).
+enum _Dodge { stay, left, right, jump, jumpLeft, jumpRight }
+
 /// Controls a fighter by "pressing keys": it only writes into the fighter's
 /// [PlayerInput], exactly like the keyboard does for a human. It never changes
 /// the fighter's state, timers or position, so it follows the same rules.
@@ -140,7 +143,17 @@ class CpuBrain {
   CpuBrain(this.level, {Random? random}) : _random = random ?? Random();
 
   // --- Tuning numbers ---
-  static const double thinkEvery = 0.2; // seconds between decisions
+  static const double thinkEvery = 0.2; // seconds between decisions (on average: each gap is 70-130% of it, so two CPUs never decide in step)
+  static const double thinkJitter = 0.3; // (each gap is thinkEvery times 1 +- this)
+
+  // --- Not repeating itself, not mirroring (Task 6.5) ---
+  static const int maxRepeats = 3; // the same move (a jump the same way, a dash, an attack, a block) at most this many times in a row...
+  static const double reactionDelayMin = 0.05; // reacting to the player's moves: an extra random delay from this...
+  static const double reactionDelayMax = 0.25; // ...up to this for the weakest level (the hardest: just the minimum)
+  static const double standJitter = 0.1; // how close it stops varies by up to this part, each decision
+  static const double routeTie = 40; // two take-off spots within this many px of each other: it picks either
+  static const double repeatHopRoom = 300; // a hop to the side instead of a repeat: only where nothing dangerous is this close that way
+  static const double takeoffWaitMax = 0.2; // at a take-off spot it waits a random moment up to this before jumping (never in step with the other)
   static const double threatRange = 160 * fighterScale; // the player's attack counts as "in reach" this close (120)
   static const double blockHoldTime = 0.4; // how long it holds the shield up
   static const double backOffChance = 0.4; // chance to step back after attacking
@@ -201,8 +214,11 @@ class CpuBrain {
   static const double stationSpot = 8; // stands this close to the booth's middle to get in
   static const double missileLookAhead = 0.6; // looks this far ahead along a missile's flight: within its blast of that path, it dodges (a shield can't stop one)
   static const double missileLookStep = 0.05; // (checked every this many seconds of the flight ahead)
-  static const double missileJumpLead = 0.3; // a missile coming at it level, about to hit: it jumps over it this long before
-  static const double missileLevelSlope = 0.5; // "level": climbing or diving slower than this part of its speed
+  static const double dodgeSwitchMargin = 20; // dodging a missile, it changes its way out only for one this much better (px)
+  static const double dodgeLookAhead = 0.8; // its ways out are judged over this long (a jump is in the air ~0.7 s)
+  static const double missileJumpLead = 0.3; // over one coming level it jumps only this long before it would hit
+  static const double missileLevelSlope = 0.5; // a missile is "coming level" when it climbs or dives slower than this part of its speed
+  static const double dodgeHold = 0.25; // ...and keeps dodging this long after the missile's path stops threatening it (a steered missile flickers)
   static const double stationThreatBonus = 0.5; // notices a station's missile or a robot's dart at its block chance plus this (they are easy to see coming)
   static const double robotDartJumpRange = 110; // a robot's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
@@ -243,6 +259,15 @@ class CpuBrain {
   _Plan _plan = _Plan.wait;
   double _planLeft = 0;
   double _thinkLeft = 0;
+  final _moves = <String>[]; // its last moves, as they really started (newest last; see [maxRepeats])
+  double? _takeoffWait; // at a take-off spot: seconds left before it jumps (see [travel])
+  double _dt = 0; // this frame's length (for [travel])
+  FighterState? _lastState; // its fighter's state last frame...
+  bool _lastAirborne = false; // ...and whether it was in the air (to see which moves really started)
+  double _standScale = 1; // its stopping distance this decision (see [standJitter])
+  FighterState? _opponentLastState; // the player's state last frame (a move they just started: see [_reactionDelay])
+  int _airPushed = 0; // in this jump, [guardPits] pushed it out from over a danger (1: to the right, -1: left)
+  final _sidePick = <Ledge, bool>{}; // a take-off side it picked at random for a ledge (two about as good)
   double? _blockIn; // counting down to raising the shield
   double _blockLeft = 0; // shield is up while this is above 0
   bool _sawAttack = false; // already reacted to the player's current attack
@@ -283,9 +308,9 @@ class CpuBrain {
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
   bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
   double? _stationTapIn; // inside a robot or launcher station: seconds until its next press of attack (its reaction time)
-  final _sawMissiles = <Missile>{}; // missiles coming at it that it already decided about...
-  final _dodgeMissiles = <Missile>{}; // ...and the ones it decided to run or jump away from...
-  final _missileSeenFor = <Missile, double>{}; // ...and for how long (it reacts after its reaction time)
+  final _missileSeenFor = <Missile, double>{}; // missiles threatening it, and for how long (it reacts after its reaction time)
+  _Dodge _dodgeMove = _Dodge.stay; // its way out of a missile's path right now...
+  double _dodgeLeft = 0; // ...kept up this much longer
   final _missileLastAngle = <Missile, double>{}; // each missile's heading last frame (how fast it is turning: see [_missileHitAhead])
   final _jumpDarts = <Object>{}; // robot darts it decided not to block: it jumps over them instead
   double? _robotLastX; // where its robot was last frame (stuck against a wall: it hops)
@@ -299,7 +324,9 @@ class CpuBrain {
     _roundTime = 0;
     _plan = _Plan.wait;
     _planLeft = 0;
-    _thinkLeft = 0;
+    _thinkLeft = _random.nextDouble() * thinkEvery; // (out of step with the other CPU from the first decision)
+    // (its memory of its last moves carries on into the next round)
+    _sidePick.clear();
     _blockIn = null;
     _blockLeft = 0;
     _sawAttack = false;
@@ -318,9 +345,9 @@ class CpuBrain {
     _stationGoal = null;
     _rushStation = null;
     _stationTapIn = null;
-    _sawMissiles.clear();
-    _dodgeMissiles.clear();
     _missileSeenFor.clear();
+    _dodgeMove = _Dodge.stay;
+    _dodgeLeft = 0;
     _missileLastAngle.clear();
     _jumpDarts.clear();
     _robotLastX = null;
@@ -358,16 +385,13 @@ class CpuBrain {
 
   /// The nearest item on the floor (at [items]) that is closer to it than to
   /// the player, if its hands are free. Null if there's none worth fetching.
-  /// The item it just threw its own away for comes first; a mine pack is
-  /// left alone while all 3 of its mines are down (it couldn't set any).
+  /// The item it just threw its own away for comes first.
   double? _itemToFetch(Fighter me, Fighter opponent, List<double> items) {
     if (me.holdsItem) return null;
     if (_swapTarget != null && items.contains(_swapTarget)) return _swapTarget;
     _swapTarget = null;
-    final minesFull = me.ownMines.length >= Fighter.maxMinesDown;
     double? best;
     for (final x in items) {
-      if (minesFull && _itemKinds[x] == ItemKind.mine) continue;
       final mine = (x - me.position.x).abs();
       if (!level.alwaysFetchItems && mine >= (x - opponent.position.x).abs()) continue; // the player would get there first
       if (best == null || mine < (best - me.position.x).abs()) best = x;
@@ -390,6 +414,9 @@ class CpuBrain {
       List<GasTrail> trails = const [],
       Stations? stations}) {
     _goalX = null;
+    _dt = dt;
+    final started = _moveStarted(me); // (before this frame's keys change: last frame's keys say which way a jump went)
+    if (started != null) _record(started);
     me.input.down = false; // held only to get into a station
     _noticeMines(me, mines);
     _noticeGas(me, trails);
@@ -411,7 +438,11 @@ class CpuBrain {
     }
     _stations = stations;
     _thoughtNow = null;
-    _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
+    if (_dodgeMissiles(dt, me, stations)) {
+      // (top priority, every frame: a missile's path; nothing else this frame)
+    } else {
+      _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
+    }
     thought = _thoughtNow ??
         (me.input.block
             ? 'block'
@@ -427,6 +458,108 @@ class CpuBrain {
     if (me.holdsSaw && _sawInReach(me, opponent)) me.input.attack = true; // runs the chainsaw only when it can cut (saves fuel)
     guardPits(me); // whatever it decided, never into a pit or onto the player's mine
     guardSpikes(me); // ...and never into a spike wall
+    if (_noRepeats(dt, me, opponent)) {
+      // (it did something else instead of a 4th repeat: still never into a pit, a mine or a spike wall)
+      guardPits(me);
+      guardSpikes(me);
+    }
+  }
+
+  /// Its next decision after the player starts a move (not its blocks: those
+  /// keep its reaction time, so every opponent can still block a
+  /// point-blank punch) comes after its reaction time plus a small random delay (between [reactionDelayMin] and, for the
+  /// weakest level, [reactionDelayMax]; the hardest, and the demo, which
+  /// blocks even more: just the minimum), so it never moves in step with them.
+  double _reactionDelay() {
+    final hardness = ((level.blockChance - CpuLevel.easy.blockChance) / (CpuLevel.hardest.blockChance - CpuLevel.easy.blockChance)).clamp(0.0, 1.0);
+    final most = reactionDelayMax - (reactionDelayMax - reactionDelayMin) * hardness;
+    return level.reactionTime + reactionDelayMin + _random.nextDouble() * (most - reactionDelayMin);
+  }
+
+  /// The move it is about to start this frame (a jump, which way; a dash;
+  /// an attack or a throw; a block), or null. (Named as [_moveStarted] names them.)
+  static String? _moveNow(Fighter me) {
+    final input = me.input;
+    final dir = input.left ? 'L' : (input.right ? 'R' : '-');
+    if (input.jumpPressed && !me.isAirborne && me.canAct) return 'jump$dir';
+    if (input.dashPressed && me.canAct) return 'dash';
+    if (input.attackPressed && (me.canAct || me.isAirborne)) return me.holdsDarts || me.holdsBomb ? 'throw' : 'attack';
+    if (input.block && !me.isBlocking && me.canAct) return 'block';
+    return null;
+  }
+
+  /// The move [me] really started since last frame (its state changed to it), or null.
+  String? _moveStarted(Fighter me) {
+    final was = _lastState, wasAir = _lastAirborne;
+    _lastState = me.state;
+    _lastAirborne = me.isAirborne;
+    if (was == null || me.state == was) return null;
+    final dir = me.input.left ? 'L' : (me.input.right ? 'R' : '-');
+    return switch (me.state) {
+      FighterState.jumping when !wasAir && (me.verticalSpeed + Fighter.jumpSpeed).abs() < 60 => 'jump$dir', // (a jump, not a spring)
+      FighterState.dashing => 'dash',
+      FighterState.attacking => 'attack',
+      FighterState.throwing => 'throw',
+      FighterState.blocking => 'block',
+      _ => null,
+    };
+  }
+
+  /// Never the same move more than [maxRepeats] times in a row: a 4th
+  /// becomes a short pause ([repeatPause], a little random) or, for a
+  /// block, a step back, so it never looks stuck in a loop. (A dodge or a
+  /// flight from danger is never held back.)
+  bool _noRepeats(double dt, Fighter me, Fighter opponent) {
+    final input = me.input;
+    final emergency = const {'dodge missile', 'flee grenade', 'punch robot', 'jump dart'}.contains(_thoughtNow);
+    final move = _moveNow(me);
+    if (move == null) return false;
+    final n = _moves.length;
+    final repeat = n >= maxRepeats && _moves.sublist(n - maxRepeats).every((m) => m == move);
+    if (repeat && !emergency) {
+      // A 4th time in a row: something else instead, a real move of its own (so it never looks stuck in a loop).
+      input
+        ..jumpPressed = false
+        ..dashPressed = false
+        ..attackPressed = false;
+      // A hop straight up (a move of its own, and it goes nowhere: never into a pit or a spike wall); a 4th
+      // straight hop in a row becomes a hop to the side with nothing dangerous near it (or nothing at all).
+      input
+        ..block = false
+        ..left = false
+        ..right = false;
+      if (move != 'jump-') {
+        input.jumpPressed = true;
+        thought = 'no repeat: hop';
+      } else {
+        final x = me.position.x;
+        bool clear(bool right) {
+          final lo = right ? x : x - repeatHopRoom, hi = right ? x + repeatHopRoom : x;
+          if (right ? x + repeatHopRoom > me.arena.maxX : x - repeatHopRoom < me.arena.minX) return false;
+          return !me.arena.pits.any((p) => p.right > lo && p.left < hi) &&
+              !me.arena.sea.any((w) => w.right > lo && w.left < hi) &&
+              !me.arena.spikeWalls.any((w) => w.right > lo && w.left < hi);
+        }
+        final right = clear(true) ? true : (clear(false) ? false : null);
+        if (right != null) {
+          input
+            ..jumpPressed = true
+            ..right = right
+            ..left = !right;
+          thought = 'no repeat: side hop';
+        } else {
+          thought = 'no repeat: wait';
+        }
+      }
+      _plan = _Plan.wait;
+      return true;
+    }
+    return false;
+  }
+
+  void _record(String move) {
+    _moves.add(move);
+    if (_moves.length > maxRepeats + 1) _moves.removeAt(0);
   }
 
   static const double spikeKeep = 14; // the CPU never walks, jumps or flies closer than this to a spike wall
@@ -656,58 +789,6 @@ class CpuBrain {
         return;
       }
     }
-    // ...and a station's missile whose flight over the next [missileLookAhead] passes within its blast of it
-    // (a shield can't stop one): decide once per missile (at its block chance plus [stationThreatBonus]);
-    // after its reaction time it jumps over one coming at it level, or runs from one coming down.
-    final missiles = _stations?.missiles ?? const <Missile>[];
-    _sawMissiles.retainWhere(missiles.contains);
-    _dodgeMissiles.retainWhere(missiles.contains);
-    _missileSeenFor.removeWhere((m, _) => !missiles.contains(m));
-    _missileLastAngle.removeWhere((m, _) => !missiles.contains(m));
-    for (final m in missiles) {
-      if (m.sender == me) continue;
-      final last = _missileLastAngle[m];
-      _missileLastAngle[m] = m.angle;
-      final turning = last == null || dt <= 0 ? 0.0 : ((m.angle - last) / dt).clamp(-Missile.turnRate, Missile.turnRate).toDouble();
-      final hit = _missileHitAhead(m, me, turning);
-      if (hit == null) continue;
-      if (_sawMissiles.add(m) && _random.nextDouble() < min(1.0, level.blockChance + stationThreatBonus)) _dodgeMissiles.add(m);
-      if (!_dodgeMissiles.contains(m)) continue;
-      final seen = _missileSeenFor[m] = (_missileSeenFor[m] ?? 0) + dt;
-      if (seen < level.reactionTime) continue;
-      final (spot, inTime) = hit;
-      final levelFlight = m.velocity.dy.abs() < Missile.speed * missileLevelSlope;
-      if (levelFlight && !me.isAirborne && inTime > missileJumpLead) continue; // (not yet: see below)
-      _plan = _Plan.wait;
-      _blockIn = null;
-      _blockLeft = 0;
-      input.block = false;
-      if (me.isAirborne) {
-        // In the air (jumping over it): drift against its flight, so it passes underneath quickly (and never lands on it).
-        input.left = m.velocity.dx > 0;
-        input.right = m.velocity.dx < 0;
-        _thoughtNow = 'jump missile';
-        return;
-      }
-      if (levelFlight) {
-        // Coming at it level: running is no use (it would explode where it is cornered, at a wall or the
-        // world's edge), and standing still waiting makes it easy to steer at. So it carries on with what it
-        // was doing and jumps over it at the last moment (it passes underneath and explodes somewhere else;
-        // too early and the missile is steered up after it), towards where it comes from.
-        if (me.canAct) {
-          input
-            ..jumpPressed = true
-            ..left = m.velocity.dx > 0
-            ..right = m.velocity.dx < 0;
-        }
-        _thoughtNow = 'jump missile';
-        return;
-      }
-      // Coming down: run away from where it will hit.
-      _flee(me, spot.dx, awayIfLevel: m.velocity.dx > 0, catchesMe: true, landingIn: inTime);
-      _thoughtNow = 'dodge missile';
-      return;
-    }
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
     // reaction time; never blocking it). One whose blade points away can be punched from behind.
     final sawPointsAtMe = opponent.facingRight == (me.position.x > opponent.position.x);
@@ -816,10 +897,17 @@ class CpuBrain {
       return;
     }
 
+    // The player just started a move: its next decision comes after a small random delay (never in step with them).
+    final theirMove = _opponentLastState != null && opponent.state != _opponentLastState &&
+        const {FighterState.attacking, FighterState.jumping, FighterState.dashing, FighterState.blocking, FighterState.throwing}.contains(opponent.state);
+    _opponentLastState = opponent.state;
+    if (theirMove) _thinkLeft = max(_thinkLeft, _reactionDelay());
+
     // 2. Every so often, decide what to do next.
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
-      _thinkLeft = thinkEvery;
+      _thinkLeft = thinkEvery * (1 + thinkJitter * (2 * _random.nextDouble() - 1)); // (never in step with the other)
+      _standScale = 1 + standJitter * (2 * _random.nextDouble() - 1);
       _decide(me, opponent, input, distance, _itemToFetch(me, opponent, items), ledgeItems);
     }
 
@@ -841,7 +929,7 @@ class CpuBrain {
       case _Plan.approach:
         // Close enough is only enough from where its attack can actually reach the player.
         final levelOk = _canHitFromHere(me, opponent);
-        if (levelOk && distance <= _stopRangeFor(me) && !me.isAirborne) {
+        if (levelOk && distance <= _stopRangeFor(me) * _standScale && !me.isAirborne) {
           _plan = _Plan.wait; // close enough: stop and attack on the next decision
           input.left = input.right = false;
         } else if (levelOk) {
@@ -857,27 +945,160 @@ class CpuBrain {
     }
   }
 
-  /// Where (and how soon) [m] would explode near [me] if it flew on for
-  /// [missileLookAhead], still turning at [turning] radians a second (as it
-  /// is now: a curving missile is followed round): the first point of its
-  /// flight that touches [me]'s body, or hits the floor within its blast of
-  /// it (it explodes on touching anything, a fighter too). Null: none.
-  static (Offset, double)? _missileHitAhead(Missile m, Fighter me, [double turning = 0]) {
-    final path = <(Offset, double)>[];
+  /// Where [m] will be over the next [missileLookAhead] (every
+  /// [missileLookStep] s) if it keeps turning at [turning] radians a second
+  /// (as it is now: a curving missile is followed round); it stops where it
+  /// would hit the floor (it explodes there).
+  static List<Offset> _missilePath(Missile m, double floorY, double turning, {double ahead = missileLookAhead}) {
+    final out = <Offset>[];
     var p = m.centre, a = m.angle;
-    for (var t = 0.0; t <= missileLookAhead + 1e-9; t += missileLookStep) {
-      path.add((p, t));
+    for (var t = 0.0; t <= ahead + 1e-9; t += missileLookStep) {
+      out.add(p);
+      if (p.dy >= floorY - Missile.radius) break;
       a += turning * missileLookStep;
       p += Offset(cos(a), sin(a)) * (Missile.speed * missileLookStep);
     }
-    final body = me.body.inflate(Missile.radius);
-    for (final (q, t) in path) {
-      if (body.contains(q)) return (q, t); // it would touch the body here...
+    return out;
+  }
+
+  /// How close [path] (the missile at each step) comes to the body [body]
+  /// moved by [move] at the same moment (time-aligned): the smallest gap, 0 if it touches.
+  static double _closest(List<Offset> path, Rect body, Offset Function(double t) move) {
+    var best = double.infinity;
+    for (var i = 0; i < path.length; i++) {
+      best = min(best, _gap(path[i], body.shift(move(i * missileLookStep))));
     }
-    for (final (q, t) in path) {
-      if (q.dy >= me.floorY - Missile.radius && Bomb.blastAt(q, me.body, radius: Missile.blastRadius)) return (q, t); // ...or hit the floor this close
+    return best;
+  }
+
+  static double _gap(Offset p, Rect b) {
+    final dx = max(0.0, max(b.left - p.dx, p.dx - b.right)), dy = max(0.0, max(b.top - p.dy, p.dy - b.bottom));
+    return sqrt(dx * dx + dy * dy);
+  }
+
+  /// How safe the body [body] moved by [move] is from the missile flying [path]
+  /// (time-aligned): the smallest room to spare, where it only explodes on
+  /// touching (its [Missile.radius]), or with its full blast where the path ends on the floor. Below 0: caught.
+  static double _clearance(List<Offset> path, Rect body, Offset Function(double t) move, {required bool hitsFloor}) {
+    var best = double.infinity;
+    for (var i = 0; i < path.length; i++) {
+      final g = _gap(path[i], body.shift(move(i * missileLookStep)));
+      best = min(best, g - (hitsFloor && i == path.length - 1 ? Missile.blastRadius : Missile.radius));
     }
-    return null;
+    return best;
+  }
+
+  /// Top priority, every frame (Task 6.5): a station's missile whose path
+  /// over the next [missileLookAhead] comes within its blast of the CPU. After
+  /// its reaction time (once per missile), it dodges every frame until the
+  /// missile has passed or exploded: it tries running either way, jumping
+  /// (straight up or either way) and standing still against the missile's
+  /// path, and does whichever keeps it furthest from it (running off a
+  /// ledge drops it off). Never blocks a missile. True if it is dodging.
+  bool _dodgeMissiles(double dt, Fighter me, Stations? stations) {
+    final missiles = stations?.missiles ?? const <Missile>[];
+    _missileSeenFor.removeWhere((m, _) => !missiles.contains(m));
+    _missileLastAngle.removeWhere((m, _) => !missiles.contains(m));
+    if (missiles.isEmpty) {
+      _dodgeLeft = 0;
+      return false;
+    }
+    final body = me.body;
+    List<Offset>? worst;
+    Missile? worstMissile;
+    var worstGap = double.infinity;
+    for (final m in missiles) {
+      final last = _missileLastAngle[m];
+      _missileLastAngle[m] = m.angle;
+      if (m.sender == me) continue;
+      final turning = last == null || dt <= 0 ? 0.0 : ((m.angle - last) / dt).clamp(-Missile.turnRate, Missile.turnRate).toDouble();
+      final path = _missilePath(m, me.floorY, turning);
+      final gap = _closest(path, body, (_) => Offset.zero);
+      if (gap >= Missile.blastRadius) continue;
+      final seen = _missileSeenFor[m] = (_missileSeenFor[m] ?? 0) + dt;
+      if (seen < level.reactionTime) continue; // (it sees it, and reacts after its reaction time)
+      if (gap < worstGap) {
+        worstGap = gap;
+        worst = _missilePath(m, me.floorY, turning, ahead: dodgeLookAhead); // (judged over a jump's length)
+        worstMissile = m;
+      }
+    }
+    if (worst == null) {
+      // Nothing in its way right now: keep going a moment (a steered missile flickers in and out of its path).
+      if (_dodgeLeft <= 0) return false;
+      _dodgeLeft -= dt;
+      _applyDodge(me, _dodgeMove);
+      _thoughtNow = 'dodge missile';
+      return true;
+    }
+    // Try each way out against the missile's path: how close does it come?
+    const g = Fighter.gravity, v0 = Fighter.jumpSpeed;
+    final onGround = !me.isAirborne && me.canAct;
+    final vy = me.verticalSpeed;
+    double up(double t, {required bool jump}) {
+      if (jump) return -(v0 * t - g * t * t / 2); // a fresh jump
+      if (!me.isAirborne) return 0;
+      return min(me.heightAboveGround, vy * t + g * t * t / 2); // carrying on as it is in the air (down to the ground)
+    }
+
+    final speed = me.isAirborne ? Fighter.airSpeed : Fighter.walkSpeed;
+    // Never run on ahead of one coming level (it would only explode where it corners it, at a wall); one coming down: run from it.
+    final m = worstMissile!;
+    final comingLevel = m.velocity.dy.abs() < Missile.speed * missileLevelSlope;
+    final aheadRight = m.velocity.dx > 0;
+    final hitsFloor = worst.last.dy >= me.floorY - Missile.radius;
+    final options = <_Dodge, Offset Function(double)>{
+      _Dodge.stay: (t) => Offset(0, up(t, jump: false)),
+      if (!(comingLevel && !aheadRight)) _Dodge.left: (t) => Offset(-speed * t, up(t, jump: false)),
+      if (!(comingLevel && aheadRight)) _Dodge.right: (t) => Offset(speed * t, up(t, jump: false)),
+      if (onGround) ...{
+        _Dodge.jump: (t) => Offset(0, up(t, jump: true)),
+        if (!(comingLevel && !aheadRight)) _Dodge.jumpLeft: (t) => Offset(-Fighter.airSpeed * t, up(t, jump: true)),
+        if (!(comingLevel && aheadRight)) _Dodge.jumpRight: (t) => Offset(Fighter.airSpeed * t, up(t, jump: true)),
+      },
+    };
+    double score(Offset Function(double) f) => _clearance(worst!, body, f, hitsFloor: hitsFloor);
+    var best = options.containsKey(_dodgeMove) ? _dodgeMove : _Dodge.stay;
+    var bestScore = score(options[best]!);
+    for (final MapEntry(key: move, value: f) in options.entries) {
+      // (the world's edges: running into one is no way out)
+      final edge = move == _Dodge.left || move == _Dodge.jumpLeft ? me.position.x - me.arena.minX : (move == _Dodge.right || move == _Dodge.jumpRight ? me.arena.maxX - me.position.x : double.infinity);
+      if (edge < 60) continue;
+      final sc = score(f);
+      if (sc > bestScore + dodgeSwitchMargin) {
+        best = move;
+        bestScore = sc;
+      }
+    }
+    // A jump is only worth it if it clears the missile (too early, it comes down in its way), and against one
+    // coming level only at the last moment (earlier, a steered missile is simply steered up after it).
+    final jumping = best == _Dodge.jump || best == _Dodge.jumpLeft || best == _Dodge.jumpRight;
+    var contact = double.infinity; // seconds until it would touch the body if it stood still
+    for (var i = 0; i < worst.length; i++) {
+      if (_gap(worst[i], body) < Missile.radius) {
+        contact = i * missileLookStep;
+        break;
+      }
+    }
+    if (jumping && (bestScore < 0 || (comingLevel && contact > missileJumpLead))) best = _Dodge.stay;
+    // Standing still is safe for now (on the ground): nothing to do yet (moving early only gives a steered missile time to follow).
+    if (!me.isAirborne && score(options[_Dodge.stay]!) >= 0) best = _Dodge.stay;
+    _dodgeMove = best;
+    _dodgeLeft = dodgeHold;
+    _plan = _Plan.wait;
+    _blockIn = null;
+    _blockLeft = 0;
+    _applyDodge(me, best);
+    _thoughtNow = 'dodge missile';
+    return true;
+  }
+
+  void _applyDodge(Fighter me, _Dodge move) {
+    final input = me.input
+      ..block = false // (a shield can't stop a missile)
+      ..left = move == _Dodge.left || move == _Dodge.jumpLeft
+      ..right = move == _Dodge.right || move == _Dodge.jumpRight;
+    if ((move == _Dodge.jump || move == _Dodge.jumpLeft || move == _Dodge.jumpRight) && !me.isAirborne && me.canAct) input.jumpPressed = true;
   }
 
   /// Walk away from [spot] (where a grenade will land, or the player's
@@ -976,7 +1197,10 @@ class CpuBrain {
       final step = move.to!;
       final aim = step == to ? targetX : step.centreX;
       final sides = graph.takeOffSides(mine, step); // (a floor block over one end, or the trunk at it: from the other)
-      final nearerLeft = (x - step.left).abs() <= (x - step.right).abs();
+      var nearerLeft = (x - step.left).abs() <= (x - step.right).abs();
+      if (sides.length == 2 && ((x - step.left).abs() - (x - step.right).abs()).abs() < routeTie) {
+        nearerLeft = _sidePick[step] ??= _random.nextBool(); // two about as good: either (picked once for this ledge)
+      }
       final fromLeft = sides.contains(nearerLeft) || sides.isEmpty ? nearerLeft : !nearerLeft;
       final gap = step is SolidLedge ? blockJumpGap : ledgeJumpGap; // (a floor block can't be jumped through from below)
       goal = fromLeft ? step.left - gap : step.right + gap;
@@ -987,12 +1211,22 @@ class CpuBrain {
       }
       goal = goal.clamp(me.arena.minX, me.arena.maxX);
       if ((x - goal).abs() <= ledgeSpotSize) {
+        // At the take-off spot: a moment's random wait first (so two CPUs never jump in step), then up.
+        // (Not when moved by the arena checks' simulations, which call this without [think].)
+        _takeoffWait ??= _dt > 0 ? _random.nextDouble() * takeoffWaitMax : 0;
+        _takeoffWait = _takeoffWait! - _dt;
+        if (_takeoffWait! > 0) {
+          input.left = input.right = false;
+          return;
+        }
+        _takeoffWait = null;
         input.jumpPressed = true; // up, and steer onto the ledge while in the air
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
         input.left = _airGoal! < x;
         input.right = _airGoal! > x;
         return;
       }
+      _takeoffWait = null;
     } else if (move != null && move.isSpring) {
       // Onto the spring: it throws the fighter up, and it steers onto the ledge on the way down.
       final spring = move.spring!, step = move.to!;
@@ -1244,6 +1478,10 @@ class CpuBrain {
         if (on != below) continue;
         final pit = (left: left, right: right);
         final toRight = pit.right + pitSafety - x, toLeft = x - (pit.left - pitSafety);
+        // Pushed out past its edge in this jump: never drift back in over it (a chase pulling it back,
+        // it would wobble at the edge and come down inside).
+        if (_airPushed > 0 && toRight <= 0 && toRight > -pitSafety && input.left) input.left = false;
+        if (_airPushed < 0 && toLeft <= 0 && toLeft > -pitSafety && input.right) input.right = false;
         if (toRight <= 0 || toLeft <= 0) continue; // not over this one
         final up = -me.verticalSpeed, h = max(0.0, me.floorY - (below?.height ?? 0) - me.position.y); // above where it lands
         final reach = Fighter.airSpeed * (up + sqrt(max(0.0, up * up + 2 * Fighter.gravity * h))) / Fighter.gravity;
@@ -1251,9 +1489,11 @@ class CpuBrain {
         final goRight = wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
         input.right = goRight;
         input.left = !goRight;
+        _airPushed = goRight ? 1 : -1;
       }
       return;
     }
+    _airPushed = 0;
     final on = me.standingLedge;
     if (on == null && me.heightAboveFloor > 0.001) return;
     final dir = input.right == input.left ? 0 : (input.right ? 1 : -1);
@@ -1502,12 +1742,6 @@ class CpuBrain {
     }
     if (itemX != null && itemX == _swapTarget) {
       _plan = _Plan.fetchItem; // still on its way to the item it swapped for
-      return;
-    }
-    if (me.holdsMine && me.ownMines.length >= Fighter.maxMinesDown && me.canThrowAway && _sinceSwap >= swapEvery) {
-      input.throwAwayPressed = true; // all 3 of its mines are down: this pack is no use to it now
-      _sinceSwap = 0;
-      _plan = _Plan.wait;
       return;
     }
     if (level.alwaysFetchItems && itemX != null) {

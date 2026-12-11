@@ -164,7 +164,7 @@ class Piece {
       case 'launcher':
         return Pieces.stationOf(this).rect(floorY);
       case 'spring':
-        return Rect.fromLTWH(v('x') - v('width') / 2, floorY - Spring.height, v('width'), Spring.height);
+        return Rect.fromLTWH(v('x') - v('width') / 2, floorY - _base(values) - Spring.height, v('width'), Spring.height);
       case 'fan':
         return Pieces.fanOf(values).body(floorY);
       case 'pit':
@@ -439,10 +439,12 @@ class Pieces {
   static final spring = PieceKind(
     id: 'spring',
     label: 'Spring',
-    fields: const [_x, PieceField('width', 'Width', min: 30, max: 200)],
-    defaults: const {'x': 0, 'width': 60},
+    fields: const [_x, PieceField('width', 'Width', min: 30, max: 200), _baseField],
+    defaults: const {'x': 0, 'width': 60, 'base': 0},
+    heightKeys: const ['base'],
+    snapsOnTop: true, // (on the floor, a floor block, a ledge, a branch or a wall's top; never a lift)
     icon: _springIcon,
-    addTo: (v, p) => p.springs.add(Spring(centreX: _n(v, 'x'), width: _n(v, 'width'))),
+    addTo: (v, p) => p.springs.add(Spring(centreX: _n(v, 'x'), width: _n(v, 'width'), baseHeight: _base(v))),
   );
 
   static final fan = PieceKind(
@@ -592,7 +594,7 @@ class Pieces {
         for (final st in l.stations)
           Piece(switch (st.kind) { StationKind.missile => missile, StationKind.robot => robot, StationKind.launcher => launcher },
               {'x': st.x, 'height': st.height}),
-        for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width}),
+        for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width, 'base': s.baseHeight}),
         for (final f in l.fans)
           Piece(fan, {'x': f.x, 'height': f.height, 'direction': f.blows.name, 'alwaysOn': f.alwaysOn, 'length': f.length}),
         for (final p in l.pits) Piece(pit, {'x': p.centreX, 'width': p.width}),

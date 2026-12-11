@@ -373,6 +373,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onFanSwing = (swinger, what) {
         if (!isProd) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // QA/dev only
       }
+      ..onMineFizzle = (mine) {
+        sounds.playThump();
+        world.add(_Burst(Vector2(mine.x, mine.surfaceY - 6), radius: FighterGame.puffRadius)); // a small paper puff, no blast
+      }
       ..onMineBurst = (mine, caught) {
         sounds.playBurst();
         world.add(_Burst(Vector2(mine.x, mine.surfaceY - Mine.height), radius: Mine.blastRadius));
@@ -1059,6 +1063,8 @@ class _LabHitboxes extends PositionComponent {
       canvas.drawRect(f.body, outline(bodyColour));
       // The attack box: faint while winding up or recovering, solid while it can hit.
       if (f.state == FighterState.attacking) canvas.drawRect(f.attackBox, outline(attackColour, alpha: f.isAttackActive ? 1 : 0.35));
+      // The chainsaw's cutting zone (the drawn blade): solid while it cuts.
+      if (f.holdsSaw) canvas.drawRect(f.sawBox, outline(attackColour, alpha: f.sawCutting ? 1 : 0.35));
     }
     for (final d in match.darts) {
       canvas.drawRect(d.box, outline(d.dangerous ? attackColour : itemColour));
@@ -1520,7 +1526,7 @@ class _HazardPieces extends PositionComponent {
     }
     if (h.springsOn) {
       for (final s in game.arena.layout.springs) {
-        _spring(canvas, s, floor, h.squash(s));
+        if (h.isSpringThere(s)) _spring(canvas, s, floor - s.baseHeight, h.squash(s)); // (gone with a broken floor block under it)
       }
     }
     for (final w in game.arena.layout.walls) {

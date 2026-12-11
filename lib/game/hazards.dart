@@ -230,13 +230,21 @@ class Hazards {
   final _cooldowns = <(Object, Spring), double>{};
   final _squashAge = <Spring, double>{};
 
-  /// The spring under [x], if springs are on.
-  Spring? springUnder(double x) {
+  /// The spring under [x] with its plate at [feetHeight] above the floor (on
+  /// the floor: 0), if springs are on and it is there (not on a broken floor block).
+  Spring? springUnder(double x, {double feetHeight = 0}) {
     if (!springsOn) return null;
     for (final s in arena.springs) {
-      if (s.isOver(x)) return s;
+      if (s.isOver(x) && (s.baseHeight - feetHeight).abs() < 0.5 && isSpringThere(s)) return s;
     }
     return null;
+  }
+
+  /// Is [s] there (not on a floor block that is broken right now)?
+  bool isSpringThere(Spring s) {
+    if (!s.raised || _brokenBlocks.isEmpty) return true;
+    final b = arena.blockUnderSpring(s);
+    return b == null || !_brokenBlocks.contains(b);
   }
 
   /// [who] stands on [s]: may it throw them now? If so it fires (squashes)

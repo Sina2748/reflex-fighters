@@ -21,11 +21,12 @@ const tries = 20;
 final level3 = CpuLevel.forOpponent(3);
 
 /// A Survival match: the player (p1) inside a [kind] station at x 600, the CPU (p2) at [cpuX]; nothing drops.
-(MatchController, StationState) setUp(PieceKind kind, double cpuX, int seed) {
+(MatchController, StationState) setUp(PieceKind kind, double cpuX, int seed, {double cpuHeight = 0}) {
   final a = Arena.fromPieces(id: 't', name: 'T', width: 2400, height: 1350, pieces: [
     Piece(kind, {'x': 600.0, 'height': 0.0}),
     Piece(Pieces.p1, {'x': 600.0, 'height': 0.0}),
-    Piece(Pieces.p2, {'x': cpuX, 'height': 0.0}),
+    Piece(Pieces.p2, {'x': cpuX, 'height': cpuHeight}),
+    if (cpuHeight > 0) Piece(Pieces.ledge, {'x': cpuX, 'height': cpuHeight, 'width': 320.0}),
   ]);
   Fighter make(double x, bool right) =>
       Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: right, startPosition: Vector2(x, floor), arena: a.layout);
@@ -53,25 +54,27 @@ void run(MatchController m, double seconds, {void Function()? each}) {
 }
 
 void main() {
-  test('a missile flown straight at the CPU: it survives at least 70% of 20 tries (it never blocks one)', () {
-    var survived = 0;
-    for (var seed = 0; seed < tries; seed++) {
-      final (m, s) = setUp(Pieces.missile, 1300, seed);
-      m.p1.input.attackPressed = true;
-      run(m, dt);
-      s.missile!.y = m.p2.body.center.dy; // straight at its chest
-      var blocked = false;
-      for (var t = 0.0; t < 6 && s.missile != null && m.p2.koCause == null; t += dt) {
-        m.update(dt);
-        blocked |= m.p2.isBlocking;
+  for (final onLedge in [false, true]) {
+    test('a missile flown straight at the CPU from 600 px${onLedge ? ' (it on a ledge)' : ''}: it survives at least 70% of 20 tries (it never blocks one)', () {
+      var survived = 0;
+      for (var seed = 0; seed < tries; seed++) {
+        final (m, s) = setUp(Pieces.missile, 1200, seed, cpuHeight: onLedge ? 150 : 0);
+        m.p1.input.attackPressed = true;
+        run(m, dt);
+        s.missile!.y = m.p2.body.center.dy; // straight at its chest
+        var blocked = false;
+        for (var t = 0.0; t < 6 && s.missile != null && m.p2.koCause == null; t += dt) {
+          m.update(dt);
+          blocked |= m.p2.isBlocking;
+        }
+        expect(blocked, isFalse, reason: 'seed $seed: no blocking a missile');
+        if (m.p2.koCause != KoCause.missile) survived++;
       }
-      expect(blocked, isFalse, reason: 'seed $seed: no blocking a missile');
-      if (m.p2.koCause != KoCause.missile) survived++;
-    }
-    // ignore: avoid_print
-    print('survived the missile $survived of $tries');
-    expect(survived, greaterThanOrEqualTo((0.7 * tries).ceil()));
-  });
+      // ignore: avoid_print
+      print('survived the missile${onLedge ? ' on a ledge' : ''} $survived of $tries');
+      expect(survived, greaterThanOrEqualTo((0.7 * tries).ceil()));
+    });
+  }
 
   test('a robot shooting darts at the CPU: it blocks at least 70% of them', () {
     var blocked = 0, shots = 0;

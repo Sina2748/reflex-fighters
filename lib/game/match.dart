@@ -293,6 +293,12 @@ class MatchController {
   /// Called when a mine goes off, with the fighters it caught (maybe none).
   void Function(Mine mine, List<Fighter> caught)? onMineBurst;
 
+  /// The oldest mine fizzled out to make room (see [maxMinesInArena]): a small puff, no blast.
+  void Function(Mine mine)? onMineFizzle;
+
+  /// At most this many mines in the whole arena at once (both fighters'): a new one past it makes the oldest fizzle out.
+  static const int maxMinesInArena = 9;
+
   /// Called when a paper fan swing blows a fighter back.
   void Function(Fighter blown)? onFanHit;
 
@@ -523,8 +529,11 @@ class MatchController {
       }
       if (f.placedMine) {
         f.placedMine = false;
-        mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
-        _syncOwnMines(); // (at most 3 each, 120 px apart: see Fighter.canSetMineHere)
+        mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends...
+        while (mines.length > maxMinesInArena) {
+          onMineFizzle?.call(mines.removeAt(0)); // ...or too many are down: the oldest fizzles out (a puff, no blast)
+        }
+        _syncOwnMines(); // (each fighter's own 120 px apart: see Fighter.canSetMineHere)
       }
       if (f.startedPour) {
         f.startedPour = false;

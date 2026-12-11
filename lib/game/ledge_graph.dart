@@ -282,13 +282,22 @@ class LedgeGraph {
     return Fighter.airSpeed * (v + sqrt(d)) / g;
   }
 
-  /// Can stepping on [spring] (on the floor) land you on [to]? Like a jump
-  /// from the floor, with a much higher throw: it must clear the top by
-  /// [headroom] and be close enough sideways.
+  /// Can stepping on [spring] land you on [to]? Like a jump from what the
+  /// spring stands on, with a much higher throw: [to] must be above it, its
+  /// top cleared by [headroom], and close enough sideways.
   bool canSpring(Spring spring, Ledge to) {
-    if (to.height > springPeak - headroom) return false;
+    final rise = to.height - spring.baseHeight;
+    if (rise <= 0 || rise > springPeak - headroom) return false;
     final gap = max(0.0, max(to.left - spring.centreX, spring.centreX - to.right));
-    return gap <= springReach(to.height) - reachMargin;
+    return gap <= springReach(rise) - reachMargin;
+  }
+
+  /// Does [spring] stand on [level] (null: the floor; an island: the floor there)?
+  bool springOn(Spring spring, Ledge? level) {
+    if (isFloor(level)) {
+      return !spring.raised && (level == null || (spring.centreX >= level.left && spring.centreX <= level.right));
+    }
+    return spring.raised && (spring.baseHeight - level!.height).abs() < 0.5 && level.isOver(spring.centreX);
   }
 
   /// How far above an updraft's top a fighter carries on rising (its speed runs out under gravity): about 127 px.
@@ -429,11 +438,10 @@ class LedgeGraph {
         for (final p in arena.platforms) ...ridesFrom(from, p),
       for (final l in arena.ledges)
         if (l != from && canJump(from, l)) LevelMove.jump(l),
-      if (isFloor(from))
-        for (final s in arena.springs)
-          if (!skipSprings.contains(s) && (from == null || (s.centreX >= from.left && s.centreX <= from.right)))
-            for (final l in arena.ledges)
-              if (canSpring(s, l)) LevelMove.spring(s, l),
+      for (final s in arena.springs)
+        if (!skipSprings.contains(s) && springOn(s, from))
+          for (final l in arena.ledges)
+            if (l != from && canSpring(s, l)) LevelMove.spring(s, l),
       if (updrafts)
         for (final f in arena.fans)
           for (final l in arena.ledges)

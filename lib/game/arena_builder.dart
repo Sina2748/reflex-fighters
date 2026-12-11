@@ -289,12 +289,12 @@ class ArenaBuilder {
   static const double snapSlack = 30; // let go of a station or wall up to this far below a ledge's top, and it still sits on it
 
   /// The top of what stands under [x] at height [h] (or a little below, see
-  /// [snapSlack]): the highest ledge, floor block, branch or trunk top there, or the floor (0).
+  /// [snapSlack]): the highest ledge, floor block, branch, trunk top or wall top there, or the floor (0).
   /// Lifts and ferries don't count: a station or wall doesn't ride. [except] (the piece being placed) is left out.
   double supportUnder(double x, double h, {Piece? except}) {
     final others = [for (final p in pieces) if (!identical(p, except)) p];
     var best = 0.0;
-    for (final l in Arena.fromPieces(id: id, name: name, width: width, height: height, pieces: others).layout.ledges) {
+    for (final l in Arena.fromPieces(id: id, name: name, width: width, height: height, pieces: others).layout.surfaces) { // (a wall's top too)
       if (l.isOver(x) && l.height <= h + snapSlack && l.height > best) best = l.height;
     }
     return best;
@@ -405,6 +405,12 @@ class ArenaBuilder {
     for (final w in a.layout.raisedWalls) {
       final restsOn = a.layout.surfaces.any((l) => (l.height - w.baseHeight).abs() < 0.5 && l.isOver(w.centreX)); // (another wall's top counts)
       if (!restsOn) texts.add('wall floating: ${a.layout.spikeWalls.contains(w) ? 'Spike wall' : 'Wall'} at x ${_n(w.centreX)}');
+    }
+    // Springs: on something (the floor, a floor block, a ledge, a branch or a wall's top).
+    for (final s in a.layout.springs) {
+      if (s.raised && !a.layout.surfaces.any((l) => (l.height - s.baseHeight).abs() < 0.5 && l.isOver(s.centreX))) {
+        texts.add('spring floating: Spring at x ${_n(s.centreX)}');
+      }
     }
     final starts = [(a.p1StartX, 'P1'), (a.p2StartX, 'P2')];
     for (final (x, who) in starts) {

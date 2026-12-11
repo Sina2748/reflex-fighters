@@ -35,8 +35,8 @@ void main() {
     expect(b.pieces[i].values, {'x': 600.0, 'height': 150.0, 'width': 320.0});
     final j = b.add(Pieces.ledge, 604, 147, free: true);
     expect((b.pieces[j].num_('x'), b.pieces[j].num_('height'), b.pieces[j].num_('width')), (604, 147, Pieces.ledgeMedium));
-    final s = b.add(Pieces.spring, 333, 400); // (a spring stays on the floor)
-    expect(b.pieces[s].values, {'x': 330.0, 'width': 60.0});
+    final s = b.add(Pieces.spring, 333, 400); // (nothing under it: a spring sits on the floor)
+    expect((b.pieces[s].num_('x'), b.pieces[s].num_('width'), b.pieces[s].num_('base')), (330, 60, 0));
     expect(b.toArena().layout.ledges.length, 2);
     expect(b.dirty, isTrue);
   });

@@ -110,8 +110,13 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jetLift = gravity + 3000; // ...pushing up harder than gravity pulls down, so it gets there fast
 
   // --- The paper chainsaw (see pickup.dart): hold attack to run it ---
-  static const double sawReach = 110 * fighterScale; // its cutting zone reaches this far past the body (82.5): more than a punch (52.5), less than the stick (120)
-  static const double sawZoneHeight = 0.85; // the zone is this much of the body's height tall, from the feet up (a little under head height)
+  /// The held chainsaw's blade, its teeth included, exactly where it is drawn
+  /// (FighterArt draws it there: the fist's rest spot plus the saw's own
+  /// shape, see drawPaperSaw), in the drawing's units from the feet, facing
+  /// right, before fighterScale. Its cutting zone is this and nothing else (Task 6.5).
+  static const double _sawTipArt = 88; // (the blade's tip, in the drawing's units from the feet)
+  static const Rect sawBladeArt = Rect.fromLTRB(52, -110, _sawTipArt, -94);
+  static const double sawReach = _sawTipArt * fighterScale - bodyWidth / 2; // the blade's tip is this far past the body's front (36)
   static const double sawStartup = 0.15; // seconds after it starts before it cuts (the teeth get going)
   static const double sawFuelTime = 2; // seconds of running in a full saw (in total: letting go saves the rest; 3 at first, too strong)
   static const double sawSpeedFactor = 0.6; // while it runs, the holder walks at 60% speed (and can't jump, dash or block)
@@ -121,9 +126,8 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper mines (see pickup.dart and items.dart) ---
   static const int minesPerPack = 3; // mines in a pack picked up from the floor (one set down per attack press)
-  static const int maxMinesDown = 3; // each fighter has at most this many of their own mines on the ground at once
   static const double mineSpacing = 120; // never set one down this close to one of your own (they'd stack in one spot)
-  static const double mineRefusedTime = 0.3; // a mine that can't go down here (sea, too close, 3 down): a little shake this long...
+  static const double mineRefusedTime = 0.3; // a mine that can't go down here (sea, too close to your own): a little shake this long...
   static const double mineShake = 4; // ...this far each way...
   static const double mineShakeSpeed = 60; // ...this fast
 
@@ -221,15 +225,14 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Where this fighter's own mines lie on the ground (the middle of each,
   /// on its surface). The match keeps this up to date; a new mine can't go
-  /// down within [mineSpacing] of one, nor once [maxMinesDown] are down.
+  /// down within [mineSpacing] of one. (As many as you like: the arena holds
+  /// at most MatchController.maxMinesInArena, the oldest fizzling out.)
   List<Offset> ownMines = const [];
 
   /// Can a mine be set down right here? Not over the sea (it would only
-  /// sink), not with [maxMinesDown] of your own already down, and not within
-  /// [mineSpacing] of one of them.
+  /// sink), and not within [mineSpacing] of one of your own.
   bool get canSetMineHere {
     if (hazards?.seaUnder(position.x) != null) return false;
-    if (ownMines.length >= maxMinesDown) return false;
     final here = Offset(position.x, position.y);
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
   }
@@ -254,14 +257,14 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when the chainsaw runs out of fuel (it sputters and is gone).
   void Function()? onSawEmpty;
 
-  /// Where the running chainsaw cuts: in front of the body, out to
-  /// [sawReach], [sawZoneHeight] of the body tall from the feet up.
+  /// Where the running chainsaw cuts:
+  /// exactly the drawn blade ([sawBladeArt]), at the body's height, the way it faces.
   Rect get sawBox {
-    final h = size.y * sawZoneHeight;
-    final top = position.y - h;
+    const r = sawBladeArt, s = fighterScale;
+    final top = position.y + r.top * s, bottom = position.y + r.bottom * s;
     return facingRight
-        ? Rect.fromLTWH(position.x + size.x / 2, top, sawReach, h)
-        : Rect.fromLTWH(position.x - size.x / 2 - sawReach, top, sawReach, h);
+        ? Rect.fromLTRB(position.x + r.left * s, top, position.x + r.right * s, bottom)
+        : Rect.fromLTRB(position.x - r.right * s, top, position.x - r.left * s, bottom);
   }
 
   /// Holding a full paper gas can (attack starts pouring).
@@ -1244,7 +1247,10 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     if (!_airborne) h.groundTime(this, dt);
     final onFloor = !_airborne && position.y >= floorY - 0.001;
-    if (!onFloor) return;
+    if (!onFloor) {
+      if (!_airborne) _trySpring(h, floorY - position.y); // (a spring up on a floor block, ledge, branch or wall)
+      return;
+    }
     if (h.seaUnder(position.x) != null) {
       takeHit(cause: KoCause.sea);
       fellInSea = true;
@@ -1257,7 +1263,13 @@ class Fighter extends PositionComponent with HasVisibility {
       onPit?.call();
       return;
     }
-    final spring = canAct ? h.springUnder(position.x) : null;
+    _trySpring(h, 0);
+  }
+
+  /// Standing on a spring (its plate [feetHeight] above the floor) and free
+  /// to act: thrown straight up, as high above it as from the floor.
+  void _trySpring(Hazards h, double feetHeight) {
+    final spring = canAct ? h.springUnder(position.x, feetHeight: feetHeight) : null;
     if (spring != null && h.tryLaunch(this, spring)) {
       state = FighterState.jumping;
       attackPhase = null;

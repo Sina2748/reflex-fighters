@@ -192,7 +192,7 @@ class ArenaChecks {
             if (overStretch && graph.canJump(islandOf(level), l)) reach(l);
           }
           for (final s in world.springs) {
-            if (!onStretch(s.centreX)) continue;
+            if (s.raised || !onStretch(s.centreX)) continue; // (a raised one: from its ledge, see below)
             for (final l in world.ledges) {
               if (graph.canSpring(s, l)) reach(l);
             }
@@ -491,6 +491,7 @@ class ArenaChecks {
       }
     }
     for (final s in world.springs) {
+      if (s.raised) continue; // (only floor springs are played through here)
       for (final to in world.ledges) {
         if (!graph.canSpring(s, to)) continue;
         var x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);

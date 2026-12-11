@@ -224,7 +224,7 @@ class Station {
 /// A folded paper spring lying on the floor: a fighter who walks or lands on
 /// it is thrown straight up (see hazards.dart for the cooldown).
 class Spring {
-  const Spring({required this.centreX, this.width = 60});
+  const Spring({required this.centreX, this.width = 60, this.baseHeight = 0});
 
   /// Launch speed upwards (pixels per second): with a jump's gravity it
   /// rises about 720 px, so it reaches the high row (450) with time to steer.
@@ -233,6 +233,12 @@ class Spring {
 
   final double centreX;
   final double width;
+
+  /// How high what it stands on is: 0 on the floor, otherwise the top of the
+  /// floor block, ledge, branch or wall it sits on. It throws you as high above that as a floor spring does.
+  final double baseHeight;
+
+  bool get raised => baseHeight > 0;
 
   double get left => centreX - width / 2;
   double get right => centreX + width / 2;
@@ -584,6 +590,15 @@ class ArenaLayout {
 
   /// The walls and spike walls standing on something (not the floor).
   List<Barrier> get raisedWalls => [for (final w in [...walls, ...spikeWalls]) if (w.raised) w];
+
+  /// The floor block the spring [s] sits on, or null.
+  SolidLedge? blockUnderSpring(Spring s) {
+    if (!s.raised) return null;
+    for (final b in blocks) {
+      if ((b.height - s.baseHeight).abs() < 0.5 && b.isOver(s.centreX)) return b;
+    }
+    return null;
+  }
 
   /// The floor block [w] stands on (with its bottom on the block's top), or null.
   SolidLedge? blockUnder(Barrier w) {

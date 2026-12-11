@@ -184,7 +184,8 @@ abstract class FloorPickup {
           ...arena.walls,
           for (final t in arena.trees) t.trunk,
           for (final w in arena.spikeWalls) Barrier(centreX: w.centreX, width: w.width + 2 * spikeClearance, height: w.height), // items slide off the tacks
-          for (final s in arena.springs) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
+          for (final s in arena.springs)
+            if (!s.raised) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
           for (final f in arena.fans) Barrier(centreX: f.x, width: 2 * fanClearance, height: 1), // nor a fan's base
         ],
         pits: [
