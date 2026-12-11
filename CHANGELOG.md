@@ -23,6 +23,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - The chainsaw only cuts with its drawn blade (teeth included): nothing beyond the blade's tip, above or below it is hurt (the hitboxes view, key 9, shows it). Its reach is now shorter than a punch's.
 - The CPU gets out of the way of station missiles every frame (jumping over one coming level at the last moment, running from one coming down; never blocking), and doesn't repeat itself: the same move at most 3 times in a row, decisions and take-offs never in step with the other fighter.
 - The camera follows a station's missile, robot or launcher grenade (and where it will land) while it is out, as if it were a third fighter, then glides back to the two fighters.
+- Release PR: #17
 
 ## 0.16.0 (9 Dec 2026)
 - Mines come in packs of 3. A mine pickup (now drawn as a little stack of 3) gives you 3 mines: each attack press sets one down at your feet, and dots above your hand show how many are left, like the darts. You can have up to 3 of your own mines down at once, and never within 120 px of another of yours: then the press does nothing, your fighter gives a small shake and keeps the mine. You can pick up a new pack while your mines are still down (the old "one mine each" rule is gone). Everything else about mines is unchanged. The CPU sets its 3 mines spaced out between itself and you, backing off after each one.
