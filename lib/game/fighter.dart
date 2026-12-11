@@ -328,6 +328,12 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter jumps (the game plays a sound).
   void Function()? onJump;
 
+  /// The x of the nearest thing coming at this fighter right now (a dart, a
+  /// robot's dart, a robot, a missile; not its own), or null: none. The match
+  /// sets it. While blocking, the fighter faces it (see [step]), so a shield
+  /// can stop a robot's dart from behind; humans and the CPU alike.
+  double? Function()? incomingThreatX;
+
   /// Called when the stick is used up or knocked away (the game plays a sound).
   void Function()? onStickBreak;
 
@@ -829,11 +835,15 @@ class Fighter extends PositionComponent with HasVisibility {
     _stayOutOfBarriers(startX, dt);
 
     // Always face the opponent, unless mid-attack or mid-dash, or walking
-    // into a breakable wall (then face it, to punch it down).
+    // into a breakable wall (then face it, to punch it down). While blocking,
+    // face the nearest thing coming at you instead (a dart from behind, a robot).
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
+    final threatX = isBlocking ? incomingThreatX?.call() : null;
     if (sawRunning) {
       if (dir != 0) facingRight = dir > 0; // a running chainsaw points the way you walk (so it can be got round)
+    } else if (threatX != null) {
+      facingRight = threatX > position.x; // the shield towards what's coming
     } else if (canAct || state == FighterState.jumping) {
       facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
     }

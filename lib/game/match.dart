@@ -40,6 +40,8 @@ class MatchController {
         hazards = Hazards(p1.arena),
         stations = Stations(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
+    p1.incomingThreatX = () => _incomingThreatX(p1);
+    p2.incomingThreatX = () => _incomingThreatX(p2);
     stations
       ..hazards = hazards
       ..onBoothKo = (f, _) {
@@ -735,6 +737,34 @@ class MatchController {
       }
     }
     darts.removeWhere((d) => d.done || (d.robot is Robot && (d.robot! as Robot).gone)); // (a robot's darts go when its station's time is up)
+  }
+
+  static const double threatRange = 500; // a blocking fighter turns to face a dart, robot or missile coming at it this close
+
+  /// The x of the nearest thing coming at [f] (see Fighter.incomingThreatX):
+  /// a dart flying towards it at its height, the other fighter's robot, or a
+  /// missile heading its way; within [threatRange]. Null: none.
+  double? _incomingThreatX(Fighter f) {
+    final body = f.body;
+    double? best;
+    void consider(double x) {
+      if ((x - f.position.x).abs() > threatRange) return;
+      if (best == null || (x - f.position.x).abs() < (best! - f.position.x).abs()) best = x;
+    }
+
+    for (final d in darts) {
+      if (d.thrower == f || !d.dangerous || d.goingRight != (d.x < f.position.x)) continue;
+      if (d.box.bottom < body.top || d.box.top > body.bottom) continue; // (flying over or under)
+      consider(d.x);
+    }
+    for (final r in stations.robots) {
+      if (r.sender != f) consider(r.x);
+    }
+    for (final m in stations.missiles) {
+      final to = body.center - m.centre;
+      if (m.sender != f && m.velocity.dx * to.dx + m.velocity.dy * to.dy > 0) consider(m.x);
+    }
+    return best;
   }
 
   /// Missiles from missile stations explode on touching a robot or the

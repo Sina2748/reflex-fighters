@@ -162,8 +162,8 @@ class CpuBrain {
   static const double dangerMargin = 60; // runs from where a grenade will land (or the player's aiming cross) this much further than the blast reaches
   static const double edgeMargin = 20; // this close to an arena edge counts as trapped
   static const double jumpWhenLandingIn = 0.3; // trapped: jumps this long before the grenade lands
-  static const double dartMinDistance = 250; // throws darts when the player is this far...
-  static const double dartMaxDistance = 520; // ...up to this far (a dart lands ~590 px from the thrower)
+  static const double dartMaxDistance = 520; // throws darts with the player up to this far (a dart lands ~590 px from the thrower); no minimum: point-blank too...
+  static const double dartCloseRange = 100; // ...but within its punch reach plus this, only when keen (like a punch)
   static const double dartThreatRange = 300; // notices an incoming dart this close
   static const double barrierJumpDistance = 140; // jumps a barrier in its way once its body is this close to it
   static const double ledgeJumpGap = 30; // to reach an item on a ledge, jumps from this far outside the ledge's end...
@@ -1126,18 +1126,6 @@ class CpuBrain {
     }
   }
 
-  /// Backing away from [opponent] is no use: the world's edge or a standing
-  /// wall is right behind it (then it throws darts even close up).
-  bool _backedIntoAWall(Fighter me, Fighter opponent) {
-    final awayRight = opponent.position.x < me.position.x;
-    final x = me.position.x;
-    if (awayRight ? x >= me.arena.maxX - edgeMargin : x <= me.arena.minX + edgeMargin) return true;
-    final wall = me.hazards?.wallBetween(x, x + (awayRight ? 60 : -60), feetHeight: me.heightAboveFloor);
-    if (wall != null && me.heightAboveFloor < wall.topHeight) return true;
-    final lo = min(x, x + (awayRight ? 60 : -60)), hi = max(x, x + (awayRight ? 60 : -60));
-    return me.arena.spikeWalls.any((w) => w.reachesDownTo(me.heightAboveFloor) && w.right > lo && w.left < hi); // (backing onto the tacks is no way out either)
-  }
-
   /// Is there trouble right behind [opponent] for a fan swing to blow them
   /// into: a pit's tacks, the end of the ledge they stand on, or a desk fan's
   /// wind blowing the same way?
@@ -1555,17 +1543,19 @@ class CpuBrain {
       return;
     }
     if (me.holdsDarts) {
-      // Throw from a distance, with the player in front, on its level, in clear view and not blocking; otherwise get there.
+      // Throw at any distance (point-blank too), with the player in front, on its level, in clear view and not blocking; otherwise get there.
       final inFront = me.facingRight == opponent.position.x > me.position.x;
       if (!canThrowDartAt(me, opponent)) {
         _plan = _Plan.approach; // get to the player's level, or past the barrier (see the approach plan)
-      } else if (distance < dartMinDistance && !_backedIntoAWall(me, opponent)) {
-        _plan = _Plan.backOff;
-        _planLeft = tooCloseBackOffTime;
       } else if (distance > dartMaxDistance) {
         _plan = _Plan.approach;
       } else if (inFront && !opponent.isBlocking && !_holdingFire) {
-        input.attackPressed = true; // throws one dart (if the last throw's cooldown is over)
+        // Throws one dart, at any distance, point-blank too (if the last throw's cooldown is over). Up close
+        // (punching range) only when keen, like a punch: at its aggression, each decision.
+        if (distance > attackRangeFor(me) + dartCloseRange || _random.nextDouble() < level.aggression) input.attackPressed = true;
+        _plan = _Plan.wait;
+      } else if (opponent.isBlocking && !_holdingFire && distance <= attackRangeFor(me) && _random.nextDouble() < level.shoveChance) {
+        input.dashPressed = true; // up close against a shield: shove them instead (a dart would only bounce)
         _plan = _Plan.wait;
       }
       return;
