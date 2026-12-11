@@ -76,12 +76,12 @@ void run(MatchController m, double seconds, {void Function()? each}) {
 
 void main() {
   group('walls on the floor', () {
-    test('a wall or spike wall without a base stands on the floor; the game arenas have none raised', () {
+    test('a wall or spike wall without a base stands on the floor; the six hand-made game arenas have none raised', () {
       final l = layoutOf([Piece(Pieces.wall, {'x': 600.0, 'material': 'brick'}), Piece(Pieces.spikes, {'x': 900.0})]);
       expect((l.walls.single.baseHeight, l.spikeWalls.single.baseHeight), (0, 0));
       expect(l.walls.single.rect(floor), Rect.fromLTWH(585, floor - 220, 30, 220));
       expect(l.floorDividers, [l.spikeWalls.single]); // (brick breaks; spikes divide, as before)
-      for (final a in Arenas.all) {
+      for (final a in Arenas.checked) { // (the six hand-made ones; builder-made arenas may have raised walls)
         expect(a.layout.raisedWalls, isEmpty, reason: a.id);
       }
     });

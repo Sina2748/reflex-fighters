@@ -237,7 +237,7 @@ class Arenas {
   /// only have to play well in the simulations (see test/arena_sim_test.dart).
   static const Set<String> builderMade = {'test001'};
 
-  /// The arenas that pass every layout check (all but [builderMade]).
+  /// The arenas that pass every layout check and the play test's limits (all but [builderMade]).
   static List<Arena> get checked => [for (final a in all) if (!builderMade.contains(a.id)) a];
 
   /// The arena called [id] (The Desk if there is none).

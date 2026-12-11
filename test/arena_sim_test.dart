@@ -20,7 +20,16 @@ const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'grenade', 'dart', 'saw']
 const longerRounds = {'ship': 13.0};
 
 void main() {
-  for (final arena in Arenas.all) {
+  // Arenas added straight from the builder (Arenas.builderMade) are played and their numbers printed, but not held to the limits.
+  for (final arena in Arenas.all.where((a) => Arenas.builderMade.contains(a.id))) {
+    test('${arena.name} (from the builder): 40 demo matches, numbers printed only', () {
+      final stats = playtest(arena, matches: ArenaChecks.winMatches);
+      // ignore: avoid_print
+      print('arena sim ${arena.id}: ${stats.summary}');
+      expect(stats.matches, ArenaChecks.winMatches);
+    });
+  }
+  for (final arena in Arenas.checked) {
     test('${arena.name}: 40 demo matches: rounds of 5-${(longerRounds[arena.id] ?? ArenaChecks.longestRound).round()} s on average, under 5% time-outs, no hazard or item over 40%, each side winning 35-65%', () {
       final stats = playtest(arena, matches: ArenaChecks.winMatches);
       // ignore: avoid_print

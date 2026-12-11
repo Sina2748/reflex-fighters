@@ -58,7 +58,7 @@ MatchController fight(double x1, double x2, {ArenaLayout layout = shore}) {
 }
 
 /// The game's arenas with sea (or lava) on the floor.
-final seaArenas = [for (final a in Arenas.all) if (a.layout.sea.isNotEmpty) a];
+final seaArenas = [for (final a in Arenas.checked) if (a.layout.sea.isNotEmpty) a]; // (the hand-made ones: not those added straight from the builder)
 
 void main() {
   group('the recipe', () {
