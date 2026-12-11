@@ -200,16 +200,15 @@ const test001Json = r'''
   "width": 2400,
   "height": 1350,
   "wind": 1,
-  "p1": {"x":690,"height":840},
+  "p1": {"x":880,"height":0},
   "p2": {"x":1680,"height":0},
   "itemWeights": {},
   "pieces": [
     {"kind":"floor","x":690,"height":840,"material":"cement"},
     {"kind":"floor","x":1560,"height":840,"material":"cement"},
-    {"kind":"floor","x":850,"height":610,"material":"brick"},
-    {"kind":"floor","x":1460,"height":610,"material":"brick"},
-    {"kind":"robot","x":1560,"height":840},
-    {"kind":"missile","x":670,"height":0},
+    {"kind":"floor","x":900,"height":710,"material":"brick"},
+    {"kind":"floor","x":1350,"height":710,"material":"brick"},
+    {"kind":"missile","x":690,"height":840},
     {"kind":"spring","x":1770,"width":60},
     {"kind":"spring","x":420,"width":60},
     {"kind":"liftV","x":1950,"from":70,"to":1160,"width":200,"speed":150},
@@ -221,7 +220,13 @@ const test001Json = r'''
     {"kind":"liftV","x":2230,"from":330,"to":640,"width":200,"speed":150},
     {"kind":"ledge","x":1150,"height":190,"width":320},
     {"kind":"ledge","x":1150,"height":340,"width":240},
-    {"kind":"ledge","x":1150,"height":470,"width":180}
+    {"kind":"ledge","x":1030,"height":460,"width":180},
+    {"kind":"ledge","x":1150,"height":600,"width":180},
+    {"kind":"ledge","x":610,"height":490,"width":320},
+    {"kind":"ledge","x":1080,"height":1020,"width":320},
+    {"kind":"ledge","x":1460,"height":520,"width":320},
+    {"kind":"ledge","x":1990,"height":890,"width":320},
+    {"kind":"ledge","x":340,"height":930,"width":320}
   ]
 }
 ''';
