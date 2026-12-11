@@ -512,11 +512,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _updateCamera(double dt) {
     final a = p1.body, b = p2.body;
     if (builderOpen) return _builderCamera();
+    final extras = match.stations.cameraTargets; // a missile, robot or launcher grenade out: framed too
     if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
-      followCamera.snap(a, b);
+      followCamera.snap(a, b, extras);
     } else {
-      followCamera.follow(dt, a, b);
+      followCamera.follow(dt, a, b, extras);
     }
     final at = followCamera.shaken(Offset(_shakeOffset.x, _shakeOffset.y)); // never past the world's edges
     camera.viewfinder

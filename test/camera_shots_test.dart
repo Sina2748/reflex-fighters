@@ -1,0 +1,148 @@
+import 'dart:math';
+import 'dart:ui';
+
+import 'package:flame/components.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/arena_pieces.dart';
+import 'package:reflex_fighters/game/arenas.dart';
+import 'package:reflex_fighters/game/controls.dart';
+import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/follow_camera.dart';
+import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/stations.dart';
+
+// The camera frames a station's missile, robot or launcher grenade too, while it is out.
+
+const dt = 1 / 60;
+const floor = 1230.0;
+
+Arena arenaWith(List<Piece> pieces) => Arena.fromPieces(id: 't', name: 'T', width: 2400, height: 1350, pieces: [
+      ...pieces,
+      Piece(Pieces.p1, {'x': 300.0, 'height': 0.0}),
+      Piece(Pieces.p2, {'x': 600.0, 'height': 0.0}),
+    ]);
+
+Fighter make(ArenaLayout l, double x, {bool right = true}) =>
+    Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: right, startPosition: Vector2(x, floor), arena: l);
+
+/// A 2 PLAYERS match (the fighters close together on the left, at 300 and 600), with a camera that follows like the game's.
+(MatchController, FollowCamera) setUp(Arena a) {
+  final m = MatchController(make(a.layout, 300), make(a.layout, 600, right: false), random: Random(1))
+    ..setArena(a)
+    ..start(GameMode.twoPlayer);
+  for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+    m.update(dt);
+  }
+  for (final item in m.items) {
+    item
+      ..dropWeight = 0
+      ..reset();
+  }
+  final cam = FollowCamera(worldWidth: a.width, worldHeight: a.height)..snap(m.p1.body, m.p2.body);
+  return (m, cam);
+}
+
+/// One frame of the match and of the camera (as the game does it), checking the camera never moves more than its smoothing allows.
+void frame(MatchController m, FollowCamera cam) {
+  m.update(dt);
+  final extras = m.stations.cameraTargets;
+  final (c, z) = cam.target(m.p1.body, m.p2.body, extras);
+  final k = 1 - exp(-FollowCamera.followRate * dt);
+  final before = cam.centre, zoomBefore = cam.zoom;
+  cam.follow(dt, m.p1.body, m.p2.body, extras);
+  expect((cam.zoom - zoomBefore).abs(), lessThanOrEqualTo((z - zoomBefore).abs() * k + 1e-9), reason: 'a zoom jump');
+  // (Moving the centre back inside the world as the zoom changes can add a little; never a jump.)
+  expect((cam.centre - before).distance, lessThanOrEqualTo((c - before).distance * k + 20), reason: 'a camera jump');
+}
+
+/// Get p1 into the station at its feet (hold S / Down).
+StationState getIn(MatchController m, FollowCamera cam) {
+  for (var t = 0.0; t < Stations.enterHoldTime + 3 * dt; t += dt) {
+    m.p1.input.down = true;
+    frame(m, cam);
+  }
+  m.p1.input.down = false;
+  return m.stations.stateOf(m.p1)!;
+}
+
+bool shows(FollowCamera cam, Rect r) => cam.visible.inflate(1).contains(r.topLeft) && cam.visible.inflate(1).contains(r.bottomRight);
+
+void main() {
+  test('with no station shot out, the camera frames exactly as before (just the two fighters)', () {
+    final a = Rect.fromLTWH(300, 1100, 60, 120), b = Rect.fromLTWH(900, 1100, 60, 120);
+    expect(FollowCamera.frame(a, b, const []), FollowCamera.frame(a, b));
+    final (m, _) = setUp(arenaWith([]));
+    expect(m.stations.cameraTargets, isEmpty);
+    final desk = setUp(Arenas.all.first).$1;
+    expect(desk.stations.cameraTargets, isEmpty);
+  });
+
+  test('a missile far from both fighters: the view takes in it and both fighters (or is all the way out); after it explodes, back to the two within about 1 s', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.missile, {'x': 300.0, 'height': 0.0})]));
+    final s = getIn(m, cam);
+    m.p1.input.attackPressed = true;
+    frame(m, cam);
+    final missile = s.missile!..y = floor - 400; // (over both fighters' heads)
+    final zoomBefore = cam.zoom;
+    // It flies right, across the arena, far from both fighters (they stay at 300 and 600).
+    var checked = 0;
+    while (s.missile != null && missile.x < 2300) {
+      frame(m, cam);
+      if (missile.x > 1600 && missile.age > 1) {
+        // (once the camera has had time to catch up: it glides)
+        final allIn = shows(cam, missile.box) && shows(cam, m.p1.body) && shows(cam, m.p2.body);
+        expect(allIn || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue, reason: 'missile at x ${missile.x.round()}');
+        checked++;
+      }
+    }
+    expect(checked, greaterThan(20));
+    expect(cam.zoom, lessThan(zoomBefore)); // it zoomed out to take the missile in
+    // It explodes at the world's edge: the camera eases back to the two fighters.
+    while (s.missile != null) {
+      frame(m, cam);
+    }
+    for (var t = 0.0; t < 1; t += dt) {
+      frame(m, cam);
+    }
+    final (c, z) = cam.target(m.p1.body, m.p2.body);
+    expect((cam.zoom - z).abs(), lessThan(0.02));
+    expect((cam.centre - c).distance, lessThan(30));
+  });
+
+  test('a robot out is framed too', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.robot, {'x': 300.0, 'height': 0.0})]));
+    final s = getIn(m, cam);
+    for (var t = 0.0; t < 3.5; t += dt) {
+      m.p1.input.right = true; // drive it right, away from both fighters
+      frame(m, cam);
+    }
+    final r = s.robot!;
+    expect(r.x, greaterThan(1500));
+    expect(shows(cam, r.hitBox) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
+  });
+
+  test('a launcher grenade in flight is framed with the spot it lands on (its cross)', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.launcher, {'x': 300.0, 'height': 0.0})]));
+    final s = getIn(m, cam);
+    frame(m, cam); // (S / Down let go)
+    for (var t = 0.0; t < 1; t += dt) {
+      m.p1.input.up = true; // the longest throw: 900 px
+      frame(m, cam);
+    }
+    m.p1.input
+      ..up = false
+      ..attackPressed = true;
+    frame(m, cam);
+    final b = m.stations.bombs.single;
+    expect(b.landingX, greaterThan(1100));
+    expect(m.stations.cameraTargets.length, 2); // the grenade and its landing spot
+    for (var t = 0.0; t < 0.6 && !b.landed; t += dt) {
+      frame(m, cam);
+    }
+    final spot = Rect.fromCircle(center: b.landingSpot, radius: 10);
+    expect(shows(cam, spot) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
+    expect(s.user, m.p1);
+  });
+}

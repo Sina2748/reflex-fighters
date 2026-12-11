@@ -297,6 +297,19 @@ class Stations {
   /// The robots out right now.
   List<Robot> get robots => [for (final s in all) ?s.robot];
 
+  /// What the camera frames besides the fighters while it is out (see
+  /// FollowCamera.frame): each missile, each robot, and each launcher grenade
+  /// in the air with the spot it will land on (its cross). Empty with no station in use.
+  List<Rect> get cameraTargets => [
+        for (final m in missiles) m.box,
+        for (final r in robots) r.hitBox,
+        for (final b in bombs)
+          if (!b.landed) ...[
+            Rect.fromCircle(center: Offset(b.x, b.y), radius: BombPickup.size / 2),
+            Rect.fromCircle(center: b.landingSpot, radius: BombPickup.size / 2),
+          ],
+      ];
+
   /// How long [f] has held S / Down in front of a station so far (0: not).
   double enterHeldBy(Fighter f) => _enterHeld[f] ?? 0;
 
