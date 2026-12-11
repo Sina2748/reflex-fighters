@@ -8,22 +8,24 @@ import 'fighter.dart';
 import 'hazards.dart';
 import 'pickup.dart';
 
-// Stations (Task 6.2): small paper booths in an arena. Stand in front of one
-// and hold S / Down for a moment to get in; inside, your keys drive what it
-// sends out (a guided missile, a little robot, or a grenade catapult) for
-// [Stations.useTime] seconds. Then you pop out and it recharges. The booth
-// takes the hits meant for you while you're inside, and breaks after
-// [Stations.strikesToBreak] of them. Only rules here; the game draws them.
+// Stations (Tasks 6.2 and 6.4): small paper booths in an arena. Stand in
+// front of one and hold S / Down for a moment to get in; inside, your keys
+// drive what it sends out (a guided missile, a little robot, or a grenade
+// catapult) for [Stations.useTime] seconds. Then you pop out and it
+// recharges. The booth takes the hits meant for you while you're inside, and
+// breaks after [Stations.strikesToBreak] of them: that knocks you out. Only
+// rules here; the game draws them (the match does the hits on fighters).
 
 /// A guided paper missile from a missile station. It flies at a steady
-/// [speed]; left / right turn it (right: clockwise on screen). It pops on
-/// anything solid, and knocks out the other fighter unless they block.
+/// [speed]; up / down turn its nose up or down. It explodes on touching
+/// anything (see [Stations.explodeMissile]): a shield doesn't stop it.
 class Missile {
   Missile(this.sender, this.x, this.y, this.angle);
 
   // --- Tuning numbers ---
   static const double speed = 350; // pixels per second, always
-  static const double turnRate = pi; // radians per second (180°) while left or right is held
+  static const double turnRate = pi; // radians per second (180°) while up or down is held
+  static const double blastRadius = 150; // its blast: bigger than a grenade's (Bomb.blastRadius, 112.5)
   static const double radius = 9; // the part that hits (a circle round its middle)
   static const double length = 34; // how long it is drawn
 
@@ -44,6 +46,13 @@ class Missile {
   /// Which way it is flying, at its speed.
   Offset get velocity => Offset(cos(angle), sin(angle)) * speed;
 
+  /// Which way to turn for up (true) or down: its nose up is anticlockwise
+  /// on screen while it heads right, clockwise while it heads left (-1 anticlockwise, 1 clockwise).
+  int turnFor({required bool up}) {
+    final headingRight = cos(angle) >= 0;
+    return (up == headingRight) ? -1 : 1;
+  }
+
   /// Turn ([turn]: -1 anticlockwise, 1 clockwise, 0 straight on) and fly for [dt].
   void fly(double dt, int turn) {
     angle += turn * turnRate * dt;
@@ -53,18 +62,18 @@ class Missile {
   }
 }
 
-/// A small paper robot from a robot station: it walks (slower than a
-/// fighter), hops, and shoots darts. One hit of anything breaks it.
+/// A small paper robot from a robot station: it walks (faster than a
+/// fighter), hops, and shoots a dart for each press of attack. One hit of anything breaks it.
 class Robot {
   Robot(this.sender, this.x, this.y, {required this.facingRight});
 
   // --- Tuning numbers ---
   static const double width = 40;
   static const double height = Fighter.bodyHeight / 2; // half a fighter tall (60)
-  static const double walkFactor = 0.7; // it walks at 70% of a fighter's speed
-  static const double hopHeight = 100; // up: a small hop this high
+  static const double walkFactor = 1.2; // it walks at 120% of a fighter's speed
+  static const double hopHeight = 160; // up: a hop this high
   static final double hopSpeed = sqrt(2 * Fighter.gravity * hopHeight);
-  static const double shootEvery = 0.5; // a dart at most this often
+  static const double shootEvery = 0.15; // one dart per press of attack, at most this often
 
   /// The fighter driving it (its darts can't hurt them).
   final Fighter sender;
@@ -89,6 +98,19 @@ class Robot {
 
   /// What a punch, swing, dart, missile or blast has to touch to break it: its body and antenna.
   Rect get hitBox => Rect.fromLTWH(x - width / 2, y - height - antenna, width, height + antenna);
+}
+
+/// A missile's explosion, for the match to do (see [Stations.blasts]):
+/// everyone within [Missile.blastRadius] of [centre] is knocked out, except
+/// its [sender] (inside the station that fired it).
+class MissileBlast {
+  const MissileBlast(this.centre, this.sender);
+
+  final Offset centre;
+  final Fighter sender;
+
+  /// Does the blast touch the rectangle [r]?
+  bool reaches(Rect r) => Bomb.blastAt(centre, r, radius: Missile.blastRadius);
 }
 
 /// What one station is doing right now.
@@ -125,9 +147,18 @@ class StationState {
   /// This use's robot after it broke (its darts in the air fly on until the time is up).
   Robot? brokenRobot;
 
-  /// The launcher: grenades thrown so far this use, and how far left (-) or right (+) the aim was pushed.
+  /// The missile station: seconds until the next missile goes up (after one exploded; null: none waiting).
+  double? relaunchIn;
+
+  /// The launcher: which way the booth faces, how far it throws (see
+  /// [Stations.launcherMinDistance]), the wait before it can throw again, and grenades thrown this use.
+  bool facingRight = true;
+  double throwDistance = Stations.launcherStartDistance;
+  double launchCooldown = 0;
   int shotsFired = 0;
-  double aimShift = 0;
+
+  /// S / Down still held from getting in: it doesn't steer until let go once.
+  bool downFromEntering = false;
 
   bool get broken => brokenAge != null;
   bool get inUse => user != null;
@@ -148,18 +179,20 @@ class Stations {
   }
 
   // --- Tuning numbers ---
-  static const double useTime = 3; // seconds inside, then you're popped out...
+  static const double useTime = 10; // seconds inside, then you're popped out...
   static const double rechargeTime = 10; // ...and it recharges this long
-  static const double enterHoldTime = 0.3; // hold S / Down this long in front of it to get in
-  static const int strikesToBreak = 10; // a punch, stick swing, dart or 0.25 s of running saw is one strike...
-  static const int blastStrikes = 3; // ...a grenade blast three
+  static const double enterHoldTime = 0.2; // hold S / Down this long in front of it to get in
+  static const int strikesToBreak = 7; // a punch, stick swing, dart, missile or 0.25 s of running saw is one strike...
+  static const int blastStrikes = 3; // ...a grenade's or a missile's blast three
   static const double sawStrikeEvery = Hazards.sawHitEvery;
-  static const double brokenStun = 0.3; // breaking with you inside: popped out, unable to act this long
   static const double crumbleTime = 0.6; // a broken booth's scraps settle over this long (it stays crumpled)
-  static const int launcherShots = 6; // the launcher throws this many grenades...
-  static const double launcherEvery = 0.5; // ...one this often, from the moment you get in
-  static const double aimSpeed = 700; // left / right push the launcher's aim this fast (pixels per second)
-  static const List<double> launcherSpread = [0.1, 0.9, 0.35, 0.65, 0.2, 0.8]; // where its grenades go across the arena, in turn
+  static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
+  static const double missileRelaunch = 1; // after a missile explodes, the next goes up this long later (until the time is up)
+  static const double launcherEvery = 0.3; // the launcher throws one grenade per press of attack, at most this often
+  static const double launcherMinDistance = 150; // up / down set how far it throws (on flat ground): from this...
+  static const double launcherMaxDistance = 900; // ...to this...
+  static const double launcherStartDistance = 400; // ...starting here each time you get in...
+  static const double launcherDistanceSpeed = 600; // ...changing this fast (pixels per second) while held
   static const double missileStartAbove = 14; // the missile starts this far above the booth's top
   static const double ledgeThickness = 20; // a missile pops on a ledge this thick (its drawn top and face)
 
@@ -178,13 +211,19 @@ class Stations {
   /// Darts robots shot this frame: the match takes them into its own list (they fly like any dart).
   final shotDarts = <Dart>[];
 
+  /// Missiles that exploded this frame: the match does their blasts (see [MissileBlast]).
+  final blasts = <MissileBlast>[];
+
   final _enterHeld = <Fighter, double>{}; // how long each fighter has held S / Down in front of a station
 
   // --- Callbacks (sounds and drawing) ---
   void Function(Fighter f, StationState s)? onEnter;
   void Function(Fighter f, StationState s)? onLeave;
   void Function(StationState s, bool broke)? onStrike;
-  void Function(Missile m)? onMissilePop;
+  void Function(Missile m)? onMissileBlast;
+
+  /// The booth [s] broke with [f] inside: they're knocked out (the match does the KO: hit stop, sound).
+  void Function(Fighter f, StationState s)? onBoothKo;
   void Function(Robot r)? onRobotBroken;
   void Function(Robot r)? onRobotShoot;
   void Function(Bomb b)? onLaunch;
@@ -210,12 +249,12 @@ class Stations {
         ..strikes = 0
         ..brokenAge = null
         ..sawTouch = null
-        ..shotsFired = 0
-        ..aimShift = 0;
+        ..shotsFired = 0;
       _clearOut(s);
     }
     bombs.clear();
     shotDarts.clear();
+    blasts.clear();
     _enterHeld.clear();
   }
 
@@ -229,6 +268,7 @@ class Stations {
 
   void _clearOut(StationState s) {
     s.missile = null;
+    s.relaunchIn = null;
     s.robot?.gone = true;
     s.brokenRobot?.gone = true;
     s.robot = s.brokenRobot = null;
@@ -263,13 +303,14 @@ class Stations {
   double enterHeldBy(Fighter f) => _enterHeld[f] ?? 0;
 
   /// Before the fighters move: in front of a station, S / Down gets you in
-  /// (held [enterHoldTime]) instead of throwing your item away; inside, a
-  /// press of S / Down gets you out early.
+  /// (held [enterHoldTime]) instead of throwing your item away; inside the
+  /// robot station (where Down does nothing else), a press of S / Down gets
+  /// you out early. (In the missile and launcher stations Down steers.)
   void controls(double dt, List<Fighter> fighters) {
     for (final f in fighters) {
       final mine = stateOf(f);
       if (mine != null) {
-        if (f.input.throwAwayPressed) _finish(mine);
+        if (f.input.throwAwayPressed && mine.station.kind == StationKind.robot) _finish(mine);
         f.input.throwAwayPressed = false;
         continue;
       }
@@ -298,13 +339,16 @@ class Stations {
       ..user = f
       ..usedFor = 0
       ..shotsFired = 0
-      ..aimShift = 0;
+      ..facingRight = f.facingRight
+      ..throwDistance = launcherStartDistance
+      ..launchCooldown = 0
+      ..downFromEntering = true;
     final right = f.facingRight;
     f.enterStation(s.station);
     final st = s.station, floorY = f.floorY;
     switch (st.kind) {
       case StationKind.missile:
-        s.missile = Missile(f, st.x, st.rect(floorY).top - missileStartAbove, right ? 0 : pi); // the way you faced
+        _launchMissile(s);
       case StationKind.robot:
         final reach = Station.width / 2 + Robot.width / 2 + 4;
         double spot(bool r) => (st.x + (r ? reach : -reach)).clamp(Robot.width / 2, layout.width - Robot.width / 2);
@@ -313,23 +357,33 @@ class Stations {
         final side = clear(spot(right)) || !clear(spot(!right)) ? right : !right;
         s.robot = Robot(f, spot(side), st.surfaceY(floorY), facingRight: side);
       case StationKind.launcher:
-        break; // its first grenade goes this frame (see [update])
+        break; // one grenade per press of attack (see [update])
     }
     onEnter?.call(f, s);
   }
 
-  /// [f]'s use of [s] is over (time up, S / Down, or the booth broke: then [stun]):
-  /// they pop out, what it sent out is gone (a launcher's grenades in the air fly on), and it recharges.
-  void _finish(StationState s, {double stun = 0}) {
+  /// A new missile from the top of [s]'s booth, flying the way its user faces.
+  void _launchMissile(StationState s) {
+    final f = s.user!, st = s.station;
+    s
+      ..missile = Missile(f, st.x, st.rect(f.floorY).top - missileStartAbove, f.facingRight ? 0 : pi)
+      ..relaunchIn = null;
+  }
+
+  /// [f]'s use of [s] is over (time up, S / Down in the robot station, its
+  /// robot destroyed, or the booth broke: then [ko]): they pop out (knocked
+  /// out if [ko]), what it sent out is gone (a launcher's grenades in the air fly on), and it recharges.
+  void _finish(StationState s, {bool ko = false}) {
     final f = s.user;
     if (f == null) return;
     s.user = null;
-    f.leaveStation(stun: stun);
+    f.leaveStation();
     s.rechargeLeft = s.broken ? 0 : rechargeTime;
-    popMissile(s); // (with a puff)
+    s.missile = null; // (time up: it's gone, no blast)
     breakRobot(s);
     _clearOut(s);
     onLeave?.call(f, s);
+    if (ko) onBoothKo?.call(f, s);
   }
 
   /// Every frame of the fight, before the fighters move (after [controls]):
@@ -351,62 +405,69 @@ class Stations {
       if (u == null) continue;
       final input = u.input;
       final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      if (!input.down && s.usedFor > 0) s.downFromEntering = false; // (not in the frame it got in: getting in clears the keys)
+      final down = input.down && !s.downFromEntering; // (not the S / Down still held from getting in)
+      final upDown = (input.up ? 1 : 0) - (down ? 1 : 0); // up / down held (W / S, or the arrows)
       switch (s.station.kind) {
         case StationKind.missile:
           final m = s.missile;
           if (m != null) {
-            m.fly(dt, dir);
-            if (_missileHitsWorld(m)) popMissile(s);
+            m.fly(dt, upDown == 0 ? 0 : m.turnFor(up: upDown > 0));
+            if (_missileHitsWorld(m)) explodeMissile(s);
+          } else if (s.relaunchIn != null) {
+            s.relaunchIn = s.relaunchIn! - dt;
+            if (s.relaunchIn! <= 1e-9) _launchMissile(s);
           }
         case StationKind.robot:
           final r = s.robot;
           if (r != null) _driveRobot(s, r, dt);
         case StationKind.launcher:
-          s.aimShift = (s.aimShift + dir * aimSpeed * dt).clamp(-layout.width, layout.width).toDouble();
-          while (s.shotsFired < launcherShots && s.usedFor >= s.shotsFired * launcherEvery - 1e-9) {
-            final b = launchFor(s, s.shotsFired);
-            s.shotsFired++;
+          if (dir != 0) s.facingRight = dir > 0; // left / right turn the booth
+          s.throwDistance = (s.throwDistance + upDown * launcherDistanceSpeed * dt).clamp(launcherMinDistance, launcherMaxDistance).toDouble();
+          if (s.launchCooldown > 0) s.launchCooldown = max(0, s.launchCooldown - dt);
+          if (input.attackPressed && s.launchCooldown <= 1e-9) {
+            final b = launchFor(s);
+            s
+              ..shotsFired += 1
+              ..launchCooldown = launcherEvery;
             bombs.add(b);
             onLaunch?.call(b);
           }
       }
+      input.attackPressed = false; // (used by the station: the fighter is frozen inside)
+      if (s.user == null) continue; // (its robot was destroyed: popped out)
       s.usedFor += dt;
       if (s.usedFor >= useTime - 1e-9) _finish(s);
     }
   }
 
-  /// Where the launcher [s]'s grenade number [i] is aimed (across the arena, pushed by left / right).
-  double launcherTarget(StationState s, int i) {
-    final lo = layout.minX, hi = layout.maxX;
-    return (lo + launcherSpread[i % launcherSpread.length] * (hi - lo) + s.aimShift).clamp(lo, hi).toDouble();
-  }
+  /// Where the launcher [s] is aimed: [StationState.throwDistance] the way the booth faces (on the floor, inside the world).
+  double launcherTarget(StationState s) =>
+      (s.station.x + (s.facingRight ? 1 : -1) * s.throwDistance).clamp(layout.minX, layout.maxX).toDouble();
 
-  /// The launcher [s]'s grenade number [i], leaving the top of its booth on
-  /// an arc that comes down on the floor at its target (see [launcherTarget]),
+  /// The launcher [s]'s next grenade, leaving the top of its booth on an arc
+  /// that comes down on the floor at its target (see [launcherTarget]),
   /// unless something is in the way (a ledge, a wall). Longer throws fly a little longer.
-  Bomb launchFor(StationState s, int i) {
+  Bomb launchFor(StationState s) {
     final u = s.user!;
     final st = s.station, floorY = u.floorY;
     final x0 = st.x, y0 = st.rect(floorY).top - BombPickup.size;
-    final dx = launcherTarget(s, i) - x0;
+    final dx = launcherTarget(s) - x0;
     final t = (0.8 + dx.abs() / 2500).clamp(0.8, 1.5);
     final dy = floorY - BombPickup.size / 2 - y0;
     return Bomb.launched(u, x0, y0, dx / t, (dy - Bomb.gravity * t * t / 2) / t);
   }
 
   /// Does [m] touch something solid: the world's edges, the floor, a wall or
-  /// screen (a paper or brick wall or floor block takes a hit), a tree, a
-  /// spike wall, or a ledge (any side)?
+  /// screen, a tree, a spike wall, a floor block, a ledge (any side), or a
+  /// booth other than its own? (Fighters and robots: the match.)
   bool _missileHitsWorld(Missile m) {
     final floorY = m.sender.floorY, r = Missile.radius;
     if (m.x - r <= 0 || m.x + r >= layout.width || m.y + r >= floorY || m.y - r <= floorY - layout.ceiling) return true;
     final box = m.box;
     final h = hazards;
-    for (final b in m.sender.projectileSolids) {
-      if (!box.overlaps(b.rect(floorY))) continue;
-      if (h != null && (b is SolidLedge || layout.walls.contains(b))) h.hit(b); // (1 hit: paper breaks, brick cracks, cement shrugs)
-      return true;
-    }
+    if (m.sender.projectileSolids.any((b) => box.overlaps(b.rect(floorY)))) return true;
+    if (boothTouching(box, floorY, fromX: m.x, except: m.sender) != null) return true;
     final gone = h?.brokenBlocks ?? const {};
     for (final l in [...layout.ledges, ...?h?.platformLedges]) {
       if (l is SolidLedge || gone.contains(l)) continue; // (floor blocks: above)
@@ -415,21 +476,26 @@ class Stations {
     return false;
   }
 
-  /// [s]'s missile pops (a small puff, no blast).
-  void popMissile(StationState s) {
+  /// [s]'s missile explodes where it is: the match does the blast (see
+  /// [blasts]); the next one goes up [missileRelaunch] later.
+  void explodeMissile(StationState s) {
     final m = s.missile;
     if (m == null) return;
-    s.missile = null;
-    onMissilePop?.call(m);
+    s
+      ..missile = null
+      ..relaunchIn = missileRelaunch;
+    blasts.add(MissileBlast(m.centre, m.sender));
+    onMissileBlast?.call(m);
   }
 
-  /// [s]'s robot breaks.
+  /// [s]'s robot breaks; its driver pops out (the booth starts recharging).
   void breakRobot(StationState s) {
     final r = s.robot;
     if (r == null) return;
     s.robot = null;
     s.brokenRobot = r;
     onRobotBroken?.call(r);
+    if (s.user != null) _finish(s);
   }
 
   /// The station whose robot is [r] (null: none).
@@ -463,7 +529,7 @@ class Stations {
       r.vy = -Robot.hopSpeed;
     }
     if (r.shootCooldown > 0) r.shootCooldown -= dt;
-    if (input.attackPressed && r.shootCooldown <= 0) {
+    if (input.attackPressed && r.shootCooldown <= 1e-9) {
       final dx = (r.facingRight ? 1 : -1) * (Robot.width / 2 + Dart.width / 2);
       shotDarts.add(Dart.shotBy(r.sender, r, r.x + dx, r.y - Robot.height * 0.55, right: r.facingRight));
       r.shootCooldown = Robot.shootEvery;
@@ -515,14 +581,14 @@ class Stations {
     return broke;
   }
 
-  /// [s] breaks: it crumples (until the next round); anyone inside pops out, unable to act for [brokenStun].
+  /// [s] breaks: it crumples (until the next round); anyone inside is knocked out ("booth").
   void breakStation(StationState s) {
     if (s.broken) return;
     s
       ..brokenAge = 0
       ..sawTouch = null
       ..strikes = strikesToBreak;
-    _finish(s, stun: brokenStun);
+    _finish(s, ko: true);
   }
 
   /// A running chainsaw has been touching [s] for another [dt]: a strike at once, then every [sawStrikeEvery].

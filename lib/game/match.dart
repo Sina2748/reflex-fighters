@@ -40,7 +40,14 @@ class MatchController {
         hazards = Hazards(p1.arena),
         stations = Stations(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
-    stations.hazards = hazards;
+    stations
+      ..hazards = hazards
+      ..onBoothKo = (f, _) {
+        if (f.state == FighterState.defeated) return;
+        f.takeHit(cause: KoCause.booth); // the booth broke with them inside
+        hitStopLeft = hitStopTime;
+        onHit?.call(f);
+      };
   }
 
   static const int roundsToWin = 2; // best of 3
@@ -529,6 +536,7 @@ class MatchController {
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
     _missileHits();
+    _missileBlasts();
 
     final p1Down = p1.state == FighterState.defeated;
     final p2Down = p2.state == FighterState.defeated;
@@ -613,7 +621,7 @@ class MatchController {
       if (b.reaches(r.hitBox) && !(b.fromStation && r.sender == b.thrower)) stations.breakRobot(stations.robotsStation(r)!);
     }
     for (final s in stations.all) {
-      if (!s.broken && !(b.fromStation && s.user == b.thrower) && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
+      if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes); // (a launcher's own booth too)
     }
     for (final f in caught) {
       f.takeHit(cause: KoCause.bomb);
@@ -729,38 +737,56 @@ class MatchController {
     darts.removeWhere((d) => d.done || (d.robot is Robot && (d.robot! as Robot).gone)); // (a robot's darts go when its station's time is up)
   }
 
-  /// Missiles from missile stations: one touching a robot breaks it, one
-  /// touching a booth with someone inside is a strike on it, and one touching
-  /// the other fighter knocks them out, unless they block (any side: it can
-  /// come round behind). Each of those pops it. It never hurts its sender.
+  /// Missiles from missile stations explode on touching a robot or the
+  /// other fighter (a shield doesn't help); walls, ledges, booths and the
+  /// world's edges are in Stations.update. See [_missileBlasts].
   void _missileHits() {
     for (final s in [...stations.all]) {
       final m = s.missile;
       if (m == null) continue;
       final other = m.sender == p1 ? p2 : p1;
-      final robot = stations.robotTouching(m.box, except: m.sender);
-      if (robot != null) {
-        stations.breakRobot(stations.robotsStation(robot)!);
-        stations.popMissile(s);
-        continue;
-      }
-      final booth = stations.boothTouching(m.box, other.floorY, fromX: m.x, except: m.sender, occupied: true) ??
-          (m.box.overlaps(other.body) ? stations.stateOf(other) : null);
-      if (booth != null) {
-        stations.strike(booth);
-        stations.popMissile(s);
-        continue;
-      }
-      if (other.state == FighterState.defeated || !m.box.overlaps(other.body)) continue;
-      stations.popMissile(s);
-      if (other.isBlocking) {
-        onBlock?.call(m.centre); // the shield pops it
-        continue;
-      }
-      other.takeHit(cause: KoCause.missile);
-      hitStopLeft = hitStopTime;
-      onHit?.call(other);
+      final touches = stations.robotTouching(m.box) != null || (other.state != FighterState.defeated && m.box.overlaps(other.body));
+      if (touches) stations.explodeMissile(s);
     }
+  }
+
+  /// Each missile that exploded this frame: a blast of Missile.blastRadius.
+  /// Everyone it reaches is knocked out ("missile"), but not the fighter
+  /// inside the station that fired it, nor anyone inside a booth (the booth
+  /// takes it: Stations.blastStrikes strikes, its own booth too). Paper and
+  /// brick walls and floor blocks take Stations.missileBlastHits hits (they
+  /// break); robots break; mines go off.
+  void _missileBlasts() {
+    if (stations.blasts.isEmpty) return;
+    final floorY = p1.floorY;
+    for (final b in [...stations.blasts]) {
+      for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+        if (!b.reaches(part.rect(floorY))) continue;
+        for (var i = 0; i < Stations.missileBlastHits; i++) {
+          hazards.hit(part);
+        }
+      }
+      final caught = [p1, p2].where((f) => f != b.sender && f.state != FighterState.defeated && f.inStation == null && b.reaches(f.body)).toList();
+      for (final r in stations.robots) {
+        if (b.reaches(r.hitBox)) stations.breakRobot(stations.robotsStation(r)!);
+      }
+      for (final s in stations.all) {
+        if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
+      }
+      for (final f in caught) {
+        f.takeHit(cause: KoCause.missile);
+      }
+      if (caught.isNotEmpty) {
+        hitStopLeft = hitStopTime;
+        for (final f in caught) {
+          onHit?.call(f);
+        }
+      }
+      for (final mine in [...mines]) {
+        if (b.reaches(mine.rect)) _burstMine(mine);
+      }
+    }
+    stations.blasts.clear();
   }
 
   /// A running chainsaw (past its start-up) cuts: a wall or floor block it

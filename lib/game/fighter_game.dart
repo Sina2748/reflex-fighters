@@ -461,9 +461,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
           sounds.play(Sounds.block);
         }
       }
-      ..onMissilePop = (m) {
-        sounds.playThump();
-        world.add(_Burst(Vector2(m.x, m.y), radius: FighterGame.puffRadius)); // a small puff, no blast
+      ..onMissileBlast = (m) {
+        sounds.playBurst();
+        world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
+        _shake(blastShakeStrength, blastShakeTime);
       }
       ..onRobotShoot = ((_) => sounds.playDart())
       ..onRobotBroken = (r) {
@@ -899,7 +900,7 @@ class _Screens extends PositionComponent {
   }
 
   /// How to Play's line about the stations (see stations.dart).
-  static const stationsLine = 'Stations: hold S / Down to get in, use them for 3 s.';
+  static const stationsLine = 'Stations: hold S / Down to get in, 10 s inside. Break a booth to KO whoever is in it.';
 
   /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
   static const moves = [
@@ -2409,7 +2410,7 @@ class _StationBooths extends PositionComponent {
       }
       final recharging = s.rechargeLeft > 0;
       if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
-      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes);
+      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
       if (recharging) {
         canvas.restore();
         final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (above the head of someone standing in front)
@@ -2436,7 +2437,9 @@ class _StationFronts extends PositionComponent with FightOnly {
   @override
   void render(Canvas canvas) {
     for (final s in game.match.stations.all) {
-      if (s.inUse && !s.broken) drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes);
+      if (s.inUse && !s.broken) {
+        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
+      }
     }
   }
 }
@@ -2480,9 +2483,15 @@ class _StationShots extends PositionComponent with FightOnly {
         canvas.restore();
       }
       final u = s.user;
-      if (u != null && s.station.kind == StationKind.launcher && s.shotsFired < Stations.launcherShots) {
-        final next = stations.launchFor(s, s.shotsFired).landingSpot + const Offset(0, BombPickup.size / 2);
-        _cross(canvas, next, _colour(u).withValues(alpha: 0.4)); // where the next one goes (left / right move it)
+      if (u != null && s.station.kind == StationKind.launcher) {
+        // Where the next one goes (both players see it): its dotted arc and cross (up / down: distance, left / right: the way it faces).
+        final path = stations.launchFor(s).pathAhead;
+        final colour = _colour(u).withValues(alpha: 0.45);
+        final dot = Paint()..color = colour;
+        for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+          canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
+        }
+        if (path.isNotEmpty) _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
       }
     }
     for (final b in stations.bombs) {

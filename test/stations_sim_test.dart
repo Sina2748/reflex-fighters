@@ -3,9 +3,10 @@ import 'package:reflex_fighters/game/arena_pieces.dart';
 import 'package:reflex_fighters/game/arena_playtest.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 
-// Task 6.2: the builder's 20-match quick check on an arena with one of each
-// station. The rounds stay a good length, and no station takes over (the
-// task asks to report any over 30% of KOs; this test fails over 40%, like the arena sims).
+// Tasks 6.2 and 6.4: the builder's 20-match quick check on an arena with one
+// of each station. The rounds stay a good length, and no station takes over
+// (task 6.4 asks to report any over 35% of KOs, and booth breaks over 25%;
+// this test fails over 40% for a station, like the arena sims, and over 25% for booth breaks).
 
 /// A test arena: the floor, a ledge, and one of each station (the launcher up on the ledge).
 Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', width: 2400, height: 1350, pieces: [
@@ -18,7 +19,7 @@ Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', widt
     ]);
 
 void main() {
-  test('20 matches on an arena with one of each station: rounds of 5-12 s, under 10% time-outs, no station over 40% of KOs', () {
+  test('20 matches on an arena with one of each station: rounds of 5-12 s, under 10% time-outs, no station over 40% of KOs, booth breaks under 25%', () {
     final run = PlaytestRun(stationsArena(), matches: 20);
     while (!run.done) {
       run.step(6000);
@@ -32,5 +33,6 @@ void main() {
     for (final way in ['missile', 'robot', 'grenade']) {
       expect(s.share(way), lessThanOrEqualTo(0.40), reason: '$way ends ${(100 * s.share(way)).round()}% of rounds');
     }
+    expect(s.share('booth'), lessThanOrEqualTo(0.25));
   });
 }

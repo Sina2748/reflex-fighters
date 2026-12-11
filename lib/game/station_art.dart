@@ -24,7 +24,7 @@ Color boothTrim(Color floor) => Color.lerp(floor, const Color(0xFFFFFFFF), 0.35)
 
 /// The back of a booth (behind a fighter inside): its inside wall, posts and roof, and its sign.
 /// [counter]: also draw the front counter (it is empty, so nothing stands in it).
-void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {required bool counter, int strikes = 0}) {
+void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {required bool counter, int strikes = 0, bool facingRight = true}) {
   final roofH = r.height * 0.18;
   canvas.drawRect(Rect.fromLTRB(r.left + 4, r.top + roofH, r.right - 4, r.bottom), Paint()..color = boothShade);
   final post = Paint()..color = trim;
@@ -40,11 +40,12 @@ void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {require
   canvas.drawLine(Offset(r.center.dx, r.top), Offset(r.center.dx, r.top + roofH), Paint()
     ..color = stickLines
     ..strokeWidth = 1.2);
-  if (counter) drawBoothFront(canvas, r, kind, strikes: strikes);
+  if (counter) drawBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
 }
 
 /// The front of a booth: the counter (the lower half) with its sign, and a crack for every strike.
-void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0}) {
+/// ([facingRight]: the way the sign points; a launcher's shows the way it throws.)
+void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, bool facingRight = true}) {
   final front = Rect.fromLTRB(r.left + 2, r.top + r.height * 0.5, r.right - 2, r.bottom);
   canvas.drawRect(front, Paint()..color = stickPaper);
   canvas.drawRect(front, Paint()
@@ -54,7 +55,14 @@ void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0}) 
   canvas.drawLine(Offset(front.left, front.top + 6), Offset(front.right, front.top + 6), Paint()
     ..color = stickLines.withValues(alpha: 0.6)
     ..strokeWidth = 1);
-  drawStationSign(canvas, Offset(front.center.dx, front.center.dy + 3), kind);
+  final c = Offset(front.center.dx, front.center.dy + 3);
+  canvas.save();
+  if (!facingRight) {
+    canvas.translate(2 * c.dx, 0);
+    canvas.scale(-1, 1);
+  }
+  drawStationSign(canvas, c, kind);
+  canvas.restore();
   drawCracks(canvas, r, strikes);
 }
 

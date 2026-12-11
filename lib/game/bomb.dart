@@ -268,12 +268,13 @@ class Bomb {
   /// Does the blast circle touch the rectangle [b] (a body, or a wall)?
   bool reaches(Rect b) => blastAt(centre, b);
 
-  /// Would a blast at [at] touch the rectangle [b]? ([margin]: count it as this much wider.)
-  static bool blastAt(Offset at, Rect b, {double margin = 0}) {
+  /// Would a blast at [at] touch the rectangle [b]? ([margin]: count it as
+  /// this much wider; [radius]: a blast this big, e.g. a missile's.)
+  static bool blastAt(Offset at, Rect b, {double margin = 0, double radius = blastRadius}) {
     final nearestX = at.dx.clamp(b.left, b.right);
     final nearestY = at.dy.clamp(b.top, b.bottom);
     final dx = at.dx - nearestX, dy = at.dy - nearestY;
-    final r = blastRadius + margin;
+    final r = radius + margin;
     return dx * dx + dy * dy <= r * r;
   }
 }

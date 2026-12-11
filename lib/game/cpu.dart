@@ -199,9 +199,13 @@ class CpuBrain {
   static const double stationChanceFar = 0.3; // ...more often with the player far away (out of a quick walk)
   static const double farAway = 500;
   static const double stationSpot = 8; // stands this close to the booth's middle to get in
-  static const double missileThreatRange = 260; // notices a missile coming at it this close
-  static const double missileShieldRange = 140; // keeps the shield up while a missile it decided to block is this close
+  static const double missileThreatRange = 300; // notices a missile coming at it this close (and runs or jumps away; a shield can't stop one)
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
+  static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
+  static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
+  static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
+  static const double launcherSafeDistance = Bomb.blastRadius + Station.width / 2 + 30; // never throws its launcher's grenade closer than this (it would hit its own booth)
+  static const double launcherDistanceSlack = 25; // throws once its distance is within this of what it wants
   static const double robotPunchRange = 40; // punches a robot this close past its fist's reach
   static const double robotSameHeight = 30; // its robot shoots when its feet are within this of the player's
 
@@ -264,9 +268,12 @@ class CpuBrain {
   double _sawSeenFor = 0;
   double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
   StationState? _stationGoal; // the station it is walking to, to get in
+  double _stationGoalFor = 0; // seconds it has been on its way to it
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
+  bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
+  double? _stationTapIn; // inside a robot or launcher station: seconds until its next press of attack (its reaction time)
   final _sawMissiles = <Missile>{}; // missiles coming at it that it already decided about...
-  final _blockMissiles = <Missile>{}; // ...and the ones it decided to block
+  final _dodgeMissiles = <Missile>{}; // ...and the ones it decided to run or jump away from
   double? _robotLastX; // where its robot was last frame (stuck against a wall: it hops)
   bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
@@ -295,8 +302,10 @@ class CpuBrain {
     _sawHeld = 0;
     _jumpAttack = false;
     _stationGoal = null;
+    _rushStation = null;
+    _stationTapIn = null;
     _sawMissiles.clear();
-    _blockMissiles.clear();
+    _dodgeMissiles.clear();
     _robotLastX = null;
     _gasHeld = 0;
     _gasNoticed.clear();
@@ -379,7 +388,7 @@ class CpuBrain {
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
     final inside = stations?.stateOf(me);
     if (inside != null) {
-      _driveStation(me, opponent, inside, stations!); // inside a station: its keys drive it, nothing else
+      _driveStation(me, opponent, inside, stations!, dt); // inside a station: its keys drive it, nothing else
       return;
     }
     _stations = stations;
@@ -419,35 +428,47 @@ class CpuBrain {
 
   Stations? _stations; // the arena's stations this frame (null: none)
 
-  /// Inside a station: steer the missile at the player (give or take its aim
-  /// error), drive the robot at them and shoot once level with them, or push
-  /// the launcher's aim towards them. Out early once the missile or robot is gone.
-  void _driveStation(Fighter me, Fighter opponent, StationState s, Stations stations) {
+  /// Inside a station: steer the missile at the player with up / down (give
+  /// or take its aim error) to explode near them, drive the robot at them and
+  /// tap attack once level with them (at its reaction time), or turn the
+  /// launcher towards them, set its distance and throw (never so close that
+  /// it would hit its own booth).
+  void _driveStation(Fighter me, Fighter opponent, StationState s, Stations stations, double dt) {
     final input = me.input
       ..left = false
       ..right = false
+      ..up = false
       ..block = false;
     _plan = _Plan.wait;
     _stationGoal = null;
     final target = opponent.body.center;
+    bool tap() {
+      // A press of attack every reaction time (not every frame).
+      _stationTapIn ??= level.reactionTime;
+      _stationTapIn = _stationTapIn! - dt;
+      if (_stationTapIn! > 0) return false;
+      _stationTapIn = null;
+      return true;
+    }
+
     switch (s.station.kind) {
       case StationKind.missile:
         final m = s.missile;
-        if (m == null) {
-          input.throwAwayPressed = true; // popped: out (S / Down)
-          return;
-        }
+        if (m == null) return; // (the next one goes up in a moment)
         final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
-        final diff = (want - m.angle + pi) % (2 * pi) - pi; // the shorter way round, -pi..pi
-        input
-          ..right = diff > missileDeadband // (right turns it clockwise)
-          ..left = diff < -missileDeadband;
+        final diff = (want - m.angle + pi) % (2 * pi) - pi; // the shorter way round, -pi..pi (+: clockwise)
+        if (diff.abs() > missileDeadband) {
+          final clockwise = diff > 0;
+          final upTurnsClockwise = m.turnFor(up: true) > 0;
+          if (clockwise == upTurnsClockwise) {
+            input.up = true;
+          } else {
+            input.down = true;
+          }
+        }
       case StationKind.robot:
         final r = s.robot;
-        if (r == null) {
-          input.throwAwayPressed = true; // broken: out
-          return;
-        }
+        if (r == null) return; // (broken: it pops out by itself)
         final dx = opponent.position.x + _stationAim * 0.3 - r.x;
         input
           ..right = dx > 30
@@ -457,13 +478,33 @@ class CpuBrain {
         _robotLastX = r.x;
         final level = (r.y - opponent.position.y).abs() <= robotSameHeight;
         final facing = r.facingRight == (opponent.position.x > r.x);
-        if (level && facing && opponent.state != FighterState.defeated) input.attackPressed = true; // (at most every 0.5 s: the robot's own wait)
+        if (level && facing && opponent.state != FighterState.defeated) {
+          if (tap()) input.attackPressed = true;
+        } else {
+          _stationTapIn = null;
+        }
       case StationKind.launcher:
-        if (s.shotsFired >= Stations.launcherShots) return;
-        final miss = stations.launcherTarget(s, s.shotsFired) - (opponent.position.x + _stationAim);
-        input
-          ..left = miss > 30
-          ..right = miss < -30;
+        final st = s.station;
+        final toThem = opponent.position.x + _stationAim - st.x;
+        final right = toThem > 0;
+        if (right != s.facingRight) {
+          input.right = right; // turn the booth to face them
+          input.left = !right;
+          return;
+        }
+        final want = toThem.abs().clamp(Stations.launcherMinDistance, Stations.launcherMaxDistance).toDouble();
+        if (want < launcherSafeDistance || opponent.state == FighterState.defeated) return; // too close: its own booth would take the blast
+        final off = want - s.throwDistance;
+        if (off.abs() > launcherDistanceSlack) {
+          if (off > 0) {
+            input.up = true;
+          } else {
+            input.down = true;
+          }
+          _stationTapIn = null;
+        } else if (tap()) {
+          input.attackPressed = true;
+        }
     }
   }
 
@@ -489,14 +530,22 @@ class CpuBrain {
     return null;
   }
 
-  /// Walking to [_stationGoal] to get in: there, it holds S / Down. Gives up if it is taken, broken or out of its level.
-  void _goToStation(Fighter me) {
+  /// Walking to [_stationGoal] to get in: there, it holds S / Down. If the
+  /// station is on another level it goes there first. Gives up if it is
+  /// taken or broken, or after [stationGiveUp].
+  void _goToStation(Fighter me, double dt) {
     final s = _stationGoal;
     final input = me.input;
-    if (s == null || !s.ready || (!me.isAirborne && (me.standingLedge == null ? s.station.height != 0 : !s.supports.contains(me.standingLedge)))) {
+    _stationGoalFor += dt;
+    if (s == null || !s.ready || _stationGoalFor > stationGiveUp) {
       _plan = _Plan.wait;
       _stationGoal = null;
       input.left = input.right = false;
+      return;
+    }
+    final onItsLevel = !me.isAirborne && (me.standingLedge == null ? s.station.height == 0 : s.supports.contains(me.standingLedge));
+    if (!onItsLevel) {
+      travel(me, s.station.x, s.supports.firstOrNull); // up (or down) to it first
       return;
     }
     final dx = s.station.x - me.position.x;
@@ -507,8 +556,32 @@ class CpuBrain {
       _goalX = s.station.x;
     } else {
       input.left = input.right = false;
-      input.down = true; // held 0.3 s: in
+      input.down = true; // held 0.2 s: in
     }
+  }
+
+  /// Walk to [s] and hold S / Down there (see [_goToStation]).
+  void _goForStation(StationState s) {
+    _plan = _Plan.useStation;
+    _stationGoal = s;
+    _stationGoalFor = 0;
+    _stationAim = (2 * _random.nextDouble() - 1) * level.aimError;
+  }
+
+  /// The nearest ready station it has a way to get to (on any level), or null.
+  StationState? _stationToRushTo(Fighter me) {
+    final stations = _stations;
+    if (stations == null) return null;
+    final graph = LedgeGraph.of(me.arena, gone: me.goneLedges);
+    final mine = graph.levelAt(me.standingLedge, me.position.x);
+    StationState? best;
+    for (final s in stations.all) {
+      if (!s.ready) continue;
+      final to = graph.levelAt(s.supports.firstOrNull, s.station.x);
+      if (to != mine && graph.route(mine, to, rides: false) == null) continue;
+      if (best == null || (s.station.x - me.position.x).abs() < (best.station.x - me.position.x).abs()) best = s;
+    }
+    return best;
   }
 
   /// A robot (not its own) close in front, on its level: punch it.
@@ -551,6 +624,21 @@ class CpuBrain {
         _flee(me, spot.dx, awayIfLevel: !b.goingRight, catchesMe: Bomb.blastAt(spot, me.body), landingIn: b.timeToLand);
         return;
       }
+    }
+    // ...and a missile flying at it (a shield can't stop one): decide once per missile, at its block
+    // chance, whether it notices in time; then it runs or jumps away from it (its blast is big).
+    final missiles = _stations?.missiles ?? const <Missile>[];
+    _sawMissiles.retainWhere(missiles.contains);
+    _dodgeMissiles.retainWhere(missiles.contains);
+    for (final m in missiles) {
+      if (m.sender == me) continue;
+      final to = me.body.center - m.centre;
+      final coming = to.distance > 0 && (m.velocity.dx * to.dx + m.velocity.dy * to.dy) / (Missile.speed * to.distance) > 0.7;
+      if (!coming || to.distance > missileThreatRange) continue;
+      if (_sawMissiles.add(m) && _random.nextDouble() < level.blockChance) _dodgeMissiles.add(m);
+      if (!_dodgeMissiles.contains(m)) continue;
+      _flee(me, m.x, awayIfLevel: m.velocity.dx > 0, catchesMe: to.distance < Missile.blastRadius + 40, landingIn: to.distance / Missile.speed);
+      return;
     }
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
     // reaction time; never blocking it). One whose blade points away can be punched from behind.
@@ -599,21 +687,6 @@ class CpuBrain {
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
       if (_random.nextDouble() < level.blockChance) _blockIn ??= level.reactionTime;
     }
-    // ...and a missile flying at it: decide once per missile; one it decided to block, it keeps the shield up against while close.
-    final missiles = _stations?.missiles ?? const <Missile>[];
-    _sawMissiles.retainWhere(missiles.contains);
-    _blockMissiles.retainWhere(missiles.contains);
-    for (final m in missiles) {
-      if (m.sender == me) continue;
-      final to = me.body.center - m.centre;
-      final coming = to.distance > 0 && (m.velocity.dx * to.dx + m.velocity.dy * to.dy) / (Missile.speed * to.distance) > 0.7;
-      if (!coming || to.distance > missileThreatRange) continue;
-      if (_sawMissiles.add(m) && _random.nextDouble() < level.blockChance) {
-        _blockMissiles.add(m);
-        _blockIn ??= level.reactionTime;
-      }
-      if (_blockMissiles.contains(m) && _blockIn == null && to.distance < missileShieldRange) _blockLeft = max(_blockLeft, 0.1);
-    }
     if (_blockIn != null) {
       _blockIn = _blockIn! - dt;
       if (_blockIn! <= 0) {
@@ -646,6 +719,14 @@ class CpuBrain {
       }
     }
 
+    // A robot (not its own) right in front: punch it now, whatever the plan (robots are quick; one hit breaks it).
+    if (me.canAct && !me.isAirborne && !_holdingFire && _robotInReach(me)) {
+      input.attackPressed = true;
+      input.left = input.right = false;
+      _plan = _Plan.wait;
+      return;
+    }
+
     // 2. Every so often, decide what to do next.
     _thinkLeft -= dt;
     if (_thinkLeft <= 0) {
@@ -658,7 +739,7 @@ class CpuBrain {
       case _Plan.wait:
         input.left = input.right = false;
       case _Plan.useStation:
-        _goToStation(me);
+        _goToStation(me, dt);
       case _Plan.fetchItem:
         // Walk to the item; picking it up happens by itself on touching it.
         final itemX = _itemToFetch(me, opponent, items);
@@ -1285,11 +1366,30 @@ class CpuBrain {
       return;
     }
     if (_plan == _Plan.useStation && _stationGoal != null) return; // on its way to a station
+    // The player inside a station: go and break it (a broken booth knocks them out): no waiting about.
+    if (opponent.inStation != null && !_holdingFire) {
+      if (distance <= attackRangeFor(me) && canPunchAcross(me, opponent)) {
+        input.attackPressed = true; // (the booth takes it: a strike)
+        _plan = _Plan.wait;
+      } else {
+        _plan = _Plan.approach;
+      }
+      return;
+    }
+    // Now and then, at the start of a round: straight for the nearest station it can get to.
+    final stations = _stations;
+    if (_rushStation == null && stations != null && stations.all.isNotEmpty) _rushStation = _random.nextDouble() < stationRushChance;
+    if (_rushStation == true) {
+      _rushStation = false;
+      final rush = _roundTime <= stationRushWindow ? _stationToRushTo(me) : null;
+      if (rush != null) {
+        _goForStation(rush);
+        return;
+      }
+    }
     final station = _stationToUse(me, opponent);
     if (station != null && !_holdingFire && _random.nextDouble() < (distance > farAway ? stationChanceFar : stationChance)) {
-      _plan = _Plan.useStation; // walk there and hold S / Down (see [_goToStation])
-      _stationGoal = station;
-      _stationAim = (2 * _random.nextDouble() - 1) * level.aimError;
+      _goForStation(station);
       return;
     }
     final swapFor = _swapFor(me, opponent, distance, ledgeItems);

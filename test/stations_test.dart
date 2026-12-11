@@ -13,10 +13,9 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
-import 'package:reflex_fighters/game/scale.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// Task 6.2: stations (guided missile, robot, launcher).
+// Tasks 6.2 and 6.4: stations (guided missile, robot, launcher).
 
 const dt = 1 / 60;
 const floor = 1230.0; // an arena 1350 high: its floor
@@ -79,7 +78,7 @@ void punch(MatchController m, Fighter f, int times) {
 
 void main() {
   group('getting in and out', () {
-    test('hold S / Down 0.3 s in front of a station: in; let go sooner: still out', () {
+    test('hold S / Down 0.2 s in front of a station: in; let go sooner: still out', () {
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
       holdDown(m, m.p1, Stations.enterHoldTime - 3 * dt);
       expect(m.p1.inStation, isNull);
@@ -87,7 +86,7 @@ void main() {
       expect(m.stations.enterHeldBy(m.p1), 0); // (letting go starts the count again)
       final s = getIn(m);
       expect((m.p1.inStation, s.user), (s.station, m.p1));
-      expect(Stations.enterHoldTime, 0.3);
+      expect(Stations.enterHoldTime, 0.2);
     });
 
     test('at a station S / Down never throws your item away (it stays in the hand, unused, inside too)', () {
@@ -110,8 +109,20 @@ void main() {
       expect(m2.p1.holdsStick, isFalse);
     });
 
-    test('inside: no moving; S / Down again gets you out (and it starts recharging)', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
+    test('inside the missile or launcher station S / Down steers (it doesn\'t get you out)', () {
+      for (final kind in [Pieces.missile, Pieces.launcher]) {
+        final m = fight(layoutOf([station(kind, 600)]), 600, 2100);
+        final s = getIn(m);
+        m.p1.input
+          ..throwAwayPressed = true
+          ..down = true;
+        run(m, 0.3);
+        expect(s.user, m.p1, reason: kind.id);
+      }
+    });
+
+    test('inside: no moving; in the robot station S / Down again gets you out (and it starts recharging)', () {
+      final m = fight(layoutOf([station(Pieces.robot, 600)]), 600, 2100);
       final s = getIn(m);
       m.p1.input.right = true;
       run(m, 0.5);
@@ -123,11 +134,11 @@ void main() {
       expect(s.rechargeLeft, closeTo(Stations.rechargeTime, 2 * dt));
     });
 
-    test('3 s of use, then popped out; 10 s of recharging, when nobody can get in; then ready again', () {
-      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
+    test('10 s of use, then popped out; 10 s of recharging, when nobody can get in; then ready again', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
       final s = getIn(m);
       var t = s.usedFor; // (already used a frame or two)
-      while (m.p1.inStation != null && t < 5) {
+      while (m.p1.inStation != null && t < 12) {
         run(m, dt);
         t += dt;
       }
@@ -140,7 +151,7 @@ void main() {
       run(m, Stations.rechargeTime);
       expect(s.ready, isTrue);
       getIn(m);
-      expect((Stations.useTime, Stations.rechargeTime), (3, 10));
+      expect((Stations.useTime, Stations.rechargeTime), (10, 10));
     });
 
     test('one fighter at a time', () {
@@ -172,8 +183,8 @@ void main() {
       expect(s.strikes, 3);
     });
 
-    test('10 strikes break it (a grenade blast is 3); it pops its user out, unable to act for 0.3 s; broken until the next round', () {
-      final m = fight(layoutOf([station(Pieces.robot, 600)]), 600, 2100);
+    test('7 strikes break it (a grenade blast is 3); whoever is inside is knocked out ("booth"); broken until the next round', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
       final s = getIn(m);
       m.bomb = Bomb.droppedAt(m.p2, 600, floor - 10);
       run(m, dt);
@@ -182,11 +193,7 @@ void main() {
       m.bomb = Bomb.droppedAt(m.p2, 600, floor - 10);
       run(m, dt);
       m.p2.position.x = 600 + Fighter.bodyWidth + 20;
-      for (var i = 0; i < Stations.strikesToBreak - 2 * Stations.blastStrikes - 1; i++) {
-        m.p2.input.attackPressed = true;
-        run(m, 0.5);
-      }
-      expect(s.strikes, Stations.strikesToBreak - 1);
+      expect(s.strikes, Stations.strikesToBreak - 1); // (6 of 7)
       expect((s.broken, m.p1.inStation), (false, s.station));
       m.p2.input.attackPressed = true;
       var t = 0.0;
@@ -196,16 +203,10 @@ void main() {
       }
       expect(s.broken, isTrue);
       expect(m.p1.inStation, isNull);
-      expect(m.p1.state, FighterState.stunned);
-      expect(m.p1.stateTimeLeft, closeTo(Stations.brokenStun, 2 * dt));
-      // Broken: nobody gets in until the next round.
-      run(m, 1);
-      m.p1.position.x = 600;
-      holdDown(m, m.p1, 1);
-      expect(m.p1.inStation, isNull);
+      expect((m.p1.state, m.p1.koCause), (FighterState.defeated, KoCause.booth));
       m.stations.startRound();
       expect((s.broken, s.strikes, s.ready), (false, 0, true));
-      expect((Stations.strikesToBreak, Stations.blastStrikes), (10, 3));
+      expect((Stations.strikesToBreak, Stations.blastStrikes), (7, 3));
     });
 
     test('a dart at someone inside is a strike on the station; an empty booth lets darts through', () {
@@ -246,86 +247,143 @@ void main() {
       expect(m.stations.all.single.strikes, 2);
     });
 
-    test('a station on a floor block breaks when the block breaks', () {
+    test('a station on a floor block breaks when the block breaks, and whoever is inside is knocked out ("booth")', () {
       final m = fight(
-          layoutOf([station(Pieces.missile, 600, height: 150), Piece(Pieces.floor, {'x': 600.0, 'height': 150.0, 'material': 'paper'})]),
+          layoutOf([station(Pieces.launcher, 600, height: 150), Piece(Pieces.floor, {'x': 600.0, 'height': 150.0, 'material': 'paper'})]),
           300,
           2100);
       final s = m.stations.all.single;
+      m.p1.position.setValues(600, floor - 150);
+      run(m, 0.1);
+      getIn(m);
       m.hazards.hit(m.p1.arena.blocks.single);
       run(m, dt);
       expect(s.broken, isTrue);
+      expect(m.p1.koCause, KoCause.booth);
     });
   });
 
   group('missile station', () {
-    test('it flies at a steady 350 px/s the way you faced; left / right turn it 180° a second', () {
-      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
+    test('it flies at a steady 350 px/s the way you faced; up turns its nose up, down turns it down, 180° a second', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
       final s = getIn(m);
       final missile = s.missile!;
       expect(missile.angle, 0); // p1 faced right
       final x0 = missile.x, y0 = missile.y;
-      run(m, 0.5);
-      expect(missile.x - x0, closeTo(Missile.speed * 0.5, 4));
+      run(m, 0.3);
+      expect(missile.x - x0, closeTo(Missile.speed * 0.3, 4));
       expect(missile.y, y0);
-      m.p1.input.right = true; // clockwise: the nose turns down
+      m.p1.input.up = true; // heading right: up is anticlockwise (the nose goes up)
       run(m, 0.25);
-      expect(missile.angle, closeTo(pi / 4, 0.05));
-      m.p1.input
-        ..right = false
-        ..left = true;
-      run(m, 0.5);
       expect(missile.angle, closeTo(-pi / 4, 0.05));
+      expect(missile.y, lessThan(y0));
+      m.p1.input
+        ..up = false
+        ..down = true;
+      run(m, 0.5);
+      expect(missile.angle, closeTo(pi / 4, 0.05));
       expect(missile.velocity.distance, closeTo(Missile.speed, 1e-6));
+      // Heading left, up is clockwise (the nose still goes up).
+      missile.angle = pi;
+      expect((missile.turnFor(up: true), missile.turnFor(up: false)), (1, -1));
       expect((Missile.speed, Missile.turnRate), (350, pi));
     });
 
-    test('touching the other fighter is a KO ("missile"), unless they block (the shield pops it)', () {
+    test('touching the other fighter it explodes and knocks them out ("missile"): a shield doesn\'t stop it', () {
       for (final blocking in [false, true]) {
         final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1000);
         m.p2.input.block = blocking;
         final s = getIn(m);
         s.missile!.y = m.p2.body.center.dy; // (level with their chest)
-        run(m, 1.5);
-        expect(s.missile, isNull, reason: 'blocking $blocking: popped');
-        expect(m.p2.koCause, blocking ? isNull : KoCause.missile);
+        run(m, 1.5, each: () => m.p2.input.block = blocking);
+        expect(m.p2.koCause, KoCause.missile, reason: 'blocking $blocking');
+        expect(m.p1.state, isNot(FighterState.defeated));
       }
     });
 
-    test('it pops on a wall (breaking a paper one), a ledge, the floor or the edge, and never hurts its sender', () {
-      final l = layoutOf([station(Pieces.missile, 600), wall(800, 'paper')]);
-      final m = fight(l, 600, 2100);
+    test('it explodes on a wall, a ledge, the floor, a booth or the edge: a 150 px blast that knocks out the other fighter but not its sender', () {
+      expect(Missile.blastRadius, 150);
+      expect(Missile.blastRadius, greaterThan(Bomb.blastRadius));
+      // Into the floor, 140 px from the other fighter's body: caught.
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1300);
       final s = getIn(m);
-      run(m, 1);
-      expect(s.missile, isNull);
-      expect(m.hazards.isStanding(l.walls.single), isFalse);
-      // A ledge in the way.
-      final m2 = fight(layoutOf([station(Pieces.missile, 600), Piece(Pieces.ledge, {'x': 900.0, 'height': 110.0, 'width': 240.0})]), 600, 2100);
+      var blasts = 0;
+      m.stations.onMissileBlast = (_) => blasts++;
+      s.missile!
+        ..x = 1300 - Fighter.bodyWidth / 2 - 140
+        ..y = floor - 20
+        ..angle = pi / 2;
+      run(m, 0.2);
+      expect(blasts, 1);
+      expect(m.p2.koCause, KoCause.missile);
+      // 160 px away: safe.
+      final m2 = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1300);
       final s2 = getIn(m2);
-      run(m2, 1.5);
-      expect(s2.missile, isNull);
-      // Steered round into its sender: nothing happens to them.
-      final m3 = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
-      final s3 = getIn(m3);
-      s3.missile!
-        ..x = m3.p1.position.x
-        ..y = m3.p1.body.center.dy;
-      run(m3, dt);
+      s2.missile!
+        ..x = 1300 - Fighter.bodyWidth / 2 - 160
+        ..y = floor - 20
+        ..angle = pi / 2;
+      run(m2, 0.2);
+      expect(m2.p2.state, isNot(FighterState.defeated));
+      // Steered back into its own sender's booth area: it doesn't explode on its own booth, and its blast never hurts them.
+      final m3 = fight(layoutOf([station(Pieces.missile, 600), Piece(Pieces.ledge, {'x': 900.0, 'height': 110.0, 'width': 240.0})]), 600, 2100);
+      getIn(m3);
+      var blasts3 = 0;
+      m3.stations.onMissileBlast = (_) => blasts3++;
+      run(m3, 1.5);
+      expect(blasts3, greaterThan(0)); // (it hit the ledge)
       expect(m3.p1.state, isNot(FighterState.defeated));
+      // Another booth in the way: it explodes on it (3 strikes).
+      final m4 = fight(layoutOf([station(Pieces.missile, 600), station(Pieces.robot, 1000)]), 600, 2100);
+      getIn(m4).missile!.y = floor - Station.boothHeight / 2; // (level with the other booth)
+      run(m4, 1.5);
+      expect(m4.stations.all[1].strikes, Stations.blastStrikes);
     });
 
-    test('it is gone when the 3 s are up', () {
+    test('its blast is 3 hits on a paper or brick wall or floor block (it breaks them), 3 strikes on booths (its own too)', () {
+      for (final material in ['paper', 'brick', 'cement']) {
+        final l = layoutOf([station(Pieces.missile, 600), wall(900, material)]);
+        final m = fight(l, 600, 2100);
+        final s = getIn(m);
+        run(m, 1.2);
+        expect(m.hazards.isStanding(l.walls.single), material == 'cement', reason: material);
+        expect(s.strikes, 0, reason: material); // (300 px away: its own booth is out of the blast)
+      }
+      expect(Stations.missileBlastHits, 3);
+      // Exploding right by its own booth: 3 strikes on it.
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
+      final s = getIn(m);
+      s.missile!.angle = pi / 2; // straight down
+      run(m, 0.5);
+      expect(s.strikes, Stations.blastStrikes);
+      expect(m.p1.state, isNot(FighterState.defeated)); // (inside: safe, the booth took it)
+    });
+
+    test('after it explodes, a new one goes up 1 s later, until the 10 s are up; then it is gone', () {
       final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 2300);
       final s = getIn(m);
-      m.p1.input.right = true; // round and round in circles
-      run(m, Stations.useTime + dt);
+      s.missile!.angle = pi / 2;
+      var t = 0.0;
+      while (s.missile != null && t < 1) {
+        run(m, dt);
+        t += dt;
+      }
+      expect(s.missile, isNull);
+      run(m, Stations.missileRelaunch - 2 * dt);
+      expect(s.missile, isNull);
+      run(m, 3 * dt);
+      expect(s.missile, isNotNull);
+      expect(Stations.missileRelaunch, 1);
+      m.p1.input.down = true; // round and round in circles
+      run(m, Stations.useTime);
       expect(s.missile, isNull);
       expect(m.stations.missiles, isEmpty);
+      expect(m.p1.inStation, isNull);
     });
   });
 
   group('robot station', () {
-    test('it comes out next to the booth, walks at 70% of a fighter\'s speed and hops 100 px', () {
+    test('it comes out next to the booth, walks at 120% of a fighter\'s speed and hops 160 px', () {
       final m = fight(layoutOf([station(Pieces.robot, 600)]), 600, 2100);
       final s = getIn(m);
       final r = s.robot!;
@@ -334,24 +392,35 @@ void main() {
       final x0 = r.x;
       m.p1.input.right = true;
       run(m, 0.5);
-      expect(r.x - x0, closeTo(Fighter.walkSpeed * 0.7 * 0.5, 4));
+      expect(r.x - x0, closeTo(Fighter.walkSpeed * 1.2 * 0.5, 4));
       m.p1.input
         ..right = false
         ..jumpPressed = true;
       var top = r.y;
-      run(m, 0.6, each: () => top = min(top, r.y));
+      run(m, 0.9, each: () => top = min(top, r.y));
       expect(floor - top, closeTo(Robot.hopHeight, 6));
       expect(r.airborne, isFalse);
+      expect((Robot.walkFactor, Robot.hopHeight), (1.2, 160));
     });
 
-    test('attack shoots a dart forward, at most one every 0.5 s; a hit is a KO ("robot")', () {
+    test('one dart per press of attack, at most one every 0.15 s; holding does nothing more; a hit is a KO ("robot")', () {
       final m = fight(layoutOf([station(Pieces.robot, 600)]), 600, 2300);
-      final s = getIn(m);
+      getIn(m);
       var shots = 0;
       m.stations.onRobotShoot = (_) => shots++;
-      run(m, 1.2, each: () => m.p1.input.attackPressed = true);
-      expect(shots, 3); // at 0, 0.5 and 1.0 s
-      expect(s.robot, isNotNull);
+      run(m, 0.5, each: () => m.p1.input.attackPressed = true); // pressed every frame: one each 0.15 s
+      expect(shots, 4); // at 0, 0.15, 0.3 and 0.45 s
+      shots = 0;
+      m.p1.input.attack = true; // held, not pressed
+      run(m, 0.5);
+      expect(shots, 0);
+      m.p1.input.attack = false;
+      for (var i = 0; i < 3; i++) {
+        m.p1.input.attackPressed = true;
+        run(m, 0.2);
+      }
+      expect(shots, 3);
+      expect(Robot.shootEvery, 0.15);
       final m2 = fight(layoutOf([station(Pieces.robot, 600)]), 600, 1000);
       getIn(m2);
       m2.p1.input.attackPressed = true;
@@ -368,7 +437,7 @@ void main() {
       expect(m.p2.state, isNot(FighterState.defeated));
     });
 
-    test('one punch breaks it', () {
+    test('one punch breaks it, and its driver pops out (the booth starts recharging)', () {
       final m = fight(layoutOf([station(Pieces.robot, 600)]), 600, 2100);
       final s = getIn(m);
       final r = s.robot!;
@@ -377,9 +446,12 @@ void main() {
       punch(m, m.p2, 1);
       expect(s.robot, isNull);
       expect(s.strikes, 0); // (the robot took it, not the booth)
+      expect((s.user, m.p1.inStation), (null, null));
+      expect(m.p1.state, isNot(FighterState.defeated));
+      expect(s.rechargeLeft, greaterThan(Stations.rechargeTime - 1));
     });
 
-    test('it falls off edges like a fighter: the sea, lava, pits and spikes break it', () {
+    test('it falls off edges like a fighter: the sea, lava, pits and spikes break it (and its driver pops out)', () {
       for (final hazard in [
         Piece(Pieces.sea, {'from': 700.0, 'to': 1000.0}),
         Piece(Pieces.lava, {'from': 700.0, 'to': 1000.0}),
@@ -391,20 +463,21 @@ void main() {
         m.p1.input.right = true;
         run(m, 1.5);
         expect(s.robot, isNull, reason: hazard.kind.id);
+        expect(m.p1.inStation, isNull, reason: hazard.kind.id);
       }
     });
 
-    test('walls stop it (it can\'t climb them), and it is gone (darts too) when the 3 s are up', () {
+    test('walls stop it (it can\'t climb them), and it is gone (darts too) when the 10 s are up', () {
       final m = fight(layoutOf([station(Pieces.robot, 600), wall(800, 'cement')]), 600, 2100);
       final s = getIn(m);
       final r = s.robot!;
       m.p1.input.right = true;
       run(m, 1);
       expect(r.body.right, lessThanOrEqualTo(800 - ArenaLayout.wallWidth / 2 + 0.01));
-      m.p1.input
-        ..right = false
-        ..left = true;
-      run(m, 2.2, each: () => m.p1.input.attackPressed = true);
+      m.p1.input.right = false;
+      run(m, Stations.useTime - 1.5);
+      m.p1.input.left = true;
+      run(m, 0.6, each: () => m.p1.input.attackPressed = true);
       expect(m.p1.inStation, isNull);
       expect(m.stations.robots, isEmpty);
       expect(r.gone, isTrue);
@@ -413,70 +486,87 @@ void main() {
   });
 
   group('launcher station', () {
-    test('6 grenades over 3 s, one every 0.5 s, each to a different spot across the arena (landing crosses for both players)', () {
+    test('one grenade per press of attack, at most one every 0.3 s; nothing without pressing', () {
       final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
       final s = getIn(m);
-      final spots = <double>[];
       var launched = 0;
-      m.stations.onLaunch = (b) {
-        launched++;
-        spots.add(b.landingX);
-      };
-      run(m, Stations.useTime + 2 * dt);
-      expect(launched + 1, Stations.launcherShots); // (the first went as p1 got in, before counting)
-      expect(s.shotsFired, Stations.launcherShots);
-      expect(spots.toSet().length, spots.length);
-      final all = [for (var i = 0; i < Stations.launcherShots; i++) m.stations.launcherTarget(s, i)];
-      expect(all.reduce(min), lessThan(width * 0.3));
-      expect(all.reduce(max), greaterThan(width * 0.7));
+      m.stations.onLaunch = (_) => launched++;
+      run(m, 1);
+      expect(launched, 0);
+      run(m, 1, each: () => m.p1.input.attackPressed = true); // pressed every frame: one each 0.3 s
+      expect(launched, 4); // at 0, 0.3, 0.6 and 0.9 s
+      expect(s.shotsFired, 4);
+      expect(Stations.launcherEvery, 0.3);
     });
 
-    test('a grenade lands where its cross says (on the floor at its target), and bursts with the usual blast', () {
+    test('up / down set the distance (150-900), left / right turn the booth; the grenade lands where its cross says', () {
       final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
       final s = getIn(m);
-      final b = m.stations.bombs.first;
-      final target = m.stations.launcherTarget(s, 0);
-      expect(b.landingX, closeTo(target, 20)); // (give or take a frame's flight)
-      expect(Bomb.blastRadius, 150 * fighterScale);
-    });
-
-    test('left / right push the aim that way', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
-      final s = getIn(m);
-      final before = m.stations.launcherTarget(s, 3);
-      m.p1.input.right = true;
-      run(m, 0.2);
-      expect(m.stations.launcherTarget(s, 3) - before, closeTo(Stations.aimSpeed * 0.2, 20));
+      expect((s.facingRight, s.throwDistance), (true, Stations.launcherStartDistance));
+      expect(m.stations.launcherTarget(s), 1200 + Stations.launcherStartDistance);
+      m.p1.input.up = true;
+      run(m, 0.25);
+      expect(s.throwDistance, closeTo(Stations.launcherStartDistance + Stations.launcherDistanceSpeed * 0.25, 15));
+      run(m, 3);
+      expect(s.throwDistance, Stations.launcherMaxDistance);
       m.p1.input
-        ..right = false
+        ..up = false
+        ..down = true;
+      run(m, 3);
+      expect(s.throwDistance, Stations.launcherMinDistance);
+      m.p1.input
+        ..down = false
         ..left = true;
-      run(m, 0.4);
-      expect(m.stations.launcherTarget(s, 3), lessThan(before));
+      run(m, dt);
+      m.p1.input.left = false;
+      expect(s.facingRight, isFalse);
+      expect(m.stations.launcherTarget(s), 1200 - Stations.launcherMinDistance);
+      m.p1.input.up = true;
+      run(m, 0.5);
+      m.p1.input
+        ..up = false
+        ..attackPressed = true;
+      run(m, dt);
+      final b = m.stations.bombs.single;
+      expect(b.landingX, closeTo(m.stations.launcherTarget(s), 20)); // (give or take a frame's flight)
+      expect((Stations.launcherMinDistance, Stations.launcherMaxDistance), (150, 900));
     });
 
-    test('its grenades can\'t hurt the fighter who sent them (inside, or popped out), nor their own booth; they do hurt the other', () {
+    test('its grenades never hurt the fighter inside (nor after they pop out), but they do strike its booth; they hurt the other fighter', () {
       final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
       final s = getIn(m);
-      m.stations.bombs.clear();
       m.stations.bombs.add(Bomb.launched(m.p1, 1200, floor - 300, 0, 0)); // straight down onto its own booth
       run(m, 1);
-      expect(s.strikes, 0);
+      expect(s.strikes, Stations.blastStrikes);
       expect(m.p1.state, isNot(FighterState.defeated));
-      // After it popped out: still safe; the other fighter isn't.
-      m.p1.input.throwAwayPressed = true;
-      run(m, 1);
-      m.p2.position.x = 1500;
-      m.stations.bombs
-        ..add(Bomb.launched(m.p1, m.p1.position.x, floor - 200, 0, 0))
-        ..add(Bomb.launched(m.p1, 1500, floor - 200, 0, 0));
-      run(m, 1);
-      expect(m.p1.state, isNot(FighterState.defeated));
-      expect(m.p2.koCause, KoCause.bomb);
+      // Thrown at the shortest distance, 150 px: the blast reaches its own booth too.
+      final m2 = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
+      final s2 = getIn(m2);
+      run(m2, dt); // (S / Down let go after getting in; pressed again, it steers)
+      m2.p1.input.down = true;
+      run(m2, 1);
+      expect(s2.throwDistance, Stations.launcherMinDistance);
+      m2.p1.input
+        ..down = false
+        ..attackPressed = true;
+      run(m2, 2);
+      expect(s2.strikes, Stations.blastStrikes);
+      // Enough of those break it: that's a KO ("booth").
+      m2.stations.strike(s2, Stations.strikesToBreak);
+      expect(m2.p1.koCause, KoCause.booth);
+      // A launcher's grenade does hurt the other fighter.
+      final m3 = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1600);
+      getIn(m3);
+      m3.p1.input.attackPressed = true;
+      run(m3, 2);
+      expect(m3.p2.koCause, KoCause.bomb);
     });
 
     test('everything a station sent out is gone when the round ends', () {
       final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
       getIn(m);
+      m.p1.input.attackPressed = true;
+      run(m, dt);
       expect(m.stations.bombs, isNotEmpty);
       m.labEndRound(1);
       expect([m.stations.bombs.length, m.stations.missiles.length, m.stations.robots.length], [0, 0, 0]);
@@ -542,7 +632,7 @@ void main() {
 
     test('it walks to a free, charged station close by (the player far from it), gets in and steers the missile at the player', () {
       final l = layoutOf([station(Pieces.missile, 1700)]);
-      final m = cpuMatch(l, 1050, 1800); // (a missile goes 350 px/s for 3 s: about 1050 px at most)
+      final m = cpuMatch(l, 1050, 1800);
       var got = false;
       for (var t = 0.0; t < 12 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
@@ -552,15 +642,62 @@ void main() {
       expect(m.p1.koCause, KoCause.missile);
     });
 
-    test('it blocks a missile coming at it', () {
-      final l = layoutOf([station(Pieces.missile, 600)]);
-      const keen = CpuLevel(reactionTime: 0.05, blockChance: 1, attackRange: 100, aggression: 0);
-      final m = cpuMatch(l, 600, 1100, level: keen);
-      final s = getIn(m);
-      s.missile!.y = m.p2.body.center.dy;
-      run(m, 2);
-      expect(m.p2.state, isNot(FighterState.defeated));
-      expect(s.missile, isNull);
+    test('it runs away from a missile coming at it (it can\'t block one)', () {
+      double movedAway(double blockChance) {
+        final l = layoutOf([station(Pieces.missile, 600)]);
+        final keen = CpuLevel(reactionTime: 0.05, blockChance: blockChance, attackRange: 100, aggression: 0);
+        final m = cpuMatch(l, 600, 1000, level: keen);
+        final s = getIn(m);
+        s.missile!
+          ..x = 760
+          ..y = m.p2.body.center.dy;
+        final x0 = m.p2.position.x;
+        run(m, 0.4);
+        expect(m.p2.isBlocking, isFalse);
+        return m.p2.position.x - x0;
+      }
+
+      expect(movedAway(1), greaterThan(80));
+      expect(movedAway(0), lessThan(40)); // (one that doesn't notice it doesn't run)
+    });
+
+    test('it goes and breaks a booth with the player inside (a KO)', () {
+      final l = layoutOf([station(Pieces.launcher, 600)]);
+      const keen = CpuLevel(reactionTime: 0.1, blockChance: 0, attackRange: 100, aggression: 1);
+      final m = cpuMatch(l, 600, 1300, level: keen);
+      getIn(m);
+      for (var t = 0.0; t < Stations.useTime - 0.5 && m.p1.koCause == null; t += dt) {
+        m.update(dt);
+      }
+      expect(m.p1.koCause, KoCause.booth);
+    });
+
+    test('about 1 round in 4 it heads straight for a station at the start of the round', () {
+      // The station 400 px away (out of its usual reach), the player the other way.
+      final l = layoutOf([station(Pieces.missile, 2200)]);
+      var rushed = 0;
+      const rounds = 40;
+      for (var seed = 0; seed < rounds; seed++) {
+        final m = MatchController(make(l, 1000), make(l, 1800, facingRight: false),
+            cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed)), levelFor: (_) => CpuLevel.forOpponent(1), random: Random(1))
+          ..start(GameMode.survival);
+        run(m, MatchController.countdownTime + dt);
+        for (final item in m.items) {
+          item
+            ..dropWeight = 0
+            ..reset();
+        }
+        var inside = false;
+        for (var t = 0.0; t < 3 && !inside; t += dt) {
+          m.update(dt);
+          inside = m.p2.inStation != null;
+        }
+        if (inside) rushed++;
+      }
+      // ignore: avoid_print
+      print('headed for the station at the start in $rushed of $rounds rounds');
+      expect(rushed, inInclusiveRange(4, 18));
+      expect(CpuBrain.stationRushChance, 0.25);
     });
 
     test('it punches a robot that comes close', () {
