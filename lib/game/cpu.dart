@@ -201,6 +201,7 @@ class CpuBrain {
   static const double stationSpot = 8; // stands this close to the booth's middle to get in
   static const double missileThreatRange = 300; // notices a missile coming at it this close (and runs or jumps away; a shield can't stop one)
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
+  static const double missileLaunchRange = 1800; // launches a missile with the player this close across (about 5 s of flight)
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
   static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
@@ -454,17 +455,18 @@ class CpuBrain {
     switch (s.station.kind) {
       case StationKind.missile:
         final m = s.missile;
-        if (m == null) return; // (the next one goes up in a moment)
+        if (m == null) {
+          // Launch one (a press of attack, at its reaction time) once it can and the player is in range.
+          final inRange = (opponent.position.x - s.station.x).abs() <= missileLaunchRange && opponent.state != FighterState.defeated;
+          if (s.missileReady && inRange) input.attackPressed = true;
+          return;
+        }
         final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
         final diff = (want - m.angle + pi) % (2 * pi) - pi; // the shorter way round, -pi..pi (+: clockwise)
-        if (diff.abs() > missileDeadband) {
-          final clockwise = diff > 0;
-          final upTurnsClockwise = m.turnFor(up: true) > 0;
-          if (clockwise == upTurnsClockwise) {
-            input.up = true;
-          } else {
-            input.down = true;
-          }
+        if (diff > missileDeadband) {
+          input.down = true; // down: clockwise
+        } else if (diff < -missileDeadband) {
+          input.up = true; // up: anticlockwise
         }
       case StationKind.robot:
         final r = s.robot;

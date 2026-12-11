@@ -68,6 +68,15 @@ StationState getIn(MatchController m) {
   return s!;
 }
 
+/// p1 gets into the (only) missile station at its feet and launches a missile (a press of attack).
+StationState getInAndLaunch(MatchController m) {
+  final s = getIn(m);
+  m.p1.input.attackPressed = true;
+  run(m, dt);
+  expect(s.missile, isNotNull, reason: 'a missile should be up');
+  return s;
+}
+
 /// Punch [times] times with [f], waiting for each punch to finish.
 void punch(MatchController m, Fighter f, int times) {
   for (var i = 0; i < times; i++) {
@@ -264,36 +273,84 @@ void main() {
   });
 
   group('missile station', () {
-    test('it flies at a steady 350 px/s the way you faced; up turns its nose up, down turns it down, 180° a second', () {
+    test('no missile until you press attack; then one, from the booth\'s top, the way you faced; the booth shows ready', () {
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
       final s = getIn(m);
+      run(m, 2);
+      expect(s.missile, isNull);
+      expect(m.stations.missiles, isEmpty);
+      expect(s.missileReady, isTrue);
+      m.p1.input.attackPressed = true;
+      run(m, dt);
       final missile = s.missile!;
+      expect(s.missileReady, isFalse);
       expect(missile.angle, 0); // p1 faced right
+      expect(missile.y, lessThan(s.station.rect(floor).top));
+      // Only one in the air: pressing again does nothing.
+      m.p1.input.attackPressed = true;
+      run(m, dt);
+      expect(m.stations.missiles, [missile]);
+    });
+
+    test('it flies at a steady 350 px/s; up always turns it anticlockwise, down clockwise, 180° a second, whichever way it heads', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      final s = getInAndLaunch(m);
+      final missile = s.missile!;
       final x0 = missile.x, y0 = missile.y;
       run(m, 0.3);
       expect(missile.x - x0, closeTo(Missile.speed * 0.3, 4));
       expect(missile.y, y0);
-      m.p1.input.up = true; // heading right: up is anticlockwise (the nose goes up)
+      m.p1.input.up = true; // anticlockwise: heading right, the nose goes up
       run(m, 0.25);
       expect(missile.angle, closeTo(-pi / 4, 0.05));
-      expect(missile.y, lessThan(y0));
       m.p1.input
         ..up = false
-        ..down = true;
+        ..down = true; // clockwise
       run(m, 0.5);
       expect(missile.angle, closeTo(pi / 4, 0.05));
       expect(missile.velocity.distance, closeTo(Missile.speed, 1e-6));
-      // Heading left, up is clockwise (the nose still goes up).
+      // Heading left: up is still anticlockwise.
       missile.angle = pi;
-      expect((missile.turnFor(up: true), missile.turnFor(up: false)), (1, -1));
+      m.p1.input
+        ..down = false
+        ..up = true;
+      run(m, 0.25);
+      expect(missile.angle, closeTo(pi - pi / 4, 0.05));
       expect((Missile.speed, Missile.turnRate), (350, pi));
+    });
+
+    test('holding up (or down) keeps turning: a full 360° loop, back to where it started heading', () {
+      for (final up in [true, false]) {
+        final mi = Missile(make(ArenaLayout.empty, 600), 1000, 500, 0.3);
+        final start = mi.angle;
+        var turned = 0.0;
+        var crossedVertical = false;
+        for (var t = 0.0; t < 2 - 1e-9; t += dt) { // 2 s at 180° a second
+          final before = mi.angle;
+          mi.fly(dt, up ? -1 : 1);
+          turned += mi.angle - before;
+          if (sin(mi.angle).abs() > 0.999) crossedVertical = true;
+        }
+        expect(turned, closeTo(up ? -2 * pi : 2 * pi, 0.02), reason: 'up $up');
+        expect(cos(mi.angle - start), closeTo(1, 1e-3), reason: 'up $up: back to its start heading');
+        expect(crossedVertical, isTrue, reason: 'up $up: it doesn\'t stop at vertical');
+      }
+      // In the game: held, it loops (its heading goes all the way round).
+      final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 2300);
+      final s = getInAndLaunch(m);
+      final mi = s.missile!..y = floor - 600; // (room to loop: about 220 px across)
+      final x0 = mi.x, y0 = mi.y;
+      run(m, 2 - dt, each: () => m.p1.input.down = true);
+      expect(s.missile, same(mi)); // (still flying: it didn't hit anything)
+      expect(mi.angle, closeTo(2 * pi, 0.1)); // all the way round, clockwise
+      expect((mi.x - x0).abs() + (mi.y - y0).abs(), lessThan(40)); // ...and back about where it started
     });
 
     test('touching the other fighter it explodes and knocks them out ("missile"): a shield doesn\'t stop it', () {
       for (final blocking in [false, true]) {
         final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1000);
         m.p2.input.block = blocking;
-        final s = getIn(m);
+        final s = getInAndLaunch(m);
         s.missile!.y = m.p2.body.center.dy; // (level with their chest)
         run(m, 1.5, each: () => m.p2.input.block = blocking);
         expect(m.p2.koCause, KoCause.missile, reason: 'blocking $blocking');
@@ -306,7 +363,7 @@ void main() {
       expect(Missile.blastRadius, greaterThan(Bomb.blastRadius));
       // Into the floor, 140 px from the other fighter's body: caught.
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1300);
-      final s = getIn(m);
+      final s = getInAndLaunch(m);
       var blasts = 0;
       m.stations.onMissileBlast = (_) => blasts++;
       s.missile!
@@ -318,7 +375,7 @@ void main() {
       expect(m.p2.koCause, KoCause.missile);
       // 160 px away: safe.
       final m2 = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1300);
-      final s2 = getIn(m2);
+      final s2 = getInAndLaunch(m2);
       s2.missile!
         ..x = 1300 - Fighter.bodyWidth / 2 - 160
         ..y = floor - 20
@@ -327,7 +384,7 @@ void main() {
       expect(m2.p2.state, isNot(FighterState.defeated));
       // Steered back into its own sender's booth area: it doesn't explode on its own booth, and its blast never hurts them.
       final m3 = fight(layoutOf([station(Pieces.missile, 600), Piece(Pieces.ledge, {'x': 900.0, 'height': 110.0, 'width': 240.0})]), 600, 2100);
-      getIn(m3);
+      getInAndLaunch(m3);
       var blasts3 = 0;
       m3.stations.onMissileBlast = (_) => blasts3++;
       run(m3, 1.5);
@@ -335,7 +392,7 @@ void main() {
       expect(m3.p1.state, isNot(FighterState.defeated));
       // Another booth in the way: it explodes on it (3 strikes).
       final m4 = fight(layoutOf([station(Pieces.missile, 600), station(Pieces.robot, 1000)]), 600, 2100);
-      getIn(m4).missile!.y = floor - Station.boothHeight / 2; // (level with the other booth)
+      getInAndLaunch(m4).missile!.y = floor - Station.boothHeight / 2; // (level with the other booth)
       run(m4, 1.5);
       expect(m4.stations.all[1].strikes, Stations.blastStrikes);
     });
@@ -344,7 +401,7 @@ void main() {
       for (final material in ['paper', 'brick', 'cement']) {
         final l = layoutOf([station(Pieces.missile, 600), wall(900, material)]);
         final m = fight(l, 600, 2100);
-        final s = getIn(m);
+        final s = getInAndLaunch(m);
         run(m, 1.2);
         expect(m.hazards.isStanding(l.walls.single), material == 'cement', reason: material);
         expect(s.strikes, 0, reason: material); // (300 px away: its own booth is out of the blast)
@@ -352,16 +409,16 @@ void main() {
       expect(Stations.missileBlastHits, 3);
       // Exploding right by its own booth: 3 strikes on it.
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
-      final s = getIn(m);
+      final s = getInAndLaunch(m);
       s.missile!.angle = pi / 2; // straight down
       run(m, 0.5);
       expect(s.strikes, Stations.blastStrikes);
       expect(m.p1.state, isNot(FighterState.defeated)); // (inside: safe, the booth took it)
     });
 
-    test('after it explodes, a new one goes up 1 s later, until the 10 s are up; then it is gone', () {
+    test('after it explodes, the next one launches with another press of attack, but not sooner than 1 s after the blast', () {
       final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 2300);
-      final s = getIn(m);
+      final s = getInAndLaunch(m);
       s.missile!.angle = pi / 2;
       var t = 0.0;
       while (s.missile != null && t < 1) {
@@ -369,9 +426,14 @@ void main() {
         t += dt;
       }
       expect(s.missile, isNull);
-      run(m, Stations.missileRelaunch - 2 * dt);
+      expect(s.missileReady, isFalse);
+      run(m, Stations.missileRelaunch - 3 * dt, each: () => m.p1.input.attackPressed = true); // pressing too soon: nothing
       expect(s.missile, isNull);
       run(m, 3 * dt);
+      expect(s.missile, isNull, reason: 'none by itself');
+      expect(s.missileReady, isTrue);
+      m.p1.input.attackPressed = true;
+      run(m, dt);
       expect(s.missile, isNotNull);
       expect(Stations.missileRelaunch, 1);
       m.p1.input.down = true; // round and round in circles
@@ -647,7 +709,7 @@ void main() {
         final l = layoutOf([station(Pieces.missile, 600)]);
         final keen = CpuLevel(reactionTime: 0.05, blockChance: blockChance, attackRange: 100, aggression: 0);
         final m = cpuMatch(l, 600, 1000, level: keen);
-        final s = getIn(m);
+        final s = getInAndLaunch(m);
         s.missile!
           ..x = 760
           ..y = m.p2.body.center.dy;

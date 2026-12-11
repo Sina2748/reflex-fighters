@@ -16,9 +16,10 @@ import 'pickup.dart';
 // breaks after [Stations.strikesToBreak] of them: that knocks you out. Only
 // rules here; the game draws them (the match does the hits on fighters).
 
-/// A guided paper missile from a missile station. It flies at a steady
-/// [speed]; up / down turn its nose up or down. It explodes on touching
-/// anything (see [Stations.explodeMissile]): a shield doesn't stop it.
+/// A guided paper missile from a missile station, launched by a press of
+/// attack. It flies at a steady [speed]; up turns it anticlockwise and down
+/// clockwise, whichever way it heads (held, it flies full loops). It explodes
+/// on touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
 class Missile {
   Missile(this.sender, this.x, this.y, this.angle);
 
@@ -45,13 +46,6 @@ class Missile {
 
   /// Which way it is flying, at its speed.
   Offset get velocity => Offset(cos(angle), sin(angle)) * speed;
-
-  /// Which way to turn for up (true) or down: its nose up is anticlockwise
-  /// on screen while it heads right, clockwise while it heads left (-1 anticlockwise, 1 clockwise).
-  int turnFor({required bool up}) {
-    final headingRight = cos(angle) >= 0;
-    return (up == headingRight) ? -1 : 1;
-  }
 
   /// Turn ([turn]: -1 anticlockwise, 1 clockwise, 0 straight on) and fly for [dt].
   void fly(double dt, int turn) {
@@ -147,8 +141,11 @@ class StationState {
   /// This use's robot after it broke (its darts in the air fly on until the time is up).
   Robot? brokenRobot;
 
-  /// The missile station: seconds until the next missile goes up (after one exploded; null: none waiting).
-  double? relaunchIn;
+  /// The missile station: seconds until the next missile can be launched (after a blast; 0: it can).
+  double missileWait = 0;
+
+  /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
+  bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
 
   /// The launcher: which way the booth faces, how far it throws (see
   /// [Stations.launcherMinDistance]), the wait before it can throw again, and grenades thrown this use.
@@ -187,7 +184,7 @@ class Stations {
   static const double sawStrikeEvery = Hazards.sawHitEvery;
   static const double crumbleTime = 0.6; // a broken booth's scraps settle over this long (it stays crumpled)
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
-  static const double missileRelaunch = 1; // after a missile explodes, the next goes up this long later (until the time is up)
+  static const double missileRelaunch = 1; // after a missile explodes, the next can be launched (attack) this long later at the soonest
   static const double launcherEvery = 0.3; // the launcher throws one grenade per press of attack, at most this often
   static const double launcherMinDistance = 150; // up / down set how far it throws (on flat ground): from this...
   static const double launcherMaxDistance = 900; // ...to this...
@@ -221,6 +218,7 @@ class Stations {
   void Function(Fighter f, StationState s)? onLeave;
   void Function(StationState s, bool broke)? onStrike;
   void Function(Missile m)? onMissileBlast;
+  void Function(Missile m)? onMissileLaunch;
 
   /// The booth [s] broke with [f] inside: they're knocked out (the match does the KO: hit stop, sound).
   void Function(Fighter f, StationState s)? onBoothKo;
@@ -268,7 +266,7 @@ class Stations {
 
   void _clearOut(StationState s) {
     s.missile = null;
-    s.relaunchIn = null;
+    s.missileWait = 0;
     s.robot?.gone = true;
     s.brokenRobot?.gone = true;
     s.robot = s.brokenRobot = null;
@@ -348,7 +346,7 @@ class Stations {
     final st = s.station, floorY = f.floorY;
     switch (st.kind) {
       case StationKind.missile:
-        _launchMissile(s);
+        break; // a press of attack launches one (see [update])
       case StationKind.robot:
         final reach = Station.width / 2 + Robot.width / 2 + 4;
         double spot(bool r) => (st.x + (r ? reach : -reach)).clamp(Robot.width / 2, layout.width - Robot.width / 2);
@@ -365,9 +363,8 @@ class Stations {
   /// A new missile from the top of [s]'s booth, flying the way its user faces.
   void _launchMissile(StationState s) {
     final f = s.user!, st = s.station;
-    s
-      ..missile = Missile(f, st.x, st.rect(f.floorY).top - missileStartAbove, f.facingRight ? 0 : pi)
-      ..relaunchIn = null;
+    s.missile = Missile(f, st.x, st.rect(f.floorY).top - missileStartAbove, f.facingRight ? 0 : pi);
+    onMissileLaunch?.call(s.missile!);
   }
 
   /// [f]'s use of [s] is over (time up, S / Down in the robot station, its
@@ -412,11 +409,11 @@ class Stations {
         case StationKind.missile:
           final m = s.missile;
           if (m != null) {
-            m.fly(dt, upDown == 0 ? 0 : m.turnFor(up: upDown > 0));
+            m.fly(dt, -upDown); // up: anticlockwise (-1), down: clockwise (1)
             if (_missileHitsWorld(m)) explodeMissile(s);
-          } else if (s.relaunchIn != null) {
-            s.relaunchIn = s.relaunchIn! - dt;
-            if (s.relaunchIn! <= 1e-9) _launchMissile(s);
+          } else {
+            if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);
+            if (input.attackPressed && s.missileReady) _launchMissile(s); // one at a time, by a press of attack
           }
         case StationKind.robot:
           final r = s.robot;
@@ -477,13 +474,13 @@ class Stations {
   }
 
   /// [s]'s missile explodes where it is: the match does the blast (see
-  /// [blasts]); the next one goes up [missileRelaunch] later.
+  /// [blasts]); the next can be launched [missileRelaunch] later at the soonest.
   void explodeMissile(StationState s) {
     final m = s.missile;
     if (m == null) return;
     s
       ..missile = null
-      ..relaunchIn = missileRelaunch;
+      ..missileWait = missileRelaunch;
     blasts.add(MissileBlast(m.centre, m.sender));
     onMissileBlast?.call(m);
   }

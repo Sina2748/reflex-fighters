@@ -448,10 +448,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_StationFronts(this));
     world.add(_StationShots(this));
     match.stations
-      ..onEnter = (f, s) {
-        sounds.playPickup();
-        if (s.station.kind == StationKind.missile) sounds.playThrow(); // whoosh: the missile is off
-      }
+      ..onEnter = ((_, _) => sounds.playPickup())
+      ..onMissileLaunch = ((_) => sounds.playThrow()) // whoosh: the missile is off
       ..onLeave = ((_, _) => sounds.play(Sounds.dash))
       ..onStrike = (s, broke) {
         if (broke) {
@@ -2395,6 +2393,7 @@ class _StationBooths extends PositionComponent {
   final FighterGame game;
 
   static final _number = UiText.paint(15, FighterGame.white, title: true);
+  static final _ready = UiText.paint(13, chargeGreen, title: true);
 
   @override
   void render(Canvas canvas) {
@@ -2418,6 +2417,10 @@ class _StationBooths extends PositionComponent {
         _number.render(canvas, '${s.rechargeLeft.ceil()}', Vector2(c.dx, c.dy), anchor: Anchor.center);
       }
       if (s.inUse) drawChargeBar(canvas, r, s.useLeft / Stations.useTime);
+      if (s.missileReady) {
+        // A missile can be launched (attack): "ready" over the head of whoever is inside.
+        _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
+      }
     }
     // Holding S / Down in front of one: its bar fills up.
     for (final f in [game.p1, game.p2]) {
