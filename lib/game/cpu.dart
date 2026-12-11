@@ -394,16 +394,18 @@ class CpuBrain {
   static const double spikeKeep = 14; // the CPU never walks, jumps or flies closer than this to a spike wall
 
   /// Whatever it decided: never move sideways into a spike wall (walking,
-  /// in a jump or flying a jetpack). Above one (its feet over the top) is fine.
+  /// in a jump or flying a jetpack). Above one (its feet over the top) is
+  /// fine, and so is under a raised one (its head below its bottom).
   /// (Public so the simulations' scripted players can use it too.)
   void guardSpikes(Fighter me) {
-    final walls = me.arena.spikeWalls;
+    final walls = me.hazards?.standingSpikeWalls ?? me.arena.spikeWalls;
     if (walls.isEmpty) return;
     final input = me.input;
     final body = me.body;
     for (final w in walls) {
       final r = w.rect(me.floorY);
       if (body.bottom <= r.top - 2) continue; // above it
+      if (w.raised && body.top >= r.bottom + 2) continue; // under it
       if (input.right && body.right <= r.left && r.left - body.right < spikeKeep) input.right = false;
       if (input.left && body.left >= r.right && body.left - r.right < spikeKeep) input.left = false;
       if (me.isAirborne && body.bottom > r.top - 2) {
@@ -477,8 +479,8 @@ class CpuBrain {
       if (!s.ready || (st.x - me.position.x).abs() > stationReach) continue;
       final sameLevel = mine == null ? st.height == 0 : s.supports.contains(mine);
       if (!sameLevel) continue;
-      if (me.hazards?.wallBetween(me.position.x, st.x) != null) continue;
-      if (me.arena.spikeWalls.any((w) => w.right > min(me.position.x, st.x) && w.left < max(me.position.x, st.x))) continue;
+      if (me.hazards?.wallBetween(me.position.x, st.x, feetHeight: me.heightAboveFloor) != null) continue;
+      if (me.arena.spikeWalls.any((w) => w.reachesDownTo(me.heightAboveFloor) && w.right > min(me.position.x, st.x) && w.left < max(me.position.x, st.x))) continue;
       if (mine == null && me.arena.sea.any((w) => w.right > min(me.position.x, st.x) && w.left < max(me.position.x, st.x))) continue;
       final playerNear = (opponent.position.x - st.x).abs() < stationOpponentKeep && (opponent.position.y - st.surfaceY(me.floorY)).abs() < 1;
       if (playerNear) continue;
@@ -913,8 +915,8 @@ class CpuBrain {
   void _punchWallOnTheWay(Fighter me, double goalX) {
     if (!me.canAct || me.isAirborne) return;
     final half = me.size.x / 2;
-    final wall = me.hazards?.wallBetween(me.position.x, goalX, breakable: true); // (cement: it goes round, see LedgeGraph)
-    if (wall != null && me.heightAboveFloor < wall.height) {
+    final wall = me.hazards?.wallBetween(me.position.x, goalX, breakable: true, feetHeight: me.heightAboveFloor); // (cement: it goes round, see LedgeGraph)
+    if (wall != null && me.heightAboveFloor < wall.topHeight) {
       final gap = goalX > me.position.x ? wall.left - (me.position.x + half) : (me.position.x - half) - wall.right;
       if (gap <= 2) me.input.attackPressed = true;
       return;
@@ -937,10 +939,10 @@ class CpuBrain {
     final awayRight = opponent.position.x < me.position.x;
     final x = me.position.x;
     if (awayRight ? x >= me.arena.maxX - edgeMargin : x <= me.arena.minX + edgeMargin) return true;
-    final wall = me.hazards?.wallBetween(x, x + (awayRight ? 60 : -60));
-    if (wall != null && me.heightAboveFloor < wall.height) return true;
+    final wall = me.hazards?.wallBetween(x, x + (awayRight ? 60 : -60), feetHeight: me.heightAboveFloor);
+    if (wall != null && me.heightAboveFloor < wall.topHeight) return true;
     final lo = min(x, x + (awayRight ? 60 : -60)), hi = max(x, x + (awayRight ? 60 : -60));
-    return me.arena.spikeWalls.any((w) => w.right > lo && w.left < hi); // (backing onto the tacks is no way out either)
+    return me.arena.spikeWalls.any((w) => w.reachesDownTo(me.heightAboveFloor) && w.right > lo && w.left < hi); // (backing onto the tacks is no way out either)
   }
 
   /// Is there trouble right behind [opponent] for a fan swing to blow them
@@ -1055,8 +1057,8 @@ class CpuBrain {
     if (me.isAirborne) {
       // Where it will come down (null: the floor): under where it is steering, if it aimed somewhere (a ledge, a ferry).
       final probe = _airGoal ?? x;
-      final ground = me.arena.groundBelow(probe, me.position.y, me.floorY, moving: me.movingLedges);
-      final below = me.arena.ledgeUnder(probe, ground, me.floorY, moving: me.movingLedges);
+      final ground = me.arena.groundBelow(probe, me.position.y, me.floorY, moving: me.movingLedges, wallTops: false);
+      final below = me.arena.ledgeUnder(probe, ground, me.floorY, moving: me.movingLedges, wallTops: false);
       for (final (left, right, on, _) in dangers) {
         if (on != below) continue;
         final pit = (left: left, right: right);
@@ -1126,8 +1128,8 @@ class CpuBrain {
 
   /// The ledge [f] stands on or is above (null: the floor).
   static Ledge? _levelOf(Fighter f) {
-    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges);
-    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges);
+    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges, wallTops: false); // (its route map has no wall tops)
+    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges, wallTops: false);
   }
 
   /// From where it stands, could its attack reach [other]: a punch across

@@ -343,7 +343,7 @@ class Stations {
         continue;
       }
       if (s.rechargeLeft > 0) s.rechargeLeft = max(0, s.rechargeLeft - dt);
-      if (h != null && s.supports.isNotEmpty && s.supports.every(h.brokenBlocks.contains)) {
+      if (h != null && s.supports.isNotEmpty && s.supports.every(h.goneLedges.contains)) {
         breakStation(s); // the floor block under it broke
         continue;
       }
@@ -471,7 +471,7 @@ class Stations {
     }
     // Falling (off a ledge's end too) and landing, like a fighter.
     final moving = h?.platformLedges ?? const <PlatformLedge>[];
-    final gone = h?.brokenBlocks ?? const <Ledge>{};
+    final gone = h?.goneLedges ?? const <Ledge>{};
     if (!r.airborne && r.y < floorY - 0.001 && layout.ledgeUnder(r.x, r.y, floorY, moving: moving, gone: gone) == null) {
       r.airborne = true;
       r.vy = 0;
@@ -500,7 +500,7 @@ class Stations {
     r.x = r.x.clamp(Robot.width / 2, layout.width - Robot.width / 2).toDouble();
     // Spikes, the sea, lava and pits break it.
     final onFloor = !r.airborne && r.y >= floorY - 0.001;
-    final spiked = layout.spikeWalls.any((w) => r.body.inflate(1).overlaps(w.rect(floorY)));
+    final spiked = (h?.standingSpikeWalls ?? layout.spikeWalls).any((w) => r.body.inflate(1).overlaps(w.rect(floorY)));
     if (spiked || (onFloor && (h?.seaUnder(r.x) != null || h?.pitUnder(r.x) != null))) breakRobot(s);
   }
 

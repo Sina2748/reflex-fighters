@@ -458,7 +458,7 @@ class Fighter extends PositionComponent with HasVisibility {
   List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
 
   /// The floor blocks broken right now (nothing stands on them).
-  Set<Ledge> get goneLedges => hazards?.brokenBlocks ?? const {};
+  Set<Ledge> get goneLedges => hazards?.goneLedges ?? const {};
 
   /// The lift or ferry this fighter stood on at the end of the last frame (it carries them; null: none).
   PlatformLedge? riding;
@@ -882,7 +882,7 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = top; // (only a jetpack gets that high)
       _verticalSpeed = max(0, _verticalSpeed);
     }
-    if (position.y < before) _bumpHead(before); // rising: a floor block above stops the head
+    if (position.y < before) _bumpHead(before); // rising: a floor block or raised wall above stops the head
     final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges) : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
@@ -904,11 +904,17 @@ class Fighter extends PositionComponent with HasVisibility {
     }
   }
 
-  /// Rising into a floor block from below (it isn't one-way like a ledge):
-  /// the head stops at its underside and the fighter starts to fall.
+  /// Rising into a floor block or a raised wall from below (they aren't
+  /// one-way like a ledge): the head stops at its underside and the fighter starts to fall.
   void _bumpHead(double feetBefore) {
     final half = size.x / 2;
-    for (final b in hazards?.intactBlocks ?? arena.blocks) {
+    final h = hazards;
+    final above = <Solid>[
+      ...(h?.intactBlocks ?? arena.blocks),
+      for (final w in arena.raisedWalls)
+        if (h == null || (arena.walls.contains(w) ? h.isStanding(w) : h.isSpikeWallStanding(w))) w,
+    ];
+    for (final b in above) {
       final r = b.rect(floorY);
       if (position.x + half <= r.left || position.x - half >= r.right) continue;
       final headBefore = feetBefore - size.y, headNow = position.y - size.y;
@@ -1220,7 +1226,7 @@ class Fighter extends PositionComponent with HasVisibility {
     if (h == null || state == FighterState.defeated) return;
     // Touching a spike wall (walking, shoved, knocked or flown into it): knocked out.
     final touch = body.inflate(1);
-    for (final w in arena.spikeWalls) {
+    for (final w in h.standingSpikeWalls) {
       if (!touch.overlaps(w.rect(floorY))) continue;
       takeHit(cause: KoCause.spikes);
       onSpikes?.call();

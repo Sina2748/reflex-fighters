@@ -817,7 +817,7 @@ class MatchController {
         (hitsDefender ? null : hazards.blockTouching(box, attacker.floorY, fromX: attacker.position.x)) ?? // a floor block's side...
         (hitsDefender ? null : hazards.blockTouching(_overHead(attacker), attacker.floorY, fromX: attacker.position.x)); // ...or from right under it
     final wallInTheWay = hitsDefender && !attacker.isFanSwing
-        ? hazards.wallBetween(attacker.position.x, defender.position.x) == wall
+        ? hazards.wallBetween(attacker.position.x, defender.position.x, feetHeight: attacker.heightAboveFloor) == wall
         : !hitsDefender;
     if (wall != null && wallInTheWay) {
       attacker.attackResolved = true;

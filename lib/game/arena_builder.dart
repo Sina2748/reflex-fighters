@@ -239,7 +239,7 @@ class ArenaBuilder {
       p.values['x'] = _limit(k, 'x', snap(x, free: free));
     }
     if (k.snapsOnTop) {
-      p.values['height'] = supportUnder(p.num_('x'), height, except: p); // (a station sits on whatever is under it)
+      p.values[k.heightKeys.single] = supportUnder(p.num_('x'), height, except: p); // (a station or wall sits on whatever is under it)
     } else if (k.heightKeys.length == 1) {
       p.values[k.heightKeys.single] = _limit(k, k.heightKeys.single, snap(height, free: free));
     } else if (k.heightKeys.length == 2) {
@@ -282,15 +282,15 @@ class ArenaBuilder {
     for (final key in k.heightKeys) {
       p.values[key] = _limit(k, key, snap(p.num_(key) + dh, free: free));
     }
-    if (k.snapsOnTop) p.values['height'] = supportUnder(p.num_('x'), p.num_('height'), except: p);
+    if (k.snapsOnTop) p.values[k.heightKeys.single] = supportUnder(p.num_('x'), p.num_(k.heightKeys.single), except: p);
     _keepInWorld(p);
   }
 
-  static const double snapSlack = 30; // let go of a station up to this far below a ledge's top, and it still sits on it
+  static const double snapSlack = 30; // let go of a station or wall up to this far below a ledge's top, and it still sits on it
 
   /// The top of what stands under [x] at height [h] (or a little below, see
   /// [snapSlack]): the highest ledge, floor block, branch or trunk top there, or the floor (0).
-  /// Lifts and ferries don't count: a station doesn't ride. [except] (the piece being placed) is left out.
+  /// Lifts and ferries don't count: a station or wall doesn't ride. [except] (the piece being placed) is left out.
   double supportUnder(double x, double h, {Piece? except}) {
     final others = [for (final p in pieces) if (!identical(p, except)) p];
     var best = 0.0;
@@ -400,6 +400,11 @@ class ArenaBuilder {
       final blocked = solids.any((b) => spot.deflate(1).overlaps(b.rect(floorY))) ||
           (st.height == 0 && (a.layout.seaUnder(st.x) != null || a.layout.pits.any((p) => p.isOver(st.x))));
       if (blocked) texts.add("station's front is blocked: $label");
+    }
+    // Raised walls and spike walls: resting on a ledge, floor block or branch (never a lift).
+    for (final w in a.layout.raisedWalls) {
+      final restsOn = a.layout.surfaces.any((l) => (l.height - w.baseHeight).abs() < 0.5 && l.isOver(w.centreX)); // (another wall's top counts)
+      if (!restsOn) texts.add('wall floating: ${a.layout.spikeWalls.contains(w) ? 'Spike wall' : 'Wall'} at x ${_n(w.centreX)}');
     }
     final starts = [(a.p1StartX, 'P1'), (a.p2StartX, 'P2')];
     for (final (x, who) in starts) {

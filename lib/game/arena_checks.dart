@@ -98,8 +98,9 @@ class ArenaChecks {
         out.add('a ${arena.width - l.right} px gap between the ledge at x ${l.centreX} and the right wall');
       }
       for (final b in upright(world)) {
-        // (Only a wall standing up beside the ledge: a short screen under a step ledge is fine.)
-        if (b.height >= l.height && badGap(l.left, l.right, b.left, b.right)) {
+        // (Only a wall standing up beside the ledge: a short screen under a step ledge is fine; a wall standing on it is fine too.)
+        if ((b.baseHeight - l.height).abs() < 0.5 && l.isOver(b.centreX)) continue;
+        if (b.topHeight >= l.height && badGap(l.left, l.right, b.left, b.right)) {
           out.add('the ledge at x ${l.centreX} h ${l.height} is too close to the wall at ${b.centreX}');
         }
       }
@@ -421,10 +422,10 @@ class ArenaChecks {
       }
     }
     for (final w in world.walls) {
-      if (w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a ${w.material.name} wall stands between the starts at ${w.centreX}');
+      if (w.reachesDownTo(0) && w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a ${w.material.name} wall stands between the starts at ${w.centreX}');
     }
     for (final w in world.spikeWalls) {
-      if (w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a spike wall stands between the starts at ${w.centreX}');
+      if (w.reachesDownTo(0) && w.right > arena.p1StartX && w.left < arena.p2StartX) out.add('a spike wall stands between the starts at ${w.centreX}');
     }
 
     // Hazards don't sit on each other.

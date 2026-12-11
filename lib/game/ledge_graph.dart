@@ -75,7 +75,50 @@ class LevelMove {
 /// [islands] entry (a "ledge" at height 0), and null isn't used. Crossing
 /// the water means going over ledges, springs or updrafts.
 class LedgeGraph {
-  LedgeGraph(this.arena);
+  /// The route map of [layout]. A ledge, floor block or branch with a cement
+  /// wall or spike wall standing on it (nobody walks through those) is split
+  /// at the wall into two parts, each a level of its own: to get to the other
+  /// side you go over (by other ledges) or round (down and back up). Paper and
+  /// brick walls don't split anything: the CPU breaks them on the way.
+  factory LedgeGraph(ArenaLayout layout) {
+    final parts = <Ledge, List<Ledge>>{}, wallEnds = <Ledge, (bool, bool)>{};
+    final ledges = <Ledge>[];
+    for (final l in layout.ledges) {
+      final cuts = [
+        for (final w in [...layout.walls.where((w) => w.material.hitsToBreak == null), ...layout.spikeWalls])
+          if (w.raised && (w.baseHeight - l.height).abs() < 0.5 && w.right > l.left && w.left < l.right) (w.left, w.right),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      if (cuts.isEmpty) {
+        ledges.add(l);
+        continue;
+      }
+      // The stretches between the walls; each end is the ledge's own end or a wall.
+      final mine = <Ledge>[];
+      var from = l.left, fromWall = false;
+      for (final (wl, wr) in [...cuts, (l.right, l.right)]) {
+        final isWall = wl < l.right;
+        if (wl - from > 1) {
+          final w = wl - from, c = (from + wl) / 2;
+          final part = l is SolidLedge ? SolidLedge(centreX: c, height: l.height, material: l.material, width: w) : Ledge(centreX: c, width: w, height: l.height);
+          mine.add(part);
+          wallEnds[part] = (fromWall, isWall);
+        }
+        from = max(from, wr);
+        fromWall = true;
+      }
+      parts[l] = mine;
+      ledges.addAll(mine);
+    }
+    return LedgeGraph._(parts.isEmpty ? layout : layout.withLedges(ledges), parts, wallEnds);
+  }
+
+  LedgeGraph._(this.arena, this._parts, this._wallEnds);
+
+  /// The parts each split ledge became (see [LedgeGraph.new]).
+  final Map<Ledge, List<Ledge>> _parts;
+
+  /// Which ends of each part are a wall (left, right): no walking off there.
+  final Map<Ledge, (bool, bool)> _wallEnds;
 
   /// The graph for [arena], worked out once; with [gone] (broken floor blocks), for the arena without them.
   factory LedgeGraph.of(ArenaLayout arena, {Set<Ledge> gone = const {}}) {
@@ -144,8 +187,14 @@ class LedgeGraph {
 
   /// The level of something on [ledge] (null: the floor) at [x]: the ledge, or with sea the island there.
   /// (An island from another graph of the same arena counts as this graph's island in the same place.)
+  /// (A ledge split by a wall, see [LedgeGraph.new]: its part at [x], or the nearest one.)
   Ledge? levelAt(Ledge? ledge, double x) {
     if (ledge == null) return islandAt(x);
+    final parts = _parts[ledge];
+    if (parts != null) {
+      double off(Ledge p) => x < p.left ? p.left - x : (x > p.right ? x - p.right : 0);
+      return parts.reduce((a, b) => off(b) < off(a) ? b : a);
+    }
     if (ledge.height == 0 && ledge is! PlatformLedge && !islands.contains(ledge)) return islandAt(ledge.centreX) ?? ledge;
     return ledge;
   }
@@ -180,7 +229,8 @@ class LedgeGraph {
   List<bool> takeOffSides(Ledge? from, Ledge to, {double? rise}) {
     final blocks = arena.blocks;
     final solid = [for (final t in arena.trees) t.base, ...arena.floorDividers];
-    if (blocks.isEmpty && solid.isEmpty) return const [true, false];
+    final raised = arena.raisedWalls; // (their undersides stop a head like a floor block's)
+    if (blocks.isEmpty && solid.isEmpty && raised.isEmpty) return const [true, false];
     rise ??= to.height - _height(from);
     final fromH = _height(from);
     if (to is SolidLedge) {
@@ -197,6 +247,7 @@ class LedgeGraph {
       if (blocks.any((b) => b != to && b != from && b.height - SolidLedge.thickness > fromH && b.height - SolidLedge.thickness < top && b.right > lo && b.left < hi)) {
         return false;
       }
+      if (raised.any((w) => w.baseHeight > fromH && w.baseHeight < top && w.right > lo && w.left < hi)) return false;
       // Standing room: the spot must not be inside a trunk or wall (on the floor) — the CPU couldn't stand there.
       if (isFloor(from)) {
         final spot = (lo + hi) / 2;
@@ -268,7 +319,9 @@ class LedgeGraph {
   /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way
   /// (or the sea below, with nothing to land on)?
   bool canWalkOff(Ledge ledge, {required bool left}) =>
-      (left ? ledge.left > arena.minX : ledge.right < arena.maxX) && !walkOffIntoSea(ledge, left: left);
+      (left ? ledge.left > arena.minX : ledge.right < arena.maxX) &&
+      !(left ? _wallEnds[ledge]?.$1 ?? false : _wallEnds[ledge]?.$2 ?? false) && // (a wall at that end: you can't walk off there)
+      !walkOffIntoSea(ledge, left: left);
 
   /// Does walking off [ledge]'s left (or right) end drop you straight into the sea (no ledge or island below)?
   bool walkOffIntoSea(Ledge ledge, {required bool left}) {
@@ -427,6 +480,18 @@ class LedgeGraph {
   List<LevelMove>? route(Ledge? from, Ledge? to,
       {double? towardsX, Set<Spring> skipSprings = const {}, bool updrafts = true, bool rides = true}) {
     if (from == to) return const [];
+    // A ledge split by a wall (asked about as a whole, as the arena checks do): from any part, to any part, the shortest.
+    final split = _parts[from] ?? _parts[to];
+    if (split != null) {
+      List<LevelMove>? best;
+      for (final p in split) {
+        final r = _parts.containsKey(from)
+            ? route(p, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides)
+            : route(from, p, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides);
+        if (r != null && (best == null || r.length < best.length)) best = r;
+      }
+      return best;
+    }
     final cameBy = HashMap<Ledge?, (Ledge?, LevelMove)>(); // how each level was first reached
     final seen = <Ledge?>{from};
     final queue = Queue<Ledge?>()..add(from);

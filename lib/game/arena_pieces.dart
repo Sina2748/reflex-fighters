@@ -122,6 +122,9 @@ class LayoutParts {
 
 double _n(Map<String, Object> v, String key) => (v[key] as num).toDouble();
 
+/// A wall's base: 0 if it has none (pieces made before walls had one).
+double _base(Map<String, Object> v) => (v['base'] as num? ?? 0).toDouble();
+
 /// A piece in an arena: its kind and its values.
 class Piece {
   Piece(this.kind, Map<String, Object> values) : values = Map.of(values);
@@ -149,7 +152,7 @@ class Piece {
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - v('height'), v('width'), v('height'));
       case 'wall':
       case 'spikes':
-        return Rect.fromLTWH(v('x') - ArenaLayout.wallWidth / 2, floorY - ArenaLayout.wallHeight, ArenaLayout.wallWidth, ArenaLayout.wallHeight);
+        return Rect.fromLTWH(v('x') - ArenaLayout.wallWidth / 2, floorY - _base(values) - ArenaLayout.wallHeight, ArenaLayout.wallWidth, ArenaLayout.wallHeight);
       case 'floor':
         return Rect.fromLTWH(v('x') - SolidLedge.blockWidth / 2, floorY - v('height'), SolidLedge.blockWidth, SolidLedge.thickness);
       case 'tree':
@@ -356,13 +359,18 @@ class Pieces {
   static final wall = PieceKind(
     id: 'wall',
     label: 'Wall',
-    fields: const [_x, _material],
-    defaults: const {'x': 0, 'material': 'brick'},
     icon: _wallIcon,
     presets: const [('Paper wall', {'material': 'paper'}), ('Brick wall', {'material': 'brick'}), ('Cement wall', {'material': 'cement'})],
+    fields: const [_x, _baseField, _material],
+    defaults: const {'x': 0, 'base': 0, 'material': 'brick'},
+    heightKeys: const ['base'],
+    snapsOnTop: true,
     addTo: (v, p) => p.walls.add(Barrier(
-        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: materialOf(v['material']))),
+        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: materialOf(v['material']), baseHeight: _base(v))),
   );
+
+  /// A wall's or spike wall's base: the height of what it stands on (0: the floor; the builder snaps it onto what's under it).
+  static const _baseField = PieceField('base', 'Base height (what it stands on)', max: 3000, vertical: true);
 
   /// A floor block: a 240 x 30 slab to stand on that is solid from below and the sides, and breaks like a wall.
   static final floor = PieceKind(
@@ -394,11 +402,13 @@ class Pieces {
   static final spikes = PieceKind(
     id: 'spikes',
     label: 'Spike wall',
-    fields: const [_x],
-    defaults: const {'x': 0},
+    fields: const [_x, _baseField],
+    defaults: const {'x': 0, 'base': 0},
+    heightKeys: const ['base'],
+    snapsOnTop: true,
     icon: _spikeIcon,
     addTo: (v, p) => p.spikeWalls.add(Barrier(
-        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: WallMaterial.cement)),
+        centreX: _n(v, 'x'), width: ArenaLayout.wallWidth, height: ArenaLayout.wallHeight, material: WallMaterial.cement, baseHeight: _base(v))),
   );
 
   static const _height = PieceField('height', 'Height (what it stands on)', max: 3000, vertical: true);
@@ -575,10 +585,10 @@ class Pieces {
     final treeLedges = l.treeLedges;
     return [
         for (final b in l.barriers) Piece(barrier, {'x': b.centreX, 'width': b.width, 'height': b.height}),
-        for (final w in l.walls) Piece(wall, {'x': w.centreX, 'material': w.material.name}),
+        for (final w in l.walls) Piece(wall, {'x': w.centreX, 'base': w.baseHeight, 'material': w.material.name}),
         for (final b in l.blocks) Piece(floor, {'x': b.centreX, 'height': b.height, 'material': b.material.name}),
         for (final t in l.trees) Piece(tree, {'x': t.x, 'flip': t.flipped}),
-        for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX}),
+        for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX, 'base': w.baseHeight}),
         for (final st in l.stations)
           Piece(switch (st.kind) { StationKind.missile => missile, StationKind.robot => robot, StationKind.launcher => launcher },
               {'x': st.x, 'height': st.height}),

@@ -1243,8 +1243,14 @@ class _ArenaPieces extends PositionComponent {
         if (i > 0) canvas.drawLine(Offset(x0, y0), Offset(x0, r.bottom), fold); // the fold
       }
     }
+    final h = game.match.hazards;
     for (final w in layout.spikeWalls) {
-      _spikeWall(canvas, w.rect(floor));
+      if (h.isSpikeWallStanding(w)) {
+        _spikeWall(canvas, w.rect(floor));
+      } else {
+        final age = h.crumbleAge(w); // (it stood on a floor block that broke)
+        if (age != null) _crumbleSpikes(canvas, w, floor, age);
+      }
     }
     if (faded) canvas.restore();
   }
@@ -1294,6 +1300,14 @@ extension on _ArenaPieces {
       canvas.drawPath(leaf, Paint()..color = i.isEven ? FighterGame.leafLight : FighterGame.leafDark);
       canvas.drawLine(Offset(c.dx, c.dy - r), Offset(c.dx, c.dy + r), vein);
     }
+  }
+
+  /// A spike wall whose floor block broke: it drops and fades over Hazards.crumbleTime.
+  void _crumbleSpikes(Canvas canvas, Barrier w, double floor, double age) {
+    final t = age / Hazards.crumbleTime;
+    canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 1 - t));
+    _spikeWall(canvas, w.rect(floor).translate(0, age * 300));
+    canvas.restore();
   }
 
   /// A paper wall studded with thumbtacks: cream paper with rows of round red
@@ -1514,7 +1528,7 @@ class _HazardPieces extends PositionComponent {
         _wall(canvas, w.rect(floor), w.material, h.hitsOf(w));
       } else {
         final age = h.crumbleAge(w);
-        if (age != null) _crumble(canvas, w.centreX, floor, w.material, age);
+        if (age != null) _crumble(canvas, w.centreX, floor - w.baseHeight + (w.raised ? age * 300 : 0), w.material, age); // (a raised one's scraps fall)
       }
     }
     final broken = h.brokenBlocks;

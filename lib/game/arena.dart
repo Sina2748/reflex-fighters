@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arenas.dart';
+import 'scale.dart';
 
 // --- The Desk's world (the first arena, see arenas.dart; the screen shows part of it, see follow_camera.dart) ---
 const double worldWidth = 2400;
@@ -45,7 +46,7 @@ abstract interface class Solid {
 /// off it. Punches and the bomb's blast ignore it. Only rules here; the game draws it.
 /// (The same class is used for the walls, see [ArenaLayout.walls], with their [material].)
 class Barrier implements Solid {
-  const Barrier({required this.centreX, required this.width, required this.height, this.material = WallMaterial.brick});
+  const Barrier({required this.centreX, required this.width, required this.height, this.material = WallMaterial.brick, this.baseHeight = 0});
 
   /// What a wall is made of (only walls break; for a barrier it means nothing).
   final WallMaterial material;
@@ -54,17 +55,55 @@ class Barrier implements Solid {
   final double centreX;
   final double width;
 
-  /// How tall it stands above the floor.
+  /// How tall it is.
   final double height;
+
+  /// How far above the floor its bottom is: 0 on the floor, otherwise the
+  /// top of the ledge, floor block or branch it stands on (only walls and spike walls).
+  final double baseHeight;
+
+  /// How far above the floor its top is.
+  double get topHeight => baseHeight + height;
+
+  /// Raised (standing on something, not the floor)?
+  bool get raised => baseHeight > 0;
+
+  /// Does it reach down into the space of a body whose feet are [feetHeight]
+  /// above the floor? (A wall on the floor always does; a fighter can walk under a raised one if there's room.)
+  bool reachesDownTo(double feetHeight) => baseHeight < feetHeight + fighterHeight;
+
+  /// A fighter's height (Fighter.bodyHeight; here so the arena needn't know about fighters).
+  static const double fighterHeight = 160 * fighterScale;
 
   @override
   double get left => centreX - width / 2;
   @override
   double get right => centreX + width / 2;
 
-  /// Its rectangle, standing on the floor at [floorY].
+  /// Its rectangle, its bottom [baseHeight] above the floor at [floorY].
   @override
-  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - height, width, height);
+  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - baseHeight - height, width, height);
+}
+
+/// The top of a wall (paper, brick or cement; on the floor or raised, see
+/// [Barrier.baseHeight]): something to stand on, like a ledge, a bit wider
+/// than the wall so you needn't land exactly on it. It goes when the wall
+/// breaks (see Hazards.goneLedges). Spike walls have none (their tacks are a KO).
+/// Not in [ArenaLayout.ledges] (the CPU's route map and the arena checks
+/// leave them out); landing and standing see them (see [ArenaLayout.wallTops]).
+/// Two for the same wall are equal.
+class WallTop extends Ledge {
+  WallTop(this.wall) : super(centreX: wall.centreX, width: wall.width + 2 * overhang, height: wall.topHeight);
+
+  static const double overhang = 15;
+
+  final Barrier wall;
+
+  @override
+  bool operator ==(Object other) => other is WallTop && identical(other.wall, wall);
+
+  @override
+  int get hashCode => identityHashCode(wall);
 }
 
 /// A strip of folded card to stand on. One-way: you jump up through it
@@ -509,9 +548,12 @@ class ArenaLayout {
   final List<Ledge> ledges;
 
   /// The same layout without the ledges in [gone] (broken floor blocks), the rest the very same objects.
-  ArenaLayout withoutLedges(Set<Ledge> gone) => ArenaLayout(
+  ArenaLayout withoutLedges(Set<Ledge> gone) => withLedges([for (final l in ledges) if (!gone.contains(l)) l]);
+
+  /// The same layout with [ledges] instead of its own, the rest the very same objects.
+  ArenaLayout withLedges(List<Ledge> ledges) => ArenaLayout(
         barriers: barriers,
-        ledges: [for (final l in ledges) if (!gone.contains(l)) l],
+        ledges: ledges,
         walls: walls,
         springs: springs,
         fans: fans,
@@ -528,8 +570,29 @@ class ArenaLayout {
       );
 
   /// The walls nothing gets past along the floor: cement walls and spike walls
-  /// (too tall to jump, and they never break). They split the floor into stretches.
-  List<Barrier> get floorDividers => [for (final w in walls) if (w.material.hitsToBreak == null) w, ...spikeWalls];
+  /// (too tall to jump, and they never break) low enough that nobody walks under them. They split the floor into stretches.
+  List<Barrier> get floorDividers => [
+        for (final w in [for (final w in walls) if (w.material.hitsToBreak == null) w, ...spikeWalls])
+          if (w.reachesDownTo(0)) w,
+      ];
+
+  /// The walls' tops, to stand on (spike walls have none).
+  List<WallTop> get wallTops => [for (final w in walls) WallTop(w)];
+
+  /// The ledges plus the walls' tops: everything landing and standing look at.
+  List<Ledge> get surfaces => walls.isEmpty ? ledges : [...ledges, ...wallTops];
+
+  /// The walls and spike walls standing on something (not the floor).
+  List<Barrier> get raisedWalls => [for (final w in [...walls, ...spikeWalls]) if (w.raised) w];
+
+  /// The floor block [w] stands on (with its bottom on the block's top), or null.
+  SolidLedge? blockUnder(Barrier w) {
+    if (!w.raised) return null;
+    for (final b in blocks) {
+      if ((b.height - w.baseHeight).abs() < 0.5 && b.isOver(w.centreX)) return b;
+    }
+    return null;
+  }
 
   /// Tall paper walls that break after a few hits (they come back each round; see hazards.dart).
   final List<Barrier> walls;
@@ -627,8 +690,8 @@ class ArenaLayout {
   Ledge? landingLedge(double x, double fromY, double toY, double floorY,
       {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}}) {
     Ledge? best;
-    for (final l in ledges) {
-      if (gone.contains(l)) continue; // (a broken floor block)
+    for (final l in surfaces) {
+      if (gone.contains(l)) continue; // (a broken floor block, a fallen wall's top)
       final top = l.top(floorY);
       if (l.isOver(x) && fromY <= top && toY >= top && (best == null || top < best.top(floorY))) best = l;
     }
@@ -640,8 +703,9 @@ class ArenaLayout {
   }
 
   /// The ledge whose top something at [x] is resting on, with its bottom at [y] (null on the floor).
-  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}}) {
-    for (final l in ledges) {
+  /// [wallTops]: the walls' tops count too (not for the CPU's route map, which has none).
+  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
+    for (final l in wallTops ? surfaces : ledges) {
       if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001 && !gone.contains(l)) return l;
     }
     for (final l in moving) {
@@ -651,9 +715,9 @@ class ArenaLayout {
   }
 
   /// The y of the surface below [x] at or under height [y]: a ledge top or the floor.
-  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}}) {
+  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
     var ground = floorY;
-    for (final l in [...ledges, ...moving]) {
+    for (final l in [...(wallTops ? surfaces : ledges), ...moving]) {
       if (gone.contains(l)) continue;
       final top = l.top(floorY);
       if (l.isOver(x) && top >= y - 0.001 && top < ground) ground = top;
