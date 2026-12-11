@@ -199,7 +199,12 @@ class CpuBrain {
   static const double stationChanceFar = 0.3; // ...more often with the player far away (out of a quick walk)
   static const double farAway = 500;
   static const double stationSpot = 8; // stands this close to the booth's middle to get in
-  static const double missileThreatRange = 300; // notices a missile coming at it this close (and runs or jumps away; a shield can't stop one)
+  static const double missileLookAhead = 0.6; // looks this far ahead along a missile's flight: within its blast of that path, it dodges (a shield can't stop one)
+  static const double missileLookStep = 0.05; // (checked every this many seconds of the flight ahead)
+  static const double missileJumpLead = 0.3; // a missile coming at it level, about to hit: it jumps over it this long before
+  static const double missileLevelSlope = 0.5; // "level": climbing or diving slower than this part of its speed
+  static const double stationThreatBonus = 0.5; // notices a station's missile or a robot's dart at its block chance plus this (they are easy to see coming)
+  static const double robotDartJumpRange = 110; // a robot's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
   static const double missileLaunchRange = 1800; // launches a missile with the player this close across (about 5 s of flight)
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
@@ -268,13 +273,21 @@ class CpuBrain {
   double _bombHeld = 0; // seconds it has been holding a grenade
   double _sawSeenFor = 0;
   double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
+  /// What it is doing right now, in a few words (the Test Lab's "CPU thoughts"), e.g. "dodge missile", "block dart", "chase".
+  String thought = 'wait';
+  bool _blockingDart = false; // (its block is against a dart: for [thought])
+  String? _thoughtNow; // set by whatever took over this frame (a dodge, a block, a punch...); otherwise the plan says
+
   StationState? _stationGoal; // the station it is walking to, to get in
   double _stationGoalFor = 0; // seconds it has been on its way to it
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
   bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
   double? _stationTapIn; // inside a robot or launcher station: seconds until its next press of attack (its reaction time)
   final _sawMissiles = <Missile>{}; // missiles coming at it that it already decided about...
-  final _dodgeMissiles = <Missile>{}; // ...and the ones it decided to run or jump away from
+  final _dodgeMissiles = <Missile>{}; // ...and the ones it decided to run or jump away from...
+  final _missileSeenFor = <Missile, double>{}; // ...and for how long (it reacts after its reaction time)
+  final _missileLastAngle = <Missile, double>{}; // each missile's heading last frame (how fast it is turning: see [_missileHitAhead])
+  final _jumpDarts = <Object>{}; // robot darts it decided not to block: it jumps over them instead
   double? _robotLastX; // where its robot was last frame (stuck against a wall: it hops)
   bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
@@ -307,6 +320,9 @@ class CpuBrain {
     _stationTapIn = null;
     _sawMissiles.clear();
     _dodgeMissiles.clear();
+    _missileSeenFor.clear();
+    _missileLastAngle.clear();
+    _jumpDarts.clear();
     _robotLastX = null;
     _gasHeld = 0;
     _gasNoticed.clear();
@@ -390,10 +406,22 @@ class CpuBrain {
     final inside = stations?.stateOf(me);
     if (inside != null) {
       _driveStation(me, opponent, inside, stations!, dt); // inside a station: its keys drive it, nothing else
+      thought = 'in ${inside.station.kind.name} station';
       return;
     }
     _stations = stations;
+    _thoughtNow = null;
     _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
+    thought = _thoughtNow ??
+        (me.input.block
+            ? 'block'
+            : switch (_plan) {
+                _Plan.wait => 'wait',
+                _Plan.approach => opponent.inStation != null ? 'go break booth' : 'chase',
+                _Plan.backOff => 'back off',
+                _Plan.fetchItem => 'fetch item',
+                _Plan.useStation => 'go to station',
+              });
     if (!me.holdsJetpack) _burnJet = false;
     if (_burnJet) me.input.attack = true; // (decided every 0.2 s, held every frame)
     if (me.holdsSaw && _sawInReach(me, opponent)) me.input.attack = true; // runs the chainsaw only when it can cut (saves fuel)
@@ -624,22 +652,60 @@ class CpuBrain {
       final spot = b.landingSpot; // (one coming down in the sea just fizzles)
       if (Bomb.blastAt(spot, me.body, margin: dangerMargin)) {
         _flee(me, spot.dx, awayIfLevel: !b.goingRight, catchesMe: Bomb.blastAt(spot, me.body), landingIn: b.timeToLand);
+        _thoughtNow = 'flee grenade';
         return;
       }
     }
-    // ...and a missile flying at it (a shield can't stop one): decide once per missile, at its block
-    // chance, whether it notices in time; then it runs or jumps away from it (its blast is big).
+    // ...and a station's missile whose flight over the next [missileLookAhead] passes within its blast of it
+    // (a shield can't stop one): decide once per missile (at its block chance plus [stationThreatBonus]);
+    // after its reaction time it jumps over one coming at it level, or runs from one coming down.
     final missiles = _stations?.missiles ?? const <Missile>[];
     _sawMissiles.retainWhere(missiles.contains);
     _dodgeMissiles.retainWhere(missiles.contains);
+    _missileSeenFor.removeWhere((m, _) => !missiles.contains(m));
+    _missileLastAngle.removeWhere((m, _) => !missiles.contains(m));
     for (final m in missiles) {
       if (m.sender == me) continue;
-      final to = me.body.center - m.centre;
-      final coming = to.distance > 0 && (m.velocity.dx * to.dx + m.velocity.dy * to.dy) / (Missile.speed * to.distance) > 0.7;
-      if (!coming || to.distance > missileThreatRange) continue;
-      if (_sawMissiles.add(m) && _random.nextDouble() < level.blockChance) _dodgeMissiles.add(m);
+      final last = _missileLastAngle[m];
+      _missileLastAngle[m] = m.angle;
+      final turning = last == null || dt <= 0 ? 0.0 : ((m.angle - last) / dt).clamp(-Missile.turnRate, Missile.turnRate).toDouble();
+      final hit = _missileHitAhead(m, me, turning);
+      if (hit == null) continue;
+      if (_sawMissiles.add(m) && _random.nextDouble() < min(1.0, level.blockChance + stationThreatBonus)) _dodgeMissiles.add(m);
       if (!_dodgeMissiles.contains(m)) continue;
-      _flee(me, m.x, awayIfLevel: m.velocity.dx > 0, catchesMe: to.distance < Missile.blastRadius + 40, landingIn: to.distance / Missile.speed);
+      final seen = _missileSeenFor[m] = (_missileSeenFor[m] ?? 0) + dt;
+      if (seen < level.reactionTime) continue;
+      final (spot, inTime) = hit;
+      final levelFlight = m.velocity.dy.abs() < Missile.speed * missileLevelSlope;
+      if (levelFlight && !me.isAirborne && inTime > missileJumpLead) continue; // (not yet: see below)
+      _plan = _Plan.wait;
+      _blockIn = null;
+      _blockLeft = 0;
+      input.block = false;
+      if (me.isAirborne) {
+        // In the air (jumping over it): drift against its flight, so it passes underneath quickly (and never lands on it).
+        input.left = m.velocity.dx > 0;
+        input.right = m.velocity.dx < 0;
+        _thoughtNow = 'jump missile';
+        return;
+      }
+      if (levelFlight) {
+        // Coming at it level: running is no use (it would explode where it is cornered, at a wall or the
+        // world's edge), and standing still waiting makes it easy to steer at. So it carries on with what it
+        // was doing and jumps over it at the last moment (it passes underneath and explodes somewhere else;
+        // too early and the missile is steered up after it), towards where it comes from.
+        if (me.canAct) {
+          input
+            ..jumpPressed = true
+            ..left = m.velocity.dx > 0
+            ..right = m.velocity.dx < 0;
+        }
+        _thoughtNow = 'jump missile';
+        return;
+      }
+      // Coming down: run away from where it will hit.
+      _flee(me, spot.dx, awayIfLevel: m.velocity.dx > 0, catchesMe: true, landingIn: inTime);
+      _thoughtNow = 'dodge missile';
       return;
     }
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
@@ -687,7 +753,25 @@ class CpuBrain {
           dart.goingRight == (dart.x < me.position.x) &&
           (dart.box.bottom > me.body.top && dart.box.top < me.body.bottom); // (not one flying under or over it)
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
-      if (_random.nextDouble() < level.blockChance) _blockIn ??= level.reactionTime;
+      final fromRobot = dart.robot != null; // (a robot's darts are easy to see coming: see [stationThreatBonus])
+      if (_random.nextDouble() < (fromRobot ? min(1.0, level.blockChance + stationThreatBonus) : level.blockChance)) {
+        _blockIn ??= level.reactionTime;
+        _blockingDart = true;
+      } else if (fromRobot) {
+        _jumpDarts.add(dart); // it won't block this one: it jumps over it when it gets close (out of its line)
+      } else {
+        _thoughtNow = 'missed dart';
+      }
+    }
+    _jumpDarts.removeWhere((d) => !darts.contains(d));
+    for (final d in darts) {
+      if (!_jumpDarts.contains(d) || _blockIn != null || _blockLeft > 0) continue;
+      if ((d.x - me.position.x).abs() < robotDartJumpRange && !me.isAirborne && me.canAct) {
+        input.jumpPressed = true;
+        _jumpDarts.remove(d);
+        _thoughtNow = 'jump dart';
+        break;
+      }
     }
     if (_blockIn != null) {
       _blockIn = _blockIn! - dt;
@@ -699,6 +783,8 @@ class CpuBrain {
     if (_blockLeft > 0) {
       _blockLeft -= dt;
       input.block = true;
+      _thoughtNow = _blockingDart ? 'block dart' : 'block';
+      if (_blockLeft <= 0) _blockingDart = false;
       if (!me.isAirborne) {
         input
           ..left = false
@@ -723,6 +809,7 @@ class CpuBrain {
 
     // A robot (not its own) right in front: punch it now, whatever the plan (robots are quick; one hit breaks it).
     if (me.canAct && !me.isAirborne && !_holdingFire && _robotInReach(me)) {
+      _thoughtNow = 'punch robot';
       input.attackPressed = true;
       input.left = input.right = false;
       _plan = _Plan.wait;
@@ -768,6 +855,29 @@ class CpuBrain {
         _planLeft -= dt;
         if (_planLeft <= 0) _plan = _Plan.wait;
     }
+  }
+
+  /// Where (and how soon) [m] would explode near [me] if it flew on for
+  /// [missileLookAhead], still turning at [turning] radians a second (as it
+  /// is now: a curving missile is followed round): the first point of its
+  /// flight that touches [me]'s body, or hits the floor within its blast of
+  /// it (it explodes on touching anything, a fighter too). Null: none.
+  static (Offset, double)? _missileHitAhead(Missile m, Fighter me, [double turning = 0]) {
+    final path = <(Offset, double)>[];
+    var p = m.centre, a = m.angle;
+    for (var t = 0.0; t <= missileLookAhead + 1e-9; t += missileLookStep) {
+      path.add((p, t));
+      a += turning * missileLookStep;
+      p += Offset(cos(a), sin(a)) * (Missile.speed * missileLookStep);
+    }
+    final body = me.body.inflate(Missile.radius);
+    for (final (q, t) in path) {
+      if (body.contains(q)) return (q, t); // it would touch the body here...
+    }
+    for (final (q, t) in path) {
+      if (q.dy >= me.floorY - Missile.radius && Bomb.blastAt(q, me.body, radius: Missile.blastRadius)) return (q, t); // ...or hit the floor this close
+    }
+    return null;
   }
 
   /// Walk away from [spot] (where a grenade will land, or the player's

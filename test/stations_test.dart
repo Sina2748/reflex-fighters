@@ -704,23 +704,20 @@ void main() {
       expect(m.p1.koCause, KoCause.missile);
     });
 
-    test('it runs away from a missile coming at it (it can\'t block one)', () {
-      double movedAway(double blockChance) {
-        final l = layoutOf([station(Pieces.missile, 600)]);
-        final keen = CpuLevel(reactionTime: 0.05, blockChance: blockChance, attackRange: 100, aggression: 0);
-        final m = cpuMatch(l, 600, 1000, level: keen);
-        final s = getInAndLaunch(m);
-        s.missile!
-          ..x = 760
-          ..y = m.p2.body.center.dy;
-        final x0 = m.p2.position.x;
-        run(m, 0.4);
-        expect(m.p2.isBlocking, isFalse);
-        return m.p2.position.x - x0;
+    test('it gets out of the way of a missile coming at it level (jumps over it; it can\'t block one)', () {
+      final l = layoutOf([station(Pieces.missile, 600)]);
+      const keen = CpuLevel(reactionTime: 0.05, blockChance: 1, attackRange: 100, aggression: 0);
+      final m = cpuMatch(l, 600, 1300, level: keen);
+      final s = getInAndLaunch(m);
+      s.missile!.y = m.p2.body.center.dy; // straight at its chest
+      var blocked = false, jumped = false;
+      for (var t = 0.0; t < 6 && s.missile != null && m.p2.koCause == null; t += dt) {
+        m.update(dt);
+        blocked |= m.p2.isBlocking;
+        jumped |= m.p2.isAirborne;
       }
-
-      expect(movedAway(1), greaterThan(80));
-      expect(movedAway(0), lessThan(40)); // (one that doesn't notice it doesn't run)
+      expect((blocked, jumped), (false, true));
+      expect(m.p2.koCause, isNot(KoCause.missile));
     });
 
     test('it goes and breaks a booth with the player inside (a KO)', () {

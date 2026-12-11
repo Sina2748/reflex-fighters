@@ -158,6 +158,9 @@ class TestLab {
   /// "Demo stats": demo matches played and the component count, in the corner.
   bool showDemoStats = false;
 
+  /// "CPU thoughts": what each CPU is doing right now (see CpuBrain.thought), in the corner.
+  bool showCpuThoughts = false;
+
   /// The highlighted line.
   int selected = 0;
 
@@ -278,7 +281,15 @@ class TestLab {
         if (showHitboxes) 'HITBOXES ON',
         if (showFps) 'FPS ${fps.round()}',
         if (showDemoStats) demoStatsText,
+        if (showCpuThoughts) cpuThoughtsText,
       ];
+
+  /// e.g. "CPU: dodge missile" (and "P1 CPU: chase" when player 1 is a CPU too).
+  String get cpuThoughtsText => [
+        if (match.p1IsCpu) 'P1 CPU: ${match.p1Cpu.thought}',
+        if (match.p2IsCpu) 'CPU: ${match.cpu.thought}',
+        if (!match.p1IsCpu && !match.p2IsCpu) 'CPU: (no CPU playing)',
+      ].join('   ');
 
   /// e.g. "DEMO 12 matches, 41 components": left running for hours, both should stay small and steady.
   String get demoStatsText =>
@@ -444,6 +455,7 @@ class TestLab {
       LabLine.toggle('CPU vs CPU loop', isOn: () => match.cpuLoop, turn: match.labSetCpuLoop),
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
+      LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
       LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),
       LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
       LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),
