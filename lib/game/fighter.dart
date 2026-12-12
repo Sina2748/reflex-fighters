@@ -114,9 +114,9 @@ class Fighter extends PositionComponent with HasVisibility {
   /// (FighterArt draws it there: the fist's rest spot plus the saw's own
   /// shape, see drawPaperSaw), in the drawing's units from the feet, facing
   /// right, before fighterScale. Its cutting zone is this and nothing else (Task 6.5).
-  static const double _sawTipArt = 88; // (the blade's tip, in the drawing's units from the feet)
-  static const Rect sawBladeArt = Rect.fromLTRB(52, -110, _sawTipArt, -94);
-  static const double sawReach = _sawTipArt * fighterScale - bodyWidth / 2; // the blade's tip is this far past the body's front (36)
+  static const double sawReach = 110 * fighterScale; // the blade's tip is this far past the body's front (82.5): more than a punch (52.5), less than the stick (120)
+  static const double sawTipArt = (bodyWidth / 2 + sawReach) / fighterScale; // (that tip, in the drawing's units from the feet: 150)
+  static const Rect sawBladeArt = Rect.fromLTRB(52, -110, sawTipArt, -94);
   static const double sawStartup = 0.15; // seconds after it starts before it cuts (the teeth get going)
   static const double sawFuelTime = 2; // seconds of running in a full saw (in total: letting go saves the rest; 3 at first, too strong)
   static const double sawSpeedFactor = 0.6; // while it runs, the holder walks at 60% speed (and can't jump, dash or block)

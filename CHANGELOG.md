@@ -20,7 +20,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - The CPU throws darts at any distance on its level, point-blank too (up close only now and then, like a punch), and shoves someone blocking up close instead.
 - Springs can go anywhere: in the arena builder a spring sits on whatever it's dropped on (the floor, a floor block, a ledge, a branch, a wall's top; never a lift) and throws you as high above it as a floor spring. One on a paper or brick floor block breaks with it and comes back next round. "Spring floating" warning if nothing is under it.
 - Mines: pick up as many packs as you like and set them all down; at most 9 mines in the whole arena at once, the oldest fizzling out (a small puff, no blast) when a 10th goes down.
-- The chainsaw only cuts with its drawn blade (teeth included): nothing beyond the blade's tip, above or below it is hurt (the hitboxes view, key 9, shows it). Its reach is now shorter than a punch's.
+- The chainsaw only cuts with its drawn blade (teeth included): nothing beyond the blade's tip, above or below it is hurt (the hitboxes view, key 9, shows it). The blade is drawn longer: its tip is 82.5 px past the body, as before (more than a punch, less than the stick).
 - The CPU gets out of the way of station missiles every frame (jumping over one coming level at the last moment, running from one coming down; never blocking), and doesn't repeat itself: the same move at most 3 times in a row, decisions and take-offs never in step with the other fighter.
 - The camera follows a station's missile, robot or launcher grenade (and where it will land) while it is out, as if it were a third fighter, then glides back to the two fighters.
 - Release PR: #17

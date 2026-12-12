@@ -55,10 +55,12 @@ void step(Fighter f, double seconds, {Fighter? other}) {
 double apart(double gap) => Fighter.bodyWidth + gap;
 
 void main() {
-  test('its reach is the drawn blade: its tip 36 px past the body (shorter than a punch since Task 6.5)', () {
-    expect(Fighter.sawReach, 88 * fighterScale - Fighter.bodyWidth / 2);
-    expect(Fighter.sawReach, lessThan(Fighter.attackReach));
+  test('its reach is the drawn blade: its tip 82.5 px past the body, longer than a punch, shorter than the stick', () {
+    expect(Fighter.sawReach, 110 * fighterScale);
+    expect(Fighter.sawReach, greaterThan(Fighter.attackReach));
+    expect(Fighter.sawReach, lessThan(Fighter.stickReach));
     expect(Fighter.stickReach, 120);
+    expect(Fighter.sawBladeArt.right * fighterScale - Fighter.bodyWidth / 2, closeTo(82.5, 1e-9));
   });
 
   test('holding attack runs it; a touch before 0.15 s does nothing, after it is a KO at once', () {
@@ -184,24 +186,17 @@ void main() {
     expect(back.p1.state, FighterState.defeated);
     expect(back.p2.state, isNot(FighterState.defeated));
 
-    // Walking into its front: cut.
+    // Into the front: the punch has to reach past the blade (it can't: the blade is longer).
     final front = fight(600, 600 + apart(70));
     front.p1.pickUpSaw();
     front.p1.input.attack = true;
     run(front, Fighter.sawStartup + dt);
-    front.p2.input.left = true;
+    front.p2.input
+      ..left = true
+      ..attackPressed = true;
     run(front, 0.4);
     expect(front.p2.state, FighterState.defeated);
     expect(front.p1.state, isNot(FighterState.defeated));
-    // A punch from just outside the blade (a punch reaches further than the blade since Task 6.5): it wins.
-    final outside = fight(600, 600 + apart(Fighter.sawReach + 10));
-    outside.p1.pickUpSaw();
-    outside.p1.input.attack = true;
-    run(outside, Fighter.sawStartup + dt);
-    outside.p2.input.attackPressed = true;
-    run(outside, 0.4);
-    expect(outside.p1.state, FighterState.defeated);
-    expect(outside.p2.state, isNot(FighterState.defeated));
   });
 
   test('a shove stops it, and it never runs while stunned', () {
