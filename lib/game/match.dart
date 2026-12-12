@@ -14,6 +14,7 @@ import 'hazards.dart';
 import 'items.dart';
 import 'menu.dart';
 import 'pickup.dart';
+import 'stations.dart';
 import 'streak.dart';
 import 'survival.dart';
 
@@ -36,8 +37,19 @@ class MatchController {
         minePickup = MinePickup(random: random),
         gasCanPickup = GasCanPickup(random: random),
         sawPickup = SawPickup(random: random),
-        hazards = Hazards(p1.arena) {
+        hazards = Hazards(p1.arena),
+        stations = Stations(p1.arena) {
     p1.hazards = p2.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
+    p1.incomingThreatX = () => _incomingThreatX(p1);
+    p2.incomingThreatX = () => _incomingThreatX(p2);
+    stations
+      ..hazards = hazards
+      ..onBoothKo = (f, _) {
+        if (f.state == FighterState.defeated) return;
+        f.takeHit(cause: KoCause.booth); // the booth broke with them inside
+        hitStopLeft = hitStopTime;
+        onHit?.call(f);
+      };
   }
 
   static const int roundsToWin = 2; // best of 3
@@ -69,12 +81,15 @@ class MatchController {
   /// The arena's breakable walls, springs, fans and pits (see hazards.dart).
   final Hazards hazards;
 
+  /// The arena's stations: who is inside, what they sent out (see stations.dart).
+  final Stations stations;
+
   /// The arena being played (null until one is chosen: then it is whatever
   /// layout the fighters were made with, as in most tests).
   Arena? arena;
 
   /// Played in every round from now on, whatever the mode (the Test Lab's
-  /// "Arena" line and arena browser, and tests). Null: the arenas rotate (see [arenasRotate]).
+  /// "Arena" line and the arena builder's test matches, and tests). Null: the arenas rotate (see [arenasRotate]).
   Arena? pinnedArena;
 
   /// The game's arenas rotate: each round picks its arena (see [arenaForRound]).
@@ -178,9 +193,10 @@ class MatchController {
   /// to the new world; the CPU's ledge graph is per layout.)
   void _applyArena(Arena a) {
     arena = a;
-    p1.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY));
-    p2.moveToArena(a.layout, Vector2(a.p2StartX, a.floorY));
+    p1.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY), startHeight: a.p1StartHeight);
+    p2.moveToArena(a.layout, Vector2(a.p2StartX, a.floorY), startHeight: a.p2StartHeight);
     hazards.useArena(a.layout);
+    stations.useLayout(a.layout);
     for (final item in [...items, if (!fanItemOn) fanPickup]) {
       item
         ..dropWeight = a.itemWeight(item.kind)
@@ -209,6 +225,12 @@ class MatchController {
   /// Test Lab: CPU vs CPU, starting a new match by itself after each results screen.
   bool cpuLoop = false;
 
+  /// Test Lab (the arena builder's "Play vs CPU"): the CPU plays player 2 in a 2 PLAYERS match.
+  bool cpuPlaysP2 = false;
+
+  /// Test Lab (the arena builder's test matches): nothing counts, no streak (and no Survival, so no leaderboard).
+  bool practice = false;
+
   /// The title screen's demo ("attract mode"): both fighters are played by
   /// the CPU at [CpuLevel.demo], with 2 PLAYERS rules, one match after another.
   /// Nothing in it counts: no streak, no best run, no leaderboard.
@@ -221,7 +243,7 @@ class MatchController {
   bool get p1IsCpu => cpuVsCpu || demo;
 
   /// Is player 2 played by the CPU right now?
-  bool get p2IsCpu => mode == GameMode.survival || p1IsCpu;
+  bool get p2IsCpu => mode == GameMode.survival || p1IsCpu || cpuPlaysP2;
 
   /// How good Survival opponent n is (tests can swap in their own levels).
   final CpuLevel Function(int opponent) levelFor;
@@ -270,6 +292,12 @@ class MatchController {
 
   /// Called when a mine goes off, with the fighters it caught (maybe none).
   void Function(Mine mine, List<Fighter> caught)? onMineBurst;
+
+  /// The oldest mine fizzled out to make room (see [maxMinesInArena]): a small puff, no blast.
+  void Function(Mine mine)? onMineFizzle;
+
+  /// At most this many mines in the whole arena at once (both fighters'): a new one past it makes the oldest fizzle out.
+  static const int maxMinesInArena = 9;
 
   /// Called when a paper fan swing blows a fighter back.
   void Function(Fighter blown)? onFanHit;
@@ -428,6 +456,7 @@ class MatchController {
 
   void _fight(double dt) {
     hazards.update(dt);
+    hazards.comeBack([p1.body, p2.body], p1.floorY); // floor blocks broken last round, once nobody is in their space
     _carryOnPlatforms();
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
     if (cpuFrozen) {
@@ -442,7 +471,8 @@ class MatchController {
             bomb: bomb,
             darts: darts,
             mines: mines,
-            trails: trails);
+            trails: trails,
+            stations: stations);
       }
       if (p1IsCpu) {
         p1Cpu.think(dt, p1, p2,
@@ -452,9 +482,15 @@ class MatchController {
             bomb: bomb,
             darts: darts,
             mines: mines,
-            trails: trails);
+            trails: trails,
+            stations: stations);
       }
     }
+    // Stations: S / Down held in front of one gets you in (and never throws your item away there); inside, the keys drive it.
+    stations.controls(dt, [p1, p2]);
+    stations.update(dt);
+    darts.addAll(stations.shotDarts); // (a robot's darts fly like any dart)
+    stations.shotDarts.clear();
     _syncOwnMines(); // (lifts and ferries may have carried some)
     p1.step(dt, p2);
     p2.step(dt, p1);
@@ -493,8 +529,11 @@ class MatchController {
       }
       if (f.placedMine) {
         f.placedMine = false;
-        mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends
-        _syncOwnMines(); // (at most 3 each, 120 px apart: see Fighter.canSetMineHere)
+        mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends...
+        while (mines.length > maxMinesInArena) {
+          onMineFizzle?.call(mines.removeAt(0)); // ...or too many are down: the oldest fizzles out (a puff, no blast)
+        }
+        _syncOwnMines(); // (each fighter's own 120 px apart: see Fighter.canSetMineHere)
       }
       if (f.startedPour) {
         f.startedPour = false;
@@ -502,10 +541,13 @@ class MatchController {
       }
     }
     _updateGas(dt);
-    _resolveSaw(p1, p2); // (before the punches: a punch into the front of a running chainsaw is cut first)
-    _resolveSaw(p2, p1);
+    _resolveSaw(p1, p2, dt); // (before the punches: a punch into the front of a running chainsaw is cut first)
+    _resolveSaw(p2, p1, dt);
+    _sawLetGo();
     _resolveAttack(p1, p2);
     _resolveAttack(p2, p1);
+    _missileHits();
+    _missileBlasts();
 
     final p1Down = p1.state == FighterState.defeated;
     final p2Down = p2.state == FighterState.defeated;
@@ -555,16 +597,43 @@ class MatchController {
   /// (blocking doesn't help, and the thrower can be caught too).
   void _updateBomb(double dt) {
     final b = bomb;
-    if (b == null) return;
-    if (!b.update(dt)) {
-      if (b.sunkAway) bomb = null; // it fizzled in the sea and sank
-      return;
+    if (b != null) {
+      if (!b.update(dt)) {
+        if (b.sunkAway) bomb = null; // it fizzled in the sea and sank
+      } else {
+        bomb = null;
+        _burst(b);
+      }
     }
-    bomb = null;
-    for (final wall in hazards.standingWalls) {
-      if (b.reaches(wall.rect(p1.floorY))) hazards.damageWall(wall, Hazards.bombDamage); // a blast breaks a wall it reaches
+    for (final sb in [...stations.bombs]) {
+      // (a launcher's grenades: the same, but they can't hurt the fighter who sent them, nor their booth)
+      if (!sb.update(dt)) {
+        if (sb.sunkAway) stations.bombs.remove(sb);
+        continue;
+      }
+      stations.bombs.remove(sb);
+      _burst(sb);
     }
-    final caught = [p1, p2].where((f) => f.state != FighterState.defeated && b.catches(f)).toList();
+  }
+
+  /// Can [b] hurt [f]? Not someone inside a station (the booth takes it), nor the fighter who sent a launcher's grenade.
+  static bool _blastCanHurt(Bomb b, Fighter f) =>
+      f.state != FighterState.defeated && f.inStation == null && !(b.fromStation && f == b.thrower);
+
+  /// [b] bursts: walls and blocks, stations (3 strikes) and robots it reaches
+  /// take it, and everyone it catches is knocked out (blocking doesn't help).
+  void _burst(Bomb b) {
+    final floorY = p1.floorY;
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      if (b.reaches(part.rect(floorY))) hazards.hit(part, blast: true); // a blast breaks a paper or brick wall or block it reaches
+    }
+    final caught = [p1, p2].where((f) => _blastCanHurt(b, f) && b.catches(f)).toList(); // (before the booths: one breaking doesn't throw its user into the blast)
+    for (final r in stations.robots) {
+      if (b.reaches(r.hitBox) && !(b.fromStation && r.sender == b.thrower)) stations.breakRobot(stations.robotsStation(r)!);
+    }
+    for (final s in stations.all) {
+      if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes); // (a launcher's own booth too)
+    }
     for (final f in caught) {
       f.takeHit(cause: KoCause.bomb);
     }
@@ -590,7 +659,7 @@ class MatchController {
       if (!wasLit && t.isLit) onIgnite?.call(t);
       if (t.isDone) trails.remove(t);
     }
-    final burned = [p1, p2].where((f) => trails.any((t) => t.burns(f))).toList();
+    final burned = [p1, p2].where((f) => f.inStation == null && trails.any((t) => t.burns(f))).toList();
     for (final f in burned) {
       f.takeHit(cause: KoCause.fire);
       f.fellInFire = true;
@@ -621,7 +690,7 @@ class MatchController {
     for (final m in [...mines]) {
       m.update(dt);
       final other = m.owner == p1 ? p2 : p1;
-      if (m.setOffBy(other)) _burstMine(m);
+      if (other.inStation == null && m.setOffBy(other)) _burstMine(m); // (inside a booth you are out of reach)
     }
   }
 
@@ -629,7 +698,10 @@ class MatchController {
   void _burstMine(Mine m) {
     if (!mines.remove(m)) return;
     _syncOwnMines();
-    final caught = [p1, p2].where((f) => f.state != FighterState.defeated && m.reaches(f.body)).toList();
+    final caught = [p1, p2].where((f) => f.state != FighterState.defeated && f.inStation == null && m.reaches(f.body)).toList();
+    for (final r in stations.robots) {
+      if (m.reaches(r.hitBox)) stations.breakRobot(stations.robotsStation(r)!);
+    }
     for (final f in caught) {
       f.takeHit(cause: KoCause.mine);
     }
@@ -644,8 +716,23 @@ class MatchController {
     for (final dart in darts) {
       dart.update(dt);
       if (!dart.dangerous) continue;
+      final robot = stations.robotTouching(dart.box, except: dart.thrower);
+      if (robot != null) {
+        dart.done = true; // a robot breaks from one dart
+        stations.breakRobot(stations.robotsStation(robot)!);
+        continue;
+      }
       final target = dart.thrower == p1 ? p2 : p1;
-      if (target.state == FighterState.defeated || !dart.box.overlaps(target.body)) continue;
+      if (target.state == FighterState.defeated) continue;
+      final booth = stations.stateOf(target);
+      if (booth != null) {
+        if (dart.box.overlaps(target.body) || dart.box.overlaps(booth.station.rect(target.floorY))) {
+          dart.done = true; // inside a station: the booth takes it
+          stations.strike(booth);
+        }
+        continue;
+      }
+      if (!dart.box.overlaps(target.body)) continue;
       final facesDart = target.facingRight != dart.goingRight; // a dart going left comes from the right
       if (target.isBlocking && facesDart) {
         final contact = Offset(dart.goingRight ? target.body.left : target.body.right, dart.y); // where dart meets shield
@@ -653,28 +740,131 @@ class MatchController {
         onBlock?.call(contact);
       } else {
         dart.done = true; // used up on the hit
-        target.takeHit(cause: KoCause.dart);
+        target.takeHit(cause: dart.cause);
         hitStopLeft = hitStopTime;
         onHit?.call(target);
       }
     }
-    darts.removeWhere((d) => d.done);
+    darts.removeWhere((d) => d.done || (d.robot is Robot && (d.robot! as Robot).gone)); // (a robot's darts go when its station's time is up)
   }
 
-  /// A running chainsaw (past its start-up) cuts: a breakable wall it
-  /// touches breaks at once, and the other fighter touching its zone is
-  /// knocked out. Blocking doesn't help.
-  void _resolveSaw(Fighter holder, Fighter other) {
-    if (!holder.sawCutting || holder.state == FighterState.defeated) return;
-    final box = holder.sawBox;
-    for (final wall in hazards.standingWalls) {
-      if (box.overlaps(wall.rect(holder.floorY))) hazards.damageWall(wall, Hazards.wallStrength); // cut through in one touch
+  static const double threatRange = 500; // a blocking fighter turns to face a dart, robot or missile coming at it this close
+
+  /// The x of the nearest thing coming at [f] (see Fighter.incomingThreatX):
+  /// a dart flying towards it at its height, the other fighter's robot, or a
+  /// missile heading its way; within [threatRange]. Null: none.
+  double? _incomingThreatX(Fighter f) {
+    final body = f.body;
+    double? best;
+    void consider(double x) {
+      if ((x - f.position.x).abs() > threatRange) return;
+      if (best == null || (x - f.position.x).abs() < (best! - f.position.x).abs()) best = x;
     }
-    if (other.state == FighterState.defeated || !box.overlaps(other.body)) return;
+
+    for (final d in darts) {
+      if (d.thrower == f || !d.dangerous || d.goingRight != (d.x < f.position.x)) continue;
+      if (d.box.bottom < body.top || d.box.top > body.bottom) continue; // (flying over or under)
+      consider(d.x);
+    }
+    for (final r in stations.robots) {
+      if (r.sender != f) consider(r.x);
+    }
+    for (final m in stations.missiles) {
+      final to = body.center - m.centre;
+      if (m.sender != f && m.velocity.dx * to.dx + m.velocity.dy * to.dy > 0) consider(m.x);
+    }
+    return best;
+  }
+
+  /// Missiles from missile stations explode on touching a robot or the
+  /// other fighter (a shield doesn't help); walls, ledges, booths and the
+  /// world's edges are in Stations.update. See [_missileBlasts].
+  void _missileHits() {
+    for (final s in [...stations.all]) {
+      final m = s.missile;
+      if (m == null) continue;
+      final other = m.sender == p1 ? p2 : p1;
+      final touches = stations.robotTouching(m.box) != null || (other.state != FighterState.defeated && m.box.overlaps(other.body));
+      if (touches) stations.explodeMissile(s);
+    }
+  }
+
+  /// Each missile that exploded this frame: a blast of Missile.blastRadius.
+  /// Everyone it reaches is knocked out ("missile"), but not the fighter
+  /// inside the station that fired it, nor anyone inside a booth (the booth
+  /// takes it: Stations.blastStrikes strikes, its own booth too). Paper and
+  /// brick walls and floor blocks take Stations.missileBlastHits hits (they
+  /// break); robots break; mines go off.
+  void _missileBlasts() {
+    if (stations.blasts.isEmpty) return;
+    final floorY = p1.floorY;
+    for (final b in [...stations.blasts]) {
+      for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+        if (!b.reaches(part.rect(floorY))) continue;
+        for (var i = 0; i < Stations.missileBlastHits; i++) {
+          hazards.hit(part);
+        }
+      }
+      final caught = [p1, p2].where((f) => f != b.sender && f.state != FighterState.defeated && f.inStation == null && b.reaches(f.body)).toList();
+      for (final r in stations.robots) {
+        if (b.reaches(r.hitBox)) stations.breakRobot(stations.robotsStation(r)!);
+      }
+      for (final s in stations.all) {
+        if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
+      }
+      for (final f in caught) {
+        f.takeHit(cause: KoCause.missile);
+      }
+      if (caught.isNotEmpty) {
+        hitStopLeft = hitStopTime;
+        for (final f in caught) {
+          onHit?.call(f);
+        }
+      }
+      for (final mine in [...mines]) {
+        if (b.reaches(mine.rect)) _burstMine(mine);
+      }
+    }
+    stations.blasts.clear();
+  }
+
+  /// A running chainsaw (past its start-up) cuts: a wall or floor block it
+  /// touches takes a hit at once and another every Hazards.sawHitEvery, and
+  /// the other fighter touching its zone is knocked out. Blocking doesn't help.
+  void _resolveSaw(Fighter holder, Fighter other, double dt) {
+    final cutting = holder.sawCutting && holder.state != FighterState.defeated;
+    final box = holder.sawBox;
+    if (!cutting) return;
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      if (box.overlaps(part.rect(holder.floorY))) hazards.sawTouch(part, dt);
+    }
+    for (final s in stations.all) {
+      if (!s.broken && box.overlaps(s.station.rect(holder.floorY))) stations.sawTouch(s, dt); // a booth: a strike every 0.25 s
+    }
+    final robot = stations.robotTouching(box, except: holder);
+    if (robot != null) stations.breakRobot(stations.robotsStation(robot)!);
+    if (other.state == FighterState.defeated || other.inStation != null || !box.overlaps(other.body)) return; // (inside: the booth takes it)
     other.takeHit(cause: KoCause.saw);
     hitStopLeft = hitStopTime;
     onHit?.call(other);
     onSawCut?.call(other);
+  }
+
+  static const double punchUpReach = 40; // a punch thrown under a floor block hits it if the head is this close below (a raised fist)
+
+  /// The strip just over [f]'s head (a punch from under a floor block reaches it).
+  static Rect _overHead(Fighter f) => Rect.fromLTRB(f.body.left + 5, f.body.top - punchUpReach, f.body.right - 5, f.body.top);
+
+  /// A wall or block no running chainsaw touches any more: its next touch hits at once again.
+  void _sawLetGo() {
+    for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+      final touched = [p1, p2].any((f) => f.sawCutting && f.state != FighterState.defeated && f.sawBox.overlaps(part.rect(f.floorY)));
+      if (!touched) hazards.sawLeft(part);
+    }
+    for (final s in stations.all) {
+      final touched = [p1, p2].any((f) => f.sawCutting && f.state != FighterState.defeated && f.sawBox.overlaps(s.station.rect(f.floorY)));
+      if (!touched) s.sawTouch = null;
+    }
   }
 
   void _resolveAttack(Fighter attacker, Fighter defender) {
@@ -688,14 +878,39 @@ class MatchController {
     final hitsDefender = box.overlaps(defender.body);
     // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
     // A fan's wind blows over a paper wall: it reaches someone right behind it.
-    final wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x);
+    final Solid? wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x) ??
+        (hitsDefender ? null : hazards.blockTouching(box, attacker.floorY, fromX: attacker.position.x)) ?? // a floor block's side...
+        (hitsDefender ? null : hazards.blockTouching(_overHead(attacker), attacker.floorY, fromX: attacker.position.x)); // ...or from right under it
     final wallInTheWay = hitsDefender && !attacker.isFanSwing
-        ? hazards.wallBetween(attacker.position.x, defender.position.x) == wall
+        ? hazards.wallBetween(attacker.position.x, defender.position.x, feetHeight: attacker.heightAboveFloor) == wall
         : !hitsDefender;
     if (wall != null && wallInTheWay) {
       attacker.attackResolved = true;
-      hazards.damageWall(wall, attacker.isStickSwing ? Hazards.stickDamage : Hazards.punchDamage);
+      hazards.hit(wall); // one hit (a punch or a stick alike)
       if (attacker.isFanSwing) _reportFan(attacker, 'stopped by wall', defender);
+      return;
+    }
+    // A robot (not its own) breaks from one punch or swing; someone inside a station is out of reach (the booth
+    // takes it); a booth in the way of a punch that misses takes it too.
+    final inside = stations.stateOf(defender);
+    if (!attacker.isFanSwing) {
+      final robot = stations.robotTouching(box, except: attacker);
+      if (robot != null && (!hitsDefender || inside != null)) {
+        attacker.attackResolved = true;
+        stations.breakRobot(stations.robotsStation(robot)!);
+        return;
+      }
+      final booth = inside != null
+          ? (hitsDefender || box.overlaps(inside.station.rect(attacker.floorY)) ? inside : null)
+          : (hitsDefender ? null : stations.boothTouching(box, attacker.floorY, fromX: attacker.position.x, except: attacker));
+      if (booth != null) {
+        attacker.attackResolved = true;
+        stations.strike(booth); // one strike (a punch or a stick alike)
+        return;
+      }
+    }
+    if (inside != null) {
+      if (hitsDefender) attacker.attackResolved = true; // (a fan's wind can't blow someone out of a booth)
       return;
     }
     if (!hitsDefender) {
@@ -763,6 +978,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
+    stations.endRound(); // missiles, robots and the launcher's grenades go
     bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down
@@ -798,6 +1014,7 @@ class MatchController {
   /// gasoline, mines, grenade, darts or items behind the results or the
   /// initials, nor in anyone's hand, nor at the start of the next match).
   void _clearFight() {
+    stations.startRound();
     bomb = null;
     darts.clear();
     _clearMines();
@@ -828,7 +1045,7 @@ class MatchController {
     if (demo) {
       demoMatchesPlayed++; // the demo never counts towards a streak
     } else {
-      streak.recordWin(matchWinner); // streaks are a 2 player thing for now
+      if (!practice) streak.recordWin(matchWinner); // streaks are a 2 player thing for now (a builder test match doesn't count)
     }
     onMatchWon?.call();
   }
@@ -839,8 +1056,10 @@ class MatchController {
     final next = arenaForRound();
     if (next != null && next != arena) _applyArena(next); // a new arena for this round (everything from the last one is cleared)
     hazards.startRound(); // walls whole again, fans calm, springs ready
+    stations.startRound(); // every station whole, empty and charged
     p1.reset();
     p2.reset(); // also lets go of every key, including the CPU's (and drops any stick)
+    hazards.comeBack([p1.body, p2.body], p1.floorY); // broken floor blocks are back (unless a fighter starts in one's space)
     cpu.reset();
     p1Cpu
       ..reset()
@@ -930,6 +1149,7 @@ class MatchController {
     gasCanPickup.reset();
     sawPickup.reset();
     trails.clear();
+    stations.startRound();
     roundTimeLeft = roundTime;
     phase = MatchPhase.title;
   }

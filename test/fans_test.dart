@@ -4,7 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
-import 'package:reflex_fighters/game/arena_gen.dart';
+import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/dart.dart';
@@ -174,10 +174,11 @@ void main() {
     });
   });
 
-  test('a kept arena prints its fans as code, up and down ones included', () {
-    final a = ArenaGenerator.build(ArenaTheme.volcano, 2);
-    final code = ArenaCode.of(a);
-    if (a.layout.fans.any((f) => f.isUp)) expect(code, contains('direction: FanDirection.up, alwaysOn: true, length: '));
-    expect(code, contains("id: 'volcano'"));
+  test('an arena writes its fans as JSON, up and down ones included, and reads them back the same', () {
+    final a = Arena.volcano2; // (it has an updraft)
+    final text = a.toJsonText();
+    expect(text, contains('"kind":"fan","x":2149,"height":0,"direction":"up","alwaysOn":true,"length":547'));
+    final back = Arena.parse(text).layout.fans.single;
+    expect((back.isUp, back.alwaysOn, back.length, back.x), (true, true, 547, 2149));
   });
 }

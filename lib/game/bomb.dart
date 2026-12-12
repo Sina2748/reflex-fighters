@@ -26,14 +26,25 @@ class Bomb {
         x = thrower.position.x,
         y = thrower.position.y - BombPickup.size / 2,
         _speedX = (thrower.facingRight ? 1 : -1) * speedXFor(hold),
-        _speedY = -speedXFor(hold) * steepness;
+        _speedY = -speedXFor(hold) * steepness,
+        fromStation = false;
 
   /// Let go of (no speed) with its middle at ([x], [y]), as if [thrower] threw it (tests).
   Bomb.droppedAt(this.thrower, this.x, this.y)
       : floorY = thrower.floorY,
         arena = thrower.arena,
         _speedX = 0,
-        _speedY = 0;
+        _speedY = 0,
+        fromStation = false;
+
+  /// Thrown by a launcher station that [thrower] is using, from ([x], [y]) at
+  /// this speed. It can't hurt [thrower] (see [fromStation]).
+  Bomb.launched(this.thrower, this.x, this.y, double speedX, double speedY)
+      : floorY = thrower.floorY,
+        arena = thrower.arena,
+        _speedX = speedX,
+        _speedY = speedY,
+        fromStation = true;
 
   /// A copy of [b] in flight (to work out where it will land).
   Bomb._copy(Bomb b)
@@ -44,7 +55,8 @@ class Bomb {
         y = b.y,
         _speedX = b._speedX,
         _speedY = b._speedY,
-        landed = b.landed;
+        landed = b.landed,
+        fromStation = b.fromStation;
 
   // --- Tuning numbers ---
   static const double tapDistance = 150; // a quick tap throws it this far (on flat ground)...
@@ -78,6 +90,9 @@ class Bomb {
   final Fighter thrower;
   final double floorY;
   final ArenaLayout arena;
+
+  /// Thrown by a launcher station: it can't hurt [thrower], nor their station.
+  final bool fromStation;
 
   /// The middle of the grenade.
   double x;
@@ -127,6 +142,17 @@ class Bomb {
 
   /// Will it come down in the sea (and fizzle, no blast)?
   bool get landsInSea => landed ? inSea : _flyCopy().$1._inSeaNow;
+
+  /// The rest of its flight: the points along it (one per [flightStep]), from here to where it lands.
+  List<Offset> get pathAhead {
+    final copy = Bomb._copy(this);
+    final path = <Offset>[centre];
+    for (var i = 0; i < maxFlightSteps && !copy.landed; i++) {
+      copy._step(flightStep);
+      path.add(copy.centre);
+    }
+    return path;
+  }
 
   (Bomb, double) _flyCopy() {
     final copy = Bomb._copy(this);
@@ -201,10 +227,16 @@ class Bomb {
       y = top;
       if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
     }
-    // Barriers and paper walls: their sides bounce it back, their top is ground.
-    for (final b in thrower.solidBarriers) {
+    // Barriers, walls, trunks, spike walls and floor blocks: their sides bounce it back, their top is ground,
+    // and the underside of a floor block bounces it back down.
+    for (final b in thrower.projectileSolids) {
       final r = b.rect(floorY);
       if (!Rect.fromCenter(center: centre, width: BombPickup.size, height: BombPickup.size).overlaps(r)) continue;
+      if (startY - half >= r.bottom - 0.5) {
+        y = r.bottom + half; // came up into it from below
+        if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
+        continue;
+      }
       if (startY + half <= r.top + 0.5) {
         y = r.top - half; // came down on top of it: that's the ground
         _land(null);
@@ -215,7 +247,7 @@ class Bomb {
       _speedX = -_speedX * wallBounce;
     }
     // Comes down onto a ledge (a moving one too), otherwise the floor.
-    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges) : null;
+    final ledge = _speedY > 0 ? arena.landingLedge(x, startY + half, y + half, floorY, moving: thrower.movingLedges, gone: thrower.goneLedges) : null;
     final restY = (ledge?.top(floorY) ?? floorY) - half;
     if (y >= restY) {
       y = restY;
@@ -236,12 +268,13 @@ class Bomb {
   /// Does the blast circle touch the rectangle [b] (a body, or a wall)?
   bool reaches(Rect b) => blastAt(centre, b);
 
-  /// Would a blast at [at] touch the rectangle [b]? ([margin]: count it as this much wider.)
-  static bool blastAt(Offset at, Rect b, {double margin = 0}) {
+  /// Would a blast at [at] touch the rectangle [b]? ([margin]: count it as
+  /// this much wider; [radius]: a blast this big, e.g. a missile's.)
+  static bool blastAt(Offset at, Rect b, {double margin = 0, double radius = blastRadius}) {
     final nearestX = at.dx.clamp(b.left, b.right);
     final nearestY = at.dy.clamp(b.top, b.bottom);
     final dx = at.dx - nearestX, dy = at.dy - nearestY;
-    final r = blastRadius + margin;
+    final r = radius + margin;
     return dx * dx + dy * dy <= r * r;
   }
 }

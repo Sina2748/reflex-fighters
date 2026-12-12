@@ -31,9 +31,10 @@ class ArenaPlaytest {
 
   double get averageRound => fightTime / rounds;
 
-  /// How a round ended, in a word: the KO's cause ('lava' for the Volcano's sea).
-  static String endingName(KoCause? cause, ArenaLayout layout) =>
-      cause == KoCause.sea && layout.lava
+  /// How a round ended, in a word: the KO's cause ('lava' for a fall into a
+  /// lava stretch, the one under [x] in [layout]).
+  static String endingName(KoCause? cause, ArenaLayout layout, double x) =>
+      cause == KoCause.sea && (layout.seaUnder(x)?.lava ?? false)
           ? 'lava'
           : cause == KoCause.bomb
               ? 'grenade' // (the code still calls it a bomb)
@@ -53,18 +54,18 @@ class ArenaPlaytest {
 }
 
 /// Play [matches] demo matches (CPU vs CPU, the same level on both sides, all hazards on) in [arena].
-ArenaPlaytest playtest(Arena arena, {int matches = 30, int seed = 7}) {
-  final run = PlaytestRun(arena, matches: matches, seed: seed);
+ArenaPlaytest playtest(Arena arena, {int matches = 30, int dice = 7}) {
+  final run = PlaytestRun(arena, matches: matches, dice: dice);
   while (!run.done) {
     run.step(6000);
   }
   return run.stats;
 }
 
-/// A [playtest] that can be played a little at a time (the arena browser
-/// runs one over several frames, so the game doesn't freeze).
+/// A [playtest] that can be played a little at a time (the arena builder's
+/// quick check runs one over several frames, so the game doesn't freeze).
 class PlaytestRun {
-  PlaytestRun(Arena arena, {this.matches = 30, int seed = 7}) {
+  PlaytestRun(Arena arena, {this.matches = 30, int dice = 7}) {
     Fighter make(bool right) => Fighter(
         color: const Color(0xFF000000),
         input: PlayerInput(),
@@ -72,9 +73,9 @@ class PlaytestRun {
         startPosition: Vector2(0, arena.floorY),
         arena: arena.layout);
     _m = MatchController(make(true), make(false),
-        random: Random(seed),
-        cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
-        p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)));
+        random: Random(dice),
+        cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(dice + 1)),
+        p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(dice + 2)));
     _m.setArena(arena);
     _m.startDemo();
   }
@@ -116,7 +117,7 @@ class PlaytestRun {
         ending = 'time-out';
       } else {
         final down = [m.p1, m.p2].firstWhere((f) => f.state == FighterState.defeated);
-        ending = ArenaPlaytest.endingName(down.koCause, m.p1.arena);
+        ending = ArenaPlaytest.endingName(down.koCause, m.p1.arena, down.position.x);
         if (down.koByAirAttack) stats.airKos++;
       }
       stats.endings[ending] = (stats.endings[ending] ?? 0) + 1;

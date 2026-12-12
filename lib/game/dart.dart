@@ -3,7 +3,6 @@ import 'dart:ui';
 
 import 'arena.dart';
 import 'fighter.dart';
-import 'hazards.dart';
 import 'scale.dart';
 
 /// A thrown paper dart: it flies level for a moment, then drops in a curve
@@ -19,7 +18,16 @@ class Dart {
         arena = thrower.arena,
         x = thrower.position.x + (thrower.facingRight ? 1 : -1) * (thrower.size.x / 2 + width / 2),
         y = thrower.position.y - thrower.size.y * 0.625,
-        _speedX = thrower.facingRight ? speed : -speed;
+        _speedX = thrower.facingRight ? speed : -speed,
+        cause = KoCause.dart,
+        robot = null;
+
+  /// Shot by a station's robot ([robot]) driven by [thrower], from ([x], [y]) the way [right] says.
+  Dart.shotBy(this.thrower, this.robot, this.x, this.y, {required bool right})
+      : floorY = thrower.floorY,
+        arena = thrower.arena,
+        _speedX = right ? speed : -speed,
+        cause = KoCause.robot;
 
   // --- Tuning numbers ---
   static const double speed = 900; // pixels per second forwards
@@ -36,6 +44,12 @@ class Dart {
   static const double sinkTime = 0.4; // ...then sinks out of sight over this long and is gone
 
   final Fighter thrower;
+
+  /// What a hit with it counts as (a robot's dart: "robot").
+  final KoCause cause;
+
+  /// The robot that shot it (null: thrown by hand). It goes when the robot's station time is up.
+  final Object? robot;
   final double floorY;
   final ArenaLayout arena;
 
@@ -105,17 +119,17 @@ class Dart {
       _speedX = 0; // ...and drops straight down
       _speedY = 0;
     }
-    for (final b in thrower.solidBarriers) {
+    for (final b in thrower.projectileSolids) {
       if (blocked || !box.overlaps(b.rect(floorY))) continue;
       x = goingRight ? b.left - width / 2 : b.right + width / 2; // stopped at its face...
       blocked = true;
       _speedX = 0; // ...and drops straight down
       _speedY = 0;
-      if (arena.walls.contains(b)) thrower.hazards?.damageWall(b, Hazards.dartDamage); // a breakable wall takes the hit
+      if (b is SolidLedge || arena.walls.contains(b)) thrower.hazards?.hit(b); // a wall or floor block takes the hit (cement shrugs it off)
     }
     // Lands on a ledge it comes down onto, otherwise on the floor.
     final ledge = _speedY > 0
-        ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY, moving: thrower.movingLedges)
+        ? arena.landingLedge(x, startY + height / 2, y + height / 2, floorY, moving: thrower.movingLedges, gone: thrower.goneLedges)
         : null;
     final ground = ledge?.top(floorY) ?? floorY;
     if (y >= ground - height / 2) {

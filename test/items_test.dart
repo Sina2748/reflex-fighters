@@ -446,7 +446,7 @@ void main() {
       expect(m.p1.state, FighterState.attacking);
     });
 
-    test('up to 3 of your own mines down at once: a 4th press shakes and keeps the mine', () {
+    test('no limit of your own (since Task 6.5): a second pack\'s mines go down too (the arena holds at most 9)', () {
       final m = withMine(p2x: 1150);
       pressAt(m, 550);
       pressAt(m, 700);
@@ -454,16 +454,8 @@ void main() {
       m.p1.position.x = 850;
       run(m, dt);
       expect(m.p1.minesLeft, 3); // ...picked up with 3 mines still down
-      var refused = 0;
-      m.p1.onMineRefused = () => refused++;
       pressAt(m, 850);
-      expect((m.mines.length, m.p1.minesLeft, refused), (3, 3, 1));
-      expect(m.p1.mineRefusedLeft, greaterThan(0)); // the little shake
-      // The other player can still set theirs down: the limit is each.
-      m.p2.pickUpMine();
-      m.p2.input.attackPressed = true;
-      run(m, 0.15);
-      expect(m.mines.where((x) => x.owner == m.p2).length, 1);
+      expect((m.mines.length, m.p1.minesLeft), (4, 2));
     });
 
     test('once one of yours has gone off, a 4th fits', () {

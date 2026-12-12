@@ -12,7 +12,8 @@ class EdgeArrow {
 
 /// Where the camera looks and how far it zooms, so both fighters are always
 /// on screen: it frames the box around both bodies (with some room around
-/// them), zooming out when they are far apart and in when they are close,
+/// them; and around [extras] too, like a third fighter: a station's missile,
+/// robot or launcher grenade while it is out), zooming out when they are far apart and in when they are close,
 /// and never shows anything outside the world. It glides towards that view
 /// a bit each frame instead of jumping. Only rules here; the game moves the
 /// real camera.
@@ -54,16 +55,20 @@ class FollowCamera {
   /// The part of the world on screen right now.
   Rect get visible => Rect.fromCenter(center: centre, width: viewWidth / zoom, height: viewHeight / zoom);
 
-  /// The box that should be on screen for fighters with bodies [a] and [b].
-  static Rect frame(Rect a, Rect b) {
-    final both = a.expandToInclude(b);
-    return Rect.fromLTRB(both.left - padSide, both.top - padAbove, both.right + padSide, both.bottom + padBelow);
+  /// The box that should be on screen for fighters with bodies [a] and [b]
+  /// (and anything in [extras], with the same room round it).
+  static Rect frame(Rect a, Rect b, [List<Rect> extras = const []]) {
+    var all = a.expandToInclude(b);
+    for (final e in extras) {
+      all = all.expandToInclude(e);
+    }
+    return Rect.fromLTRB(all.left - padSide, all.top - padAbove, all.right + padSide, all.bottom + padBelow);
   }
 
   /// The view to aim for: the zoom that fits [frame] (within the limits) and
   /// the centre of the frame, moved in so nothing outside the world shows.
-  (Offset, double) target(Rect a, Rect b) {
-    final box = frame(a, b);
+  (Offset, double) target(Rect a, Rect b, [List<Rect> extras = const []]) {
+    final box = frame(a, b, extras);
     final fit = min(viewWidth / box.width, viewHeight / box.height);
     final z = fit.clamp(lowestZoom, maxZoom);
     return (_clamped(box.center, z), z);
@@ -99,23 +104,25 @@ class FollowCamera {
     return EdgeArrow(middle + d * t, atan2(d.dy, d.dx));
   }
 
-  /// Glide a little towards the target for [dt] seconds (none when [dt] is 0, e.g. paused).
-  void follow(double dt, Rect a, Rect b) {
-    final (c, z) = target(a, b);
+  /// Glide a little towards the target for [dt] seconds (none when [dt] is 0,
+  /// e.g. paused). When something in [extras] comes or goes, the target
+  /// changes and the camera glides there the same way (never a jump).
+  void follow(double dt, Rect a, Rect b, [List<Rect> extras = const []]) {
+    final (c, z) = target(a, b, extras);
     final k = 1 - exp(-followRate * dt); // the same feel at any frame rate
     zoom += (z - zoom) * k;
     centre = _clamped(Offset.lerp(centre, c, k)!, zoom); // still inside the world while zooming
   }
 
-  /// Zoom right out, the whole world on screen (the Test Lab's arena browser).
+  /// Zoom right out, the whole world on screen.
   void showAll() {
     zoom = lowestZoom;
     centre = Offset(worldWidth / 2, worldHeight / 2);
   }
 
   /// Jump straight to the target (a new round, or the first frame).
-  void snap(Rect a, Rect b) {
-    final (c, z) = target(a, b);
+  void snap(Rect a, Rect b, [List<Rect> extras = const []]) {
+    final (c, z) = target(a, b, extras);
     centre = c;
     zoom = z;
   }

@@ -46,9 +46,7 @@ final sevenArenas = [
         height: Arena.desk.height,
         layout: Arena.desk.layout,
         p1StartX: Arena.desk.p1StartX,
-        p2StartX: Arena.desk.p2StartX,
-        backgroundColour: Arena.desk.backgroundColour,
-        floorColour: Arena.desk.floorColour),
+        p2StartX: Arena.desk.p2StartX),
 ];
 
 /// Play [rounds] rounds of 2 PLAYERS from the main start (a new match when one ends) and list each round's arena.
@@ -227,7 +225,7 @@ void main() {
           expect(seen[i], (arena, 'Arena ${i % n + 1}: ${arena.name}'), reason: 'seed $seed, opponent ${i + 1}');
         }
       }
-      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II']);
+      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -302,7 +300,7 @@ void main() {
     m.mines.add(Mine.placedBy(m.p1));
     m.trails.add(GasTrail.pouredBy(m.p2));
     m.p1.pickUpDarts();
-    if (first.layout.walls.isNotEmpty) m.hazards.damageWall(first.layout.walls.first, 2);
+    if (first.layout.walls.isNotEmpty) m.hazards.hitWall(first.layout.walls.first);
     nextRound(m);
     final next = m.arena!;
     expect(next, isNot(first));
@@ -313,7 +311,7 @@ void main() {
     expect(m.p1.holdsItem, isFalse);
     expect(m.p1.ownMines, isEmpty);
     for (final w in next.layout.walls) {
-      expect(m.hazards.damageOf(w), 0);
+      expect(m.hazards.hitsOf(w), 0);
     }
     for (final item in m.items) {
       expect(item.dropWeight, next.itemWeight(item.kind));

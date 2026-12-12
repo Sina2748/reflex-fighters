@@ -288,14 +288,23 @@ void main() {
       expect(m.phase, MatchPhase.fighting);
     });
 
-    test('blocking facing away does not help', () {
+    test('blocking with a dart coming from behind: the fighter turns to face it and blocks it (since the 6.4 follow-up)', () {
       final m = fight(900, 600); // p2 faces right, towards p1
       m.p2.input.block = true;
       run(m, dt);
       m.p1.facingRight = true; // a dart flying right, coming at p2 from behind
       m.darts.add(Dart.thrownBy(m.p1)..x = 520);
-      run(m, 0.2);
-      expect(m.p2.state, FighterState.defeated);
+      var blocks = 0;
+      m.onBlock = (_) => blocks++;
+      run(m, 0.2); // (block held: input.block stays set)
+      expect((m.p2.state, blocks), (FighterState.blocking, 1)); // it turned to the dart and the shield stopped it
+      expect(m.p2.facingRight, isTrue); // ...and turned back to its opponent once nothing was coming
+      // Not blocking: still hit from behind.
+      final m2 = fight(900, 600);
+      m2.p1.facingRight = true;
+      m2.darts.add(Dart.thrownBy(m2.p1)..x = 520);
+      run(m2, 0.2);
+      expect(m2.p2.state, FighterState.defeated);
     });
 
     test('a fighter high in a jump is missed', () {
@@ -339,14 +348,13 @@ void main() {
   group('CPU', () {
     const keen = CpuLevel(reactionTime: 0.06, blockChance: 1, attackRange: 130, aggression: 1);
 
-    test('with darts it throws when the player is 250-520 px away, in front and not blocking', () {
-      for (final (gap, blocking, throws) in [(400.0, false, true), (400.0, true, false), (150.0, false, false), (700.0, false, false)]) {
+    test('with darts it throws when the player is up to 520 px away (point-blank too), in front and not blocking', () {
+      for (final (gap, blocking, throws) in [(400.0, false, true), (400.0, true, false), (150.0, false, true), (60.0, false, true), (700.0, false, false)]) {
         final human = make(200), cpu = make(200 + gap, facingRight: false)..pickUpDarts();
         human.input.block = blocking;
         if (blocking) human.step(dt, cpu);
         CpuBrain(keen, random: Random(1)).think(dt, cpu, human);
         expect(cpu.input.attackPressed, throws, reason: 'gap $gap, blocking $blocking');
-        if (gap == 150) expect(cpu.input.right, isTrue); // too close: steps back
         if (gap == 700) expect(cpu.input.left, isTrue); // too far: walks in
       }
     });

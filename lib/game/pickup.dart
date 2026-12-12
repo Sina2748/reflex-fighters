@@ -26,6 +26,7 @@ abstract class FloorPickup {
   static const double ledgeSpawnChance = 0.6; // chance it appears on top of a ledge (any row, if there is room) instead of the floor
   static const int spotTries = 6; // a new one tries this many random spots and takes the one furthest from the other items
   static const double fanClearance = 40; // ...never on a desk fan's base
+  static const double spikeClearance = 40; // ...nor right by a spike wall (it slides off the tacks)
   static const int maxOnFloor = 5; // no more than this many items lie around at once (all kinds together)
 
   // --- Each kind sets its own ---
@@ -168,8 +169,9 @@ abstract class FloorPickup {
   }
 
   (double, Ledge?)? _randomSpot(double a, double b, List<double> others, ArenaLayout arena) {
-    if (arena.ledges.isNotEmpty && _random.nextDouble() < ledgeSpawnChance) {
-      final ledge = arena.ledges[_random.nextInt(arena.ledges.length)];
+    final ledges = [for (final l in arena.ledges) if (l is! SolidLedge) l]; // (not on a floor block: it might break under it)
+    if (ledges.isNotEmpty && _random.nextDouble() < ledgeSpawnChance) {
+      final ledge = ledges[_random.nextInt(ledges.length)];
       final x = spawnX(a, b, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
       if (x != null) return (x, ledge);
     }
@@ -180,7 +182,10 @@ abstract class FloorPickup {
         barriers: [
           ...arena.barriers,
           ...arena.walls,
-          for (final s in arena.springs) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
+          for (final t in arena.trees) t.trunk,
+          for (final w in arena.spikeWalls) Barrier(centreX: w.centreX, width: w.width + 2 * spikeClearance, height: w.height), // items slide off the tacks
+          for (final s in arena.springs)
+            if (!s.raised) Barrier(centreX: s.centreX, width: s.width, height: Spring.height), // not on a spring
           for (final f in arena.fans) Barrier(centreX: f.x, width: 2 * fanClearance, height: 1), // nor a fan's base
         ],
         pits: [

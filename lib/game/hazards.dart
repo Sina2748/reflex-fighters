@@ -33,50 +33,160 @@ class Hazards {
   bool seaOn = true; // the sea (or lava) on the floor
   FanMode fanMode = FanMode.normal;
 
-  // --- Breakable walls ---
-  static const int wallStrength = 3; // damage that breaks a wall
-  static const int punchDamage = 1;
-  static const int stickDamage = 2;
-  static const int dartDamage = 1;
-  static const int bombDamage = 3; // a blast that reaches it breaks it at once
+  // --- Breakable walls and floor blocks (see WallMaterial: paper 1 hit, brick 3, cement never) ---
   static const double crumbleTime = 0.5; // a broken wall's scraps fade out over this long
+  static const double sawHitEvery = 0.25; // a running chainsaw touching a wall or block hits it this often
 
-  final _damage = <Barrier, int>{};
-  final _brokenAge = <Barrier, double>{};
+  final _hits = <Object, int>{}; // hits each wall or block has taken
+  final _brokenAge = <Object, double>{}; // seconds since each broke
+  final _sawTouch = <Object, double>{}; // seconds a chainsaw has been touching each (for its next hit)
+  final _brokenBlocks = <Ledge>{};
+  final _blocksToComeBack = <Ledge>{}; // broken last round: back as soon as nobody is in their space
 
-  /// Called when a wall takes damage (with whether that broke it), so the game can play a sound.
+  /// Called when a wall takes a hit (with whether that broke it), so the game can play a sound.
   void Function(Barrier wall, bool broke)? onWallHit;
 
-  /// How much damage [wall] has taken (0 to [wallStrength]).
-  int damageOf(Barrier wall) => _damage[wall] ?? 0;
+  /// Called when a floor block takes a hit (with whether that broke it).
+  void Function(SolidLedge block, bool broke)? onBlockHit;
 
-  /// Is [wall] still standing (and walls switched on)?
-  bool isStanding(Barrier wall) => wallsOn && damageOf(wall) < wallStrength;
+  /// How many hits [part] (a wall or a floor block) has taken.
+  int hitsOf(Object part) => _hits[part] ?? 0;
 
-  /// The walls that block fighters, darts and bombs right now.
+  /// Is [wall] still standing (and walls switched on)? A wall on a broken floor block isn't.
+  bool isStanding(Barrier wall) => wallsOn && !_brokenAge.containsKey(wall) && !_onBrokenBlock(wall);
+
+  /// Is the spike wall [w] still there (not on a broken floor block)?
+  bool isSpikeWallStanding(Barrier w) => !_brokenAge.containsKey(w) && !_onBrokenBlock(w);
+
+  /// The walls that block fighters, darts and bombs right now (any material).
   List<Barrier> get standingWalls => [for (final w in arena.walls) if (isStanding(w)) w];
 
-  /// Seconds since [wall] broke, while its scraps are still fading (null otherwise).
-  double? crumbleAge(Barrier wall) {
-    final age = _brokenAge[wall];
-    return age != null && age < crumbleTime && wallsOn ? age : null;
+  /// The spike walls there right now.
+  List<Barrier> get standingSpikeWalls => [for (final w in arena.spikeWalls) if (isSpikeWallStanding(w)) w];
+
+  /// The floor block each raised wall or spike wall stands on (only those on one), for this arena.
+  Map<Barrier, SolidLedge> get _supports {
+    if (!identical(_supportsOf, arena)) {
+      _supportsOf = arena;
+      _supportsCache = {
+        for (final w in arena.raisedWalls) w: ?arena.blockUnder(w),
+      };
+    }
+    return _supportsCache;
   }
 
-  /// Hit [wall] for [amount]. Returns true if that broke it.
-  bool damageWall(Barrier wall, int amount) {
-    if (!isStanding(wall)) return false;
-    final now = min(wallStrength, damageOf(wall) + amount);
-    _damage[wall] = now;
-    final broke = now >= wallStrength;
-    if (broke) _brokenAge[wall] = 0;
-    onWallHit?.call(wall, broke);
+  ArenaLayout? _supportsOf;
+  Map<Barrier, SolidLedge> _supportsCache = const {};
+
+  bool _onBrokenBlock(Barrier w) => _brokenBlocks.isNotEmpty && _brokenBlocks.contains(_supports[w]);
+
+  /// The floor blocks that are broken right now (nothing stands on them; see ArenaLayout.landingLedge).
+  Set<Ledge> get brokenBlocks => _brokenBlocks;
+
+  /// Everything to stand on that isn't there right now: the broken floor
+  /// blocks and the tops of walls that are down (see [WallTop]).
+  Set<Ledge> get goneLedges {
+    final tops = [for (final t in arena.wallTops) if (!isStanding(t.wall)) t];
+    return tops.isEmpty ? _brokenBlocks : {..._brokenBlocks, ...tops};
+  }
+
+  /// The floor blocks still there.
+  List<SolidLedge> get intactBlocks => [for (final b in arena.blocks) if (!_brokenBlocks.contains(b)) b];
+
+  /// Everything solid right now that fighters can't walk through.
+  List<Solid> get solids => [...arena.barriers, for (final t in arena.trees) t.base, ...standingSpikeWalls, ...standingWalls, ...intactBlocks];
+
+  /// Everything solid right now that stops darts and grenades.
+  List<Solid> get projectileSolids => [...arena.barriers, for (final t in arena.trees) t.trunk, ...standingSpikeWalls, ...standingWalls, ...intactBlocks];
+
+  /// Seconds since [part] broke, while its scraps are still fading (null otherwise).
+  double? crumbleAge(Object part) {
+    final age = _brokenAge[part];
+    return age != null && age < crumbleTime && (part is! Barrier || wallsOn) ? age : null;
+  }
+
+  static WallMaterial _material(Object part) => part is SolidLedge ? part.material : (part as Barrier).material;
+
+  /// A hit on [part] (a standing wall or an intact floor block): one more hit,
+  /// or with [blast] (a grenade) enough to break it at once. Cement never
+  /// breaks. Returns true if that broke it.
+  bool hit(Object part, {bool blast = false}) {
+    final standing = part is SolidLedge ? !_brokenBlocks.contains(part) : isStanding(part as Barrier);
+    if (!standing) return false;
+    final need = _material(part).hitsToBreak;
+    var broke = false;
+    if (need != null) {
+      final now = blast ? need : min(need, hitsOf(part) + 1);
+      _hits[part] = now;
+      broke = now >= need;
+    }
+    if (broke) {
+      _brokenAge[part] = 0;
+      _sawTouch.remove(part);
+      if (part is SolidLedge) _brokenBlocks.add(part);
+    }
+    if (part is SolidLedge) {
+      onBlockHit?.call(part, broke);
+      if (broke) _crumbleWallsOn(part);
+    } else {
+      onWallHit?.call(part as Barrier, broke);
+    }
     return broke;
   }
 
-  /// Every wall whole again (each round, and the Test Lab's "Repair walls").
+  /// [block] just broke: the walls and spike walls standing on it crumble with it (they come back with it).
+  void _crumbleWallsOn(SolidLedge block) {
+    for (final MapEntry(key: w, value: b) in _supports.entries) {
+      if (b != block) continue;
+      final wasStanding = !_brokenAge.containsKey(w);
+      _brokenAge[w] = 0; // (its scraps fade like a broken wall's)
+      _sawTouch.remove(w);
+      if (wasStanding && arena.walls.contains(w)) onWallHit?.call(w, true);
+    }
+  }
+
+  /// A hit on [wall] (see [hit]).
+  bool hitWall(Barrier wall, {bool blast = false}) => hit(wall, blast: blast);
+
+  /// A running chainsaw has been touching [part] for another [dt]: it hits it
+  /// straight away, then every [sawHitEvery]. Returns true if that broke it.
+  bool sawTouch(Object part, double dt) {
+    final t = _sawTouch[part];
+    if (t == null) {
+      _sawTouch[part] = 0;
+      return hit(part);
+    }
+    final now = t + dt;
+    if (now < sawHitEvery - 1e-9) {
+      _sawTouch[part] = now;
+      return false;
+    }
+    _sawTouch[part] = now - sawHitEvery;
+    return hit(part);
+  }
+
+  /// The chainsaw stopped touching [part] (its next touch hits at once again).
+  void sawLeft(Object part) => _sawTouch.remove(part);
+
+  /// Every wall whole again (each round, and the Test Lab's "Repair walls"); broken
+  /// floor blocks come back as soon as nobody is in their space (see [comeBack]).
   void repairWalls() {
-    _damage.clear();
-    _brokenAge.clear();
+    _blocksToComeBack.addAll(_brokenBlocks);
+    _hits.removeWhere((part, _) => part is! SolidLedge || !_brokenBlocks.contains(part));
+    _brokenAge.removeWhere((part, _) => part is! SolidLedge);
+    _sawTouch.clear();
+  }
+
+  /// Broken floor blocks waiting to come back do, unless one of [bodies] is in their space (then they wait).
+  void comeBack(List<Rect> bodies, double floorY) {
+    for (final b in [..._blocksToComeBack]) {
+      final space = [(b as SolidLedge).rect(floorY), for (final e in _supports.entries) if (e.value == b) e.key.rect(floorY)]; // (with the walls on it)
+      if (bodies.any((r) => space.any(r.overlaps))) continue;
+      _blocksToComeBack.remove(b);
+      _brokenBlocks.remove(b);
+      _hits.remove(b);
+      _brokenAge.remove(b);
+    }
   }
 
   /// The standing wall the box [r] touches nearest to [fromX], if any.
@@ -89,12 +199,25 @@ class Hazards {
     return best;
   }
 
-  /// A standing wall between [a] and [b] (x positions), the one nearest [a].
-  Barrier? wallBetween(double a, double b) {
+  /// The intact floor block the box [r] touches nearest to [fromX], if any.
+  SolidLedge? blockTouching(Rect r, double floorY, {required double fromX}) {
+    SolidLedge? best;
+    for (final b in intactBlocks) {
+      if (!r.overlaps(b.rect(floorY))) continue;
+      if (best == null || (b.centreX - fromX).abs() < (best.centreX - fromX).abs()) best = b;
+    }
+    return best;
+  }
+
+  /// A standing wall between [a] and [b] (x positions), the one nearest [a]
+  /// ([breakable]: not cement), that reaches down into the space of a body
+  /// with its feet [feetHeight] above the floor (a raised wall overhead isn't in the way).
+  Barrier? wallBetween(double a, double b, {bool breakable = false, double feetHeight = 0}) {
     Barrier? best;
     final lo = min(a, b), hi = max(a, b);
     for (final w in standingWalls) {
-      if (w.right <= lo || w.left >= hi) continue;
+      if (w.right <= lo || w.left >= hi || !w.reachesDownTo(feetHeight)) continue;
+      if (breakable && w.material.hitsToBreak == null) continue;
       if (best == null || (w.centreX - a).abs() < (best.centreX - a).abs()) best = w;
     }
     return best;
@@ -107,13 +230,21 @@ class Hazards {
   final _cooldowns = <(Object, Spring), double>{};
   final _squashAge = <Spring, double>{};
 
-  /// The spring under [x], if springs are on.
-  Spring? springUnder(double x) {
+  /// The spring under [x] with its plate at [feetHeight] above the floor (on
+  /// the floor: 0), if springs are on and it is there (not on a broken floor block).
+  Spring? springUnder(double x, {double feetHeight = 0}) {
     if (!springsOn) return null;
     for (final s in arena.springs) {
-      if (s.isOver(x)) return s;
+      if (s.isOver(x) && (s.baseHeight - feetHeight).abs() < 0.5 && isSpringThere(s)) return s;
     }
     return null;
+  }
+
+  /// Is [s] there (not on a floor block that is broken right now)?
+  bool isSpringThere(Spring s) {
+    if (!s.raised || _brokenBlocks.isEmpty) return true;
+    final b = arena.blockUnderSpring(s);
+    return b == null || !_brokenBlocks.contains(b);
   }
 
   /// [who] stands on [s]: may it throw them now? If so it fires (squashes)

@@ -18,7 +18,7 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
 
 const dt = 1 / 60;
-const world = ArenaLayout.standard;
+final world = ArenaLayout.standard;
 const floor = worldFloorY;
 final leftWall = world.walls.firstWhere((w) => w.centreX < worldWidth / 2);
 final leftSpring = world.springs.firstWhere((s) => s.centreX < worldWidth / 2);
@@ -26,17 +26,17 @@ final leftPit = world.pits.firstWhere((p) => p.centreX < worldWidth / 2);
 final leftFan = world.fans.firstWhere((f) => f.blowsRight);
 
 /// A fighter on the floor at [x] in [layout], feeling [hazards].
-Fighter make(double x, Hazards? hazards, {ArenaLayout layout = world, bool facingRight = true}) => Fighter(
+Fighter make(double x, Hazards? hazards, {ArenaLayout? layout, bool facingRight = true}) => Fighter(
     color: const Color(0xFF000000),
     input: PlayerInput(),
     facingRight: facingRight,
     startPosition: Vector2(x, floor),
-    arena: layout)
+    arena: layout ?? world)
   ..hazards = hazards;
 
 /// Hazards with only the kinds named switched on.
-Hazards only({bool walls = false, bool springs = false, bool fans = false, bool pits = false, ArenaLayout layout = world}) =>
-    Hazards(layout)
+Hazards only({bool walls = false, bool springs = false, bool fans = false, bool pits = false, ArenaLayout? layout}) =>
+    Hazards(layout ?? world)
       ..wallsOn = walls
       ..springsOn = springs
       ..fansOn = fans
@@ -53,7 +53,7 @@ void run(Fighter f, Hazards h, double seconds, {Fighter? other, void Function()?
 }
 
 /// A 2 PLAYERS match in [layout] with fighters at [x1] and [x2], skipped to "FIGHT!".
-MatchController fight(double x1, double x2, {ArenaLayout layout = world}) {
+MatchController fight(double x1, double x2, {ArenaLayout? layout}) {
   final m = MatchController(make(x1, null, layout: layout), make(x2, null, layout: layout, facingRight: false),
       random: Random(1))
     ..start(GameMode.twoPlayer);
@@ -108,20 +108,20 @@ void main() {
   });
 
   group('breakable walls', () {
-    test('a punch does 1, a stick 2, a dart 1, a blast 3; 3 breaks it, and the scraps fade in 0.5 s', () {
+    test('the arenas\' walls are brick: every hit counts 1, 3 break it, and the scraps fade in 0.5 s', () {
       final h = Hazards(world);
-      expect(h.damageWall(leftWall, Hazards.punchDamage), isFalse);
-      expect(h.damageWall(leftWall, Hazards.dartDamage), isFalse);
-      expect((h.damageOf(leftWall), h.isStanding(leftWall)), (2, true));
-      expect(h.damageWall(leftWall, Hazards.punchDamage), isTrue);
+      expect(leftWall.material, WallMaterial.brick);
+      expect(h.hitWall(leftWall), isFalse);
+      expect(h.hitWall(leftWall), isFalse);
+      expect((h.hitsOf(leftWall), h.isStanding(leftWall)), (2, true));
+      expect(h.hitWall(leftWall), isTrue);
       expect(h.isStanding(leftWall), isFalse);
       expect(h.standingWalls, isNot(contains(leftWall)));
       expect(h.crumbleAge(leftWall), 0);
       h.update(Hazards.crumbleTime + 0.01);
       expect(h.crumbleAge(leftWall), isNull); // gone for the rest of the round
-      expect(Hazards.stickDamage, 2);
       final other = world.walls.last;
-      expect(h.damageWall(other, Hazards.bombDamage), isTrue); // a blast breaks one at once
+      expect(h.hitWall(other, blast: true), isTrue); // a blast breaks one at once
     });
 
     test('it stops a fighter, who turns to face it when walking into it (whoever is behind)', () {
@@ -133,7 +133,7 @@ void main() {
       expect(f.facingRight, isFalse); // facing the wall, to punch it
     });
 
-    test('punching it damages it and never counts as a hit on anyone; three punches knock it down', () {
+    test('punching it cracks it and never counts as a hit on anyone; three punches knock it down', () {
       final m = fight(leftWall.left - 30 - 10, Arena.desk.p2StartX); // in the corner, right next to the wall
       final w = leftWall;
       for (var punch = 1; punch <= 3; punch++) {
@@ -141,7 +141,7 @@ void main() {
         for (var t = 0.0; t < 0.6; t += dt) {
           m.update(dt);
         }
-        expect(m.hazards.damageOf(w), punch);
+        expect(m.hazards.hitsOf(w), punch);
       }
       expect(m.hazards.isStanding(w), isFalse);
       expect((m.phase, m.p2.state != FighterState.defeated), (MatchPhase.fighting, true));
@@ -162,7 +162,7 @@ void main() {
         m.update(dt);
       }
       expect(m.p2.position.x - start, closeTo(Fighter.fanPush, 0.5));
-      expect(m.hazards.damageOf(leftWall), 0);
+      expect(m.hazards.hitsOf(leftWall), 0);
     });
 
     test('a fan swing with nobody behind it does 1, like a punch', () {
@@ -172,17 +172,17 @@ void main() {
       for (var t = 0.0; t < 0.7; t += dt) {
         m.update(dt);
       }
-      expect(m.hazards.damageOf(leftWall), 1);
+      expect(m.hazards.hitsOf(leftWall), 1);
     });
 
-    test('a stick swing does 2', () {
+    test('a stick swing counts 1 hit, like a punch', () {
       final m = fight(leftWall.left - 40, Arena.desk.p2StartX);
       m.p1.pickUpStick();
       m.p1.input.attackPressed = true;
       for (var t = 0.0; t < 0.7; t += dt) {
         m.update(dt);
       }
-      expect(m.hazards.damageOf(leftWall), 2);
+      expect(m.hazards.hitsOf(leftWall), 1);
     });
 
     test('a dart stops at it and does 1', () {
@@ -193,7 +193,7 @@ void main() {
         d.update(dt);
       }
       expect(d.x, lessThanOrEqualTo(leftWall.left));
-      expect(h.damageOf(leftWall), 1);
+      expect(h.hitsOf(leftWall), 1);
     });
 
     test('a bomb bounces off it, and a blast that reaches it breaks it', () {
@@ -217,7 +217,7 @@ void main() {
 
     test('every wall is whole again at the start of each round', () {
       final m = fight(Arena.desk.p1StartX, Arena.desk.p2StartX);
-      m.hazards.damageWall(leftWall, Hazards.bombDamage);
+      m.hazards.hitWall(leftWall, blast: true);
       m.labEndRound(1);
       for (var t = 0.0; t < MatchController.roundOverTime + dt; t += dt) {
         m.update(dt);

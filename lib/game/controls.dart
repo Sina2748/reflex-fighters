@@ -21,8 +21,14 @@ class PlayerInput {
   /// Throw away the held item (S for player 1, Down for player 2).
   bool throwAwayPressed = false;
 
+  /// S / Down is held (held 0.2 s in front of a station, it gets you in; inside the missile or launcher station it steers; see stations.dart).
+  bool down = false;
+
+  /// W / Up (the jump key) is held (inside the missile or launcher station it steers).
+  bool up = false;
+
   void clear() {
-    left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = false;
+    left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = down = up = false;
   }
 }
 
@@ -69,6 +75,8 @@ class KeyMap {
     input.right = any(right);
     input.block = any(block);
     input.attack = any(attack);
+    input.down = any(throwAway);
+    input.up = any(jump);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;

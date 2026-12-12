@@ -2,29 +2,108 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arenas.dart';
+import 'scale.dart';
 
 // --- The Desk's world (the first arena, see arenas.dart; the screen shows part of it, see follow_camera.dart) ---
 const double worldWidth = 2400;
 const double worldHeight = 1350; // 2400 x 1350 is the screen's shape (16:9), so zoomed right out it fits exactly
 const double worldFloorY = worldHeight - Arena.floorFromBottom; // the floor line, near the bottom (y grows downwards)
 
+/// What a breakable wall or floor block is made of: how many hits break it
+/// (see [hitsToBreak]) and how it is drawn.
+enum WallMaterial {
+  /// Folded paper: one hit breaks it.
+  paper,
+
+  /// Paper printed with bricks: three hits (a grenade blast breaks it at once).
+  brick,
+
+  /// Grey card as hard as cement: it never breaks.
+  cement;
+
+  /// Hits that break it (each punch, stick hit, dart, or every 0.25 s of a
+  /// running chainsaw is one; a grenade blast breaks it at once), or null: never.
+  int? get hitsToBreak => switch (this) {
+        WallMaterial.paper => 1,
+        WallMaterial.brick => 3,
+        WallMaterial.cement => null,
+      };
+}
+
+/// Something solid fighters can't walk through and darts and grenades
+/// don't fly through: a barrier, a wall, a spike wall, a tree trunk, a floor block.
+abstract interface class Solid {
+  double get centreX;
+  double get left;
+  double get right;
+
+  /// Its rectangle, for a floor at [floorY].
+  Rect rect(double floorY);
+}
+
 /// A short folded-paper screen standing on the floor. Fighters can't walk or
 /// dash through it (they jump over it), darts stop at it and bombs bounce
 /// off it. Punches and the bomb's blast ignore it. Only rules here; the game draws it.
-class Barrier {
-  const Barrier({required this.centreX, required this.width, required this.height});
+/// (The same class is used for the walls, see [ArenaLayout.walls], with their [material].)
+class Barrier implements Solid {
+  const Barrier({required this.centreX, required this.width, required this.height, this.material = WallMaterial.brick, this.baseHeight = 0});
 
+  /// What a wall is made of (only walls break; for a barrier it means nothing).
+  final WallMaterial material;
+
+  @override
   final double centreX;
   final double width;
 
-  /// How tall it stands above the floor.
+  /// How tall it is.
   final double height;
 
+  /// How far above the floor its bottom is: 0 on the floor, otherwise the
+  /// top of the ledge, floor block or branch it stands on (only walls and spike walls).
+  final double baseHeight;
+
+  /// How far above the floor its top is.
+  double get topHeight => baseHeight + height;
+
+  /// Raised (standing on something, not the floor)?
+  bool get raised => baseHeight > 0;
+
+  /// Does it reach down into the space of a body whose feet are [feetHeight]
+  /// above the floor? (A wall on the floor always does; a fighter can walk under a raised one if there's room.)
+  bool reachesDownTo(double feetHeight) => baseHeight < feetHeight + fighterHeight;
+
+  /// A fighter's height (Fighter.bodyHeight; here so the arena needn't know about fighters).
+  static const double fighterHeight = 160 * fighterScale;
+
+  @override
   double get left => centreX - width / 2;
+  @override
   double get right => centreX + width / 2;
 
-  /// Its rectangle, standing on the floor at [floorY].
-  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - height, width, height);
+  /// Its rectangle, its bottom [baseHeight] above the floor at [floorY].
+  @override
+  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - baseHeight - height, width, height);
+}
+
+/// The top of a wall (paper, brick or cement; on the floor or raised, see
+/// [Barrier.baseHeight]): something to stand on, like a ledge, a bit wider
+/// than the wall so you needn't land exactly on it. It goes when the wall
+/// breaks (see Hazards.goneLedges). Spike walls have none (their tacks are a KO).
+/// Not in [ArenaLayout.ledges] (the CPU's route map and the arena checks
+/// leave them out); landing and standing see them (see [ArenaLayout.wallTops]).
+/// Two for the same wall are equal.
+class WallTop extends Ledge {
+  WallTop(this.wall) : super(centreX: wall.centreX, width: wall.width + 2 * overhang, height: wall.topHeight);
+
+  static const double overhang = 15;
+
+  final Barrier wall;
+
+  @override
+  bool operator ==(Object other) => other is WallTop && identical(other.wall, wall);
+
+  @override
+  int get hashCode => identityHashCode(wall);
 }
 
 /// A strip of folded card to stand on. One-way: you jump up through it
@@ -49,10 +128,103 @@ class Ledge {
   bool isOver(double x) => x >= left && x <= right;
 }
 
+/// A floor block: a solid slab you stand on like a ledge, but you can't jump
+/// up through it from below (your head bumps it) or walk through its sides.
+/// It breaks like a wall of its [material] (and comes back next round, once
+/// nobody is in its space); the match keeps track (see Hazards).
+class SolidLedge extends Ledge implements Solid {
+  const SolidLedge({required super.centreX, required super.height, this.material = WallMaterial.brick, super.width = blockWidth});
+
+  static const double blockWidth = 240;
+  static const double thickness = 30;
+
+  final WallMaterial material;
+
+  /// The slab, from its top down [thickness].
+  @override
+  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - height, width, thickness);
+}
+
+/// A folded-paper tree: a trunk with three branches to stand on (like
+/// ledges, at [branchHeights], alternating sides, starting on the left or,
+/// [flipped], the right) and its top to stand on too. The bottom of the trunk
+/// (up to the lowest branch) is solid for fighters; darts and grenades stop
+/// at the whole trunk. It never breaks. Its branches and top are also in the
+/// layout's ledges (the tree piece puts them there, see arena_pieces.dart).
+class Tree {
+  const Tree({required this.x, this.flipped = false});
+
+  static const double trunkWidth = 40;
+  static const double trunkHeight = 400;
+  static const double branchWidth = 180;
+  static const List<double> branchHeights = [130, 260, 390];
+
+  final double x;
+  final bool flipped;
+
+  /// The branches, lowest first (a branch's inner end touches the trunk).
+  List<Ledge> get branches => [
+        for (var i = 0; i < branchHeights.length; i++)
+          Ledge(
+              centreX: x + ((i.isEven != flipped) ? -1 : 1) * (trunkWidth / 2 + branchWidth / 2),
+              width: branchWidth,
+              height: branchHeights[i]),
+      ];
+
+  /// The top of the trunk, to stand on.
+  Ledge get top => Ledge(centreX: x, width: trunkWidth, height: trunkHeight);
+
+  /// The part of the trunk fighters bump into: from the floor to the lowest branch.
+  Barrier get base => Barrier(centreX: x, width: trunkWidth, height: branchHeights.first, material: WallMaterial.cement);
+
+  /// The whole trunk (what stops darts and grenades).
+  Barrier get trunk => Barrier(centreX: x, width: trunkWidth, height: trunkHeight, material: WallMaterial.cement);
+}
+
+/// What a station sends out (see stations.dart).
+enum StationKind {
+  /// A guided paper missile, steered with left / right.
+  missile,
+
+  /// A small paper robot, driven about; it shoots darts.
+  robot,
+
+  /// A paper catapult that throws grenades all over the arena.
+  launcher,
+}
+
+/// A station: a small folded-paper booth standing on the floor, a ledge, a
+/// floor block or a branch ([height] above the floor). A fighter standing in
+/// front of it holds S / Down to get in and uses it for a few seconds (the
+/// rules are in stations.dart). It isn't solid: fighters walk past it.
+class Station {
+  const Station({required this.kind, required this.x, this.height = 0});
+
+  static const double width = 80;
+  static const double boothHeight = 100;
+
+  final StationKind kind;
+
+  /// Its middle.
+  final double x;
+
+  /// How high what it stands on is (0: the floor).
+  final double height;
+
+  double get left => x - width / 2;
+  double get right => x + width / 2;
+
+  /// The y of what it stands on, for a floor at [floorY].
+  double surfaceY(double floorY) => floorY - height;
+
+  /// The booth, for a floor at [floorY].
+  Rect rect(double floorY) => Rect.fromLTWH(left, floorY - height - boothHeight, width, boothHeight);
+}
+
 /// A folded paper spring lying on the floor: a fighter who walks or lands on
 /// it is thrown straight up (see hazards.dart for the cooldown).
 class Spring {
-  const Spring({required this.centreX, this.width = 60});
+  const Spring({required this.centreX, this.width = 60, this.baseHeight = 0});
 
   /// Launch speed upwards (pixels per second): with a jump's gravity it
   /// rises about 720 px, so it reaches the high row (450) with time to steer.
@@ -61,6 +233,12 @@ class Spring {
 
   final double centreX;
   final double width;
+
+  /// How high what it stands on is: 0 on the floor, otherwise the top of the
+  /// floor block, ledge, branch or wall it sits on. It throws you as high above that as a floor spring does.
+  final double baseHeight;
+
+  bool get raised => baseHeight > 0;
 
   double get left => centreX - width / 2;
   double get right => centreX + width / 2;
@@ -322,12 +500,14 @@ class PlatformLedge extends Ledge {
   }
 }
 
-/// A stretch of the floor that is water (or lava, see [ArenaLayout.lava])
-/// instead of solid ground, from [fromX] to [toX]. Feet reaching its surface
-/// is a KO, like a pit; a fight over it happens on ledges and islands (the
-/// solid stretches left between, see [ArenaLayout.solidFloor]).
+/// A stretch of the floor that is water (or, with [lava], lava) instead of
+/// solid ground, from [fromX] to [toX]. Feet reaching its surface is a KO,
+/// like a pit; a fight over it happens on ledges and islands (the solid
+/// stretches left between, see [ArenaLayout.solidFloor]). Sea and lava have
+/// the same rules; lava is only drawn red-orange and bubbling (and says
+/// "SIZZLE!"). One arena can have both.
 class Sea {
-  const Sea({required this.fromX, required this.toX});
+  const Sea({required this.fromX, required this.toX, this.lava = false});
 
   // --- Tuning numbers ---
   static const double surfaceDrop = 30; // the water is drawn this far below the floor line
@@ -336,6 +516,9 @@ class Sea {
 
   final double fromX;
   final double toX;
+
+  /// Lava instead of water.
+  final bool lava;
 
   double get left => fromX;
   double get right => toX;
@@ -357,8 +540,10 @@ class ArenaLayout {
     this.fans = const [],
     this.pits = const [],
     this.sea = const [],
-    this.lava = false,
     this.platforms = const [],
+    this.trees = const [],
+    this.spikeWalls = const [],
+    this.stations = const [],
     this.width = 1280,
     this.edgeMargin = 60,
     this.ceiling = double.infinity,
@@ -368,20 +553,97 @@ class ArenaLayout {
   final List<Barrier> barriers;
   final List<Ledge> ledges;
 
+  /// The same layout without the ledges in [gone] (broken floor blocks), the rest the very same objects.
+  ArenaLayout withoutLedges(Set<Ledge> gone) => withLedges([for (final l in ledges) if (!gone.contains(l)) l]);
+
+  /// The same layout with [ledges] instead of its own, the rest the very same objects.
+  ArenaLayout withLedges(List<Ledge> ledges) => ArenaLayout(
+        barriers: barriers,
+        ledges: ledges,
+        walls: walls,
+        springs: springs,
+        fans: fans,
+        pits: pits,
+        sea: sea,
+        platforms: platforms,
+        trees: trees,
+        spikeWalls: spikeWalls,
+        stations: stations,
+        width: width,
+        edgeMargin: edgeMargin,
+        ceiling: ceiling,
+        windScale: windScale,
+      );
+
+  /// The walls nothing gets past along the floor: cement walls and spike walls
+  /// (too tall to jump, and they never break) low enough that nobody walks under them. They split the floor into stretches.
+  List<Barrier> get floorDividers => [
+        for (final w in [for (final w in walls) if (w.material.hitsToBreak == null) w, ...spikeWalls])
+          if (w.reachesDownTo(0)) w,
+      ];
+
+  /// The walls' tops, to stand on (spike walls have none).
+  List<WallTop> get wallTops => [for (final w in walls) WallTop(w)];
+
+  /// The ledges plus the walls' tops: everything landing and standing look at.
+  List<Ledge> get surfaces => walls.isEmpty ? ledges : [...ledges, ...wallTops];
+
+  /// The walls and spike walls standing on something (not the floor).
+  List<Barrier> get raisedWalls => [for (final w in [...walls, ...spikeWalls]) if (w.raised) w];
+
+  /// The floor block the spring [s] sits on, or null.
+  SolidLedge? blockUnderSpring(Spring s) {
+    if (!s.raised) return null;
+    for (final b in blocks) {
+      if ((b.height - s.baseHeight).abs() < 0.5 && b.isOver(s.centreX)) return b;
+    }
+    return null;
+  }
+
+  /// The floor block [w] stands on (with its bottom on the block's top), or null.
+  SolidLedge? blockUnder(Barrier w) {
+    if (!w.raised) return null;
+    for (final b in blocks) {
+      if ((b.height - w.baseHeight).abs() < 0.5 && b.isOver(w.centreX)) return b;
+    }
+    return null;
+  }
+
   /// Tall paper walls that break after a few hits (they come back each round; see hazards.dart).
   final List<Barrier> walls;
   final List<Spring> springs;
   final List<Fan> fans;
   final List<Pit> pits;
 
-  /// Stretches of the floor that are water: falling in is a KO.
+  /// Stretches of the floor that are water or lava: falling in is a KO.
   final List<Sea> sea;
-
-  /// The sea is lava instead (the same rules, only drawn red-orange and bubbling).
-  final bool lava;
 
   /// Lifts and ferries (where they are right now: Hazards.platformLedges).
   final List<MovingPlatform> platforms;
+
+  /// Trees (their branches and tops are in [ledges] too: the tree piece puts them there, see arena_pieces.dart).
+  final List<Tree> trees;
+
+  /// Walls covered in paper thumbtacks: solid, never break, and touching one is a KO.
+  final List<Barrier> spikeWalls;
+
+  /// Booths to get into (see stations.dart).
+  final List<Station> stations;
+
+  /// The trees' branches and tops, for telling them apart from the other ledges (drawing).
+  Set<Ledge> get treeLedges => {
+    for (final l in ledges)
+      if (trees.any((t) => [...t.branches, t.top].any((b) => b.centreX == l.centreX && b.height == l.height && b.width == l.width))) l,
+  };
+
+  /// The floor blocks (the solid ledges).
+  List<SolidLedge> get blocks => [for (final l in ledges) if (l is SolidLedge) l];
+
+  /// What fighters can't walk through, besides the walls (which can break): the barriers, the trees' bases and the spike walls.
+  List<Solid> get fixedSolids => [...barriers, for (final t in trees) t.base, ...spikeWalls];
+
+  /// What stops darts and grenades, besides the walls and blocks: the barriers, the whole trunks and the spike walls.
+  List<Solid> get fixedProjectileSolids => [...barriers, for (final t in trees) t.trunk, ...spikeWalls];
 
   /// The world's width: walls at x 0 and here.
   final double width;
@@ -433,16 +695,18 @@ class ArenaLayout {
   static const double wallWidth = 30; // a breakable paper wall...
   static const double wallHeight = 220; // ...too tall to jump over (a jump climbs ~170)
 
-  /// The Desk's layout (the first arena; its recipe is [Arena.desk] in arenas.dart).
-  static const standard = deskLayout;
+  /// The Desk's layout (the first arena, see arena_data.dart).
+  static ArenaLayout get standard => Arena.desk.layout;
 
   /// The ledge that something at [x] lands on when it falls from [fromY] to
   /// [toY] this frame (its bottom edge), or null. One-way: only something
   /// that was above the top the frame before lands on it. [moving]: the
   /// moving platforms where they are now (above their top a frame ago counts).
-  Ledge? landingLedge(double x, double fromY, double toY, double floorY, {List<PlatformLedge> moving = const []}) {
+  Ledge? landingLedge(double x, double fromY, double toY, double floorY,
+      {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}}) {
     Ledge? best;
-    for (final l in ledges) {
+    for (final l in surfaces) {
+      if (gone.contains(l)) continue; // (a broken floor block, a fallen wall's top)
       final top = l.top(floorY);
       if (l.isOver(x) && fromY <= top && toY >= top && (best == null || top < best.top(floorY))) best = l;
     }
@@ -454,9 +718,10 @@ class ArenaLayout {
   }
 
   /// The ledge whose top something at [x] is resting on, with its bottom at [y] (null on the floor).
-  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const []}) {
-    for (final l in ledges) {
-      if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001) return l;
+  /// [wallTops]: the walls' tops count too (not for the CPU's route map, which has none).
+  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
+    for (final l in wallTops ? surfaces : ledges) {
+      if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001 && !gone.contains(l)) return l;
     }
     for (final l in moving) {
       if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001) return l;
@@ -465,9 +730,10 @@ class ArenaLayout {
   }
 
   /// The y of the surface below [x] at or under height [y]: a ledge top or the floor.
-  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const []}) {
+  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
     var ground = floorY;
-    for (final l in [...ledges, ...moving]) {
+    for (final l in [...(wallTops ? surfaces : ledges), ...moving]) {
+      if (gone.contains(l)) continue;
       final top = l.top(floorY);
       if (l.isOver(x) && top >= y - 0.001 && top < ground) ground = top;
     }

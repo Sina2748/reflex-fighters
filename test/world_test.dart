@@ -1,10 +1,12 @@
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:reflex_fighters/game/arena.dart';
+import 'package:reflex_fighters/game/test_lab.dart';
+import 'package:reflex_fighters/game/arena_pieces.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/controls.dart';
@@ -23,7 +25,7 @@ import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 const dt = 1 / 60;
-const world = ArenaLayout.standard;
+final world = ArenaLayout.standard;
 const floor = worldFloorY;
 final graph = LedgeGraph.of(world);
 
@@ -443,7 +445,8 @@ void main() {
       final m = game.match;
       expect(game.fightOnScreen, isFalse, reason: where);
       final pieces = [...game.world.children, ...game.camera.viewport.children].whereType<FightOnly>().toList();
-      expect(pieces.length, 9, reason: where); // items, grenade, aiming arc, darts, item arrows, mines, gasoline, fire, wind
+      expect(pieces.length, 11, reason: where); // items, grenade, aiming arc, darts, item arrows, mines, gasoline, fire, wind, station fronts, station shots
+      expect([m.stations.missiles.length, m.stations.robots.length, m.stations.bombs.length], [0, 0, 0], reason: where);
       expect([for (final p in pieces) if (p.isDrawn) p.runtimeType], isEmpty, reason: where);
       expect((m.trails.length, m.mines.length, m.bomb, m.darts.length), (0, 0, null, 0), reason: where);
       expect(m.items.any((i) => i.onFloor), isFalse, reason: where);
@@ -527,6 +530,38 @@ void main() {
         game.update(dt);
         expect(game.flow.screen, Screen.mainMenu);
         expectNoFight(game, 'main menu');
+      },
+    );
+
+    testWithGame<FighterGame>(
+      'the arena builder: the world shows the arena being built; a test match plays in it; Esc comes back with the layout and its undo',
+      () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})),
+      (game) async {
+        await game.ready();
+        game.openBuilder();
+        expect((game.builderOpen, game.match.phase, game.p1.isVisible), (true, MatchPhase.title, true));
+        game.update(dt);
+        expect(game.p1.isVisible, isFalse); // (the fighters are hidden while building)
+        final i = game.builder.add(Pieces.ledge, 700, 150);
+        game.showBuilderArena();
+        game.update(dt);
+        expect(game.arena.layout.ledges.single.centreX, 700); // the game's world is the arena being built
+        game.startBuilderTest(BuilderTest.vsCpu);
+        expect((game.builderOpen, game.inBuilderTest, game.match.p2IsCpu, game.match.practice), (false, true, true, true));
+        for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+          game.update(dt);
+        }
+        expect(game.match.phase, MatchPhase.fighting);
+        expect(game.arena.layout.ledges.single.centreX, 700);
+        game.onKeyEvent(
+            const KeyDownEvent(physicalKey: PhysicalKeyboardKey.escape, logicalKey: LogicalKeyboardKey.escape, timeStamp: Duration.zero),
+            {LogicalKeyboardKey.escape});
+        expect((game.builderOpen, game.inBuilderTest, game.match.practice, game.match.p2IsCpu), (true, false, false, false));
+        expect(game.builder.pieces[i].num_('x'), 700); // the layout is kept...
+        game.builder.undo();
+        expect(game.builder.toArena().layout.ledges, isEmpty); // ...and so is its undo history
+        game.closeBuilder();
+        expect((game.builderOpen, game.match.pinnedArena), (false, null)); // back to the arenas looping as normal
       },
     );
   });

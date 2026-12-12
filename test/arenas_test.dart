@@ -78,7 +78,7 @@ void main() {
     expect(Arenas.byId('desk'), Arena.desk);
   });
 
-  for (final arena in Arenas.all) {
+  for (final arena in Arenas.checked) {
     final world = arena.layout;
     final graph = LedgeGraph.of(world);
 
@@ -297,13 +297,13 @@ void main() {
       m.p1.position.x = 123;
       m.p1.pickUpStick();
       m.stick.place(500);
-      m.hazards.damageWall(Arena.desk.layout.walls.first, 1);
+      m.hazards.hitWall(Arena.desk.layout.walls.first);
       expect(m.setArena(Arena.desk), isTrue);
       expect(m.arena, Arena.desk);
       expect((m.p1.position.x, m.p1.floorY, m.p2.position.x), (Arena.desk.p1StartX, Arena.desk.floorY, Arena.desk.p2StartX));
       expect((m.p1.arena, m.p2.arena, m.hazards.arena), (Arena.desk.layout, Arena.desk.layout, Arena.desk.layout));
       expect((m.p1.holdsItem, m.stick.onFloor), (false, false));
-      expect(m.hazards.damageOf(Arena.desk.layout.walls.first), 0);
+      expect(m.hazards.hitsOf(Arena.desk.layout.walls.first), 0);
       for (final item in m.items) {
         expect(item.dropWeight, Arena.desk.itemWeight(item.kind));
       }
