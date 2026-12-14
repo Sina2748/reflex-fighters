@@ -24,7 +24,7 @@ void main() {
     expect((Fighter.bodyWidth, Fighter.bodyHeight), (80 * fighterScale, 160 * fighterScale));
     expect(Fighter.attackReach, 70 * fighterScale);
     expect(Fighter.stickReach, 160 * fighterScale);
-    expect(Fighter.sawReach, 110 * fighterScale); // (the drawn blade's tip)
+    expect(Fighter.sawReach, closeTo(54, 1e-9)); // (the drawn blade's tip: 45 px long, starting 9 px past the body)
     expect(Fighter.stickBlockPush, 60 * fighterScale);
     expect(Fighter.blockedKnockBack, 40 * fighterScale);
     expect(Bomb.blastRadius, 150 * fighterScale);

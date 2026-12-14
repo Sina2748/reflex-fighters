@@ -307,19 +307,32 @@ const Color sawFolds = Color(0xFFA86E1F); // ...with darker folds
 const Color sawBlade = Color(0xFFE4E1DA); // a pale grey paper blade
 const Color sawTeeth = Color(0xFF8E897E); // zig-zag paper teeth
 
-/// A cartoony folded-paper chainsaw centred on (0, 0), about 56 x 24, the
-/// blade pointing forward (+x): a boxy body with a loop handle on top and a
-/// rounded blade with zig-zag teeth along both edges, from x -6 to
-/// [bladeEnd] (teeth included, nothing past it), 16 tall with the teeth.
+/// The paper chainsaw's shape, in its own drawing units (x fighterScale gives
+/// game pixels), before [sawCentre] moves it onto (0, 0): the blade runs from
+/// x [sawBladeStart] to [sawBladeEnd] (teeth included, nothing past it; 45 px
+/// long, Fighter.sawBladeLength), 16 tall with the teeth; the body and handle
+/// sit behind it, from x -28. The floor pickup and the held saw are the same drawing.
+const double sawBladeStart = -6;
+const double sawBladeEnd = sawBladeStart + Fighter.sawBladeLength / fighterScale; // (54)
+const double sawArtWidth = sawBladeEnd + 28; // the whole shape, body to blade tip (82)...
+const double sawArtHeight = 29; // ...and handle top (-18.25) to body bottom (10.75)
+const Offset sawCentre = Offset(sawBladeEnd - sawArtWidth / 2, -3.75); // the middle of that shape (13, -3.75), drawn at (0, 0)
+
+/// A cartoony folded-paper chainsaw centred on (0, 0), [sawArtWidth] x
+/// [sawArtHeight], the blade pointing forward (+x): a boxy body with a loop
+/// handle on top and a rounded blade with zig-zag teeth along both edges.
 /// [spin] (seconds it has been running) moves the teeth along; [white] is the hit flash.
-void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false, double bladeEnd = 28}) {
+void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false}) {
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  canvas.save();
+  canvas.translate(-sawCentre.dx, -sawCentre.dy);
+  const bladeEnd = sawBladeEnd;
   final fold = Paint()
     ..color = a(sawFolds)
     ..strokeWidth = 1.5
     ..style = PaintingStyle.stroke;
   // The blade, behind the body.
-  final blade = RRect.fromRectAndRadius(Rect.fromLTRB(-6, -5, bladeEnd, 5), const Radius.circular(5));
+  final blade = RRect.fromRectAndRadius(const Rect.fromLTRB(sawBladeStart, -5, bladeEnd, 5), const Radius.circular(5));
   canvas.drawRRect(blade, Paint()..color = a(sawBlade));
   // Teeth along the top and bottom edge, moving forward along the top while it runs.
   final teeth = Path();
@@ -353,6 +366,7 @@ void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white 
         ..color = a(sawFolds)
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke);
+  canvas.restore();
 }
 
 const Color canPaper = Color(0xFFE0574F); // red folded paper...
@@ -423,7 +437,7 @@ abstract class FighterArt {
   static const double afterimageLife = 0.12;
   static const int afterimageCount = 3;
   static const double restReach = 4; // fist sticks out this far when not attacking
-  static const Offset sawOffset = Offset(14, -2); // the held chainsaw's middle, from the fist (see Fighter.sawBladeArt)
+  static const Offset sawOffset = Offset(14 + 13, -2 - 3.75); // the held chainsaw's middle (sawCentre), from the fist: its blade starts where Fighter.sawBladeArt does
   static const double jumpLean = 0.05; // radians forward while in the air
   static const double jumpStretch = 0.12; // taller by this much at take-off
   static const double jumpTuck = 0.08; // shorter by this much at the top of the jump
@@ -715,8 +729,8 @@ abstract class FighterArt {
   void _drawHeldSaw(Canvas canvas, Fighter f, Offset tip) {
     canvas.save();
     canvas.translate(tip.dx + sawOffset.dx, tip.dy + sawOffset.dy);
-    final bladeEnd = Fighter.sawTipArt - tip.dx - sawOffset.dx; // (its tip exactly at Fighter.sawBladeArt's end: 82.5 px past the body)
-    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing, bladeEnd: bladeEnd);
+    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing); // (the same size as on the floor; its blade is Fighter.sawBladeArt)
+    final bladeEnd = sawBladeEnd - sawCentre.dx; // (the tip, from the saw's middle)
     if (f.sawRunning) {
       final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);
       for (var i = 0; i < 5; i++) {

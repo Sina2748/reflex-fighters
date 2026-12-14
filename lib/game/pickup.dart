@@ -455,8 +455,8 @@ class SawPickup extends FloorPickup {
   static const double maxWait = 6;
   static const double laterMinWait = 5; // ...and each later one, after the last ran out of fuel, was thrown away or went
   static const double laterMaxWait = 8;
-  static const double sawWidth = 56 * fighterScale; // lying on its side
-  static const double sawHeight = 24 * fighterScale;
+  static const double sawWidth = 82 * fighterScale; // lying on its side: the drawing's size (sawArtWidth x sawArtHeight in fighter_art.dart; a test checks)
+  static const double sawHeight = 29 * fighterScale;
 
   @override
   double get firstMinWait => minWait;
