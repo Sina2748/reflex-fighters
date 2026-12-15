@@ -517,9 +517,9 @@ abstract class FighterArt {
   /// The stick broke (used up or knocked away): show it crumpling where it was.
   void crumpleStick() => _crumpleAge = 0;
 
-  /// A punch (or swing) of this fighter's landed or was blocked. Only art
-  /// styles with an impact star use it (see lib/game/folded/).
-  void impact() {}
+  /// A punch (or swing) of this fighter's landed or was blocked ([landed]: it
+  /// knocked the other fighter out). Only art styles with an impact star use it (see lib/game/folded/).
+  void impact({bool landed = false}) {}
 
   /// This fighter's shield stopped a hit. Only art styles that light their
   /// shield up use it (see lib/game/folded/).

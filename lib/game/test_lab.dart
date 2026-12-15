@@ -6,6 +6,7 @@ import 'arena.dart';
 import 'arenas.dart';
 import 'cpu.dart';
 import 'env.dart';
+import 'folded/folded_ko.dart';
 import 'folded/folded_prism_art.dart';
 import 'hazards.dart';
 import 'leaderboard.dart';
@@ -461,6 +462,12 @@ class TestLab {
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,
           shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine('KO effect preview',
+          values: [for (final e in KoEffect.values) e.name],
+          run: (i) {
+            final art = match.p2.art;
+            if (art is FoldedSwitchArt) art.previewKo(KoEffect.values[i]); // (P2, in place; rebuilt after 2 s)
+          }),
       LabLine('Freeze pose',
           values: [for (final p in FreezePose.values) p.label],
           run: (i) => FoldedArt.freezePose = FreezePose.values[i],

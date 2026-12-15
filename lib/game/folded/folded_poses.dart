@@ -60,6 +60,9 @@ final FoldedPose stickWindupPose = FoldedPose.of(lean: -10, hip: 8, head: -6, ua
 /// The stick's follow-through: low in front.
 final FoldedPose stickFollowPose = FoldedPose.of(lean: 20, hip: 12, head: 4, uaF: 60, faF: 45, uaB: -30, faB: 40, thF: 40, shF: 10, thB: -40, shB: -30);
 
+/// Knocked out into the sea: soaked through, the head and arms hang, the knees give.
+final FoldedPose soggyPose = FoldedPose.of(lean: 8, hip: 12, head: 32, uaF: -4, faF: 4, uaB: -8, faB: -2, thF: 14, shF: -6, thB: -10, shB: -18);
+
 /// Flying the jetpack at [time]: legs dangling and swinging, arms out for balance (one forward, one back: side on, both forward looked like a sleepwalker).
 FoldedPose jetpackPose(double time) {
   final a = sin(time * 2 * pi * 0.9), b = sin(time * 2 * pi * 0.9 + 0.8);

@@ -2,11 +2,13 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import '../arena.dart';
 import '../env.dart';
 import '../fighter.dart';
 import '../fighter_art.dart';
 import '../scale.dart';
 import 'folded_items.dart';
+import 'folded_ko.dart';
 import 'folded_parts.dart';
 import 'folded_poses.dart';
 import 'folded_skeleton.dart';
@@ -51,13 +53,33 @@ abstract final class FoldedArt {
 
   /// Not [FreezePose.off]: Prism holds this pose whatever it is doing (walk animates on the spot).
   static FreezePose freezePose = FreezePose.off;
+
+  // The particle budget is shared by both fighters (Task 7.2): scraps, confetti, dust, smoke, sparks and stars
+  // together stay under FoldedPrismArt.maxParticles.
+  static final Set<FoldedPrismArt> _busy = {};
+
+  /// Particles alive now, both fighters together.
+  static int get particlesNow => _busy.fold(0, (n, a) => n + a.particleCount);
+
+  /// Forget every art's particles (the tests, between fighters).
+  static void resetParticles() => _busy.clear();
 }
 
 /// Prism's art with the live switch: the folded art or the classic one
 /// ([FoldedArt.useFoldedArt]). Both keep running, so switching is seamless.
 class FoldedSwitchArt extends FighterArt {
-  final PrismArt classic = PrismArt();
-  final FoldedPrismArt folded = FoldedPrismArt();
+  /// Prism: the classic triangles or the folded Prism.
+  FoldedSwitchArt()
+      : classic = PrismArt(),
+        folded = FoldedPrismArt();
+
+  /// Ember: the classic rounded Ember or the folded Ember.
+  FoldedSwitchArt.ember()
+      : classic = EmberArt(),
+        folded = FoldedPrismArt.ember();
+
+  final FighterArt classic;
+  final FoldedPrismArt folded;
 
   FighterArt get _shown => FoldedArt.useFoldedArt ? folded : classic;
 
@@ -77,7 +99,10 @@ class FoldedSwitchArt extends FighterArt {
   }
 
   @override
-  void impact() => folded.impact();
+  void impact({bool landed = false}) => folded.impact(landed: landed);
+
+  /// Test Lab: play [effect] on this fighter in place, and rebuild it 2 s later (drawing only).
+  void previewKo(KoEffect effect) => folded.previewKo(effect);
 
   @override
   void blocked() => folded.blocked();
@@ -134,13 +159,21 @@ enum _ThrowKind { grenade, dart, mine }
 
 /// Prism in the folded style.
 class FoldedPrismArt extends FighterArt {
-  FoldedPrismArt({FoldedPalette palette = FoldedPalette.prism}) : body = FoldedBody.of(palette) {
+  FoldedPrismArt({FoldedPalette palette = FoldedPalette.prism, bool ember = false})
+      : body = FoldedBody.of(palette, ember: ember),
+        breathOffset = ember ? 2 * breathLoop / (2 * pi) : 0 {
     for (var i = 0; i < _placed.length; i++) {
       _placed[i] = _Placed();
     }
   }
 
+  /// Ember (Task 7.2): the same skeleton, parts, poses and motion as Prism; only the look differs.
+  FoldedPrismArt.ember() : this(palette: FoldedPalette.ember, ember: true);
+
   final FoldedBody body;
+
+  /// Ember breathes on a different beat to Prism (the reference's +2 radians).
+  final double breathOffset;
   final PoseSpring spring = PoseSpring(guardPose);
   final FlapSpring flap = FlapSpring();
   final WalkCycle walk = WalkCycle();
@@ -168,7 +201,18 @@ class FoldedPrismArt extends FighterArt {
   static const double maxLunge = 20; // ...and the body lunges forward up to this far (skeleton units) to cover the rest
   static const double lungeReturn = 14; // how fast the lunge springs back after the hit (per second, of what is left)
   static const double shoveDustEvery = 0.02; // a dust puff at the heels this often while being shoved
-  static const int maxParticles = 80; // dust and impact stars together, never more
+  static const int maxParticles = 120; // scraps, confetti, dust, smoke, sparks and stars, both fighters together
+
+  // Knockouts (Task 7.2).
+  static const double koHitStop = 0.06; // the drawing freezes this long at the knockout
+  static const double rebuildTime = 0.35; // scraps fly back into the fighter
+  static const double rebuildDrop = 0.2; // scraps still in the air when the round starts drop straight down first
+  static const double koLandBy = 4; // every scrap has landed by then
+  static const double previewTime = 2; // Test Lab preview: rebuilt after this long
+  static const int confettiCount = 16;
+  static const Color _smokeColor = Color(0xFFD9D0BE); // grey-cream
+  static const Color _sparkColor = Color(0xFFFF9A3C);
+  static const Color _ashColor = Color(0xFF2A211C);
   static const double dustLife = 0.45; // (+ up to 0.2 more each)
 
   final Random _random = Random(7); // (the dust's scatter; a fixed start, so the tests repeat)
@@ -180,6 +224,30 @@ class FoldedPrismArt extends FighterArt {
   double _sinceGhost = FighterArt.afterimageEvery;
   double _shieldShown = 0; // 0 to 1: how far the shield has folded out
   double _shieldFlashLeft = 0;
+
+  // The knockout (Task 7.2).
+  KoEffect? _koEffect;
+  KoEffect? _pendingPreview;
+  bool _koPreview = false;
+  double _koT = 0;
+  double? _rebuildT; // the rebuild's clock (null: not rebuilding)
+  bool _rebuildDropping = false;
+  double _freezeLeft = 0; // the hit-stop: the drawing waits this long
+  Offset _koFeet = Offset.zero; // where the feet were at the knockout (world)
+  final List<Scrap> _scraps = [];
+  final List<KoBit> _confetti = [], _bubbles = [];
+  final List<Offset> _groupMiddle = [Offset.zero, Offset.zero], _groupAt = [Offset.zero, Offset.zero], _groupV = [Offset.zero, Offset.zero];
+  final List<double> _groupTurn = [0, 0], _groupSpin = [0, 0];
+  final List<bool> _groupLanded = [false, false];
+  final Float64List _koMatrix = Float64List(16);
+  final Path _koPath = Path();
+  final Paint _scrapShadow = Paint()..color = const Color(0x59000000);
+  final Paint _scrapShadowLayer = Paint()..imageFilter = ImageFilter.blur(sigmaX: 3, sigmaY: 3);
+  final Paint _burnPaint = Paint(), _bitPaint = Paint(), _layer = Paint();
+  final Paint _bubblePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  static const ColorFilter _soggyFilter = ColorFilter.matrix([0.72, 0, 0, 0, 0, 0, 0.72, 0, 0, 0, 0, 0, 0.78, 0, 0, 0, 0, 0, 1, 0]);
 
   // What the fighter was doing last frame (to see moves start and end).
   FighterState? _prevState;
@@ -255,10 +323,26 @@ class FoldedPrismArt extends FighterArt {
   double get lunge => _lunge;
 
   /// Dust puffs and impact stars alive now (never more than [maxParticles]).
-  int get particleCount => _dust.length + _stars.length;
+  int get particleCount => _dust.length + _stars.length + _scraps.length + _confetti.length + _bubbles.length;
+
+  /// The knockout effect playing now (null: none).
+  KoEffect? get koEffect => _koEffect;
+
+  /// The scraps of the knockout now (world pixels).
+  List<Scrap> get scraps => List.unmodifiable(_scraps);
+
+  /// Rebuilding after a knockout (the scraps flying back).
+  bool get rebuilding => _rebuildT != null;
+
+  /// Test Lab: play [effect] in place (the fighter isn't knocked out), and rebuild it after [previewTime].
+  void previewKo(KoEffect effect) => _pendingPreview = effect;
+
+  int get _othersParticles => FoldedArt._busy.fold(0, (n, a) => identical(a, this) ? n : n + a.particleCount);
+  bool get _full => particleCount + _othersParticles >= maxParticles;
 
   @override
-  void impact() {
+  void impact({bool landed = false}) {
+    if (landed) _freezeLeft = max(_freezeLeft, koHitStop); // the knockout's hit-stop (the winner's drawing too)
     final p = spring.current, j = FoldedJoints(p), tip = j.fistTip(p);
     // Just past the fist; if the fist falls short of the attack box front, the star is at the box front.
     _addStar(Offset(max(tip.dx + _lunge + starAhead, _strikeFront), tip.dy + _lift(j)));
@@ -321,6 +405,19 @@ class FoldedPrismArt extends FighterArt {
   @override
   void update(double dt, Fighter f) {
     super.update(dt, f); // the shared clock, landing squash, knockout fade and stick crumple
+    if (_freezeLeft > 0) {
+      _freezeLeft = max(0, _freezeLeft - dt); // the hit-stop: the drawing holds still
+      return;
+    }
+    // Knockouts: the effect starts as the fighter goes down; the rebuild as it is back up (the next round).
+    if (_pendingPreview != null) {
+      _startKo(f, _pendingPreview!, preview: true);
+      _pendingPreview = null;
+    } else if (_prevState != null && _prevState != FighterState.defeated && f.state == FighterState.defeated) {
+      _startKo(f, koEffectFor(f.koCause));
+    } else if (_koEffect != null && _rebuildT == null && (_koPreview ? _koT >= previewTime : f.state != FighterState.defeated)) {
+      _startRebuild(f);
+    }
 
     final x = f.position.x;
     var moved = _lastX == null ? 0.0 : x - _lastX!;
@@ -338,7 +435,9 @@ class FoldedPrismArt extends FighterArt {
     final settling = _settling(f);
     final (FoldedPose to, Springiness s) = freeze != FreezePose.off
         ? _frozen(freeze, dt, f)
-        : settling
+        : _koEffect == KoEffect.soggy && _rebuildT == null
+            ? (soggyPose, hurtSpring) // soaked: the head and arms hang
+            : settling
             ? _settlePose(f, inAir)
             : _poseFor(f, forward, inAir);
     if (freeze == FreezePose.strike) reach = front + Fighter.attackReach / fighterScale;
@@ -435,6 +534,8 @@ class FoldedPrismArt extends FighterArt {
     } else {
       _sinceGhost = FighterArt.afterimageEvery;
     }
+    _updateKo(dt, f);
+    particleCount > 0 ? FoldedArt._busy.add(this) : FoldedArt._busy.remove(this);
   }
 
   /// The round is over and this fighter is still up: the match no longer steps it, so its state is stuck where
@@ -444,7 +545,7 @@ class FoldedPrismArt extends FighterArt {
   /// Back to the breathing guard (or the jump's pose while still falling), on a firm spring: settled in about 0.2 s.
   (FoldedPose, Springiness) _settlePose(Fighter f, bool inAir) {
     _dizzy = false;
-    if (!inAir) return (idlePose(clock), settleSpring);
+    if (!inAir) return (idlePose(clock + breathOffset), settleSpring);
     final v = (f.verticalSpeed / Fighter.jumpSpeed).clamp(-1.0, 1.0);
     lerpPose(_target, jumpPose, v < 0 ? jumpRisePose : jumpFallPose, v.abs());
     return (_target, settleSpring);
@@ -615,7 +716,7 @@ class FoldedPrismArt extends FighterArt {
       if (forward != 0 && sin(walk.phase).sign != before.sign) _puff(f, walk.dir > 0 ? 8 : -8, 2, -walk.dir, size: 0.5, opacity: 0.5, color: _footDust); // a footfall: a little cream dust
       return (walk.pose, walk.run != null ? runSpring : walkSpring);
     }
-    return (idlePose(clock), idleSpring);
+    return (idlePose(clock + breathOffset), idleSpring);
   }
 
   /// A dart flick (cocked beside the head, then snapped forward) or a mine crouch, by time since it started:
@@ -706,7 +807,7 @@ class FoldedPrismArt extends FighterArt {
   void _puff(Fighter f, double localX, int n, double dir, {double size = 1, double opacity = 1, Color color = _dustColor}) {
     final sign = f.facingRight ? 1.0 : -1.0;
     for (var i = 0; i < n; i++) {
-      if (particleCount >= maxParticles) _dropOldest();
+      if (_full && !_dropOldest()) return;
       final d = _Dust()
         ..x = f.position.x + (localX + (_random.nextDouble() - 0.5) * 14) * fighterScale * sign
         ..y = f.position.y - 2 * fighterScale
@@ -721,16 +822,33 @@ class FoldedPrismArt extends FighterArt {
   }
 
   void _addStar(Offset at) {
-    if (particleCount >= maxParticles) _dropOldest();
+    if (_full && !_dropOldest()) return;
     _stars.add(_Star(at));
   }
 
-  void _dropOldest() {
-    if (_dust.isNotEmpty) {
-      _dust.removeAt(0);
-    } else if (_stars.isNotEmpty) {
-      _stars.removeAt(0);
+  /// Make room: the oldest dust, star, bubble or confetti goes (never a scrap). False: nothing of ours to drop.
+  bool _dropOldest() {
+    for (final list in <List<Object>>[_dust, _stars, _bubbles, _confetti]) {
+      if (list.isNotEmpty) {
+        list.removeAt(0);
+        return true;
+      }
     }
+    return false;
+  }
+
+  /// A puff (dust, smoke, a spark) at a world point, drifting at ([vx], [vy]) world pixels a second.
+  void _spawnDust(double x, double y, double vx, double vy, {double size = 1, double opacity = 1, double life = dustLife, Color color = _dustColor}) {
+    if (_full && !_dropOldest()) return;
+    _dust.add(_Dust()
+      ..x = x
+      ..y = y
+      ..vx = vx
+      ..vy = vy
+      ..r = (3 + _random.nextDouble() * 3) * size
+      ..life = life
+      ..opacity = opacity
+      ..color = color);
   }
 
   // --- Held items (Task 7.1b) ---
@@ -878,7 +996,13 @@ class FoldedPrismArt extends FighterArt {
 
   @override
   void render(Canvas canvas, Fighter f) {
-    final defeat = defeatProgress;
+    if (_koEffect != null) return _renderKo(canvas, f);
+    _renderFigure(canvas, f);
+  }
+
+  /// The fighter itself (and its dust, unless [dust] is false).
+  void _renderFigure(Canvas canvas, Fighter f, {bool dust = true}) {
+    final defeat = _koEffect != null ? 0.0 : defeatProgress; // (a knockout effect replaces the old fade)
     if (defeat >= 1) return; // fully faded out
     final p = spring.current, j = FoldedJoints(p), lift = _lift(j);
     _place(j, p);
@@ -889,7 +1013,7 @@ class FoldedPrismArt extends FighterArt {
     if (!f.facingRight) canvas.scale(-1, 1); // forward is always +x (the light flips too)
     canvas.scale(fighterScale);
     drawGroundShadow(canvas, f, 1 - defeat);
-    _drawDust(canvas, f, side);
+    if (dust) _drawDust(canvas, f, side);
     final fading = defeat > 0;
     if (fading) canvas.saveLayer(null, _fade..color = Color.fromRGBO(0, 0, 0, 1 - defeat)); // the knockout fade
 
@@ -1009,6 +1133,416 @@ class FoldedPrismArt extends FighterArt {
     const w = 40.0, top = -186.0; // the fuel bar, as FighterArt draws it
     canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), _fuelBack);
     canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), _fuelFill);
+  }
+
+  // --- Knockouts (Task 7.2) ---
+
+  /// A placed part's own space to world pixels (as [_renderFigure] draws it, without the landing squash).
+  Affine _partToWorld(Fighter f, _Placed pl, double lift) {
+    final side = f.facingRight ? 1.0 : -1.0, s = fighterScale * figureScale;
+    return Affine.translate(Offset(f.position.x, f.position.y)) *
+        Affine.scale(side * s, s) *
+        Affine.translate(Offset(_lunge, lift)) *
+        Affine.translate(Offset(pl.x, pl.y)) *
+        Affine.rotate(pl.angle) *
+        Affine.scale(1, pl.stretch);
+  }
+
+  void _clearKo() {
+    _koEffect = null;
+    _koPreview = false;
+    _rebuildT = null;
+    _rebuildDropping = false;
+    _scraps.clear();
+    _confetti.clear();
+    _bubbles.clear();
+  }
+
+  /// The knockout starts: every facet of the pose now becomes a scrap in the world (or, for the sea, the figure
+  /// stays, droops and sinks). [preview]: the Test Lab's, on a fighter still standing.
+  void _startKo(Fighter f, KoEffect effect, {bool preview = false}) {
+    _clearKo();
+    _koEffect = effect;
+    _koPreview = preview;
+    _koT = 0;
+    _freezeLeft = koHitStop;
+    _koFeet = Offset(f.position.x, f.position.y);
+    if (effect == KoEffect.soggy) return;
+    final p = spring.current, j = FoldedJoints(p);
+    _place(j, p);
+    final lift = _lift(j);
+    // One scrap per facet; when both fighters are already using the budget, one per part (our own dust goes first
+    // to make room), and if even that doesn't fit, the last parts are skipped.
+    final perFacet = body.facetCount <= maxParticles - _othersParticles - particleCount - confettiCount;
+    if (!perFacet) {
+      while (maxParticles - _othersParticles - particleCount < _count && _dropOldest()) {}
+    }
+    final parts = perFacet ? _count : min(_count, max(0, maxParticles - _othersParticles - particleCount));
+    for (var i = 0; i < parts; i++) {
+      final pl = _placed[i]!, home = _partToWorld(f, pl, lift);
+      for (final facets in perFacet ? [for (final fc in pl.part.facets) [fc]] : [pl.part.facets]) {
+        _scraps.add(Scrap(facets: facets, part: i, home: home, centre: home.apply(facetMiddle(facets)))..wobble = _random.nextDouble() * 9);
+      }
+    }
+    final side = f.facingRight ? 1.0 : -1.0;
+    double rnd() => _random.nextDouble();
+    switch (effect) {
+      case KoEffect.shred:
+        // Away from the hit, each with its own spin: from the front (where the attacker is), or, on a pit's tacks or a
+        // spike wall, from underneath: the scraps burst up and outward.
+        final below = !preview && (f.koCause == KoCause.pit || f.koCause == KoCause.spikes);
+        final hit = below ? Offset(f.position.x, f.position.y + 20) : Offset(f.position.x + side * f.size.x / 2, f.position.y - f.size.y * 0.55);
+        for (final s in _scraps) {
+          final d = s.centre - hit, dist = max(20.0, d.distance), sp = 260 + rnd() * 260;
+          s
+            ..vx = d.dx / dist * sp * (below ? 0.8 : 1) + (rnd() - 0.5) * (below ? 160 : 80)
+            ..vy = below ? d.dy / dist * sp - 200 - rnd() * 160 : d.dy / dist * sp * 0.6 - 120 - rnd() * 180
+            ..spin = (rnd() - 0.5) * 1100;
+        }
+        _addConfetti(f);
+      case KoEffect.blast:
+        // Outward from the blast, faster, every way; and a puff of smoke.
+        final blast = Offset(f.position.x, f.position.y - f.size.y * 0.45);
+        for (final s in _scraps) {
+          final d = s.centre - blast, dist = max(12.0, d.distance), sp = 420 + rnd() * 340;
+          s
+            ..vx = d.dx / dist * sp + (rnd() - 0.5) * 120
+            ..vy = d.dy / dist * sp - 160 - rnd() * 120
+            ..spin = (rnd() - 0.5) * 1500;
+        }
+        _addConfetti(f);
+        for (var i = 0; i < 10; i++) {
+          final a = rnd() * 2 * pi;
+          _spawnDust(blast.dx + cos(a) * 14, blast.dy + sin(a) * 20, cos(a) * 70, sin(a) * 50 - 40,
+              size: 2.2 + rnd(), opacity: 0.9, life: 0.7 + rnd() * 0.4, color: _smokeColor);
+        }
+      case KoEffect.burn:
+        // From the feet up: each facet starts to burn when the fire reaches its height.
+        for (final s in _scraps) {
+          s.delay = 0.8 * ((f.position.y - s.centre.dy) / f.size.y).clamp(0.0, 1.0);
+        }
+      case KoEffect.cut:
+        // A clean diagonal cut through the middle: two halves slide apart along it and fall.
+        final mid = Offset(f.position.x, f.position.y - f.size.y * 0.5), along = Offset(side, -1) / sqrt2;
+        final sums = [Offset.zero, Offset.zero], counts = [0, 0];
+        for (final s in _scraps) {
+          final d = s.centre - mid;
+          s.group = along.dx * d.dy - along.dy * d.dx < 0 ? 0 : 1; // 0: the upper half (front side up)
+          sums[s.group] += s.centre;
+          counts[s.group]++;
+        }
+        for (final g in [0, 1]) {
+          _groupMiddle[g] = counts[g] == 0 ? mid : sums[g] / counts[g].toDouble();
+          _groupAt[g] = Offset.zero;
+          _groupTurn[g] = 0;
+          _groupLanded[g] = false;
+        }
+        _groupV[0] = Offset(side * 130, -50); // the top half slides off forward along the cut and topples...
+        _groupV[1] = Offset(-side * 40, -10); // ...the legs topple back
+        _groupSpin[0] = side * 95;
+        _groupSpin[1] = -side * 130;
+        _addConfetti(f);
+      case KoEffect.soggy:
+        break;
+    }
+  }
+
+  /// 16 bits of confetti in the winner's colours (the other fighter's).
+  void _addConfetti(Fighter f) {
+    final c = body.ember ? FoldedPalette.prism : FoldedPalette.ember;
+    final colours = [c.light, c.mid, const Color(0xFFFFFFFF)];
+    for (var i = 0; i < confettiCount; i++) {
+      if (_full && !_dropOldest()) return;
+      final a = (-150 + _random.nextDouble() * 120) * pi / 180;
+      _confetti.add(KoBit(
+          x: f.position.x,
+          y: f.position.y - f.size.y * 0.66,
+          vx: cos(a) * (120 + _random.nextDouble() * 180),
+          vy: sin(a) * (160 + _random.nextDouble() * 120),
+          turn: _random.nextDouble() * 360,
+          spin: (_random.nextDouble() - 0.5) * 900,
+          color: colours[i % 3],
+          life: 1.4 + _random.nextDouble() * 0.4));
+    }
+  }
+
+  /// Where a scrap at [x] coming down from [y] lands: a ledge, a platform, a wall top, the floor, or the top of a
+  /// pit's tacks or a spike wall (scraps rest on them).
+  double _groundUnder(Fighter f, double x, double y) {
+    var ground = f.arena.groundBelow(x, y, f.floorY, moving: f.movingLedges, gone: f.goneLedges);
+    if ((f.hazards?.pitsOn ?? true) && f.arena.pits.any((p) => p.isOver(x))) ground = min(ground, f.floorY - Pit.tackHeight);
+    for (final w in f.arena.spikeWalls) {
+      final r = w.rect(f.floorY);
+      if (x >= r.left && x <= r.right && r.top >= y - 0.001) ground = min(ground, r.top);
+    }
+    return ground;
+  }
+
+  /// Is the floor at [x] the sea or lava (a scrap falling there is gone)?
+  bool _intoFloorHazard(Fighter f, double x) => (f.hazards?.seaOn ?? true) && f.arena.seaUnder(x) != null;
+
+  /// A scrap in the air: gravity, air drag, a side-to-side flutter as it falls (paper), spin; it lands on whatever
+  /// is under it (a pit's tacks and spike walls too) and lies flat, or falls into the sea or lava and is gone.
+  void _fall(Scrap s, double dt, Fighter f) {
+    final prevY = s.at.dy;
+    s.vy += 900 * dt;
+    if (s.vy > 220) s.vy = 220 + (s.vy - 220) * pow(0.85, dt * 60);
+    s.vx *= pow(0.35, dt);
+    final flutter = s.vy > 0 ? sin(_koT * 9 + s.wobble * 7) * 60 : 0.0;
+    var x = s.at.dx + (s.vx + flutter) * dt;
+    if (x < 0 || x > f.arena.width) {
+      x = x.clamp(0.0, f.arena.width);
+      s.vx = -s.vx * 0.3;
+    }
+    s.at = Offset(x, s.at.dy + s.vy * dt);
+    s.turn += s.spin * dt;
+    s.spin *= pow(0.5, dt);
+    final ground = _groundUnder(f, s.at.dx, min(prevY, s.at.dy));
+    if (s.at.dy >= ground - 2 || _koT > koLandBy) {
+      if (ground >= f.floorY - 0.5 && _intoFloorHazard(f, s.at.dx)) {
+        s.gone = true; // into the sea or the lava
+        return;
+      }
+      s
+        ..at = Offset(s.at.dx, ground - 2)
+        ..landed = true
+        ..turn = (s.turn / 180).roundToDouble() * 180; // lying flat
+    }
+  }
+
+  /// The two halves of a clean cut, each moving as one.
+  void _stepCut(double dt, Fighter f) {
+    for (final g in [0, 1]) {
+      if (_groupLanded[g]) continue;
+      _groupV[g] = Offset(_groupV[g].dx * pow(0.5, dt).toDouble(), _groupV[g].dy + 900 * dt);
+      _groupAt[g] += _groupV[g] * dt;
+      _groupTurn[g] += _groupSpin[g] * dt;
+      var lowest = -double.infinity, landedAt = 0.0;
+      for (final s in _scraps.where((s) => s.group == g)) {
+        s
+          ..at = _groupMiddle[g] + _groupAt[g] + turned(s.centre - _groupMiddle[g], _groupTurn[g])
+          ..turn = _groupTurn[g];
+        final ground = _groundUnder(f, s.at.dx, s.at.dy - 30);
+        if (s.at.dy - ground > lowest) {
+          lowest = s.at.dy - ground;
+          landedAt = ground;
+        }
+      }
+      if (lowest >= -2 || _koT > koLandBy) {
+        _groupAt[g] -= Offset(0, lowest + 2); // (resting on the floor)
+        _groupLanded[g] = true;
+        for (final s in _scraps.where((s) => s.group == g)) {
+          s
+            ..at = _groupMiddle[g] + _groupAt[g] + turned(s.centre - _groupMiddle[g], _groupTurn[g])
+            ..landed = true;
+          if (landedAt >= f.floorY - 0.5 && _intoFloorHazard(f, s.at.dx)) s.gone = true;
+        }
+      }
+    }
+  }
+
+  /// Each frame of a knockout effect (and its rebuild).
+  void _updateKo(double dt, Fighter f) {
+    if (_koEffect == null) return;
+    _koT += dt;
+    final t = _koT;
+    if (_rebuildT != null) {
+      _rebuildT = _rebuildT! + dt;
+      if (_rebuildDropping) {
+        // Scraps still in the air when the round starts drop straight down first.
+        final u = min(1.0, _rebuildT! / rebuildDrop);
+        for (final s in _scraps.where((s) => !s.landed)) {
+          s.at = Offset(s.at.dx, s.dropFrom + (s.dropTo - s.dropFrom) * u);
+        }
+        if (u >= 1) {
+          _rebuildDropping = false;
+          _rebuildT = 0;
+          for (final s in _scraps) {
+            s.landed = true;
+          }
+        }
+      } else if (_rebuildT! >= rebuildTime) {
+        _clearKo(); // the fighter is whole again
+        return;
+      }
+    } else {
+      switch (_koEffect!) {
+        case KoEffect.shred || KoEffect.blast:
+          for (final s in _scraps) {
+            if (!s.landed) _fall(s, dt, f);
+          }
+        case KoEffect.cut:
+          _stepCut(dt, f);
+        case KoEffect.burn:
+          for (final s in _scraps) {
+            final u = ((t - s.delay) / 0.5).clamp(0.0, 1.0);
+            s
+              ..burn = u
+              ..size = 1 - 0.65 * u; // curling up
+            if (u >= 1) {
+              s.ash = max(0, s.ash) + dt; // now a little flake of ash, drifting up and fading
+              s.at += Offset(sin(t * 6 + s.wobble) * 18, -34) * dt;
+              if (s.ash > 1.2) s.gone = true;
+            }
+          }
+          if (t < 1.3 && (t * 8).floor() != ((t - dt) * 8).floor()) {
+            // A spark rising from the flames.
+            _spawnDust(_koFeet.dx + (_random.nextDouble() - 0.5) * f.size.x, _koFeet.dy - _random.nextDouble() * f.size.y * 0.8,
+                (_random.nextDouble() - 0.5) * 30, -140 - _random.nextDouble() * 60,
+                size: 0.55, life: 0.6, color: _sparkColor);
+          }
+        case KoEffect.soggy:
+          for (final when in const [0.25, 0.7, 1.15]) {
+            if (t >= when && t - dt < when && !(_full && !_dropOldest())) {
+              _bubbles.add(KoBit(x: _koFeet.dx + (_random.nextDouble() - 0.5) * 40, y: _koFeet.dy - 6, color: const Color(0xFFFFFFFF), life: 0.9));
+            }
+          }
+      }
+    }
+    for (final c in _confetti) {
+      c
+        ..age += dt
+        ..vy = min(c.vy + 600 * dt, 260)
+        ..vx = c.vx * pow(0.4, dt)
+        ..x += (c.vx + (c.vy > 0 ? sin(c.age * 11 + c.turn) * 40 : 0)) * dt
+        ..y = min(c.y + c.vy * dt, _groundUnder(f, c.x, c.y) - 1)
+        ..turn += c.spin * dt;
+    }
+    _confetti.removeWhere((c) => c.age >= c.life);
+    for (final b in _bubbles) {
+      b
+        ..age += dt
+        ..y -= 40 * dt
+        ..x += sin(b.age * 9) * 12 * dt;
+    }
+    _bubbles.removeWhere((b) => b.age >= b.life);
+    _scraps.removeWhere((s) => s.gone);
+  }
+
+  /// The next round (or the end of a Test Lab preview): the scraps fly back to where their facets are in the
+  /// fighter now, and become it. Scraps still in the air drop straight down first (drawing only: the round isn't kept waiting).
+  void _startRebuild(Fighter f) {
+    _rebuildT = 0;
+    _rebuildDropping = _scraps.any((s) => !s.landed);
+    for (final s in _scraps) {
+      s.from = null;
+      if (!s.landed) {
+        s
+          ..dropFrom = s.at.dy
+          ..dropTo = _groundUnder(f, s.at.dx, s.at.dy) - 2;
+      }
+    }
+  }
+
+  static double _smooth(double u) => u * u * (3 - 2 * u);
+
+  /// A knockout on screen: the scraps or the soaked figure, the confetti and bubbles; during the rebuild the
+  /// figure comes back.
+  void _renderKo(Canvas canvas, Fighter f) {
+    final effect = _koEffect!, t = _koT;
+    final back = _rebuildT != null && !_rebuildDropping;
+    final e = back ? _smooth((_rebuildT! / rebuildTime).clamp(0.0, 1.0)) : 0.0;
+    final p = spring.current, j = FoldedJoints(p), lift = _lift(j);
+    _place(j, p); // (the live pose: where the scraps fly back to)
+
+    // The figure: soaked, flattening, or coming back.
+    if (effect == KoEffect.soggy && !back && _rebuildT == null) {
+      canvas.saveLayer(null, _layer..colorFilter = _soggyFilter);
+      if (_koPreview) {
+        // (A real sea knockout sinks the whole fighter; the preview sinks the drawing below the floor line.)
+        canvas.clipRect(Rect.fromLTRB(-1000, -1000, 1000, f.size.y));
+        canvas.translate(0, min(1.0, t / 1.4) * f.size.y * 0.95);
+      }
+      _renderFigure(canvas, f, dust: false);
+      canvas.restore();
+      _layer.colorFilter = null;
+    } else if (back) {
+      canvas.saveLayer(null, _layer..color = Color.fromRGBO(0, 0, 0, e * e));
+      _renderFigure(canvas, f, dust: false);
+      canvas.restore();
+      _layer.color = const Color(0xFF000000);
+    }
+
+    canvas.save();
+    canvas.translate(f.size.x / 2 - f.position.x, f.size.y - f.position.y); // world pixels
+    _drawScraps(canvas, f, lift, back ? e : -1);
+    _drawBits(canvas);
+    canvas.restore();
+
+    // The dust, smoke and sparks (feet space).
+    canvas.save();
+    canvas.translate(f.size.x / 2, f.size.y);
+    if (!f.facingRight) canvas.scale(-1, 1);
+    canvas.scale(fighterScale);
+    _drawDust(canvas, f, f.facingRight ? 1 : -1);
+    canvas.restore();
+  }
+
+  /// The scraps, with one soft shadow for all of them. [back] >= 0: flying back to the live pose (0 -> 1).
+  void _drawScraps(Canvas canvas, Fighter f, double lift, double back) {
+    if (_scraps.isEmpty) return;
+    Affine where(Scrap s) {
+      if (back < 0) return s.now;
+      final from = s.from ??= s.now;
+      final to = _partToWorld(f, _placed[s.part]!, lift);
+      return Affine.translate(Offset(0, -sin(pi * back) * 30)) * from.lerpTo(to, back); // up in an arc, back into place
+    }
+
+    var bounds = Rect.zero;
+    for (final s in _scraps) {
+      final r = Rect.fromCenter(center: s.at, width: 80, height: 80);
+      bounds = bounds == Rect.zero ? r : bounds.expandToInclude(r);
+    }
+    canvas.saveLayer(bounds.inflate(back >= 0 ? 200 : 20), _scrapShadowLayer); // (one blur for the whole group)
+    for (final s in _scraps) {
+      if (s.ash >= 0 && back < 0) continue;
+      canvas.save();
+      canvas.translate(3, 4);
+      where(s).writeTo(_koMatrix);
+      canvas.transform(_koMatrix);
+      for (final fc in s.facets) {
+        canvas.drawPath(fc.path, _scrapShadow);
+      }
+      canvas.restore();
+    }
+    canvas.restore();
+    for (final s in _scraps) {
+      if (s.ash >= 0 && back < 0) {
+        // A flake of ash.
+        final k = 1 - (s.ash / 1.2).clamp(0.0, 1.0);
+        _koPath
+          ..reset()
+          ..addPolygon([s.at + const Offset(0, -3), s.at + const Offset(3, 2), s.at + const Offset(-3, 2)], true);
+        canvas.drawPath(_koPath, _bitPaint..color = _ashColor.withValues(alpha: 0.8 * k));
+        continue;
+      }
+      canvas.save();
+      where(s).writeTo(_koMatrix);
+      canvas.transform(_koMatrix);
+      final burnt = s.burn * (back < 0 ? 1 : 1 - back);
+      for (final fc in s.facets) {
+        canvas.drawPath(fc.path, fc.paint);
+        if (burnt > 0) canvas.drawPath(fc.path, _burnPaint..color = Color.fromRGBO(28, 18, 12, 0.85 * burnt));
+        canvas.drawPath(fc.path, body.crease);
+      }
+      canvas.restore();
+    }
+  }
+
+  /// Confetti (little triangles) and bubbles (world pixels).
+  void _drawBits(Canvas canvas) {
+    for (final c in _confetti) {
+      final k = 1 - (c.age / c.life).clamp(0.0, 1.0), a = c.turn * pi / 180;
+      Offset at(double r, double da) => Offset(c.x + cos(a + da) * r, c.y + sin(a + da) * r);
+      _koPath
+        ..reset()
+        ..addPolygon([at(5, 0), at(4, 2.3), at(4, 4.1)], true);
+      canvas.drawPath(_koPath, _bitPaint..color = c.color.withValues(alpha: k));
+    }
+    for (final b in _bubbles) {
+      final k = 1 - (b.age / b.life).clamp(0.0, 1.0);
+      canvas.drawCircle(Offset(b.x, b.y), 3 + b.age * 3, _bubblePaint..color = b.color.withValues(alpha: 0.75 * k));
+    }
   }
 
   /// The dust puffs (feet space: they stay where they were made in the world).
@@ -1141,15 +1675,27 @@ class FoldedPrismArt extends FighterArt {
     put(b.belt.panelFront, j.pelvis, fa);
     put(b.belt.band, j.pelvis, p.lean);
     put(b.belt.knot, j.pelvis, p.lean);
-    // Head, then the headband and its two tails.
-    final a = p.lean + p.head, tails = a + fl * 2.4;
-    put(b.head.neck, j.neck, a);
-    put(b.head.ear, j.neck, a);
-    put(b.head.head, j.neck, a);
-    put(b.head.eye, j.neck, a);
-    put(b.head.bandTailLow, j.neck, tails);
-    put(b.head.bandTailHigh, j.neck, tails * 0.85);
-    put(b.head.band, j.neck, a);
+    final a = p.lean + p.head;
+    final ember = b.emberHead;
+    if (ember != null) {
+      // Ember: the crest spikes behind the head, lagging with the flap; then the head and the slash eye.
+      final crest = a + fl * 1.8;
+      put(ember.neck, j.neck, a);
+      put(ember.crestHigh, j.neck, crest);
+      put(ember.crestLow, j.neck, crest);
+      put(ember.head, j.neck, a);
+      put(ember.eye, j.neck, a);
+    } else {
+      // Prism: head, then the headband and its two tails.
+      final h = b.head!, tails = a + fl * 2.4;
+      put(h.neck, j.neck, a);
+      put(h.ear, j.neck, a);
+      put(h.head, j.neck, a);
+      put(h.eye, j.neck, a);
+      put(h.bandTailLow, j.neck, tails);
+      put(h.bandTailHigh, j.neck, tails * 0.85);
+      put(h.band, j.neck, a);
+    }
     // The front arm last, so a punch is never hidden. Its two bones stretch with ext.
     put(b.upperArmF[litSide(p.uaF)]!, j.shoulderF, -p.uaF, stretch: p.ext, frontArm: true);
     put(b.forearmF[litSide(p.faF)]!, j.elbowF, -p.faF, stretch: p.ext, frontArm: true);

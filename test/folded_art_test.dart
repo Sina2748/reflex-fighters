@@ -42,6 +42,7 @@ void takeOff(Fighter f) {
 final double boxFront = Fighter.bodyWidth / 2 / fighterScale + Fighter.attackReach / fighterScale;
 
 void main() {
+  setUp(FoldedArt.resetParticles); // (the particle budget is shared by every art: start each test empty)
   group('joints', () {
     test('with ext = 1 the upper arm and forearm are 46 long (24 + 22), in any pose', () {
       for (final p in [guardPose, coilPose, blockPose, jumpPose, idlePose(0.4)]) {
@@ -473,7 +474,7 @@ void main() {
       }
     });
 
-    test('particles: never more than 80 dust puffs and stars, even after 200 frames of dashing and landing', () {
+    test('particles: never more than the budget (120), even after 200 frames of dashing and landing', () {
       final f = make();
       final art = (f.art as FoldedSwitchArt).folded;
       var most = 0;

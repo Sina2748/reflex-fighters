@@ -21,6 +21,16 @@ class FoldedPalette {
     belt: Color(0xFFEEF8FE),
     eye: Color(0xFFFFFFFF),
   );
+
+  /// Ember (Task 7.2): warm reds, a dark belt and a yellow eye centre.
+  static const ember = FoldedPalette(
+    light: Color(0xFFFFD0BC),
+    mid: Color(0xFFF47C58),
+    dark: Color(0xFFCF4A2E),
+    ink: Color(0xFF4F160B),
+    belt: Color(0xFF5E1B0E),
+    eye: Color(0xFFFFD23F),
+  );
 }
 
 const Color _white = Color(0xFFFFFFFF), _black = Color(0xFF000000);
@@ -178,14 +188,35 @@ class PrismHeadParts {
   final FoldedPart neck, ear, head, eye, bandTailLow, bandTailHigh, band;
 }
 
+/// Ember's head (`head()` in the reference, who === 'ember'): no ear fold and no headband; two folded crest spikes
+/// swept back from the head (they turn with the flap, so they lag behind movement) and a slanted slash eye.
+class EmberHeadParts {
+  EmberHeadParts(FoldedPalette c)
+      : neck = _flat([[-4, 2], [4, 2], [3, -6], [-3, -6]], c.dark),
+        crestHigh = _flat([[1, -29], [-14, -43], [-4, -25]], c.mid),
+        crestLow = _flat([[-5, -23], [-23, -30], [-10, -17]], c.dark),
+        head = FoldedPart([
+          (_pts([[2, -31], [-12, -15], [2, -14]]), c.light),
+          (_pts([[2, -31], [14, -16], [2, -14]]), mixColor(c.light, c.mid, 0.5)),
+          (_pts([[-12, -15], [3, 1], [2, -14]]), c.mid),
+          (_pts([[14, -16], [3, 1], [2, -14]]), c.dark),
+        ], _pts([[2, -31], [-12, -15], [3, 1], [14, -16]])),
+        eye = FoldedPart([
+          (_pts([[3, -20], [13, -17], [4, -12]]), c.ink),
+          (_pts([[5, -18], [10, -17], [5.5, -15]]), c.eye),
+        ], _pts([[3, -20], [13, -17], [4, -12]]));
+  final FoldedPart neck, crestHigh, crestLow, head, eye;
+}
+
 /// Every part of one fighter, built once (see [FoldedBody.of]).
 class FoldedBody {
-  FoldedBody(this.palette)
+  FoldedBody(this.palette, {this.ember = false})
       : back = Tones(palette.mid, mixColor(palette.mid, palette.dark, 0.5), palette.dark),
         front = Tones(palette.light, palette.mid, palette.dark),
         torso = torsoPart(palette),
         belt = BeltParts(palette),
-        head = PrismHeadParts(palette),
+        head = ember ? null : PrismHeadParts(palette),
+        emberHead = ember ? EmberHeadParts(palette) : null,
         shield = shieldPart(palette) {
     for (final lit in [1, -1]) {
       upperArmB[lit] = limbPart(24, 8, 6, 0.3, lit, back);
@@ -217,16 +248,34 @@ class FoldedBody {
   final Tones back, front;
   final FoldedPart torso;
   final BeltParts belt;
-  final PrismHeadParts head;
+  /// Ember's look (its head) or Prism's.
+  final bool ember;
+
+  /// Prism's head (null for Ember), Ember's head (null for Prism).
+  final PrismHeadParts? head;
+  final EmberHeadParts? emberHead;
   final FoldedPart shield;
   final Map<int, FoldedPart> upperArmB = {}, forearmB = {}, thighB = {}, shinB = {}, upperArmF = {}, forearmF = {}, thighF = {}, shinF = {};
   late final FoldedPart fistB, fistF, footB, footF;
   late final Paint crease, shieldCrease;
 
-  static final Map<FoldedPalette, FoldedBody> _made = {};
+  static final Map<(FoldedPalette, bool), FoldedBody> _made = {};
 
   /// The parts for [palette], made the first time they're asked for and shared after that.
-  static FoldedBody of(FoldedPalette palette) => _made.putIfAbsent(palette, () => FoldedBody(palette));
+  static FoldedBody of(FoldedPalette palette, {bool ember = false}) => _made.putIfAbsent((palette, ember), () => FoldedBody(palette, ember: ember));
+
+  /// Every part in [_place]'s drawing order would be long to list; this is the count of facets per fighter (tests).
+  int get facetCount {
+    final heads = ember
+        ? [emberHead!.neck, emberHead!.crestHigh, emberHead!.crestLow, emberHead!.head, emberHead!.eye]
+        : [head!.neck, head!.ear, head!.head, head!.eye, head!.bandTailLow, head!.bandTailHigh, head!.band];
+    final parts = [
+      upperArmB[1]!, forearmB[1]!, fistB, thighB[1]!, shinB[1]!, footB, thighF[1]!, shinF[1]!, footF, torso, //
+      belt.tailLow, belt.tailHigh, belt.panelBack, belt.panelMiddle, belt.panelFront, belt.band, belt.knot, ...heads,
+      upperArmF[1]!, forearmF[1]!, fistF,
+    ];
+    return parts.fold(0, (n, p) => n + p.facets.length);
+  }
 }
 
 /// The block shield: a tall pale paper hexagon around (0, 0), folded into six facets that meet at a point a little

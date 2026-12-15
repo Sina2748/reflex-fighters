@@ -377,7 +377,7 @@ void main() {
 
     test('it climbs up to a player standing on a high ledge and punches them', () {
       final human = make(leftLedge.centreX), cpu = make(1000, facingRight: false);
-      final m = MatchController(human, cpu, cpu: CpuBrain(keen, random: Random(1)), levelFor: (_) => keen)
+      final m = MatchController(human, cpu, cpu: CpuBrain(keen, random: Random(1)), levelFor: (_) => keen, random: Random(1)) // (a fixed seed: the same arena and items every run)
         ..start(GameMode.survival);
       for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
         m.update(dt);

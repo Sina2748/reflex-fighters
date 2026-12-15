@@ -321,7 +321,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     );
     p2 = Fighter(
       color: orange,
-      art: EmberArt(),
+      art: FoldedSwitchArt.ember(), // the folded Ember, or the classic one (Test Lab "Fighter art")
       input: p2Input,
       facingRight: false,
       startPosition: Vector2(_arena.p2StartX, floorY),
@@ -357,7 +357,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     match = MatchController(p1, p2)
       ..onHit = (defender) {
         final attacker = defender == p1 ? p2 : p1;
-        if (attacker.state == FighterState.attacking) attacker.art.impact(); // (drawing only: the folded art's impact star)
+        if (attacker.state == FighterState.attacking) attacker.art.impact(landed: true); // (drawing only: the folded art's impact star and hit-stop)
         sounds.play(Sounds.hit);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
