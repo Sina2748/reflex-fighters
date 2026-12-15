@@ -7,6 +7,7 @@ import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/fighter_art.dart';
 import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
@@ -55,12 +56,24 @@ void step(Fighter f, double seconds, {Fighter? other}) {
 double apart(double gap) => Fighter.bodyWidth + gap;
 
 void main() {
-  test('its reach is the drawn blade: its tip 82.5 px past the body, longer than a punch, shorter than the stick', () {
-    expect(Fighter.sawReach, 110 * fighterScale);
+  test('one size everywhere: the blade is 45 px held and on the floor; held, it starts just in front of the body and its tip is at sawReach (54)', () {
+    expect(Fighter.sawBladeLength, 45);
+    // On the floor: drawPaperSaw at fighterScale.
+    expect((sawBladeEnd - sawBladeStart) * fighterScale, closeTo(45, 1e-9));
+    expect(SawPickup.sawWidth, sawArtWidth * fighterScale); // (the pickup's box is the drawing)
+    expect(SawPickup.sawHeight, sawArtHeight * fighterScale);
+    // Held: the same drawing, placed at the fist's rest spot plus sawOffset (in the drawing's units from the feet).
+    final front = Fighter.bodyWidth / 2 / fighterScale;
+    final middle = front + FighterArt.restReach + FighterArt.sawOffset.dx;
+    expect(middle - sawCentre.dx + sawBladeStart, closeTo(Fighter.sawBladeArt.left, 1e-9));
+    expect(middle - sawCentre.dx + sawBladeEnd, closeTo(Fighter.sawBladeArt.right, 1e-9));
+    expect(Fighter.sawBladeArt.width * fighterScale, closeTo(45, 1e-9));
+    expect(Fighter.sawBladeArt.left * fighterScale - Fighter.bodyWidth / 2, closeTo(9, 1e-9)); // (where it started before)
+    // The tip is at sawReach: 54 px past the body, just more than a punch, less than the stick.
+    expect(Fighter.sawBladeArt.right * fighterScale - Fighter.bodyWidth / 2, closeTo(Fighter.sawReach, 1e-9));
+    expect(Fighter.sawReach, closeTo(54, 1e-9));
     expect(Fighter.sawReach, greaterThan(Fighter.attackReach));
     expect(Fighter.sawReach, lessThan(Fighter.stickReach));
-    expect(Fighter.stickReach, 120);
-    expect(Fighter.sawBladeArt.right * fighterScale - Fighter.bodyWidth / 2, closeTo(82.5, 1e-9));
   });
 
   test('holding attack runs it; a touch before 0.15 s does nothing, after it is a KO at once', () {
@@ -186,16 +199,23 @@ void main() {
     expect(back.p1.state, FighterState.defeated);
     expect(back.p2.state, isNot(FighterState.defeated));
 
-    // Into the front: the punch has to reach past the blade (it can't: the blade is longer).
-    final front = fight(600, 600 + apart(70));
+    // Into the front: the saw holder walks in, the other punches the moment it is in punch range: the blade (54 px) is longer, so it cuts first.
+    final front = fight(600, 600 + apart(120));
     front.p1.pickUpSaw();
     front.p1.input.attack = true;
     run(front, Fighter.sawStartup + dt);
-    front.p2.input
-      ..left = true
-      ..attackPressed = true;
-    run(front, 0.4);
+    var punched = false;
+    for (var t = 0.0; t < 1 && front.p2.state != FighterState.defeated; t += dt) {
+      front.p1.input.right = true;
+      final gap = front.p2.position.x - front.p1.position.x - Fighter.bodyWidth;
+      if (!punched && gap <= Fighter.attackReach) {
+        front.p2.input.attackPressed = true;
+        punched = true;
+      }
+      front.update(dt);
+    }
     expect(front.p2.state, FighterState.defeated);
+    expect(front.p2.koCause, KoCause.saw);
     expect(front.p1.state, isNot(FighterState.defeated));
   });
 

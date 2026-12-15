@@ -22,6 +22,7 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
+import 'folded/folded_prism_art.dart';
 import 'follow_camera.dart';
 import 'gas.dart';
 import 'hazards.dart';
@@ -37,6 +38,10 @@ import 'station_art.dart';
 import 'stations.dart';
 import 'test_lab.dart';
 import 'ui_text.dart';
+import 'art_style.dart';
+import 'folded/folded_hazards_art.dart';
+import 'folded/folded_items_art.dart';
+import 'folded/folded_arena_art.dart';
 
 /// The whole game: the world (arena, two fighters, items), a camera that
 /// follows the fighters, the match rules and the on-screen text. The world is
@@ -245,6 +250,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
   Arena _arena;
   Arena get arena => _arena;
 
+  /// The folded look of the arena now (Task 7.4): its sky, far shapes and surfaces.
+  ArenaLook get arenaLook => lookForArena(_arena.themeId, arenaId: _arena.id);
+
+  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's.
+  bool get showsMenuLook => flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials;
+
   /// The floor line in the world.
   double get floorY => _arena.floorY;
 
@@ -274,6 +285,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return true;
   }
 
+  bool _flatShown = true;
+
+  /// Show or hide the classic flat sky and floor rectangles (only when the style changes, no Paint per frame).
+  void _showFlatSkyAndFloor(bool on) {
+    if (on == _flatShown) return;
+    _flatShown = on;
+    _sky.paint = Paint()..color = on ? _arena.backgroundColour : const Color(0x00000000);
+    _floor.paint = Paint()..color = on ? _arena.floorColour : const Color(0x00000000);
+  }
+
   /// The match moved to another arena (a new round, the demo's next match,
   /// the Test Lab): move the floor, the background and the camera's world
   /// there, and snap the camera to it.
@@ -284,10 +305,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _floor
       ..position = Vector2(0, a.floorY)
       ..size = Vector2(a.width, a.height - a.floorY)
-      ..paint = (Paint()..color = a.floorColour);
+      ..paint = (Paint()..color = _flatShown ? a.floorColour : const Color(0x00000000));
     _sky
       ..size = Vector2(a.width, a.floorY)
-      ..paint = (Paint()..color = a.backgroundColour);
+      ..paint = (Paint()..color = _flatShown ? a.backgroundColour : const Color(0x00000000));
     followCamera.resize(a.width, a.height);
     _roundsSeen = -1; // the camera snaps next frame
   }
@@ -309,10 +330,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
       priority: -100, // behind everything
     );
     world.add(_sky);
+    world.add(_FoldedFloor(this));
+    camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
 
     p1 = Fighter(
       color: blue,
-      art: PrismArt(),
+      art: FoldedSwitchArt(), // the new folded art, or the classic one (Test Lab "Art style")
       input: p1Input,
       facingRight: true,
       startPosition: Vector2(_arena.p1StartX, floorY),
@@ -320,7 +343,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     );
     p2 = Fighter(
       color: orange,
-      art: EmberArt(),
+      art: FoldedSwitchArt.ember(), // the folded Ember, or the classic one (Test Lab "Art style")
       input: p2Input,
       facingRight: false,
       startPosition: Vector2(_arena.p2StartX, floorY),
@@ -330,6 +353,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     p1.onShove = p2.onShove = (shoved) {
       sounds.playThump(); // a soft paper thump (the dash sound already played)
       shoved.flash();
+      (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
     };
     p1.onSpring = p2.onSpring = sounds.playJump;
     p1.onJump = p2.onJump = sounds.playJump;
@@ -354,11 +378,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
     match = MatchController(p1, p2)
       ..onHit = (defender) {
+        final attacker = defender == p1 ? p2 : p1;
+        if (attacker.state == FighterState.attacking) attacker.art.impact(landed: true); // (drawing only: the folded art's impact star and hit-stop)
         sounds.play(Sounds.hit);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
       }
       ..onBlock = (contact) {
+        for (final f in [p1, p2]) {
+          if (f.state == FighterState.attacking) f.art.impact(); // (drawing only)
+          if (f.isBlocking) f.art.blocked(); // (drawing only: the folded shield lights up)
+        }
         sounds.play(Sounds.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         _shake(blockShakeStrength, blockShakeTime);
@@ -503,6 +533,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       world.add(_LabHitboxes(this)); // in the world, so they follow the camera
       camera.viewport.add(_LabLabels(this)); // fixed on screen
       camera.viewport.add(_LabPanel(this));
+      camera.viewport.add(HazardGallery(this));
     }
 
     // Version in the bottom-right corner, e.g. "v0.2.0" (prod) or "v0.2.0 · 1a2b3c4" (QA/dev).
@@ -584,6 +615,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     _clock += dt;
     _updateShake(frozen ? 0 : gameDt);
+    _showFlatSkyAndFloor(!ArtStyle.folded); // (the folded style draws its own: _FoldedBackdrop, _FoldedFloor)
 
     final screen = flow.screen;
     final onTitle = screen == Screen.title;
@@ -1167,6 +1199,15 @@ class _FloorItems extends PositionComponent with FightOnly {
   final FighterGame game;
   double _clock = 0;
 
+  static final Paint _shadow = Paint()
+    ..color = const Color(0x44000000)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+  static final Paint _layer = Paint();
+  static final Path _glintPath = Path();
+  static final Paint _glint = Paint()
+    ..color = const Color(0xCCFFFFFF)
+    ..blendMode = BlendMode.srcATop;
+
   @override
   void update(double dt) => _clock += dt;
 
@@ -1186,12 +1227,43 @@ class _FloorItems extends PositionComponent with FightOnly {
   void _drawItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
     if (!item.onFloor) return;
     if (item.isBlinking && (_clock * FighterGame.stickBlinksPerSecond).floor().isOdd) return;
+    if (ArtStyle.folded) return _drawFoldedItem(canvas, item, height, draw);
     final bob = FighterGame.stickBobHeight * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
     canvas.save();
     canvas.translate(item.x!, game.floorY - item.level - height / 2 - bob); // on the floor or its ledge
     canvas.rotate(FighterGame.stickWobble * sin(2 * pi * 1.2 * _clock));
     canvas.scale(fighterScale); // drawn at the first version's size, like the fighters
     draw(canvas);
+    canvas.restore();
+  }
+}
+
+extension on _FloorItems {
+  /// A pickup in the folded style: a small soft shadow on the ground, a 4 px bob, and a white glint sweeping
+  /// across it every 2 s.
+  void _drawFoldedItem(Canvas canvas, FloorPickup item, double height, void Function(Canvas) draw) {
+    final ground = game.floorY - item.level;
+    final bob = 4 * (0.5 + 0.5 * sin(2 * pi * FighterGame.stickBobsPerSecond * _clock));
+    canvas.drawOval(Rect.fromCenter(center: Offset(item.x!, ground - 1), width: item.width * (0.9 - bob * 0.04), height: 7), _FloorItems._shadow);
+    canvas.save();
+    canvas.translate(item.x!, ground - height / 2 - bob);
+    canvas.rotate(FighterGame.stickWobble * 0.5 * sin(2 * pi * 1.2 * _clock));
+    canvas.scale(fighterScale);
+    final glint = (_clock % 2) / 0.45; // 0 -> 1 over the first 0.45 s of every 2 s
+    if (glint < 1) {
+      // Only where the item is: drawn in a layer, the glint on top (srcATop).
+      final box = Rect.fromCenter(center: Offset.zero, width: item.width / fighterScale + 20, height: height / fighterScale + 20);
+      canvas.saveLayer(box, _FloorItems._layer);
+      draw(canvas);
+      final x = box.left + (box.width + 40) * glint - 20;
+      _FloorItems._glintPath
+        ..reset()
+        ..addPolygon([Offset(x - 6, box.top), Offset(x + 6, box.top), Offset(x - 6, box.bottom), Offset(x - 18, box.bottom)], true);
+      canvas.drawPath(_FloorItems._glintPath, _FloorItems._glint);
+      canvas.restore();
+    } else {
+      draw(canvas);
+    }
     canvas.restore();
   }
 }
@@ -1204,10 +1276,13 @@ class _ArenaPieces extends PositionComponent {
   _ArenaPieces(this.game) : super(priority: -2);
   final FighterGame game;
 
+  static final Paint _fade = Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner);
+
   @override
   void render(Canvas canvas) {
     if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return; // the letters need the room
     final faded = game.match.phase == MatchPhase.matchOver;
+    if (ArtStyle.folded) return _renderFolded(canvas, faded);
     if (faded) canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner));
     final floor = game.floorY;
     final fold = Paint()
@@ -1218,7 +1293,7 @@ class _ArenaPieces extends PositionComponent {
       ..strokeWidth = 1;
     final layout = game.arena.layout;
     for (final tree in layout.trees) {
-      _tree(canvas, tree, floor);
+      ArtStyle.folded ? foldedTree(canvas, tree, floor) : _tree(canvas, tree, floor);
     }
     final treeLedges = layout.treeLedges;
     for (final l in layout.ledges) {
@@ -1230,7 +1305,7 @@ class _ArenaPieces extends PositionComponent {
       canvas.drawLine(Offset(l.left, top + t), Offset(l.right, top + t), fold); // the fold between top and face
       canvas.drawLine(Offset(l.left + 3, top + t + face * 0.6), Offset(l.right - 3, top + t + face * 0.6), crease);
     }
-    _platforms(canvas, floor, fold);
+    ArtStyle.folded ? _foldedPlatforms(canvas, floor) : _platforms(canvas, floor, fold);
     for (final b in game.arena.layout.barriers) {
       final r = b.rect(floor);
       const n = FighterGame.screenPanels, zig = FighterGame.screenZigZag;
@@ -1252,7 +1327,7 @@ class _ArenaPieces extends PositionComponent {
     final h = game.match.hazards;
     for (final w in layout.spikeWalls) {
       if (h.isSpikeWallStanding(w)) {
-        _spikeWall(canvas, w.rect(floor));
+        ArtStyle.folded ? foldedSpikeWall(canvas, w.rect(floor)) : _spikeWall(canvas, w.rect(floor));
       } else {
         final age = h.crumbleAge(w); // (it stood on a floor block that broke)
         if (age != null) _crumbleSpikes(canvas, w, floor, age);
@@ -1263,6 +1338,28 @@ class _ArenaPieces extends PositionComponent {
 }
 
 extension on _ArenaPieces {
+  /// The folded style (Task 7.4): the ledges and folding screens from the arena's cached picture (light tops, mid
+  /// fronts, dark undersides in its surface colours), then the trees, moving platforms and spike walls.
+  void _renderFolded(Canvas canvas, bool faded) {
+    if (faded) canvas.saveLayer(null, _ArenaPieces._fade);
+    final floor = game.floorY, layout = game.arena.layout;
+    FoldedPlay.drawPieces(canvas, layout, game.arenaLook, floor, topThickness: FighterGame.ledgeTopThickness, faceHeight: FighterGame.ledgeFaceHeight);
+    for (final tree in layout.trees) {
+      foldedTree(canvas, tree, floor);
+    }
+    _foldedPlatforms(canvas, floor);
+    final h = game.match.hazards;
+    for (final w in layout.spikeWalls) {
+      if (h.isSpikeWallStanding(w)) {
+        foldedSpikeWall(canvas, w.rect(floor));
+      } else {
+        final age = h.crumbleAge(w);
+        if (age != null) _crumbleSpikes(canvas, w, floor, age);
+      }
+    }
+    if (faded) canvas.restore();
+  }
+
   /// A folded-paper tree: a brown trunk with a centre fold, three branches
   /// (flat paper ledges, so they read as places to stand) and paper leaves at
   /// each branch's tip and on top.
@@ -1312,7 +1409,12 @@ extension on _ArenaPieces {
   void _crumbleSpikes(Canvas canvas, Barrier w, double floor, double age) {
     final t = age / Hazards.crumbleTime;
     canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: 1 - t));
-    _spikeWall(canvas, w.rect(floor).translate(0, age * 300));
+    if (ArtStyle.folded) {
+      canvas.translate(0, age * 300); // (the cached spike wall, falling)
+      foldedSpikeWall(canvas, w.rect(floor));
+    } else {
+      _spikeWall(canvas, w.rect(floor).translate(0, age * 300));
+    }
     canvas.restore();
   }
 
@@ -1333,6 +1435,19 @@ extension on _ArenaPieces {
       canvas.drawLine(Offset(r.left, y), Offset(r.left - 9, y), pin); // pins pointing out each side
       canvas.drawLine(Offset(r.right, y), Offset(r.right + 9, y), pin);
       canvas.drawCircle(Offset(r.center.dx, y), 5, head); // the tack's head on the paper
+    }
+  }
+
+  /// Lifts and ferries, folded: a dotted line of paper dots along each one's path, the card in the block style.
+  void _foldedPlatforms(Canvas canvas, double floor) {
+    for (final l in game.match.hazards.platformLedges) {
+      final p = l.platform;
+      final a = Offset(p.fromX, floor - p.fromHeight + FighterGame.ledgeTopThickness), b = Offset(p.toX, floor - p.toHeight + FighterGame.ledgeTopThickness);
+      final n = max(1, ((b - a).distance / FighterGame.platformDotGap).floor());
+      for (var i = 0; i <= n; i++) {
+        foldedDot(canvas, Offset.lerp(a, b, i / n)!, 2.5);
+      }
+      foldedPlatform(canvas, Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight), lift: p.isLift, look: game.arenaLook);
     }
   }
 
@@ -1407,6 +1522,9 @@ class _ThrownBomb extends PositionComponent with FightOnly {
     if (left <= FighterGame.dangerCircleTime && !bomb.landsInSea) {
       final k = 1 - left / FighterGame.dangerCircleTime; // 0 -> 1: stronger as it comes down
       final spot = bomb.landingSpot;
+      if (ArtStyle.folded) {
+        foldedBlastCircle(canvas, spot, Bomb.blastRadius, k); // (the same circle: the blast's real reach)
+      } else {
       canvas.drawCircle(spot, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
       canvas.drawCircle(
           spot,
@@ -1415,6 +1533,7 @@ class _ThrownBomb extends PositionComponent with FightOnly {
             ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2);
+      }
     }
     canvas.save();
     canvas.translate(at.dx, at.dy);
@@ -1441,11 +1560,19 @@ class _AimArcs extends PositionComponent with FightOnly {
       final aim = Bomb.preview(f, f.throwHold);
       final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85);
       final dot = Paint()..color = colour;
+      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
+      if (ArtStyle.folded) {
+        // Small paper dots, and the landing cross in danger yellow with ink.
+        for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+          foldedDot(canvas, aim.path[i], FighterGame.aimDotSize + 0.5);
+        }
+        foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
+        continue;
+      }
       for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
         canvas.drawCircle(aim.path[i], FighterGame.aimDotSize, dot);
       }
       const c = FighterGame.aimCrossSize;
-      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
       final line = Paint()
         ..color = colour
         ..strokeWidth = 3
@@ -1463,6 +1590,11 @@ class _ThrownDarts extends PositionComponent with FightOnly {
   @override
   final FighterGame game;
 
+  static final Paint _trail = Paint()
+    ..color = const Color(0x40FBF4E4)
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+
   @override
   void render(Canvas canvas) {
     for (final dart in game.match.darts) {
@@ -1476,6 +1608,14 @@ class _ThrownDarts extends PositionComponent with FightOnly {
       canvas.translate(dart.x, dart.y + (dart.inSea ? Sea.surfaceDrop + dart.sunk * 16 : 0));
       canvas.rotate(dart.angle);
       canvas.scale(fighterScale); // the dart and its trail, drawn at the first version's size
+      if (ArtStyle.folded) {
+        // A shuriken: it spins as it flies (with the distance gone, so it stops once it lands).
+        if (dart.flyingStraight) canvas.drawLine(const Offset(-dartLength / 2, 0), const Offset(-dartLength / 2 - FighterGame.dartTrailLength, 0), _trail);
+        canvas.rotate(dart.x * 0.08);
+        drawPaperDart(canvas, alpha: alpha);
+        canvas.restore();
+        continue;
+      }
       if (dart.flyingStraight) {
         canvas.drawLine(
             const Offset(-dartLength / 2, 0),
@@ -1515,37 +1655,76 @@ class _HazardPieces extends PositionComponent {
     final floor = game.floorY;
     if (h.pitsOn) {
       for (final pit in game.arena.layout.pits) {
-        _pit(canvas, pit, floor);
+        ArtStyle.folded ? foldedPit(canvas, pit, floor) : _pit(canvas, pit, floor);
       }
     }
     if (h.fansOn) {
       for (final fan in game.arena.layout.fans) {
         // First, so the spring and everything else is in front. (A sideways fan may stand on a ledge.)
-        fan.isVertical ? _verticalFan(canvas, fan, floor, h) : _fan(canvas, fan, floor - fan.height, h);
+        if (ArtStyle.folded) {
+          _foldedFan(canvas, fan, floor, h);
+        } else {
+          fan.isVertical ? _verticalFan(canvas, fan, floor, h) : _fan(canvas, fan, floor - fan.height, h);
+        }
       }
     }
     if (h.springsOn) {
       for (final s in game.arena.layout.springs) {
-        if (h.isSpringThere(s)) _spring(canvas, s, floor - s.baseHeight, h.squash(s)); // (gone with a broken floor block under it)
+        if (!h.isSpringThere(s)) continue; // (gone with a broken floor block under it)
+        ArtStyle.folded
+            ? foldedSpring(canvas, s, floor - s.baseHeight, h.squash(s), pusherAccent(game.arena.themeId))
+            : _spring(canvas, s, floor - s.baseHeight, h.squash(s));
       }
     }
     for (final w in game.arena.layout.walls) {
       if (h.isStanding(w)) {
-        _wall(canvas, w.rect(floor), w.material, h.hitsOf(w));
+        ArtStyle.folded ? foldedWall(canvas, w.rect(floor), w.material, h.hitsOf(w)) : _wall(canvas, w.rect(floor), w.material, h.hitsOf(w));
       } else {
         final age = h.crumbleAge(w);
-        if (age != null) _crumble(canvas, w.centreX, floor - w.baseHeight + (w.raised ? age * 300 : 0), w.material, age); // (a raised one's scraps fall)
+        if (age != null) _anyCrumble(canvas, w.centreX, floor - w.baseHeight + (w.raised ? age * 300 : 0), w.material, age); // (a raised one's scraps fall)
       }
     }
     final broken = h.brokenBlocks;
     for (final b in game.arena.layout.blocks) {
       final r = b.rect(floor);
       if (!broken.contains(b)) {
-        _wall(canvas, r, b.material, h.hitsOf(b));
+        ArtStyle.folded ? foldedBlock(canvas, r, b.material, h.hitsOf(b), game.arenaLook) : _wall(canvas, r, b.material, h.hitsOf(b));
       } else {
         final age = h.crumbleAge(b);
-        if (age != null) _crumble(canvas, b.centreX, r.bottom + age * 300, b.material, age, wide: true); // (the scraps fall)
+        if (age != null) _anyCrumble(canvas, b.centreX, r.bottom + age * 300, b.material, age, wide: true); // (the scraps fall)
       }
+    }
+  }
+
+  void _anyCrumble(Canvas canvas, double centreX, double baseY, WallMaterial m, double age, {bool wide = false}) => ArtStyle.folded
+      ? foldedCrumble(canvas, centreX, baseY, m, age, Hazards.crumbleTime, wide: wide)
+      : _crumble(canvas, centreX, baseY, m, age, wide: wide);
+
+  /// A fan in the folded style: folded triangle blades in the arena's accent, motion lines while it blows.
+  void _foldedFan(Canvas canvas, Fan fan, double floor, Hazards h) {
+    final accent = pusherAccent(game.arena.themeId), spin = _spin[fan] ?? 0, blowing = h.isSpinning(fan);
+    if (fan.isVertical) {
+      final mountY = floor - fan.height, dir = fan.isUp ? -1.0 : 1.0;
+      foldedVerticalFan(canvas,
+          mount: Offset(fan.x, mountY + dir * -4),
+          head: Offset(fan.x, mountY + dir * FighterGame.verticalFanStem),
+          radius: FighterGame.verticalFanRadius,
+          spin: spin,
+          blowing: blowing,
+          dir: dir,
+          clock: _clock,
+          accent: accent);
+    } else {
+      final base = floor - fan.height;
+      foldedFan(canvas,
+          base: Offset(fan.x, base - 5),
+          head: FighterGame.fanHeadCentre(fan, base),
+          radius: FighterGame.fanHeadRadius,
+          spin: spin,
+          blowing: blowing,
+          dir: fan.pushesRight ? 1 : -1,
+          clock: _clock,
+          accent: accent);
     }
   }
 
@@ -1961,6 +2140,15 @@ class _ItemArrows extends PositionComponent with FightOnly {
       canvas.rotate(arrow.angle);
       canvas.scale(pulse);
       const l = FighterGame.itemArrowLength, w = FighterGame.itemArrowWidth;
+      if (ArtStyle.folded) {
+        drawFoldedArrow(canvas, l, w); // a small folded paper arrow
+        canvas.restore();
+        canvas.translate(-cos(arrow.angle) * (l + 14), -sin(arrow.angle) * (l + 14));
+        canvas.scale(FighterGame.itemArrowIconScale);
+        draw(canvas);
+        canvas.restore();
+        continue;
+      }
       final head = Path()
         ..moveTo(l / 2, 0)
         ..lineTo(-l / 2, -w / 2)
@@ -2002,7 +2190,7 @@ class _Mines extends PositionComponent with FightOnly {
       canvas.save();
       canvas.translate(m.x, m.surfaceY - Mine.height / 2);
       canvas.scale(fighterScale, fighterScale * 0.7); // lying flat
-      drawPaperMine(canvas, alpha: blink > 0 ? 0.9 : (m.armed ? alpha : alpha + 0.2), blink: blink);
+      drawPaperMine(canvas, alpha: blink > 0 ? 0.9 : (m.armed ? alpha : alpha + 0.2), blink: blink, armed: m.armed, clock: m.age);
       canvas.restore();
     }
   }
@@ -2153,6 +2341,10 @@ class _GasStrips extends PositionComponent with FightOnly {
       for (final s in t.segments) {
         if (t.sinceOut(s) != null) continue; // burned away: only ash is left
         final r = t.rect(s);
+        if (ArtStyle.folded) {
+          foldedGasStrip(canvas, r, warning: flash); // a dark wet stripe
+          continue;
+        }
         canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(GasTrail.stripHeight / 2)), dark);
         canvas.drawLine(Offset(r.left + 7, r.top + 3.5), Offset(r.right - 7, r.top + 3.5), shine);
       }
@@ -2177,6 +2369,8 @@ class _Flames extends PositionComponent with FightOnly {
   void render(Canvas canvas) {
     final outer = Paint()..color = flameOrange;
     final inner = Paint()..color = flameYellow;
+    final folded = ArtStyle.folded;
+    if (folded) beginFlames();
     for (final t in game.match.trails) {
       for (final s in t.segments) {
         final lit = t.litAt(s);
@@ -2196,11 +2390,16 @@ class _Flames extends PositionComponent with FightOnly {
           final flicker = 0.7 + 0.3 * sin(_clock * FighterGame.flameFlickerSpeed + x * 0.37);
           final h = GasTrail.flameHeight * grow * shrink * flicker;
           if (h < 1) continue;
+          if (folded) {
+            addFlame(x, y, h); // layered triangle flames, drawn together below
+            continue;
+          }
           canvas.drawPath(_tongue(x, y, 10, h), outer);
           canvas.drawPath(_tongue(x, y, 5, h * 0.55), inner);
         }
       }
     }
+    if (folded) flushFlames(canvas);
   }
 
   /// A paper flame: a pointed tongue [h] tall and [half] * 2 wide, standing on [y] at [x].
@@ -2264,6 +2463,7 @@ class _Whoosh extends PositionComponent {
 class _SeaWater extends PositionComponent {
   _SeaWater(this.game) : super(priority: 4); // in front of the fighters, under the thrown things
   final FighterGame game;
+  static final Paint _back = Paint();
   double _clock = 0;
 
   @override
@@ -2280,13 +2480,17 @@ class _SeaWater extends PositionComponent {
       final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
       final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
       // No floor band here: the arena's background down to the water.
-      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), Paint()..color = game.arena.backgroundColour);
+      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
       canvas.save();
       canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
       final surface = floor + Sea.surfaceDrop;
-      _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
-      _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
-      if (lava) _bubbles(canvas, w, surface);
+      if (ArtStyle.folded) {
+        foldedSea(canvas, w, surface, bottom, _clock); // flat folded wave facets, slowly moving
+      } else {
+        _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
+        _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
+        if (lava) _bubbles(canvas, w, surface);
+      }
       canvas.restore();
     }
   }
@@ -2465,6 +2669,7 @@ class _StationShots extends PositionComponent with FightOnly {
   Color _colour(Fighter f) => f == game.p1 ? FighterGame.blue : FighterGame.orange;
 
   void _cross(Canvas canvas, Offset at, Color colour) {
+    if (ArtStyle.folded) return foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
     const c = FighterGame.aimCrossSize;
     final line = Paint()
       ..color = colour
@@ -2538,3 +2743,166 @@ class _StationShots extends PositionComponent with FightOnly {
     }
   }
 }
+
+/// Test Lab "Hazard gallery" (Task 7.3): a still screen with every item, hazard, wall (at every damage stage) and
+/// station side by side, in the current art style, for checking.
+class HazardGallery extends PositionComponent {
+  HazardGallery(this.game) : super(priority: 150); // over the game, under the Test Lab panel
+  final FighterGame game;
+  double _clock = 0;
+
+  static final _title = UiText.paint(22, FighterGame.white, title: true);
+  static final _label = UiText.paint(12, const Color(0xFFB8C4D0));
+  static final Paint _back = Paint()..color = const Color(0xFF0E1A2B);
+  static final Paint _cell = Paint()..color = const Color(0xFF162840);
+
+  static const double cellW = 124, cellH = 128, left = 20, top = 56;
+  static const int columns = 10; // (40-odd cells: 5 rows fit on the 1280 x 720 screen)
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.lab.showHazardGallery) return;
+    paint(canvas, _clock, game.arena.themeId);
+  }
+
+  /// Draw the gallery (the tests draw it too, in both art styles).
+  static void paint(Canvas canvas, double clock, String themeId) {
+    canvas.drawRect(const Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight), _back);
+    _title.render(canvas, 'HAZARD GALLERY  (art style: ${ArtStyle.folded ? 'folded' : 'classic'})', Vector2(FighterGame.arenaWidth / 2, 30), anchor: Anchor.center);
+    final accent = pusherAccent(themeId);
+    final cells = <(String, void Function(Canvas))>[
+      ('stick', (c) => _item(c, drawPaperStick, 0.75)),
+      ('grenade', (c) => _item(c, drawPaperBomb, 1.4)),
+      ('darts', (c) => _item(c, drawDartBundle, 1.4)),
+      ('dart flying', (c) {
+        c.rotate(clock * 8);
+        _item(c, (k) => drawPaperDart(k), 2);
+      }),
+      ('mine pack', (c) => _item(c, drawMinePack, 1.3)),
+      ('mine armed', (c) => _item(c, (k) => drawPaperMine(k, armed: true, blink: 1, clock: clock), 1.6)),
+      ('gas can', (c) => _item(c, drawGasCan, 1.5)),
+      ('jetpack', (c) => _item(c, (k) => drawJetpack(k, fuel: 0.6, flame: 0.6 + 0.4 * sin(clock * 40)), 1.6)),
+      ('chainsaw', (c) => _item(c, (k) => drawPaperSaw(k, spin: clock), 0.95)),
+      ('stick crumpled', (c) {
+        if (ArtStyle.folded) foldedPaperBall(c, Offset.zero, 10);
+      }),
+      ('item arrow', (c) {
+        if (ArtStyle.folded) {
+          c.scale(1.6);
+          drawFoldedArrow(c, FighterGame.itemArrowLength, FighterGame.itemArrowWidth);
+        }
+      }),
+      for (final (name, m, hits) in [
+        ('paper wall', WallMaterial.paper, 0),
+        ('paper wall: torn', WallMaterial.paper, 1),
+        ('brick wall', WallMaterial.brick, 0),
+        ('brick: 1 hit', WallMaterial.brick, 1),
+        ('brick: 2 hits', WallMaterial.brick, 2),
+        ('cement wall', WallMaterial.cement, 0),
+      ])
+        (name, (c) => foldedWall(c, const Rect.fromLTWH(-18, -55, 36, 110), m, hits)),
+      ('paper torn apart', (c) => foldedCrumble(c, 0, 50, WallMaterial.paper, (clock % 1.2) * 0.4, 0.5)),
+      ('brick crumbling', (c) => foldedCrumble(c, 0, 50, WallMaterial.brick, (clock % 1.2) * 0.4, 0.5)),
+      ('spike wall', (c) => foldedSpikeWall(c, const Rect.fromLTWH(-12, -55, 24, 110))),
+      ('thumbtack pit', (c) => foldedPit(c, const Pit(centreX: 0, width: 110), 30)),
+      ('sea', (c) {
+        c.clipRect(const Rect.fromLTWH(-60, -40, 120, 90));
+        foldedSea(c, const Sea(fromX: -60, toX: 60), 0, 50, clock);
+      }),
+      ('lava', (c) {
+        c.clipRect(const Rect.fromLTWH(-60, -40, 120, 90));
+        foldedSea(c, const Sea(fromX: -60, toX: 60, lava: true), 0, 50, clock);
+      }),
+      ('spring', (c) => foldedSpring(c, const Spring(centreX: 0), 40, 0, accent)),
+      ('spring firing', (c) => foldedSpring(c, const Spring(centreX: 0), 40, 0.5 + 0.5 * sin(clock * 6), accent)),
+      ('desk fan', (c) {
+        c.scale(0.42);
+        foldedFan(c, base: const Offset(-60, 150), head: const Offset(0, -20), radius: Fan.headRadius, spin: clock * 18, blowing: true, dir: 1, clock: clock, accent: accent);
+      }),
+      ('up fan', (c) {
+        c.scale(0.7);
+        foldedVerticalFan(c, mount: const Offset(0, 70), head: const Offset(0, 25), radius: Fan.verticalRadius, spin: clock * 18, blowing: true, dir: -1, clock: clock, accent: accent);
+      }),
+      ('tree', (c) {
+        c.scale(0.24);
+        foldedTree(c, const Tree(x: 0), 260);
+      }),
+      ('lift', (c) => foldedPlatform(c, const Rect.fromLTWH(-50, -10, 100, 19), lift: true)),
+      ('ferry', (c) => foldedPlatform(c, const Rect.fromLTWH(-50, -10, 100, 19), lift: false)),
+      ('gasoline', (c) => foldedGasStrip(c, const Rect.fromLTWH(-55, 30, 110, 7), warning: (clock * 4).floor().isEven)),
+      ('gasoline burning', (c) {
+        beginFlames();
+        for (var x = -45.0; x <= 45; x += 18) {
+          addFlame(x, 40, 50 * (0.7 + 0.3 * sin(clock * 12 + x * 0.37)));
+        }
+        flushFlames(c);
+      }),
+      ('grenade marks', (c) {
+        foldedBlastCircle(c, const Offset(0, 10), 45, 0.5 + 0.5 * sin(clock * 4));
+        for (var i = 0; i < 5; i++) {
+          foldedDot(c, Offset(-50.0 + i * 12, -40.0 + i * i * 2.5), 3);
+        }
+        foldedLandingCross(c, const Offset(0, 10), FighterGame.aimCrossSize);
+      }),
+      for (final kind in StationKind.values)
+        ('${kind.name} booth', (c) => drawBoothBack(c, const Rect.fromLTWH(-40, -60, 80, 120), kind, boothTrim(const Color(0xFF1F3A5F)), counter: true)),
+      ('missile', (c) => drawMissile(c, 0, flame: 0.5 + 0.5 * sin(clock * 40))),
+      ('robot', (c) {
+        c.translate(0, 40);
+        drawRobot(c, facingRight: true, step: clock * 14);
+      }),
+    ];
+    for (var i = 0; i < cells.length; i++) {
+      final x = left + (i % columns) * cellW, y = top + (i ~/ columns) * cellH;
+      final box = Rect.fromLTWH(x + 3, y + 3, cellW - 6, cellH - 6);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(8)), _cell);
+      canvas.save();
+      canvas.clipRect(box);
+      canvas.translate(box.center.dx, box.center.dy - 8);
+      canvas.scale(0.85);
+      cells[i].$2(canvas);
+      canvas.restore();
+      _label.render(canvas, cells[i].$1, Vector2(box.center.dx, box.bottom - 12), anchor: Anchor.center);
+    }
+  }
+
+  static void _item(Canvas canvas, void Function(Canvas) draw, double k) {
+    canvas.scale(fighterScale * k);
+    draw(canvas);
+  }
+}
+
+/// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
+/// shapes, from a cached picture, sliding at [parallax] x the camera. The menus and title show their own look.
+class _FoldedBackdrop extends Component {
+  _FoldedBackdrop(this.game);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!ArtStyle.folded) return;
+    const screen = Size(FighterGame.arenaWidth, FighterGame.arenaHeight);
+    if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
+    final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
+    final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
+    FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
+  }
+}
+
+/// The folded floor (Task 7.4): a light top strip, a mid front and a dark underside, from the arena's cached
+/// picture, behind everything else in the world. Not while the fighters are hidden (the menus show only their sky).
+class _FoldedFloor extends PositionComponent {
+  _FoldedFloor(this.game) : super(priority: -3);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!ArtStyle.folded || (!game.p1.isVisible && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
+    final a = game.arena;
+    FoldedPlay.drawFloor(canvas, a.layout, game.arenaLook, a.width, a.floorY, a.height);
+  }
+}
+

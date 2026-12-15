@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folded Light: Reflex Fighters design language</title>
+<meta name="claude:search" content="A style guide for an origami-themed 2-player fighting game drawn entirely in code. It has a live animated playground of two folded-paper fighters, colour palettes, a skeleton diagram, motion timings, item and arena examples, and a step-by-step art build plan. Dark teal page with cream paper cards, like a game art bible or visual style guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#12262f;--bg2:#0d1d25;--card:#f3e9d2;--card2:#fbf4e4;--ink:#e9eef2;--soft:#a9bcc6;--pink:#2a2210;--yel:#ffd23f;--blue:#6ec1ee;--red:#f0603a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Fredoka,Nunito,sans-serif;line-height:1.08;margin:0 0 .5em}
+h1{font-size:clamp(34px,5.5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.6vw,36px);font-weight:600;margin-top:.2em}
+h3{font-size:20px;font-weight:600;margin-top:1.2em}
+p{margin:.4em 0 .9em;max-width:70ch}
+a{color:var(--yel)}
+code{font-size:.92em;background:#0b171d;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:34px 0 10px}
+.lede{font-size:19px;color:var(--soft);max-width:62ch}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:12px 0 16px;margin-bottom:6px}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;background:#1b3541;padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px}
+nav.scroll a:hover{background:#25485a}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5;background:var(--bg)}}
+html{scroll-padding-top:72px}
+section{padding:38px 0;border-top:1px solid #1f3a47}
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.stagebox{background:var(--bg2);border-radius:14px;padding:10px;box-shadow:0 0 0 1px #1f3a47}
+#stagesvg{width:100%;height:auto;display:block;border-radius:8px}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:600 15px Fredoka,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:0;background:var(--card);color:#2b2416;cursor:pointer;box-shadow:3px 3px 0 #08141a}
+button:hover{background:#fff}
+button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button.t{background:#1b3541;color:var(--ink);box-shadow:none}
+button.t[aria-pressed=true]{background:var(--yel);color:#2a2210}
+.lbl{font-size:13px;color:var(--soft);width:100%;margin-top:6px}
+.paper{background:var(--card);color:#2b2416;border-radius:12px;padding:18px 20px;position:relative}
+.paper::after{content:"";position:absolute;right:0;top:0;width:26px;height:26px;background:linear-gradient(225deg,var(--bg) 50%,#cdbb92 50%);border-radius:0 12px 0 0}
+.paper h3{margin-top:0}
+.rules{counter-reset:r;list-style:none;padding:0;margin:0}
+.rules li{counter-increment:r;padding:7px 0 7px 38px;position:relative;border-bottom:1px solid #e2d4b3}
+.rules li:last-child{border:0}
+.rules li::before{content:counter(r);position:absolute;left:0;top:7px;width:26px;height:26px;background:#2b2416;color:var(--card);font:700 14px/26px Fredoka;text-align:center;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.g3{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.tile{background:#173039;border-radius:12px;padding:12px 14px}
+.tile svg{width:100%;height:auto;display:block}
+.tile b{font-family:Fredoka;font-weight:600;font-size:17px}
+.tile p{font-size:14.5px;color:var(--soft);margin:.2em 0 0}
+.sw{display:flex;border-radius:8px;overflow:hidden;height:46px;margin:8px 0}
+.sw span{flex:1;display:flex;align-items:end;padding:3px 5px;font-size:11.5px;font-weight:800;color:#0009}
+.sw span.dk{color:#fffc}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #1f3a47;vertical-align:top}
+th{font-family:Fredoka;font-weight:600;color:var(--soft)}
+.bars{display:grid;gap:6px}
+.bar{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:10px;align-items:center;font-size:14.5px}
+.bar i{display:block;height:22px;border-radius:5px;background:var(--blue);font-style:normal;font-size:12px;color:#0d1d25;font-weight:800;padding-left:6px;line-height:22px;white-space:nowrap}
+.bar i.r{background:var(--red)}.bar i.y{background:var(--yel)}.bar i.c{background:var(--card)}
+.steps{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;background:#173039;border-radius:12px;padding:12px 14px}
+.step .n{width:40px;height:40px;background:var(--card);color:#2b2416;font:700 18px/40px Fredoka;text-align:center;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.step .d{font-size:14px;color:var(--soft);text-align:right}
+.step b{font-family:Fredoka;font-weight:600}
+.step p{margin:.1em 0 0;font-size:14.5px;color:var(--soft)}
+.q{border-left:4px solid var(--yel);padding:6px 0 6px 14px;margin:12px 0}
+.term{color:var(--yel);font-weight:800}
+.mini{font-size:13.5px;color:var(--soft)}
+.two{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));align-items:start}
+.sc{overflow-x:auto}
+footer{padding:30px 0 60px;color:var(--soft);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"><filter id="fsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="3" dy="4" stdDeviation="3" flood-color="#000" flood-opacity=".35"/></filter><filter id="ash" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="2" dy="3" stdDeviation="2" flood-color="#000" flood-opacity=".3"/></filter><filter id="blur" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="3"/></filter></defs></svg>
+<div class="wrap">
+<header>
+<h1>Folded Light</h1>
+<p class="lede">The design language for Reflex Fighters. Everything in the game is a sheet of paper folded into a few flat shapes, lit from the top left, and drawn by code. The fighters below are drawn by the same rules the game will use. Press the buttons.</p>
+</header>
+
+<div class="hero">
+ <div class="stagebox">
+  <svg id="stagesvg" viewBox="-230 -205 460 240" role="img" aria-label="Two folded paper fighters, blue Prism and red Ember, on a desk arena">
+   <g id="stage"></g>
+  </svg>
+  <div class="ctrl">
+   <button data-a="punch">Punch</button><button data-a="block">Block</button><button data-a="walk">Walk</button><button data-a="jump">Jump</button><button data-a="dash">Dash</button><button data-a="shove">Shove Ember</button><button data-a="ko">Knock out Ember</button>
+   <div class="lbl">Try the look</div>
+   <button class="t" id="tLine" aria-pressed="true">Lines: creases only</button>
+   <button class="t" id="tSoft" aria-pressed="true">Shading: soft gradients + shadows</button>
+   <button class="t" id="tPrism" aria-pressed="false">Prism: blue</button>
+   <button class="t" id="tBg" aria-pressed="false">Background: dark</button>
+   <button class="t" id="tSlow" aria-pressed="false">Slow motion x4</button>
+   <button class="t" id="tJoint" aria-pressed="false">Show skeleton</button>
+   <button class="t" id="tKo" aria-pressed="true">Knockout: shred</button>
+  </div>
+ </div>
+ <div class="paper">
+  <h3>The seven rules</h3>
+  <ol class="rules">
+   <li><b>Folded facets, softly lit.</b> Every shape is a few flat polygons (a <span class="term">polygon</span> is a shape with straight sides). Each facet gets a gentle gradient, and each fighter casts one soft shadow.</li>
+   <li><b>One light, top left.</b> Faces toward the top left are light, the rest mid or dark.</li>
+   <li><b>Three tones per colour</b>, plus one ink colour for lines and eyes.</li>
+   <li><b>Fighters are the brightest things on screen.</b> Backgrounds stay darker and duller.</li>
+   <li><b>Yellow with ink teeth means danger.</b> Anything that knocks you out on touch shows it.</li>
+   <li><b>Code moves the folds.</b> A few key poses per move, and springs fill the motion in between.</li>
+   <li><b>Animation never changes the game.</b> Hitboxes and timings stay exactly as they are now.</li>
+  </ol>
+ </div>
+</div>
+
+<nav class="scroll" aria-label="Sections">
+ <a href="#shapes">Shapes</a><a href="#colour">Light and colour</a><a href="#fighter">The fighter</a><a href="#motion">Motion</a><a href="#items">Items and hazards</a><a href="#arenas">Arenas</a><a href="#ui">Menus</a><a href="#booth">Booth readability</a><a href="#cheap">Keep it cheap</a><a href="#plan">Build plan</a><a href="#choices">Final decisions</a>
+</nav>
+</div>
+
+<div class="wrap">
+<section id="shapes">
+<h2>Shapes: everything is a fold</h2>
+<p>Origami has no round edges. Paper does catch light softly, so each facet fades gently from bright to its own tone (a <span class="term">gradient</span>). Each object is built from <b>facets</b> (the flat faces of folded paper). The line where two facets meet is a <b>crease</b>. Three rules keep every drawing in the same family.</p>
+<div class="g3" id="shapeTiles"></div>
+<table class="stack" style="margin-top:18px">
+<thead><tr><th>Thing</th><th>Facets at most</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>One fighter</td><td>about 60 (each limb part has 4 facets)</td><td>More triangles alone do not make a fighter appealing. The shape does: broad shoulders and a narrow waist, chunky fists and feet, a strong head silhouette. Extra facets only help on top of that.</td></tr>
+<tr><td>One item</td><td>4 to 8</td><td>Items are tiny on screen: a clear outline matters more than detail.</td></tr>
+<tr><td>One arena piece</td><td>3 per block (top, front, underside)</td><td>Arenas have hundreds of pieces, so each stays simple.</td></tr>
+<tr><td>Smallest facet</td><td>6 drawing units across</td><td>Anything smaller turns into noise when the camera zooms out.</td></tr>
+</tbody></table>
+</section>
+
+<section id="colour">
+<h2>Light and colour: three tones and an ink</h2>
+<div class="two">
+<div>
+<p>There is one light, at the top left, like a desk lamp. Each colour comes in three tones: <b>light</b> (facing the lamp), <b>mid</b> (side on) and <b>dark</b> (facing away). A fourth, <b>ink</b>, is a very dark version of the same colour, used for outlines, eyes and creases. Never pure black: ink keeps the colour's warmth.</p>
+<p>When a fighter turns round, the code flips the whole drawing, so the light flips too. At fighting speed nobody notices, and it halves the work.</p>
+<p><b>Back limbs are one step darker.</b> The arm and leg further from the camera use mid and dark instead of light and mid. This is the cheapest way to show depth, and it keeps the punching arm readable.</p>
+<p><b>Reserved colours.</b> Blue belongs to Prism and red-orange to Ember. Items and arenas never use a bright blue or bright red-orange. That is why the gas can is green, not red.</p>
+</div>
+<div id="palettes"></div>
+</div>
+</section>
+
+<section id="fighter">
+<h2>The fighter: a paper puppet on 16 joints</h2>
+<div class="two">
+<div class="tile" id="skel"></div>
+<div>
+<p>A code-drawn fighter is a <span class="term">skeleton</span> (a set of joints, like pins in a paper puppet) with a flat paper part pinned to each bone. To animate, the code only turns the bones; the parts follow. The hitbox (the invisible 60 x 120 box the game uses for hits) does not change at all.</p>
+<h3>Joints</h3>
+<p class="mini">pelvis (the root), neck, head, and for front and back: shoulder, elbow, hand, hip, knee, ankle. That is 16 points.</p>
+<h3>Parts, in drawing order</h3>
+<p class="mini">back arm (upper arm, forearm, fist) → back leg (thigh, shin, foot) → front leg → torso → belt and skirt flaps → head → front arm. The front arm is drawn last so a punch is never hidden.</p>
+<h3>Proportions (drawing units, 160 tall)</h3>
+<p class="mini">Head 30 (a fifth, big enough to read the eye), torso 48, upper arm 24, forearm 22, thigh 38, shin 36 (legs slightly long and thick, so the fighter stands strong). Fists and feet are about 1.3 times "real" size, because attacks must read at 64 pixels tall.</p>
+<h3>Who is who</h3>
+<p class="mini"><b>Prism</b>: plain diamond head, triangle eye with a white centre, white belt. <b>Ember</b>: two folded crest spikes swept back from the head, a slanted slash eye, dark belt. The head shapes differ, so players can tell them apart even without colour.</p>
+</div>
+</div>
+<h3>Key poses</h3>
+<p>Each move is 2 to 4 poses. The game blends between them every frame. Below: the punch broken into its three phases, then other poses.</p>
+<div class="g3" id="poses"></div>
+</section>
+
+<section id="motion">
+<h2>Motion: snappy folds, floppy follow-through</h2>
+<p>Stick-figure brawlers feel alive because limbs swing loosely and bodies flop. Real <span class="term">ragdoll physics</span> (bodies simulated like puppets on strings) would mean rewriting the game, so we fake it with three cheap tricks:</p>
+<div class="grid">
+<div class="tile"><b>Springs between poses</b><p>Each joint angle chases its target pose like a spring: it gets there fast, overshoots a little and settles. That overshoot is the "wobble". Punches use a stiff spring, hurt poses a loose one.</p></div>
+<div class="tile"><b>Lag on loose parts</b><p>Skirt flaps and Ember's crest trail behind body movement by a few frames. Two parts with lag make the whole fighter feel light, like paper.</p></div>
+<div class="tile"><b>A walk driven by distance</b><p>The walk is worked out from how far the fighter moved, not played from a few fixed poses: legs swing on a wave, the lifting knee bends, hips bob twice a step, arms swing opposite to the legs, and feet kick up paper dust. Each foot is planted on the floor while the body passes over it, and the code bends the knee to reach it (<span class="term">IK</span>, inverse kinematics: work out the joint angles from where the foot must be). The heel lifts and the toe pushes off before each step, so feet never slide. The game's walk is fast (440 px/s), so in the game it becomes a run: longer strides, more lean.</p></div><div class="tile"><b>Stretchy punch</b><p>At the strike the punching arm stretches to about 1.4 times its length, then springs back. It is a cartoon trick, and it also shows exactly how far the game's real punch reaches.</p></div><div class="tile"><b>Smears and impact stars</b><p>A fast punch leaves a pale smear from shoulder to fist for 0.09 s, and a contact burst of 8 thin triangles pops at the fist. Cartoon trick: the eye reads speed.</p></div><div class="tile"><b>An idle that breathes</b><p>Standing still is never frozen: weight shifts, fists bob out of step, the head nods. Ember breathes on a different beat to Prism. The winner throws a fist up after a knockout.</p></div><div class="tile"><b>Dash and shove</b><p>Dash: a deep forward lean, arms swept back, white paper afterimages and speed lines, dust at the start and a skid at the end. Shove: a shoulder charge with the head tucked. The pushed fighter whips back with arms flung up, slides on its heels leaving a dust trail, then catches its balance.</p></div><div class="tile"><b>Squash and stretch</b><p>On landing the fighter squashes (wider and shorter) for 0.08 s; jumping stretches it. The game already does a little of this; the new art keeps it.</p></div>
+</div>
+<h3>Timings (seconds)</h3>
+<p class="mini">The punch phases are the game's own timings. The art follows them; it never adds time.</p>
+<div class="bars" id="timing"></div>
+<h3>Hit and knockout effects</h3>
+<table class="stack">
+<thead><tr><th>Moment</th><th>What you see</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Blocked hit</td><td>Guard arms flash light, 2 px screen shake for 0.08 s, 4 paper chips fly off</td><td>Tiny</td></tr>
+<tr><td>Knockout hit</td><td>Both fighters freeze for 0.06 s (<span class="term">hit-stop</span>: a tiny pause that makes a hit feel heavy; only on knockouts, the round is over anyway), white flash, 6 px shake for 0.2 s, 14 confetti triangles in the winner's colour</td><td>Small</td></tr>
+<tr><td>Punch, stick, dash shove</td><td><b>Shreds to pieces</b>: every facet of the fighter flies off as its own scrap of paper, spinning away from the hit, then flutters down and settles flat on the floor. (Crumple into a ball is kept as the alternative on the Knockout switch.)</td><td>Small: the facets already exist, each just gets a speed and a spin</td></tr>
+<tr><td>Grenade, mine, missile</td><td>Parts fly apart as separate pieces of paper, spinning, then flutter down</td><td>Small: parts are already separate</td></tr>
+<tr><td>Fire and lava</td><td>Parts curl and turn dark from the feet up, a few orange sparks, then ash flakes</td><td>Small</td></tr>
+<tr><td>Sea</td><td>Paper goes soggy: colours darken one step, the body droops and sinks</td><td>Tiny</td></tr>
+<tr><td>Spikes and pits</td><td>The fighter <b>unfolds flat</b> into a square sheet, pinned in place</td><td>Small</td></tr>
+<tr><td>Chainsaw</td><td>Clean cut along a crease: two halves slide apart, paper confetti, no gore</td><td>Small</td></tr>
+<tr><td>Next round</td><td>The scraps fly back together and refold into the fighter (0.35 s)</td><td>Tiny</td></tr>
+</tbody></table>
+</section>
+
+<section id="items">
+<h2>Items and hazards: cream paper, yellow danger</h2>
+<div class="two">
+<div>
+<p><b>Pickups</b> are cream paper with fine creases and soft shading, like the fighters. On the floor they bob 4 px and a white glint sweeps across them every 2 seconds, so they read as "take me".</p>
+<p><b>Danger</b> is a signal, not a theme colour. Anything that knocks you out on touch carries <b>yellow with ink teeth</b>: the chainsaw blade, spikes, thumbtack pits, an armed mine's ring, the grenade's landing cross. Fire, lava and sea are danger too, and they move, which says it on its own.</p>
+<p><b>Pushers</b> that only move you (fans, springs, dash shove) use the arena's accent colour and motion lines, never yellow.</p>
+<p><b>Walls show their strength.</b> Paper walls are cream with one crease (one hit). Brick walls are terracotta blocks that crack in stages (three hits). Cement is grey, flat and bolted, with no creases at all, so it looks like it will never break.</p>
+</div>
+<div class="g3" id="itemTiles"></div>
+</div>
+</section>
+
+<section id="arenas">
+<h2>Arenas: three layers, darker at the back</h2>
+<p>Every arena is three layers. Nothing is ever drawn in front of the fighters except effects.</p>
+<div class="grid">
+<div class="tile"><b>1. Sky</b><p>The darkest flat colour, with 2 or 3 huge folded shapes (mountains, ship masts, temple roofs). It moves slower than the camera (<span class="term">parallax</span>: far things move less, which gives depth). Drawn once and kept as a picture.</p></div>
+<div class="tile"><b>2. Play layer</b><p>Floors, ledges and walls. Every block has a light top (where you stand), a mid front and a dark underside. The light top edge tells players at a glance where they can land.</p></div>
+<div class="tile"><b>3. Live things</b><p>Fighters, items, hazards, effects. The only things that change every frame.</p></div>
+</div>
+<p style="margin-top:16px">Each theme has five colours: sky, far shapes, surface (as light, mid and dark) and one accent. The surface sits in the middle of the brightness range so both fighters pop on it.</p>
+<div class="grid" id="arenaTiles"></div>
+</section>
+
+<section id="ui">
+<h2>Menus and HUD: paper cards on the table</h2>
+<div class="two">
+<div>
+<p>Menus are cream paper cards with a folded top-right corner and a hard shadow down and to the right (because the light is top left). The Fredoka font stays: it is round and friendly, the one soft thing against all the sharp folds.</p>
+<p>A selected option is a <b>folded tab</b> in the player's colour. Screens change with a quick fold: the old card folds shut along its middle and the new one opens, 0.25 s in total.</p>
+<p>In a fight, the HUD (the text over the game: timer, score, streak) is small cream text on a dark paper strip, with P1 in Prism blue and P2 in Ember red. The fight stays the picture.</p>
+</div>
+<div id="uiDemo"></div>
+</div>
+</section>
+
+<section id="booth">
+<h2>Booth readability: three tests every drawing must pass</h2>
+<p>People at a booth glance at a screen from two metres away, some are colour-blind, and the camera zooms out until a fighter is about 64 pixels tall. Before any art is merged, check these three:</p>
+<div class="g3">
+<div class="tile"><svg viewBox="-230 -205 460 240" style="width:150px;margin:40px auto"><use href="#stage"/></svg><b>Small size</b><p>Live copy of the stage at booth size. Can you see who is punching?</p></div>
+<div class="tile"><svg viewBox="-230 -205 460 240" style="filter:grayscale(1)"><use href="#stage"/></svg><b>Greyscale</b><p>Fighters must still stand out from the background with no colour.</p></div>
+<div class="tile" id="silTile"></div>
+</div>
+<p style="margin-top:14px">Plus: the punch's wind-up pose must be clearly different from the guard pose. This is a reflex game, so reading the wind-up in 0.10 s is the game.</p>
+</section>
+
+<section id="cheap">
+<h2>Keep it cheap: drawing rules for the web</h2>
+<table class="stack">
+<thead><tr><th>Rule</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Gradients: make one per colour once and reuse it for every facet of that colour</td><td>A gradient made once is nearly as cheap as a flat fill. Making a new one every frame is not.</td></tr><tr><td>Soft shadows: one blurred shadow per fighter, plus one under the front arm. Never one per part</td><td>Blur is the most expensive effect on the web. Two per fighter is fine; thirty would not be.</td></tr><tr><td>Ground shadows are a soft blurred oval drawn once and reused</td><td>Same look, no cost each frame.</td></tr>
+<tr><td>Build each part's shape once and keep it (<span class="term">cache</span>); each frame only turns and moves it</td><td>Building shapes every frame wastes time.</td></tr>
+<tr><td>Draw the sky and the play layer once into a picture, and redraw only when the arena changes</td><td>Hundreds of arena pieces then cost the same as one picture.</td></tr>
+<tr><td>At most 80 effect particles on screen</td><td>Big knockouts stay smooth.</td></tr>
+<tr><td>Fighter, items and effects under 150 filled shapes per frame in total</td><td>Leaves plenty of room for 60 frames per second on a booth laptop.</td></tr>
+<tr><td>Check with the Test Lab FPS counter after every art step</td><td>We already have a 75 FPS baseline to compare against.</td></tr>
+</tbody></table>
+</section>
+
+<section id="plan">
+<h2>Build plan: the fighter first</h2>
+<p>About 14 working days at 3 hours a day, finishing around 30 December. That leaves the first week of January for the leaderboard check, the video and the write-up. One step is one IntelliJ prompt, tested on QA before the next.</p>
+<div class="steps" id="steps"></div>
+</section>
+
+<section id="choices">
+<h2>Final decisions</h2>
+<p>Sina signed off this design language on 14 December 2026. These choices are fixed for the build.</p>
+<table class="stack"><thead><tr><th>Topic</th><th>Decision</th></tr></thead><tbody>
+<tr><td>Art method</td><td>Everything drawn in code as folded polygons. No sprite images.</td></tr>
+<tr><td>Lines</td><td>Creases only: fine dark lines between facets, no outline round the pieces.</td></tr>
+<tr><td>Shading</td><td>Soft gradient on every facet, one soft shadow per fighter plus one under the punching arm.</td></tr>
+<tr><td>Look</td><td>Like the Scenario image: pale faceted paper, gi with a diagonal lapel, belt with tails, three long skirt panels, wide trousers. Strong legs (thigh 38, shin 36).</td></tr>
+<tr><td>Details</td><td>Prism wears a headband with flapping tails; Ember has the swept-back crest. No shoulder pads, knee pads, wrist wraps or chest emblems.</td></tr>
+<tr><td>Colours</td><td>Prism pale blue, Ember red-orange, dark backgrounds.</td></tr>
+<tr><td>Walk</td><td>Fast, driven by distance, feet planted with IK, heel-and-toe roll. A run at the game's real speed.</td></tr>
+<tr><td>Punch</td><td>Coil, stretchy strike (arm about 1.4 times longer), smear, impact star, springy recovery.</td></tr>
+<tr><td>Dash and shove</td><td>Lean and afterimages for the dash; shoulder charge for the shove; the pushed fighter whips back, slides on its heels, catches balance.</td></tr>
+<tr><td>Knockout (punch, stick, shove)</td><td>Shreds into its paper facets, which flutter down. When every piece has landed, they fly back together for the next round.</td></tr>
+</tbody></table>
+</section>
+</div>
+<footer><div class="wrap">Reflex Fighters design language, version 1 (final), 14 December 2026. Every drawing on this page is made from polygons by the page's own code, the same way the game will draw them.</div></footer>
+
+<script>
+{
+const R=Math.PI/180;
+const PAL={
+ prism:{l:'#DDF1FC',m:'#A3D5F2',d:'#64ADDD',k:'#1D3D52',belt:'#EEF8FE',eye:'#FFFFFF'},
+ prismW:{l:'#FFFFFF',m:'#E2E8EF',d:'#A7B4C3',k:'#34404F',belt:'#6EC1EE',eye:'#FFFFFF'},
+ ember:{l:'#FFD0BC',m:'#F47C58',d:'#CF4A2E',k:'#4F160B',belt:'#5E1B0E',eye:'#FFD23F'},
+ paper:{l:'#FBF4E4',m:'#F3E9D2',d:'#CDBB92',k:'#4A3E28'}
+};
+const THEMES=[
+ {n:'The Desk',sky:'#0E1A2B',far:'#1B2D45',far2:'#22385a',l:'#D9B98A',m:'#B98F5A',d:'#7A5A35',acc:'#2F7D5B',note:'Kraft card blocks, cutting-mat green accent, folded-paper mountains far away.',hz:'pins'},
+ {n:'Paper Dungeon',sky:'#18131F',far:'#2A2238',far2:'#332a45',l:'#9C91B5',m:'#6E6488',d:'#463E5A',acc:'#FFB347',note:'Grey-purple stone folds, warm torch accent, spike walls.',hz:'spikes'},
+ {n:'Paper Temple',sky:'#0C221E',far:'#173B34',far2:'#1d4840',l:'#8CC7B0',m:'#5E9C86',d:'#386454',acc:'#E8C35A',note:'Jade blocks, gold trim, stacked roof shapes in the sky.',hz:'pins'},
+ {n:'Paper Ship',sky:'#0A1D30',far:'#15344F',far2:'#1a3f5f',l:'#D2A26A',m:'#A6763F',d:'#6B4A25',acc:'#EFE3C8',note:'Timber deck, cream sails. Sea is a duller blue than Prism.',hz:'sea'},
+ {n:'Paper Volcano',sky:'#1E0B0A',far:'#351612',far2:'#43201a',l:'#8E7A72',m:'#5B4A45',d:'#3A2E2B',acc:'#FFB21A',note:'Basalt grey blocks. Lava is yellow-orange, kept away from Ember red.',hz:'lava'},
+ {n:'Paper Volcano II',sky:'#120707',far:'#2a100d',far2:'#361612',l:'#8E7A72',m:'#5B4A45',d:'#3A2E2B',acc:'#FFB21A',note:'Same palette as Paper Volcano, at night: only the sky is darker.',hz:'lava'}
+];
+const POSE={
+ guard:{ext:1,lean:6,hip:4,head:0,uaF:35,faF:150,uaB:15,faB:140,thF:22,shF:4,thB:-24,shB:-12},
+ coil:{lean:-8,hip:9,head:-4,uaF:15,faF:168,uaB:-8,faB:145,thF:28,shF:0,thB:-26,shB:-18},
+ strike:{ext:1.38,lean:18,hip:10,head:4,uaF:92,faF:92,uaB:-35,faB:55,thF:38,shF:8,thB:-40,shB:-28},
+ block:{lean:-6,hip:8,head:-6,uaF:62,faF:178,uaB:48,faB:172,thF:24,shF:2,thB:-26,shB:-14},
+ walkA:{lean:10,hip:2,head:0,uaF:30,faF:140,uaB:10,faB:135,thF:32,shF:10,thB:-28,shB:-22},
+ walkB:{lean:10,hip:6,head:0,uaF:40,faF:150,uaB:20,faB:145,thF:-14,shF:-40,thB:22,shB:2},
+ jump:{lean:4,hip:0,head:-4,uaF:125,faF:170,uaB:100,faB:150,thF:80,shF:-12,thB:12,shB:-50},
+ dash:{lean:28,hip:12,head:8,uaF:-35,faF:5,uaB:-55,faB:-25,thF:58,shF:18,thB:-45,shB:-65,footB:20},
+ charge:{lean:26,hip:12,head:16,uaF:62,faF:172,uaB:-40,faB:15,thF:52,shF:12,thB:-42,shB:-40},
+ skid:{lean:-6,hip:15,head:-4,uaF:75,faF:95,uaB:65,faB:85,thF:36,shF:4,thB:-36,shB:-12,footF:-12},
+ shoved:{lean:-30,hip:9,head:-24,uaF:150,faF:120,uaB:125,faB:95,thF:34,shF:20,thB:-16,shB:8,footF:-18},
+ hurt:{lean:-28,hip:12,head:-24,uaF:-40,faF:15,uaB:-60,faB:-20,thF:12,shF:35,thB:-22,shB:-8}
+};
+const KEYS=[...Object.keys(POSE.guard),'footF','footB'];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1]];
+const rot=(x,y,a)=>{const c=Math.cos(a*R),s=Math.sin(a*R);return[x*c-y*s,x*s+y*c]};
+const dir=(a,l)=>[l*Math.sin(a*R),l*Math.cos(a*R)];
+const P=pts=>pts.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ');
+
+function joints(p){
+ const pel=[0,-74+p.hip];
+ const neck=add(pel,rot(0,-46,p.lean)),shF=add(pel,rot(5,-40,p.lean)),shB=add(pel,rot(-5,-40,p.lean));
+ const ex=p.ext??1,elF=add(shF,dir(p.uaF,24*ex)),haF=add(elF,dir(p.faF,22*ex)),elB=add(shB,dir(p.uaB,24)),haB=add(elB,dir(p.faB,22));
+ const hiF=add(pel,[3,0]),hiB=add(pel,[-3,0]);
+ const knF=add(hiF,dir(p.thF,38)),anF=add(knF,dir(p.shF,36)),knB=add(hiB,dir(p.thB,38)),anB=add(knB,dir(p.shB,36));
+ return{pel,neck,shF,shB,elF,haF,elB,haB,hiF,hiB,knF,anF,knB,anB};
+}
+const mix=(h,t,k)=>{const a=parseInt(h.slice(1),16),b=parseInt(t.slice(1),16);return '#'+[16,8,0].map(s=>Math.round(((a>>s)&255)*(1-k)+((b>>s)&255)*k).toString(16).padStart(2,'0')).join('')};
+const GR=new Set();
+function grad(col){
+ const id='g'+col.slice(1).toLowerCase();
+ if(!GR.has(id)){GR.add(id);document.getElementById('defs').insertAdjacentHTML('beforeend',`<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(col,'#ffffff',.18)}"/><stop offset=".5" stop-color="${col}"/><stop offset="1" stop-color="${mix(col,'#000000',.1)}"/></linearGradient>`)}
+ return `url(#${id})`;
+}
+let SOFT=true,LINE='crease';
+function limb(o,len,ang,w,w2,T,bulge){
+ bulge=bulge||.3;
+ const lit=(-Math.cos(ang*R)+Math.sin(ang*R))>0?1:-1;
+ const t=pts=>pts.map(([x,y])=>add(o,rot(x,y,-ang)));
+ const A=[0,-3],C=[0,len*bulge],B=[0,len+2],W=s=>[s*w,len*bulge],E=s=>[s*w2,len+2];
+ return{outer:t([A,W(1),E(1),E(-1),W(-1)]),f:[[t([A,W(lit),C]),T.l],[t([C,W(lit),E(lit),B]),mix(T.l,T.m,.45)],[t([A,W(-lit),C]),T.m],[t([C,W(-lit),E(-lit),B]),T.d]]};
+}
+function fist(o,ang,T){
+ const t=pts=>pts.map(([x,y])=>add(o,rot(x*1.35,y*1.35,-ang)));
+ return{outer:t([[-7,-3],[7,-3],[9,5],[6,12],[-6,12],[-9,5]]),f:[[t([[-7,-3],[7,-3],[9,5],[-9,5]]),T.l],[t([[-9,5],[0,5],[0,12],[-6,12]]),T.m],[t([[0,5],[9,5],[6,12],[0,12]]),T.d],[t([[-9,1],[-13,6],[-8,9]]),T.m]]};
+}
+function foot(o,T,ang){
+ const t=pts=>pts.map(q=>add(o,rot(q[0]*1.15,q[1]*1.15,ang||0)));
+ return{outer:t([[-6,-4],[6,-5],[19,3],[19,5],[-6,5]]),f:[[t([[-6,-4],[6,-5],[19,3]]),T.l],[t([[-6,-4],[19,3],[-6,1]]),T.m],[t([[-6,1],[19,3],[19,5],[-6,5]]),T.d]]};
+}
+function torso(pel,lean,c){
+ const t=pts=>pts.map(([x,y])=>add(pel,rot(x,y,lean)));
+ const band=mix(c.l,'#ffffff',.35);
+ return{outer:t([[-13,2],[13,2],[16,-20],[25,-42],[14,-50],[-14,-50],[-23,-42],[-16,-20]]),f:[
+  [t([[-23,-42],[-14,-50],[-9,-50],[-16,-20]]),c.l],
+  [t([[-16,-20],[-9,-50],[7,2],[-13,2]]),mix(c.l,c.m,.5)],
+  [t([[-1,-50],[14,-50],[25,-42],[16,-20],[13,-6]]),c.m],
+  [t([[16,-20],[13,2],[13,-6]]),c.d],
+  [t([[-9,-50],[-1,-50],[13,-6],[13,2],[7,2]]),band],
+  [t([[-1,-50],[7,-50],[3,-41]]),c.d]]};
+}
+function pad(pel,lean,c){
+ const t=pts=>pts.map(([x,y])=>add(pel,rot(x,y,lean)));
+ return{arm:1,outer:t([[5,-55],[33,-46],[29,-27],[9,-31]]),f:[[t([[5,-55],[33,-46],[18,-40]]),c.l],[t([[33,-46],[29,-27],[18,-40]]),c.m],[t([[5,-55],[18,-40],[29,-27],[9,-31]]),mix(c.l,c.m,.5)]]};
+}
+function belt(pel,lean,flap,c){
+ const t=(pts,a)=>pts.map(([x,y])=>add(pel,rot(x,y,a)));
+ const fa=lean+flap,ta=lean+flap*2.2;
+ const P1=[[-13,-1],[-12,3],[-30,12],[-27,6]],P2=[[-13,0],[-12,4],[-26,18],[-25,12]];
+ const K=[[-16,3],[-3,3],[-9,30],[-20,26]],Cn=[[-3,3],[7,3],[5,32],[-5,31]],Fr=[[7,3],[16,3],[20,27],[8,31]];
+ return[
+  {outer:t(P2,ta),f:[[t(P2,ta),mix(c.belt,'#000000',.18)]]},
+  {outer:t(P1,ta*.8),f:[[t(P1,ta*.8),c.belt]]},
+  {outer:t(K,fa),f:[[t(K,fa),c.l]]},
+  {outer:t(Cn,fa*.7+lean*.3),f:[[t(Cn,fa*.7+lean*.3),mix(c.l,'#ffffff',.3)]]},
+  {outer:t(Fr,fa),f:[[t(Fr,fa),c.d]]},
+  {outer:t([[-15,-4],[15,-4],[15,4],[-15,4]],lean),f:[[t([[-15,-4],[15,-4],[15,4],[-15,4]],lean),c.belt]]},
+  {outer:t([[7,-5],[13,-5],[13,5],[7,5]],lean),f:[[t([[7,-5],[13,-5],[13,5],[7,5]],lean),mix(c.belt,'#000000',.1)]]}];
+}
+function head(o,a,who,flap,c){
+ const t=(pts,an)=>pts.map(([x,y])=>add(o,rot(x,y,an)));
+ const T=[2,-31],B=[-12,-15],F=[14,-16],D=[3,1],M=[2,-14];
+ const out=[{outer:t([[-4,2],[4,2],[3,-6],[-3,-6]],a),f:[[t([[-4,2],[4,2],[3,-6],[-3,-6]],a),c.d]]}];
+ if(who==='ember'){
+  const ca=a+flap*1.8;
+  out.push({outer:t([[1,-29],[-14,-43],[-4,-25]],ca),f:[[t([[1,-29],[-14,-43],[-4,-25]],ca),c.m]]});
+  out.push({outer:t([[-5,-23],[-23,-30],[-10,-17]],ca),f:[[t([[-5,-23],[-23,-30],[-10,-17]],ca),c.d]]});
+ } else out.push({outer:t([B,[-17,-24],[-6,-23]],a),f:[[t([B,[-17,-24],[-6,-23]],a),c.d]]});
+ out.push({outer:t([T,B,D,F],a),f:[[t([T,B,M],a),c.l],[t([T,F,M],a),mix(c.l,c.m,.5)],[t([B,D,M],a),c.m],[t([F,D,M],a),c.d]]});
+ if(who==='ember') out.push({eye:1,outer:t([[3,-20],[13,-17],[4,-12]],a),f:[[t([[3,-20],[13,-17],[4,-12]],a),c.k],[t([[5,-18],[10,-17],[5.5,-15]],a),c.eye]]});
+ else out.push({eye:1,outer:t([[5,-20],[5,-10],[12,-15]],a),f:[[t([[5,-20],[5,-10],[12,-15]],a),c.k],[t([[6.6,-17.4],[6.6,-12.6],[9.6,-15]],a),c.eye]]});
+ return out;
+}
+function wrap(o,len,ang,who,c){
+ const t=pts=>pts.map(([x,y])=>add(o,rot(x,y,-ang)));const col=who==='ember'?c.k:c.belt;
+ const q=[[-5.8,len*.66],[5.8,len*.66],[5.2,len*.86],[-5.2,len*.86]];
+ return{outer:t(q),f:[[t(q),col],[t([[-5.6,len*.74],[5.6,len*.74],[5.4,len*.78],[-5.4,len*.78]]),mix(col,'#000000',.25)]]};
+}
+function knee(o,ang,T){
+ const t=pts=>pts.map(([x,y])=>add(o,rot(x,y,-ang)));
+ return{outer:t([[0,-7],[7,0],[0,7],[-7,0]]),f:[[t([[0,-7],[7,0],[-7,0]]),mix(T.l,'#ffffff',.25)],[t([[7,0],[0,7],[-7,0]]),T.m]]};
+}
+function emblem(pel,lean,who,c){
+ const t=pts=>pts.map(([x,y])=>add(pel,rot(x,y,lean)));
+ if(who==='ember'){const a=[[-17,-28],[-14,-40],[-11,-30]],b=[[-14,-27],[-9,-36],[-8,-27]];return{outer:t(a),f:[[t(a),'#FFD23F'],[t(b),'#FFB21A']]}}
+ const a=[[-18,-30],[-13,-40],[-9,-30]];return{outer:t(a),f:[[t(a),c.m],[t([[-13,-40],[-9,-30],[-13,-30]]),c.d]]};
+}
+function band(o,a,flap,c){
+ const t=(pts,an)=>pts.map(([x,y])=>add(o,rot(x,y,an)));const ta=a+flap*2.4;
+ const b=[[-2.6,-26.5],[6.2,-26.5],[8.6,-22.5],[-4,-22.5]];
+ return[{outer:t([[-3,-25.5],[-21,-22],[-19,-18]],ta),f:[[t([[-3,-25.5],[-21,-22],[-19,-18]],ta),mix(c.belt,'#000000',.15)]]},
+  {outer:t([[-3,-24.5],[-18,-15],[-14,-13]],ta*.85),f:[[t([[-3,-24.5],[-18,-15],[-14,-13]],ta*.85),c.belt]]},
+  {outer:t(b,a),f:[[t(b,a),c.belt]]}];
+}
+function parts(p,who,c,flap){
+ const j=joints(p),bk={l:c.m,m:mix(c.m,c.d,.5),d:c.d},fr={l:c.l,m:c.m,d:c.d};
+ const L=[];
+ L.push(limb(j.shB,24,p.uaB,8,6,bk,.3),limb(j.elB,22,p.faB,7,4.5,bk,.35),fist(j.haB,p.faB,bk));
+ L.push(limb(j.hiB,38,p.thB,12.5,9,bk,.25),limb(j.knB,36,p.shB,9,11,bk,.3),foot(j.anB,bk,p.footB));
+ L.push(limb(j.hiF,38,p.thF,12.5,9,fr,.25),limb(j.knF,36,p.shF,9,11,fr,.3),foot(j.anF,fr,p.footF));
+ L.push(torso(j.pel,p.lean,c));
+ L.push(...belt(j.pel,p.lean,flap,c));
+ L.push(...head(j.neck,p.lean+p.head,who,flap,c));
+ if(who!=='ember')L.push(...band(j.neck,p.lean+p.head,flap,c));
+ const ex=p.ext??1,ua=limb(j.shF,24*ex,p.uaF,8,6,fr,.3),fa=limb(j.elF,22*ex,p.faF,7,4.5,fr,.35),fi=fist(j.haF,p.faF,fr),wr=wrap(j.elF,22*ex,p.faF,who,c),kp=knee(j.knF,p.thF,fr);
+ ua.arm=fa.arm=fi.arm=1;
+ L.push(ua,fa,fi);
+ return{L,j};
+}
+function draw(p,o={}){
+ const who=o.who||'prism';
+ let c=PAL[who==='prism'&&o.white?'prismW':who];
+ if(o.soggy) c={...c,l:c.m,m:c.d,d:c.k};
+ const line=o.line||LINE,flap=o.flap||0,soft=o.soft!==undefined?o.soft:SOFT;
+ const {L,j}=parts(p,who,c,flap);
+ let gy=0;
+ if(o.ground!==false) gy=-(Math.max(j.anF[1],j.anB[1])+5);
+ const fill=col=>o.sil?'#0b1a24':(o.flash?'#FFFFFF':(soft?grad(col):col));
+ const one=pt=>{let s=`<polygon points="${P(pt.outer)}" fill="${o.sil?'#0b1a24':(o.flash?'#FFFFFF':pt.f[0][1])}"${line==='ink'&&!o.sil?` stroke="${c.k}" stroke-width="3.6" stroke-linejoin="round"`:(line==='ref'&&!o.sil?` stroke="${c.k}" stroke-width="2" stroke-linejoin="round"`:'')}/>`;
+  for(const [pts,col] of pt.f){if(o.sil&&pt.eye)continue;s+=`<polygon points="${P(pts)}" fill="${fill(col)}"${(line==='crease'||line==='ref')&&!o.sil?` stroke="${c.k}" stroke-opacity="${line==='ref'?.75:.55}" stroke-width="${line==='ref'?.9:1}" stroke-linejoin="round"`:''}/>`}
+  return s};
+ let s='',arm='';
+ for(const pt of L){if(pt.arm)arm+=one(pt);else s+=one(pt)}
+ s+=soft&&!o.sil?`<g filter="url(#ash)">${arm}</g>`:arm;
+ if(o.joints){for(const k in j){const q=j[k];s+=`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="2.6" fill="#FFD23F" stroke="#2a2210" stroke-width="1"/>`}}
+ const cr=o.crumple||0,rr=o.rot||0;let ball='';
+ if(cr>0){
+  const k=Math.max(0,1-cr*1.15);
+  s=`<g transform="translate(0 -24) scale(${k.toFixed(3)}) rotate(${(cr*160).toFixed(1)}) translate(0 24)">${s}</g>`;
+  if(cr>.25){
+   const r=24*Math.min(1,(cr-.25)/.5),q=[];
+   for(let i=0;i<8;i++)q.push(rot(0,-r,i*45+cr*90));
+   let b='';
+   for(let i=0;i<8;i++){const a=q[i],bb=q[(i+1)%8];b+=`<polygon points="${P([[0,0],a,bb])}" fill="${fill([c.l,c.m,c.d,c.m][i%4])}"/>`}
+   b+=`<polygon points="${P([[q[1][0]*.4,q[1][1]*.4],q[4],[q[6][0]*.3,q[6][1]*.3]])}" fill="${c.d}" opacity=".6"/>`;
+   const cc=rot(0,-24,rr);
+   ball=`<g transform="translate(${(cc[0]+(o.ballX||0)).toFixed(1)} ${(-r).toFixed(1)}) rotate(${(o.ballSpin||0).toFixed(1)})">${line==='ink'?`<polygon points="${P(q)}" fill="none" stroke="${c.k}" stroke-width="3.6" stroke-linejoin="round"/>`:''}${b}</g>`;
+  }
+ }
+ const sc=o.scale||1,f=o.face||1,sx=o.sx||1,sy=o.sy||1;
+ return `<g transform="translate(${(o.x||0).toFixed(1)} ${(o.y||0).toFixed(1)}) scale(${(f*sc*sx).toFixed(3)} ${(sc*sy).toFixed(3)})"${soft&&!o.sil?' filter="url(#fsh)"':''}><g transform="rotate(${rr.toFixed(1)}) translate(0 ${gy.toFixed(1)})">${s}</g>${ball}</g>`;
+}
+function fistWorld(f){const j=joints(f.cur);const gy=-(Math.max(j.anF[1],j.anB[1])+5);return[f.x+f.face*j.haF[0],f.y+j.haF[1]+gy,f.x+f.face*j.shF[0],f.y+j.shF[1]+gy]}
+
+/* ---------- scenery ---------- */
+function block(x,y,w,h,t){
+ return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${t.m}"/><polygon points="${P([[x,y],[x+w,y],[x+w-4,y+6],[x+4,y+6]])}" fill="${t.l}"/><rect x="${x}" y="${y+h-7}" width="${w}" height="7" fill="${t.d}"/>`;
+}
+function sky(t,x0,y0,w,h){
+ let s=`<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="${t.sky}"/>`;
+ const m=[[x0-20,0,x0+w*.22,y0+h*.18,x0+w*.5,0],[x0+w*.35,0,x0+w*.66,y0+h*.28,x0+w*.98,0],[x0+w*.7,0,x0+w*.9,y0+h*.4,x0+w+30,0]];
+ for(const [a,b,c2,d,e,f2] of m){
+  s+=`<polygon points="${P([[a,b],[c2,d],[e,f2]])}" fill="${t.far}"/><polygon points="${P([[c2,d],[e,f2],[c2+(e-c2)*.3,0]])}" fill="${t.far2}"/>`;
+ }
+ return s;
+}
+function hazard(kind,x,w,t){
+ let s='';
+ if(kind==='pins'||kind==='spikes'){
+  s+=`<rect x="${x}" y="0" width="${w}" height="30" fill="#2a2210"/>`;
+  for(let i=0;i<w;i+=12){s+=`<polygon points="${P([[x+i,8],[x+i+6,-6],[x+i+12,8]])}" fill="#E8E4D8"/><polygon points="${P([[x+i+6,-6],[x+i+12,8],[x+i+6,8]])}" fill="#A9ABAD"/>`}
+  s+=`<rect x="${x}" y="8" width="${w}" height="5" fill="#FFD23F"/>`;
+ } else {
+  const lava=kind==='lava',a=lava?'#FF7A1A':'#2E78A8',b=lava?'#FFD23F':'#5FA8D3',d=lava?'#B8320F':'#1F5F8B';
+  s+=`<rect x="${x}" y="6" width="${w}" height="24" fill="${d}"/><rect x="${x}" y="2" width="${w}" height="10" fill="${a}"/>`;
+  for(let i=0;i<w;i+=18)s+=`<polygon points="${P([[x+i,4],[x+i+9,-2],[x+i+18,4]])}" fill="${b}"/>`;
+ }
+ return s;
+}
+function scene(t,fighters,o={}){
+ const W=460;
+ let s=sky(t,-230,-205,W,240);
+ if(o.ledge)s+=block(-40,-150,110,22,t);
+ s+=block(-230,0,170,35,t)+hazard(t.hz,-60,60,t)+block(0,0,230,35,t);
+ if(t.hz==='spikes'){s+=`<rect x="-110" y="-70" width="16" height="70" fill="${t.m}"/><polygon points="${P([[-110,-70],[-94,-70],[-98,-64],[-106,-64]])}" fill="${t.l}"/>`;for(let y=-66;y<-4;y+=12)s+=`<polygon points="${P([[-94,y],[-82,y+6],[-94,y+12]])}" fill="#E8E4D8" stroke="#2a2210" stroke-width="1.5"/>`;s+=`<rect x="-97" y="-70" width="3" height="70" fill="#FFD23F"/>`}
+ return s+fighters;
+}
+
+/* ---------- static sections ---------- */
+const $=id=>document.getElementById(id);
+const tile=(svg,title,text,vb)=>`<div class="tile"><svg viewBox="${vb||'0 0 160 110'}">${svg}</svg><b>${title}</b><p>${text}</p></div>`;
+{
+ const c=PAL.paper;
+ const oct=[];for(let i=0;i<8;i++)oct.push(add([118,55],rot(0,-34,i*45+22.5)));
+ let octF='';for(let i=0;i<8;i++)octF+=`<polygon points="${P([[118,55],oct[i],oct[(i+1)%8]])}" fill="${[c.l,c.m,c.d,c.m][i%4]}"/>`;
+ const t1=`<circle cx="42" cy="55" r="34" fill="#355564"/><path d="M70 55 h14 l-5 -5 m5 5 l-5 5" stroke="#ffd23f" stroke-width="3" fill="none"/><polygon points="${P(oct)}" fill="none" stroke="${c.k}" stroke-width="4" stroke-linejoin="round"/>${octF}`;
+ const L=limb([40,8],80,-90,22,12,{l:c.l,m:c.m,d:c.d});
+ const t2=`<g transform="translate(-30 50)"><polygon points="${P(L.outer)}" fill="${c.m}" stroke="${c.k}" stroke-width="4" stroke-linejoin="round"/>${L.f.map(([p,col])=>`<polygon points="${P(p)}" fill="${col}"/>`).join('')}</g><line x1="12" y1="58" x2="96" y2="58" stroke="#ffd23f" stroke-width="1.5" stroke-dasharray="4 3"/><text x="102" y="62" fill="#a9bcc6" font-size="11" font-family="Nunito">crease</text>`;
+ let t3='';for(let a=0;a<=180;a+=15){const q=add([80,100],rot(-70,0,a));t3+=`<line x1="80" y1="100" x2="${q[0].toFixed(1)}" y2="${q[1].toFixed(1)}" stroke="${a%45===0?'#ffd23f':'#355564'}" stroke-width="${a%45===0?3:1.5}"/>`}
+ $('shapeTiles').innerHTML=
+  tile(t1,'Circles become octagons','Round things (heads of pins, the paper ball, wheels) are drawn with 6 or 8 straight sides, each side a facet.')+
+  tile(t2,'Every part has a crease','A part is split by one fold line into a light half and a dark half. Big parts like the torso get up to four facets.')+
+  tile(t3,'Fold at 15 degree steps','Fold lines use angles in steps of 15 degrees, mostly 45 (yellow). It keeps random shapes looking like real folds.');
+}
+{
+ const row=(name,c,keys)=>`<div class="tile" style="margin-bottom:10px"><b>${name}</b><div class="sw">${keys.map(([k,lab])=>`<span style="background:${c[k]}" class="${/^#(1|2|3|4|0)/.test(c[k])?'dk':''}">${lab} ${c[k]}</span>`).join('')}</div></div>`;
+ const fk=[['l','light'],['m','mid'],['d','dark'],['k','ink']];
+ $('palettes').innerHTML=row('Prism (P1)',PAL.prism,fk)+row('Ember (P2)',PAL.ember,fk)+row('Paper items',PAL.paper,fk)+
+  row('Signals',{a:'#FFD23F',b:'#2a2210',c:'#FFFFFF',d:'#E8251A'},[['a','danger'],['b','danger ink'],['c','hit flash'],['d','armed light']]);
+}
+{
+ const sk=`<rect x="-120" y="-185" width="240" height="200" fill="#0d1d25"/>`+draw(POSE.guard,{joints:true,scale:1});
+ const j=joints(POSE.guard);
+ $('skel').innerHTML=`<svg viewBox="-120 -185 240 200" style="max-height:440px">${sk}</svg><p class="mini">Guard pose with its joints shown in yellow (press "Show skeleton" above to see them move).</p>`;
+}
+{
+ const list=[['coil','Punch 1: wind-up','0.10 s. Lean back, fist cocked. Must read instantly: it is the warning.'],['strike','Punch 2: strike','0.08 s. Full reach plus 10 percent overshoot, body leans in.'],['guard','Punch 3: recover','0.28 s. Springs back to guard. The wobble happens here.'],['block','Block','Both forearms up as a folded shield.'],['jump','Jump','Knees tucked, arms up. Stretches on take-off.'],['hurt','Hurt / limp','Loose springs: used at the start of a knockout flop.']];
+ $('poses').innerHTML=list.map(([k,t,d])=>tile(`<rect x="-90" y="-175" width="180" height="185" fill="#0d1d25"/>${draw(POSE[k],{})}`,t,d,'-90 -175 180 185')).join('');
+}
+{
+ const T=[['Punch wind-up',.10,''],['Punch strike',.08,''],['Punch recover',.28,''],['Block up',.05,'c'],['Landing squash',.08,'c'],['Hit flash',.15,'c'],['Knockout hit-stop',.06,'y'],['Knockout flop',.45,'r'],['Crumple to ball',.35,'r'],['Refold next round',.30,''],['Screen fold (menus)',.25,''],['Idle breathing loop',1.2,'c']];
+ $('timing').innerHTML=T.map(([n,v,c])=>`<div class="bar"><span>${n}</span><i class="${c}" style="width:${Math.max(4,v/1.2*100)}%">${v} s</i></div>`).join('');
+}
+{
+ const c=PAL.paper,k=c.k,S='stroke="'+k+'" stroke-opacity=".6" stroke-width="1.2" stroke-linejoin="round"';
+ const it=[
+  ['Paper stick',`<polygon points="8,52 14,58 58,14 52,8" fill="${c.m}" ${S}/><polygon points="8,52 52,8 55,11 11,55" fill="${c.l}"/><line x1="22" y1="44" x2="26" y2="48" stroke="${c.d}" stroke-width="2"/><line x1="36" y1="30" x2="40" y2="34" stroke="${c.d}" stroke-width="2"/>`],
+  ['Grenade (water bomb)',`<polygon points="32,12 52,32 32,54 12,32" fill="${c.m}" ${S}/><polygon points="32,12 12,32 32,32" fill="${c.l}"/><polygon points="32,12 52,32 32,32" fill="${c.m}"/><polygon points="12,32 32,54 32,32" fill="${c.m}"/><polygon points="52,32 32,54 32,32" fill="${c.d}"/><polygon points="29,6 35,6 37,12 27,12" fill="#FFD23F" ${S}/>`],
+  ['Darts (shuriken)',`<polygon points="32,6 40,24 58,32 40,40 32,58 24,40 6,32 24,24" fill="${c.m}" ${S}/>`+[[32,6,40,24,c.l],[58,32,40,40,c.d],[32,58,24,40,c.d],[6,32,24,24,c.l]].map(([a,b,d,e,f])=>`<polygon points="${a},${b} ${d},${e} 32,32" fill="${f}"/>`).join('')+`<polygon points="29,29 35,29 35,35 29,35" fill="${k}"/>`],
+  ['Mine (armed)',`<polygon points="8,42 18,32 46,32 56,42 46,50 18,50" fill="#5B5F66" ${S}/><polygon points="8,42 18,32 46,32 56,42" fill="#8A9099"/>`+[14,24,34,44].map(x=>`<polygon points="${x},50 ${x+5},44 ${x+10},50" fill="#FFD23F"/>`).join('')+`<polygon points="28,36 36,36 38,40 26,40" fill="#E8251A"/>`],
+  ['Gas can',`<polygon points="14,22 46,22 50,56 12,56" fill="#7A9A3A" ${S}/><polygon points="14,22 30,22 28,56 12,56" fill="#9DBB57"/><polygon points="40,22 52,8 56,12 46,24" fill="#5E7A2A" ${S}/><line x1="18" y1="34" x2="44" y2="46" stroke="#4b6020" stroke-width="2"/>`],
+  ['Jetpack',`<polygon points="12,14 26,14 28,44 10,44" fill="${c.m}" ${S}/><polygon points="38,14 52,14 54,44 36,44" fill="${c.m}" ${S}/><polygon points="12,14 19,14 18,44 10,44" fill="${c.l}"/><polygon points="38,14 45,14 44,44 36,44" fill="${c.l}"/><polygon points="12,46 26,46 19,60" fill="#FFB21A"/><polygon points="38,46 52,46 45,60" fill="#FFB21A"/>`],
+  ['Chainsaw',`<polygon points="6,26 26,26 28,46 6,46" fill="${c.m}" ${S}/><polygon points="6,26 26,26 16,36" fill="${c.l}"/><polygon points="28,30 58,30 58,42 28,42" fill="#FFD23F" ${S}/>`+[30,36,42,48,54].map(x=>`<polygon points="${x},30 ${x+3},25 ${x+6},30" fill="${k}"/><polygon points="${x},42 ${x+3},47 ${x+6},42" fill="${k}"/>`).join('')],
+  ['Fan (pusher)',`<polygon points="30,58 34,58 34,34 30,34" fill="#2F7D5B"/>`+[0,90,180,270].map(a=>{const p1=add([32,30],rot(0,-24,a)),p2=add([32,30],rot(10,-18,a));return `<polygon points="32,30 ${P([p1,p2])}" fill="${a%180?'#2F7D5B':'#5fae86'}" ${S}/>`}).join('')+`<path d="M4 18 h10 M2 28 h12 M4 38 h10" stroke="#a9bcc6" stroke-width="2"/>`],
+  ['Walls: paper, brick, cement',`<rect x="4" y="12" width="16" height="46" fill="${c.m}" ${S}/><line x1="4" y1="20" x2="20" y2="50" stroke="${c.d}" stroke-width="1.5"/><rect x="24" y="12" width="16" height="46" fill="#C8664A" ${S}/><path d="M24 24h16M24 36h16M24 48h16M32 12v12M28 24v12M34 36v12" stroke="#8a3c28" stroke-width="1.5"/><path d="M30 38 l4 4 -2 4" stroke="#2a2210" stroke-width="1.5" fill="none"/><rect x="44" y="12" width="16" height="46" fill="#A9ABAD" ${S}/><circle cx="48" cy="17" r="1.6" fill="#5b5f66"/><circle cx="56" cy="17" r="1.6" fill="#5b5f66"/><circle cx="48" cy="53" r="1.6" fill="#5b5f66"/><circle cx="56" cy="53" r="1.6" fill="#5b5f66"/>`]
+ ];
+ $('itemTiles').innerHTML=it.map(([n,s])=>`<div class="tile"><svg viewBox="0 0 64 64" style="max-width:96px;margin:auto">${s}</svg><b style="font-size:15px">${n}</b></div>`).join('');
+}
+{
+ $('arenaTiles').innerHTML=THEMES.map((t,i)=>{
+  const f=draw(POSE.guard,{x:-150,scale:.75})+draw(POSE.guard,{who:'ember',x:110,face:-1,scale:.75});
+  return `<div class="tile"><svg viewBox="-230 -205 460 240">${scene(t,f,{ledge:i%2===0})}</svg><b>${t.n}</b><div class="sw" style="height:22px;margin:6px 0">${[t.sky,t.far,t.l,t.m,t.d,t.acc].map(x=>`<span style="background:${x}"></span>`).join('')}</div><p>${t.note}</p></div>`;
+ }).join('');
+}
+{
+ $('uiDemo').innerHTML=`<div class="paper" style="max-width:420px;box-shadow:6px 6px 0 #08141a">
+ <h3 style="font-size:28px;margin-bottom:12px">Reflex Fighters</h3>
+ <div style="display:grid;gap:8px;font:600 19px Fredoka">
+  <div style="background:#6EC1EE;color:#123A5C;padding:8px 14px;clip-path:polygon(0 0,94% 0,100% 50%,94% 100%,0 100%)">2 Players</div>
+  <div style="padding:8px 14px;border-bottom:1px solid #e2d4b3">Survival</div>
+  <div style="padding:8px 14px;border-bottom:1px solid #e2d4b3">How to play</div>
+ </div>
+ <p class="mini" style="color:#7a6b4c;margin:12px 0 0">Esc back</p></div>
+ <div style="display:flex;justify-content:space-between;align-items:center;max-width:420px;margin-top:14px;background:#0b171d;border-radius:8px;padding:8px 12px;font:600 16px Fredoka"><span style="color:#6EC1EE">P1 2</span><span style="color:#F3E9D2">0:42</span><span style="color:#F0603A">1 P2</span></div>`;
+}
+{
+ $('silTile').innerHTML=`<svg viewBox="-150 -185 300 200"><rect x="-150" y="-185" width="300" height="200" fill="#cfd8dc"/>${draw(POSE.guard,{x:-65,sil:true})}${draw(POSE.guard,{who:'ember',x:65,face:-1,sil:true})}</svg><b>Silhouette</b><p>All black: Prism's plain diamond head and Ember's crest still tell them apart.</p>`;
+}
+{
+ const S=[['Prism fighter slice','Skeleton, parts and springs for Prism: guard, walk, punch, block. A Test Lab pose viewer. The old art stays behind a switch so the game never breaks.','2 days'],
+ ['Every other move','Jump, dash, shove, stunned, air attacks, and holding each item (stick, grenade wind-up, jetpack, chainsaw, gas pour).','2 days'],
+ ['Knockouts and juice','Flop and crumple, the per-cause knockouts, hit-stop, screen shake, confetti, refold at round start.','2 days'],
+ ['Ember','Same skeleton: new head crest, eye and colours.','half a day'],
+ ['Items, hazards and walls','Redraw every pickup, danger edges, fans, springs, the three wall materials and stations in the facet style.','2 days'],
+ ['Arenas','Sky and play layers drawn once and kept as a picture. The Desk first, then the other five themes.','3 days'],
+ ['Menus and HUD','Paper cards, folded tabs, the screen fold, HUD strip, leaderboard screen.','1.5 days'],
+ ['Booth check','Small size, greyscale and silhouette tests, FPS check, a 200-match soak test like before.','1 day']];
+ $('steps').innerHTML=S.map(([t,d,n],i)=>`<div class="step"><div class="n">${i+1}</div><div><b>${t}</b><p>${d}</p></div><div class="d">${n}</div></div>`).join('');
+}
+
+/* ---------- live stage ---------- */
+POSE.win={lean:-4,hip:2,head:-10,uaF:165,faF:178,uaB:25,faB:150,thF:18,shF:2,thB:-20,shB:-10};
+const st={ko:'shred',line:'crease',white:false,light:false,slow:false,joints:false};
+function mk(who,x,face){const f={who,x,face,y:0,cur:{...POSE.guard},vel:{},tgt:POSE.guard,k:600,z:.5,seq:[],t:0,flapC:0,flapV:0,jt:-1,sq:0,walk:0,wph:0,ko:null,flash:0,ph:'',trail:[]};KEYS.forEach(k=>f.vel[k]=0);return f}
+const A=mk('prism',-70,1),B=mk('ember',70,-1);
+let shake=0,stop=0,conf=[],dust=[],bursts=[];
+function play(f,seq){f.seq=seq.slice();f.t=0;next(f)}
+function next(f){const s=f.seq.shift();if(!s){f.tgt=POSE.guard;f.k=600;f.z=.5;f.ph='';return}f.tgt=POSE[s[0]];f.ph=s[1]>0?s[0]:'';f.t=s[1];f.k=s[2]||600;f.z=s[3]||.5}
+function puff(x,n,dir){for(let i=0;i<n;i++)dust.push({x:x+(Math.random()-.5)*14,y:-2,vx:(dir||0)*40+(Math.random()-.5)*70,vy:-20-Math.random()*30,r:3+Math.random()*3,t:0,life:.45+Math.random()*.2})}
+function burst(x,y,col){bursts.push({x,y,t:0,col})}
+function act(a){
+ if(B.ko&&a!=='ko')return;
+ if(a==='punch'){play(A,[['coil',.10,1400,.7],['strike',.16,1800,.45],['guard',0,500,.4]]);A.hitAt=.13}
+ if(a==='block')play(A,[['block',.7,1200,.6],['guard',0]]);
+ if(a==='walk'){A.walk=1.5;}
+ const free=f=>!f.seq.length&&f.t<=0&&!f.mv&&f.walk<=0&&f.walkTo==null&&f.jt<0;
+ if(a==='dash'&&free(A)){const x1=A.x<-150?-70:-190;A.mv={x0:A.x,x1,t:0,d:.14,e:'out'};A.ghostOn=.2;puff(A.x,4,x1>A.x?-1:1);A.mvEnd=()=>{puff(A.x+(x1>-150?10:-10),5,x1>-150?1:-1);A.sq=.1};
+  play(A,[[x1>A.x?'dash':'skid',.14,2500,.8],['skid',.2,900,.5],['guard',0,500,.45]])}
+ if(a==='shove'&&free(A)&&free(B)){const cx=B.x-62;A.mv={x0:A.x,x1:cx,t:0,d:.09,e:'in'};A.ghostOn=.15;puff(A.x,4,-1);play(A,[['charge',.09,2500,.8],['skid',.28,700,.45],['guard',0,500,.45]]);
+  A.mvEnd=()=>{burst(A.x+30,-70,'#FFFFFF');shake=Math.max(shake,.1);A.sq=.08;
+   B.mv={x0:B.x,x1:B.x+105,t:0,d:.17,e:'out',skid:1};B.flash=.06;play(B,[['shoved',.27,320,.32],['skid',.25,700,.45],['guard',0,500,.45]]);
+   B.mvEnd=()=>{puff(B.x+12,6,1);B.walkLater=.35};A.walkLater=.9}}
+ if(a==='jump'&&A.jt<0){A.jt=0;A.sq=-.14;puff(A.x,5);play(A,[['jump',.62,700,.5],['guard',0]])}
+ if(a==='ko'&&!B.ko){A.x=-70;A.walk=0;play(A,[['coil',.10,1400,.7],['strike',.3,1800,.45],['win',1.3,300,.35],['guard',0,500,.4]]);A.pending=.1}
+}
+document.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>act(b.dataset.a)));
+const tg=(id,fn)=>{$(id).addEventListener('click',()=>fn($(id)))};
+tg('tLine',b=>{st.line={crease:'ref',ref:'ink',ink:'none',none:'crease'}[st.line];b.textContent='Lines: '+{ref:'thin outline + creases',ink:'thick ink outline',crease:'creases only',none:'none'}[st.line];b.setAttribute('aria-pressed',st.line==='crease')});
+tg('tSoft',b=>{SOFT=!SOFT;b.textContent='Shading: '+(SOFT?'soft gradients + shadows':'flat');b.setAttribute('aria-pressed',SOFT)});
+tg('tPrism',b=>{st.white=!st.white;b.textContent='Prism: '+(st.white?'white':'blue');b.setAttribute('aria-pressed',st.white)});
+tg('tBg',b=>{st.light=!st.light;b.textContent='Background: '+(st.light?'light paper':'dark');b.setAttribute('aria-pressed',st.light)});
+tg('tSlow',b=>{st.slow=!st.slow;b.setAttribute('aria-pressed',st.slow)});
+tg('tKo',b=>{st.ko=st.ko==='shred'?'crumple':'shred';b.textContent='Knockout: '+st.ko;b.setAttribute('aria-pressed',st.ko==='shred')});
+tg('tJoint',b=>{st.joints=!st.joints;b.setAttribute('aria-pressed',st.joints)});
+function spring(f,dt){
+ const w=Math.sqrt(f.k),c=2*f.z*w;
+ const n=Math.max(1,Math.ceil(dt/.006)),h=dt/n;
+ for(let i=0;i<n;i++)for(const k of KEYS){const x=(f.cur[k]??0)-(f.tgt[k]??(k==='ext'?1:0));f.vel[k]=(f.vel[k]??0)+(-f.k*x-c*(f.vel[k]??0))*h;f.cur[k]=(f.cur[k]??0)+f.vel[k]*h}
+ const want=-f.vel.lean*.05-(f.walk>0?8:0)-(f.jt>=0?(f.y<0?10:0):0);
+ f.flapV+=(-140*(f.flapC-want)-9*f.flapV)*dt;f.flapC+=f.flapV*dt;
+}
+function walkPose(ph,dr){
+ const S=62,H=17,TAU=2*Math.PI;
+ const legs=[ph,ph+Math.PI].map(q=>{q=((q%TAU)+TAU)%TAU;let x,y,fa;
+  if(q<Math.PI){const u=q/Math.PI;x=S/2-S*u;y=0;fa=u>.7?(u-.7)/.3*20*dr:0}
+  else{const u=(q-Math.PI)/Math.PI,e=(1-Math.cos(Math.PI*u))/2;x=-S/2+S*e;y=-H*Math.sin(Math.PI*u);fa=(u<.35?20*(1-u/.35):-10*Math.sin(Math.PI*(u-.35)/.65))*dr}
+  return{x:x*dr,y,fa}});
+ const hip=4+3*Math.cos(2*ph),py=-74+hip;
+ const ik=(hx,t)=>{const ty=-5+t.y,dx=t.x-hx,dy=ty-py;const d=Math.min(Math.hypot(dx,dy),73.5);const base=Math.atan2(dx,dy)/R;const a=Math.acos(Math.max(-1,Math.min(1,(38*38+d*d-36*36)/(2*38*d))))/R;const th=base+a;const kn=add([hx,py],dir(th,38));return[th,Math.atan2(t.x-kn[0],ty-kn[1])/R]};
+ const [thF,shF]=ik(3,legs[0]),[thB,shB]=ik(-3,legs[1]);
+ return{lean:12*dr+2*Math.cos(2*ph),hip,head:-2*Math.cos(2*ph),thF,shF,thB,shB,footF:legs[0].fa,footB:legs[1].fa,
+  uaF:28+.7*legs[1].x,faF:125+.4*legs[1].x,uaB:14+.7*legs[0].x,faB:115+.4*legs[0].x};
+}
+function update(f,dt,time){
+ if(f.ko){koUpdate(f,dt);return}
+ if(f.seq.length||f.t>0){f.t-=dt;if(f.t<=0)next(f)}
+ const busy=f.seq.length||f.t>0;
+ if(f.mv){const m=f.mv;m.t+=dt;const u=Math.min(1,m.t/m.d),e=m.e==='in'?u*u:1-(1-u)*(1-u);f.x=m.x0+(m.x1-m.x0)*e;
+  if(f.ghostOn>0||m.skid){f.gT=(f.gT||0)+dt;if(f.gT>.02){f.gT=0;if(m.skid)puff(f.x-10,1,-1);else (f.ghosts||(f.ghosts=[])).push({p:{...f.cur},x:f.x,t:0})}}
+  if(u>=1){f.mv=null;const cb=f.mvEnd;f.mvEnd=null;cb&&cb()}}
+ if(f.ghostOn>0)f.ghostOn-=dt;
+ if(f.ghosts){for(const g of f.ghosts)g.t+=dt;f.ghosts=f.ghosts.filter(g=>g.t<.16)}
+ if(f.walkLater!=null&&!f.mv){f.walkLater-=dt;if(f.walkLater<=0){f.walkLater=null;f.walkTo=f.who==='ember'?70:-70}}
+ if(f.walkTo!=null&&!busy&&!f.mv){const dx=f.walkTo-f.x;if(Math.abs(dx)<4){f.x=f.walkTo;f.walkTo=null;f.tgt=POSE.guard;f.k=500;f.z=.45}else{const sg=Math.sign(dx);f.x+=sg*Math.min(Math.abs(dx),190*dt);const before=Math.sin(f.wph);f.wph+=2*Math.PI*190*dt/124;if(Math.sign(Math.sin(f.wph))!==Math.sign(before))puff(f.x,2,-sg);f.tgt=walkPose(f.wph,sg*f.face);f.k=4000;f.z=1}}
+ if(f.walk>0){
+  f.walk-=dt;const dir=f.walk>.75?-1:1;f.x+=dir*190*dt;
+  const before=Math.sin(f.wph);f.wph+=2*Math.PI*190*dt/124;if(Math.sign(Math.sin(f.wph))!==Math.sign(before))puff(f.x+(dir>0?8:-8),2,-dir);
+  if(!busy&&f.jt<0){f.tgt=walkPose(f.wph,dir);f.k=4000;f.z=1}
+  if(f.walk<=0){f.tgt=POSE.guard;f.k=500;f.z=.45}
+ }
+ if(f.jt>=0){f.jt+=dt;const T=.62,u=f.jt/T;f.y=-130*4*u*(1-u);if(f.jt>=T){f.jt=-1;f.y=0;f.sq=.14;puff(f.x,7)}}
+ f.sq*=Math.pow(.0004,dt);
+ if(!busy&&f.walk<=0&&f.jt<0&&f.walkTo==null&&!f.mv){const ph=time*2*Math.PI/1.3+(f.who==='ember'?2:0),b=Math.sin(ph),b2=Math.sin(ph*2+1);
+  f.tgt={...POSE.guard,hip:POSE.guard.hip+b*2,lean:POSE.guard.lean+b*1.5,head:b2*2,uaF:POSE.guard.uaF+Math.sin(ph+1)*5,faF:POSE.guard.faF-Math.sin(ph+1)*4,uaB:POSE.guard.uaB-Math.sin(ph)*5,thF:POSE.guard.thF+b*2,thB:POSE.guard.thB-b*2};f.k=300;f.z=.6}
+ spring(f,dt);
+ if(f.flash>0)f.flash-=dt;
+ if(f.ph==='strike'){const w=fistWorld(f);f.trail.push({x:w[0],y:w[1],sx:w[2],sy:w[3],t:0})}
+ for(const q of f.trail)q.t+=dt;f.trail=f.trail.filter(q=>q.t<.09);
+ if(f.hitAt!=null){f.hitAt-=dt;if(f.hitAt<=0){f.hitAt=null;const w=fistWorld(f);burst(w[0]+8,w[1],'#FFFFFF')}}
+}
+let shreds=[];
+function shredStart(f){
+ const c=PAL[f.who==='prism'&&st.white?'prismW':f.who];
+ const {L,j}=parts(f.cur,f.who,c,f.flapC);
+ const gy=-(Math.max(j.anF[1],j.anB[1])+5),hx=f.x+f.face*30,hy=-75;
+ shreds=[];
+ for(const pt of L)for(const [pts,col] of pt.f){
+  const w=pts.map(([x,y])=>[f.x+f.face*x,f.y+y+gy]);
+  const cx=w.reduce((a,q)=>a+q[0],0)/w.length,cy=w.reduce((a,q)=>a+q[1],0)/w.length;
+  const dx=cx-hx,dy=cy-hy,d=Math.max(20,Math.hypot(dx,dy));
+  const sp=260+Math.random()*260;
+  shreds.push({rel:w.map(q=>[q[0]-cx,q[1]-cy]),col,x:cx,y:cy,x0:cx,y0:cy,r:0,vx:dx/d*sp+(Math.random()-.5)*80,vy:dy/d*sp*.6-120-Math.random()*180,vr:(Math.random()-.5)*1100,seed:Math.random()*9,rest:false,ink:c.k});
+ }
+}
+function shredUpdate(dt,t,o){
+ if(o.back==null){
+  for(const p of shreds){
+   if(p.rest)continue;
+   p.vy+=900*dt;if(p.vy>220)p.vy=220+(p.vy-220)*.85;
+   p.vx*=Math.pow(.35,dt);
+   p.x+=(p.vx+Math.sin(t*9+p.seed*7)*(p.vy>0?60:0))*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;p.vr*=Math.pow(.5,dt);
+   if(p.x>222){p.x=222;p.vx=-Math.abs(p.vx)*.3}if(p.x<-222){p.x=-222;p.vx=Math.abs(p.vx)*.3}
+   if(p.y>-3||t>4){p.y=-3;p.rest=true;p.r=Math.round(p.r/180)*180}
+  }
+  if(shreds.every(p=>p.rest)){if(o.landed==null)o.landed=t;if(t-o.landed>.5){o.back=t;for(const p of shreds){p.sx=p.x;p.sy=p.y;p.sr=p.r}}}
+ } else {
+  const u=Math.min(1,(t-o.back)/.4),e=u*u*(3-2*u);
+  for(const p of shreds){p.x=p.sx+(p.x0-p.sx)*e;p.y=p.sy+(p.y0-p.sy)*e-Math.sin(Math.PI*e)*30;p.r=p.sr*(1-e)}
+  if(u>=1)o.done=true;
+ }
+}
+function drawShreds(){
+ let s='';
+ for(const p of shreds){
+  const fill=SOFT?grad(p.col):p.col;
+  s+=`<polygon transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${p.r.toFixed(0)})" points="${P(p.rel)}" fill="${fill}"${st.line!=='none'?` stroke="${p.ink}" stroke-opacity=".6" stroke-width="${st.line==='ink'?2:.9}" stroke-linejoin="round"`:''}/>`;
+ }
+ return SOFT?`<g filter="url(#ash)">${s}</g>`:s;
+}
+function koStart(f){
+ f.ko={t:0,ball:0,spin:0,shred:st.ko==='shred'};f.flash=.1;f.k=90;f.z=.18;f.tgt=POSE.hurt;
+ stop=.06;shake=.2;const w=fistWorld(A);burst(w[0]+10,w[1],'#FFD23F');
+ if(f.ko.shred){shredStart(f);shake=.26}
+ for(let i=0;i<16;i++){const a=(-150+Math.random()*120)*R;conf.push({x:f.x-6,y:-80,vx:Math.cos(a)*(120+Math.random()*180),vy:Math.sin(a)*(160+Math.random()*120),r:Math.random()*360,vr:(Math.random()-.5)*900,t:0,c:[PAL.prism.l,PAL.prism.m,'#FFFFFF'][i%3]})}
+}
+function koUpdate(f,dt){
+ const o=f.ko;o.t+=dt;spring(f,dt);if(f.flash>0)f.flash-=dt;
+ const t=o.t;
+ if(o.shred){
+  shredUpdate(dt,t,o);
+  if(o.done){f.ko=null;shreds=[];f.tgt=POSE.guard;f.cur={...POSE.guard};f.k=600;f.z=.5;f.x=70;f.y=0}
+  return;
+ }
+ if(t<.45){const u=t/.45;f.rot=-82*(1-Math.pow(1-u,2));f.x=70+50*u;f.y=-40*4*u*(1-u)}
+ else if(t<.8){f.rot=-82;f.crumple=Math.min(1,(t-.45)/.35);if(t-dt<.45){shake=Math.max(shake,.08);puff(f.x+20,8,1)}}
+ else if(t<1.6){f.crumple=1;o.ball+=dt*60;o.spin+=dt*-240}
+ else if(t<1.9){f.crumple=1-(t-1.6)/.3;f.rot=-82*(1-(t-1.6)/.3);f.x=120+(70-120)*((t-1.6)/.3);o.ball*=.85}
+ else{f.ko=null;f.crumple=0;f.rot=0;f.x=70;f.y=0;f.tgt=POSE.guard;f.k=600;f.z=.5}
+}
+let last=performance.now(),time=0;
+function hexagon(r){const q=[];for(let i=0;i<6;i++)q.push(rot(0,-r,i*60+15));return P(q)}
+function frame(now){
+ let dt=Math.min(.05,(now-last)/1000);last=now;if(st.slow)dt/=4;
+ if(stop>0){stop-=dt;dt=0}
+ time+=dt;
+ if(A.pending!=null){A.pending-=dt;if(A.pending<=0){A.pending=null;koStart(B)}}
+ update(A,dt,time);update(B,dt,time);
+ for(const p of conf){p.t+=dt;p.vy+=500*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=p.vr*dt;if(p.y>-2){p.y=-2;p.vy*=-.2;p.vx*=.6;p.vr*=.5}}
+ conf=conf.filter(p=>p.t<1.4);
+ for(const d of dust){d.t+=dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.vx*=.92;d.vy*=.92}
+ dust=dust.filter(d=>d.t<d.life);
+ for(const b of bursts)b.t+=dt;bursts=bursts.filter(b=>b.t<.14);
+ if(shake>0)shake-=dt;
+ const sx=shake>0?(Math.random()-.5)*12*shake/.2:0,sy=shake>0?(Math.random()-.5)*12*shake/.2:0;
+ const theme=st.light?{...THEMES[0],sky:'#EFE6D2',far:'#E2D6BC',far2:'#D8CAAB'}:{...THEMES[0],sky:'#1E3A47',far:'#244452',far2:'#2a4c5b'};
+ let s=`<g transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)})">`+scene(theme,'',{});
+ const opt=f=>({who:f.who,x:f.x,y:f.y,face:f.face,line:st.line,white:st.white,joints:st.joints&&!f.ko,flap:f.flapC,flash:f.flash>0,rot:f.rot||0,crumple:f.crumple||0,ballX:f.ko?-f.ko.ball:0,ballSpin:f.ko?f.ko.spin:0,sx:1+(f.sq>0?f.sq:-f.sq*.5),sy:1-(f.sq>0?f.sq:-f.sq*.8)});
+ const shadow=f=>{const w=28*(1-Math.min(.5,-f.y/260));return SOFT?`<ellipse cx="${(f.x+(f.ko?f.face*-f.ko.ball:0)).toFixed(1)}" cy="2" rx="${w.toFixed(1)}" ry="5" fill="#000" opacity=".35" filter="url(#blur)"/>`:`<ellipse cx="${f.x.toFixed(1)}" cy="2" rx="${w.toFixed(1)}" ry="4" fill="#000" opacity=".25"/>`};
+ s+=shadow(A)+(B.ko&&B.ko.shred?'':shadow(B));
+ for(const d of dust){const k=d.t/d.life;s+=`<polygon transform="translate(${d.x.toFixed(1)} ${d.y.toFixed(1)})" points="${hexagon(d.r*(1+k*1.4))}" fill="${PAL.paper.m}" opacity="${(.7*(1-k)).toFixed(2)}"/>`}
+ const smear=f=>{if(f.trail.length<2)return '';const q=f.trail,o=q[0];const pts=[[o.sx,o.sy],...q.map(p=>[p.x,p.y])];return `<polygon points="${P(pts)}" fill="${st.white?'#ffffff':PAL.prism.l}" opacity=".45"/>`};
+ const ghosts=f=>(f.ghosts||[]).map(g=>`<g opacity="${(.32*(1-g.t/.16)).toFixed(2)}">${draw(g.p,{who:f.who,x:g.x,face:f.face,line:'none',flash:true,soft:false})}</g>`).join('')+(f.ghostOn>0&&f.mv?[0,1,2].map(i=>`<line x1="${(f.x-f.face*(30+i*8)*Math.sign(f.mv.x1-f.mv.x0)*f.face).toFixed(1)}" y1="${-40-i*28}" x2="${(f.x-(80+i*14)*Math.sign(f.mv.x1-f.mv.x0)).toFixed(1)}" y2="${-40-i*28}" stroke="#ffffff" stroke-opacity=".5" stroke-width="2"/>`).join(''):'');
+ s+=ghosts(A)+ghosts(B);
+ s+=(B.ko&&B.ko.shred?drawShreds():draw(B.cur,opt(B)))+smear(A)+draw(A.cur,opt(A));
+ for(const b of bursts){const k=b.t/.14,r=8+k*26;let g='';for(let i=0;i<8;i++){const a=i*45+15,p1=rot(0,-r,a),p2=rot(3,-r*.35,a),p3=rot(-3,-r*.35,a);g+=`<polygon points="${P([p1,p2,p3])}" fill="${b.col}"/>`}s+=`<g transform="translate(${b.x.toFixed(1)} ${b.y.toFixed(1)})" opacity="${(1-k).toFixed(2)}">${g}</g>`}
+ for(const p of conf){s+=`<polygon transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${p.r.toFixed(0)})" points="-5,-4 6,0 -3,5" fill="${p.c}" opacity="${Math.min(1,(1.4-p.t)/.4).toFixed(2)}"/>`}
+ s+='</g>';
+ $('stage').innerHTML=s;
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

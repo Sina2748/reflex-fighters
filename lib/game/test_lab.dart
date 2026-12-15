@@ -6,6 +6,8 @@ import 'arena.dart';
 import 'arenas.dart';
 import 'cpu.dart';
 import 'env.dart';
+import 'folded/folded_ko.dart';
+import 'folded/folded_prism_art.dart';
 import 'hazards.dart';
 import 'leaderboard.dart';
 import 'match.dart';
@@ -157,6 +159,9 @@ class TestLab {
 
   /// "Demo stats": demo matches played and the component count, in the corner.
   bool showDemoStats = false;
+
+  /// Task 7.3: the still screen with every item, hazard, wall and station side by side.
+  bool showHazardGallery = false;
 
   /// "CPU thoughts": what each CPU is doing right now (see CpuBrain.thought), in the corner.
   bool showCpuThoughts = false;
@@ -456,6 +461,21 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
+      LabLine('Art style', // (fighters, items and hazards together)
+          values: const ['folded', 'classic'],
+          run: (i) => FoldedArt.useFoldedArt = i == 0,
+          shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine.toggle('Hazard gallery', isOn: () => showHazardGallery, turn: (on) => showHazardGallery = on),
+      LabLine('KO effect preview',
+          values: [for (final e in KoEffect.values) e.name],
+          run: (i) {
+            final art = match.p2.art;
+            if (art is FoldedSwitchArt) art.previewKo(KoEffect.values[i]); // (P2, in place; rebuilt after 2 s)
+          }),
+      LabLine('Freeze pose',
+          values: [for (final p in FreezePose.values) p.label],
+          run: (i) => FoldedArt.freezePose = FreezePose.values[i],
+          shows: () => FoldedArt.freezePose.index),
       LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),
       LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
       LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),

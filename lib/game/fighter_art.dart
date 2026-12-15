@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'fighter.dart';
 import 'pickup.dart' show ItemKind;
 import 'scale.dart';
+import 'art_style.dart';
+import 'folded/folded_items_art.dart';
 
 // Every drawing in this file is made at the first version's size (a fighter
 // 80 x 160). Fighters are drawn with an extra canvas scale of [fighterScale]
@@ -20,6 +22,7 @@ const double stickThickness = 14;
 /// rounded rectangle with two thin diagonal lines, and [notches] small
 /// marks near the far end (uses left). [alpha] fades it, [white] is the hit flash.
 void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool white = false}) {
+  if (ArtStyle.folded) return foldedStick(canvas, alpha: alpha, notches: notches, white: white);
   const l = stickLength, t = stickThickness;
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   final tube = RRect.fromRectAndRadius(const Rect.fromLTWH(-l / 2, -t / 2, l, t), const Radius.circular(t / 2));
@@ -51,6 +54,7 @@ const double bombSize = 36; // drawn about this wide and tall (BombPickup.size i
 /// body with folded ridges across it, a cap on top, the lever down its
 /// right side and, while [pin] is in, a little pin ring on top. [white] is the hit flash.
 void drawPaperBomb(Canvas canvas, {double alpha = 1, bool pin = true, bool white = false}) {
+  if (ArtStyle.folded) return foldedBomb(canvas, alpha: alpha, pin: pin, white: white);
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   final fold = Paint()
     ..color = a(bombFolds)
@@ -106,6 +110,7 @@ const double dartWidth = 12; // across the tail
 /// arrowhead with a notch at the tail and a fold down the middle.
 /// [white] is the hit flash (the whole dart turns flat white).
 void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedDart(canvas, alpha: alpha, white: white);
   const l = dartLength / 2, w = dartWidth / 2;
   final dart = Path()
     ..moveTo(l, 0) // nose
@@ -125,6 +130,7 @@ void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
 
 /// Three darts in a little fan, as the bundle lies on the floor (centred on (0, 0)).
 void drawDartBundle(Canvas canvas) {
+  if (ArtStyle.folded) return foldedDartBundle(canvas);
   for (final turn in [-0.45, 0.0, 0.45]) {
     canvas.save();
     canvas.rotate(turn - pi / 2); // pointing up, fanned out
@@ -200,6 +206,7 @@ const Color fuelGreen = Color(0xFF7BD389);
 /// two fins, a fuel strip down its side ([fuel] 0..1, null: none shown) and,
 /// while it fires, a flickering paper flame ([flame] 0..1) out of the bottom.
 void drawJetpack(Canvas canvas, {double? fuel, double flame = 0, double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedJetpack(canvas, fuel: fuel, flame: flame, alpha: alpha, white: white);
   final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : jetPaper).withValues(alpha: alpha);
   final line = Paint()
     ..color = stickLines.withValues(alpha: alpha)
@@ -244,8 +251,10 @@ const Color minePaper = Color(0xFFD8D2C4);
 
 /// A small folded paper pressure mine centred on (0, 0): a flat
 /// eight-pointed paper star on a disc. [alpha] fades it (once set down it
-/// lies flat and faint); [blink] (0..1) lights it up as it arms.
-void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
+/// lies flat and faint); [blink] (0..1) lights it up as it arms. ([armed] and
+/// [clock]: the folded mine's light blinks while armed.)
+void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0, bool armed = false, double clock = 0}) {
+  if (ArtStyle.folded) return foldedMine(canvas, alpha: alpha, blink: blink, armed: armed, clock: clock);
   final c = Color.lerp(minePaper, bombFuseRed, blink)!;
   canvas.drawOval(const Rect.fromLTWH(-20, -5, 40, 10), Paint()..color = c.withValues(alpha: alpha));
   final star = Path();
@@ -268,6 +277,7 @@ void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
 /// A pack of three paper mines stacked on top of each other, centred on
 /// (0, 0) (about 40 x 26): how a mine pickup looks on the floor.
 void drawMinePack(Canvas canvas) {
+  if (ArtStyle.folded) return foldedMinePack(canvas);
   for (var i = 0; i < 3; i++) {
     canvas.save();
     canvas.translate(i == 1 ? 2 : -1, 8 - i * 8); // the bottom one first, each a little off-centre
@@ -307,19 +317,33 @@ const Color sawFolds = Color(0xFFA86E1F); // ...with darker folds
 const Color sawBlade = Color(0xFFE4E1DA); // a pale grey paper blade
 const Color sawTeeth = Color(0xFF8E897E); // zig-zag paper teeth
 
-/// A cartoony folded-paper chainsaw centred on (0, 0), about 56 x 24, the
-/// blade pointing forward (+x): a boxy body with a loop handle on top and a
-/// rounded blade with zig-zag teeth along both edges, from x -6 to
-/// [bladeEnd] (teeth included, nothing past it), 16 tall with the teeth.
+/// The paper chainsaw's shape, in its own drawing units (x fighterScale gives
+/// game pixels), before [sawCentre] moves it onto (0, 0): the blade runs from
+/// x [sawBladeStart] to [sawBladeEnd] (teeth included, nothing past it; 45 px
+/// long, Fighter.sawBladeLength), 16 tall with the teeth; the body and handle
+/// sit behind it, from x -28. The floor pickup and the held saw are the same drawing.
+const double sawBladeStart = -6;
+const double sawBladeEnd = sawBladeStart + Fighter.sawBladeLength / fighterScale; // (54)
+const double sawArtWidth = sawBladeEnd + 28; // the whole shape, body to blade tip (82)...
+const double sawArtHeight = 29; // ...and handle top (-18.25) to body bottom (10.75)
+const Offset sawCentre = Offset(sawBladeEnd - sawArtWidth / 2, -3.75); // the middle of that shape (13, -3.75), drawn at (0, 0)
+
+/// A cartoony folded-paper chainsaw centred on (0, 0), [sawArtWidth] x
+/// [sawArtHeight], the blade pointing forward (+x): a boxy body with a loop
+/// handle on top and a rounded blade with zig-zag teeth along both edges.
 /// [spin] (seconds it has been running) moves the teeth along; [white] is the hit flash.
-void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false, double bladeEnd = 28}) {
+void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedSaw(canvas, spin: spin, alpha: alpha, white: white);
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
+  canvas.save();
+  canvas.translate(-sawCentre.dx, -sawCentre.dy);
+  const bladeEnd = sawBladeEnd;
   final fold = Paint()
     ..color = a(sawFolds)
     ..strokeWidth = 1.5
     ..style = PaintingStyle.stroke;
   // The blade, behind the body.
-  final blade = RRect.fromRectAndRadius(Rect.fromLTRB(-6, -5, bladeEnd, 5), const Radius.circular(5));
+  final blade = RRect.fromRectAndRadius(const Rect.fromLTRB(sawBladeStart, -5, bladeEnd, 5), const Radius.circular(5));
   canvas.drawRRect(blade, Paint()..color = a(sawBlade));
   // Teeth along the top and bottom edge, moving forward along the top while it runs.
   final teeth = Path();
@@ -353,6 +377,7 @@ void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white 
         ..color = a(sawFolds)
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke);
+  canvas.restore();
 }
 
 const Color canPaper = Color(0xFFE0574F); // red folded paper...
@@ -367,6 +392,7 @@ const Color ashGrey = Color(0xFF8C8680);
 /// A boxy folded paper gas can centred on (0, 0), about 32 x 40: a handle
 /// on top and a little spout at the front (the +x side). [white] for the hit flash.
 void drawGasCan(Canvas canvas, {double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedGasCan(canvas, alpha: alpha, white: white);
   final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : canPaper).withValues(alpha: alpha);
   final fold = Paint()
     ..color = canFolds.withValues(alpha: alpha)
@@ -423,7 +449,7 @@ abstract class FighterArt {
   static const double afterimageLife = 0.12;
   static const int afterimageCount = 3;
   static const double restReach = 4; // fist sticks out this far when not attacking
-  static const Offset sawOffset = Offset(14, -2); // the held chainsaw's middle, from the fist (see Fighter.sawBladeArt)
+  static const Offset sawOffset = Offset(14 + 13, -2 - 3.75); // the held chainsaw's middle (sawCentre), from the fist: its blade starts where Fighter.sawBladeArt does
   static const double jumpLean = 0.05; // radians forward while in the air
   static const double jumpStretch = 0.12; // taller by this much at take-off
   static const double jumpTuck = 0.08; // shorter by this much at the top of the jump
@@ -502,6 +528,77 @@ abstract class FighterArt {
 
   /// The stick broke (used up or knocked away): show it crumpling where it was.
   void crumpleStick() => _crumpleAge = 0;
+
+  /// A punch (or swing) of this fighter's landed or was blocked ([landed]: it
+  /// knocked the other fighter out). Only art styles with an impact star use it (see lib/game/folded/).
+  void impact({bool landed = false}) {}
+
+  /// This fighter's shield stopped a hit. Only art styles that light their
+  /// shield up use it (see lib/game/folded/).
+  void blocked() {}
+
+  /// This fighter's dash just shoved the other one. Only art styles with a
+  /// shoulder-charge pose use it (see lib/game/folded/).
+  void shoveLanded() {}
+
+  /// The round is over (a knockout or time-out: the round-over or match-over
+  /// pause). The match sets it every frame; fighters aren't stepped then, so
+  /// their state stays as it was at the end. Only art styles with springy
+  /// poses use it, to ease back to their guard (drawing only).
+  bool roundOver = false;
+
+  // --- For other art styles (lib/game/folded/): the shared timers and the held items, drawn as here ---
+
+  /// Seconds the art has been running.
+  double get clock => _clock;
+
+  /// 0 while standing; 0 -> 1 as a knocked-out fighter fades (after its white flash).
+  double get defeatProgress => (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
+
+  /// 1 just after landing, back to 0 over [landSquashTime].
+  double get landSquashLeft => _landLeft > 0 ? _landLeft / landSquashTime : 0;
+
+  /// Where the fist reaches when the attack is active (feet space, past the body's front): see [_fullReach].
+  double fullReach(Fighter f) => _fullReach(f);
+
+  /// The soft oval on the floor under the fighter (feet space).
+  void drawGroundShadow(Canvas canvas, Fighter f, double opacity) => _drawShadow(canvas, f, opacity);
+
+  /// The jetpack on the back (feet space), drawn behind the body.
+  void drawJetpackOnBack(Canvas canvas, Fighter f, double alpha) {
+    if (!f.holdsJetpack) return;
+    final front = f.size.x / 2 / fighterScale, fistY = -f.size.y * 0.625 / fighterScale;
+    canvas.save();
+    canvas.translate(-front - 4, fistY + 6);
+    final flicker = f.thrusting ? 0.6 + 0.4 * sin(_clock * 40) : 0.0;
+    drawJetpack(canvas, fuel: f.jetFuel / Fighter.jetFuelTime, flame: flicker, alpha: alpha, white: f.isFlashing);
+    canvas.restore();
+  }
+
+  /// The held items (not the jetpack or the chainsaw) around the front fist's tip [tip] (feet space).
+  /// [attacking]: only the stick and the fan show, as while a classic fighter attacks.
+  void drawHeldItems(Canvas canvas, Fighter f, Offset tip, {required bool attacking, required double stickAngle, double alpha = 1}) {
+    if (f.holdsStick) _drawHeldStick(canvas, f, tip, stickAngle, alpha);
+    if (f.holdsFan) _drawHeldFan(canvas, f, tip, alpha);
+    if (attacking) return;
+    if (f.holdsBomb) _drawHeldBomb(canvas, f, tip);
+    if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
+    if (f.holdsMine) _drawHeldMine(canvas, f, tip);
+    if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
+  }
+
+  /// The held chainsaw at its fixed spot, exactly where it cuts (Fighter.sawBladeArt), and its fuel bar.
+  void drawHeldSawAtRest(Canvas canvas, Fighter f) {
+    if (!f.holdsSaw) return;
+    _drawHeldSaw(canvas, f, Offset(f.size.x / 2 / fighterScale + restReach, -f.size.y * 0.625 / fighterScale));
+  }
+
+  /// A broken stick crumpling where it was held.
+  void drawStickCrumple(Canvas canvas) => _drawCrumple(canvas);
+
+  /// Where the held stick (or fan) is drawn now (its middle, feet space): a broken one crumples from there.
+  /// (For art styles that draw the held items themselves.)
+  set stickCrumpleAt(Offset feet) => _stickCentre = feet;
 
   void render(Canvas canvas, Fighter f) {
     final defeat = (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
@@ -715,10 +812,10 @@ abstract class FighterArt {
   void _drawHeldSaw(Canvas canvas, Fighter f, Offset tip) {
     canvas.save();
     canvas.translate(tip.dx + sawOffset.dx, tip.dy + sawOffset.dy);
-    final bladeEnd = Fighter.sawTipArt - tip.dx - sawOffset.dx; // (its tip exactly at Fighter.sawBladeArt's end: 82.5 px past the body)
-    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing, bladeEnd: bladeEnd);
+    drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing); // (the same size as on the floor; its blade is Fighter.sawBladeArt)
+    final bladeEnd = sawBladeEnd - sawCentre.dx; // (the tip, from the saw's middle)
     if (f.sawRunning) {
-      final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);
+      final shred = _sawShred;
       for (var i = 0; i < 5; i++) {
         final t = (_clock * 3 + i / 5) % 1; // each shred flies off and fades, one after another
         final p = Offset(bladeEnd - 20 + t * 30, (i.isEven ? -1 : 1) * (6 + t * 22) + sin(i * 2.3) * 4); // (off the teeth near its tip: just paper, they hurt nobody)
@@ -728,9 +825,13 @@ abstract class FighterArt {
     canvas.restore();
     // The fuel bar over the head (like the jetpack's strip, lying flat).
     const w = 40.0, top = -186.0;
-    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), Paint()..color = const Color(0xFF3A3328).withValues(alpha: 0.6));
-    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), Paint()..color = fuelGreen);
+    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), _fuelBack);
+    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), _fuelFill);
   }
+
+  // (Made once and reused every frame.)
+  static final Paint _sawShred = Paint(), _fuelBack = Paint()..color = const Color(0x993A3328), _fuelFill = Paint()..color = fuelGreen;
+  static final Paint _shadowPaint = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
 
   /// The gas can held in the front hand: upright when full, tipped forward
   /// with drips falling from the spout while it pours.
@@ -788,6 +889,7 @@ abstract class FighterArt {
       drawPaperStick(canvas, alpha: fade);
       canvas.restore();
     } else {
+      if (ArtStyle.folded) return foldedPaperBall(canvas, Offset(_stickCentre.dx, y), crumpleBallSize, alpha: fade);
       canvas.drawCircle(Offset(_stickCentre.dx, y), crumpleBallSize, Paint()..color = stickPaper.withValues(alpha: fade));
     }
   }
@@ -800,9 +902,7 @@ abstract class FighterArt {
     final k = 1 - (1 - shadowMinSize) * h / peak; // 1 on the floor, shadowMinSize at the top
     canvas.drawOval(
       Rect.fromCenter(center: Offset(0, h / fighterScale), width: shadowWidth * k, height: shadowHeight * k),
-      Paint()
-        ..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      _shadowPaint..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity),
     );
   }
 
