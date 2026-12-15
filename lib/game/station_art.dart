@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'arena.dart';
 import 'fighter_art.dart' show stickPaper, stickLines, bombFuseRed;
 import 'stations.dart';
+import 'art_style.dart';
+import 'folded/folded_hazards_art.dart';
 
 // How the stations look (rules in stations.dart): folded-paper booths with
 // a roof in the arena's colours and a sign for what they send out, the
@@ -25,6 +27,7 @@ Color boothTrim(Color floor) => Color.lerp(floor, const Color(0xFFFFFFFF), 0.35)
 /// The back of a booth (behind a fighter inside): its inside wall, posts and roof, and its sign.
 /// [counter]: also draw the front counter (it is empty, so nothing stands in it).
 void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {required bool counter, int strikes = 0, bool facingRight = true}) {
+  if (ArtStyle.folded) return foldedBoothBack(canvas, r, kind, trim, counter: counter, strikes: strikes, facingRight: facingRight);
   final roofH = r.height * 0.18;
   canvas.drawRect(Rect.fromLTRB(r.left + 4, r.top + roofH, r.right - 4, r.bottom), Paint()..color = boothShade);
   final post = Paint()..color = trim;
@@ -46,6 +49,7 @@ void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {require
 /// The front of a booth: the counter (the lower half) with its sign, and a crack for every strike.
 /// ([facingRight]: the way the sign points; a launcher's shows the way it throws.)
 void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, bool facingRight = true}) {
+  if (ArtStyle.folded) return foldedBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
   final front = Rect.fromLTRB(r.left + 2, r.top + r.height * 0.5, r.right - 2, r.bottom);
   canvas.drawRect(front, Paint()..color = stickPaper);
   canvas.drawRect(front, Paint()
@@ -156,6 +160,7 @@ void drawRechargeRing(Canvas canvas, Offset c, double left) {
 
 /// A guided paper missile, nose at [angle] (radians, 0 = right), centred on 0,0; [flame] flickers its tail fire (0..1).
 void drawMissile(Canvas canvas, double angle, {double flame = 1}) {
+  if (ArtStyle.folded) return foldedMissile(canvas, angle, Missile.length, flame: flame);
   const half = Missile.length / 2;
   canvas.save();
   canvas.rotate(angle);
@@ -193,6 +198,7 @@ void drawMissile(Canvas canvas, double angle, {double flame = 1}) {
 
 /// A small folded-paper robot, [Robot.width] x [Robot.height], its feet's middle at 0,0. [step] swings its legs (radians).
 void drawRobot(Canvas canvas, {required bool facingRight, double step = 0, double alpha = 1}) {
+  if (ArtStyle.folded) return foldedRobot(canvas, Robot.width, Robot.height, facingRight: facingRight, step: step, alpha: alpha);
   const w = Robot.width, h = Robot.height;
   final paper = Paint()..color = robotPaper.withValues(alpha: alpha);
   final folds = Paint()

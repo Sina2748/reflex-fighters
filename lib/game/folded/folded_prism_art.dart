@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import '../arena.dart';
-import '../env.dart';
+import '../art_style.dart';
 import '../fighter.dart';
 import '../fighter_art.dart';
 import '../scale.dart';
@@ -44,12 +44,13 @@ enum FreezePose {
 
 /// The switches for the new art (the Test Lab changes them).
 abstract final class FoldedArt {
-  /// true: Prism is drawn in the new folded style; false: the classic triangles.
-  /// On in QA (and dev), off in prod until every move is done (see [defaultFor]).
-  static bool useFoldedArt = defaultFor(appEnv);
+  /// true: the fighters are drawn in the folded style; false: the classic shapes. The same switch as the items
+  /// and hazards ([ArtStyle.folded]): on in QA (and dev), off in prod.
+  static bool get useFoldedArt => ArtStyle.folded;
+  static set useFoldedArt(bool on) => ArtStyle.folded = on;
 
   /// The switch's starting value for a build environment: the folded art everywhere but prod.
-  static bool defaultFor(String env) => env != 'prod';
+  static bool defaultFor(String env) => ArtStyle.defaultFor(env);
 
   /// Not [FreezePose.off]: Prism holds this pose whatever it is doing (walk animates on the spot).
   static FreezePose freezePose = FreezePose.off;

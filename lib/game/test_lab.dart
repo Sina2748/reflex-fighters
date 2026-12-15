@@ -160,6 +160,9 @@ class TestLab {
   /// "Demo stats": demo matches played and the component count, in the corner.
   bool showDemoStats = false;
 
+  /// Task 7.3: the still screen with every item, hazard, wall and station side by side.
+  bool showHazardGallery = false;
+
   /// "CPU thoughts": what each CPU is doing right now (see CpuBrain.thought), in the corner.
   bool showCpuThoughts = false;
 
@@ -458,10 +461,11 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
-      LabLine('Fighter art',
+      LabLine('Art style', // (fighters, items and hazards together)
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,
           shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine.toggle('Hazard gallery', isOn: () => showHazardGallery, turn: (on) => showHazardGallery = on),
       LabLine('KO effect preview',
           values: [for (final e in KoEffect.values) e.name],
           run: (i) {

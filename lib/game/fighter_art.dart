@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'fighter.dart';
 import 'pickup.dart' show ItemKind;
 import 'scale.dart';
+import 'art_style.dart';
+import 'folded/folded_items_art.dart';
 
 // Every drawing in this file is made at the first version's size (a fighter
 // 80 x 160). Fighters are drawn with an extra canvas scale of [fighterScale]
@@ -20,6 +22,7 @@ const double stickThickness = 14;
 /// rounded rectangle with two thin diagonal lines, and [notches] small
 /// marks near the far end (uses left). [alpha] fades it, [white] is the hit flash.
 void drawPaperStick(Canvas canvas, {double alpha = 1, int notches = 0, bool white = false}) {
+  if (ArtStyle.folded) return foldedStick(canvas, alpha: alpha, notches: notches, white: white);
   const l = stickLength, t = stickThickness;
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   final tube = RRect.fromRectAndRadius(const Rect.fromLTWH(-l / 2, -t / 2, l, t), const Radius.circular(t / 2));
@@ -51,6 +54,7 @@ const double bombSize = 36; // drawn about this wide and tall (BombPickup.size i
 /// body with folded ridges across it, a cap on top, the lever down its
 /// right side and, while [pin] is in, a little pin ring on top. [white] is the hit flash.
 void drawPaperBomb(Canvas canvas, {double alpha = 1, bool pin = true, bool white = false}) {
+  if (ArtStyle.folded) return foldedBomb(canvas, alpha: alpha, pin: pin, white: white);
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   final fold = Paint()
     ..color = a(bombFolds)
@@ -106,6 +110,7 @@ const double dartWidth = 12; // across the tail
 /// arrowhead with a notch at the tail and a fold down the middle.
 /// [white] is the hit flash (the whole dart turns flat white).
 void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedDart(canvas, alpha: alpha, white: white);
   const l = dartLength / 2, w = dartWidth / 2;
   final dart = Path()
     ..moveTo(l, 0) // nose
@@ -125,6 +130,7 @@ void drawPaperDart(Canvas canvas, {double alpha = 1, bool white = false}) {
 
 /// Three darts in a little fan, as the bundle lies on the floor (centred on (0, 0)).
 void drawDartBundle(Canvas canvas) {
+  if (ArtStyle.folded) return foldedDartBundle(canvas);
   for (final turn in [-0.45, 0.0, 0.45]) {
     canvas.save();
     canvas.rotate(turn - pi / 2); // pointing up, fanned out
@@ -200,6 +206,7 @@ const Color fuelGreen = Color(0xFF7BD389);
 /// two fins, a fuel strip down its side ([fuel] 0..1, null: none shown) and,
 /// while it fires, a flickering paper flame ([flame] 0..1) out of the bottom.
 void drawJetpack(Canvas canvas, {double? fuel, double flame = 0, double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedJetpack(canvas, fuel: fuel, flame: flame, alpha: alpha, white: white);
   final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : jetPaper).withValues(alpha: alpha);
   final line = Paint()
     ..color = stickLines.withValues(alpha: alpha)
@@ -244,8 +251,10 @@ const Color minePaper = Color(0xFFD8D2C4);
 
 /// A small folded paper pressure mine centred on (0, 0): a flat
 /// eight-pointed paper star on a disc. [alpha] fades it (once set down it
-/// lies flat and faint); [blink] (0..1) lights it up as it arms.
-void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
+/// lies flat and faint); [blink] (0..1) lights it up as it arms. ([armed] and
+/// [clock]: the folded mine's light blinks while armed.)
+void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0, bool armed = false, double clock = 0}) {
+  if (ArtStyle.folded) return foldedMine(canvas, alpha: alpha, blink: blink, armed: armed, clock: clock);
   final c = Color.lerp(minePaper, bombFuseRed, blink)!;
   canvas.drawOval(const Rect.fromLTWH(-20, -5, 40, 10), Paint()..color = c.withValues(alpha: alpha));
   final star = Path();
@@ -268,6 +277,7 @@ void drawPaperMine(Canvas canvas, {double alpha = 1, double blink = 0}) {
 /// A pack of three paper mines stacked on top of each other, centred on
 /// (0, 0) (about 40 x 26): how a mine pickup looks on the floor.
 void drawMinePack(Canvas canvas) {
+  if (ArtStyle.folded) return foldedMinePack(canvas);
   for (var i = 0; i < 3; i++) {
     canvas.save();
     canvas.translate(i == 1 ? 2 : -1, 8 - i * 8); // the bottom one first, each a little off-centre
@@ -323,6 +333,7 @@ const Offset sawCentre = Offset(sawBladeEnd - sawArtWidth / 2, -3.75); // the mi
 /// handle on top and a rounded blade with zig-zag teeth along both edges.
 /// [spin] (seconds it has been running) moves the teeth along; [white] is the hit flash.
 void drawPaperSaw(Canvas canvas, {double spin = 0, double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedSaw(canvas, spin: spin, alpha: alpha, white: white);
   Color a(Color c) => (white ? const Color(0xFFFFFFFF) : c).withValues(alpha: alpha);
   canvas.save();
   canvas.translate(-sawCentre.dx, -sawCentre.dy);
@@ -381,6 +392,7 @@ const Color ashGrey = Color(0xFF8C8680);
 /// A boxy folded paper gas can centred on (0, 0), about 32 x 40: a handle
 /// on top and a little spout at the front (the +x side). [white] for the hit flash.
 void drawGasCan(Canvas canvas, {double alpha = 1, bool white = false}) {
+  if (ArtStyle.folded) return foldedGasCan(canvas, alpha: alpha, white: white);
   final paper = Paint()..color = (white ? const Color(0xFFFFFFFF) : canPaper).withValues(alpha: alpha);
   final fold = Paint()
     ..color = canFolds.withValues(alpha: alpha)
@@ -803,7 +815,7 @@ abstract class FighterArt {
     drawPaperSaw(canvas, spin: f.sawRunning ? _clock : 0, white: f.isFlashing); // (the same size as on the floor; its blade is Fighter.sawBladeArt)
     final bladeEnd = sawBladeEnd - sawCentre.dx; // (the tip, from the saw's middle)
     if (f.sawRunning) {
-      final shred = Paint()..color = sawBlade.withValues(alpha: 0.9);
+      final shred = _sawShred;
       for (var i = 0; i < 5; i++) {
         final t = (_clock * 3 + i / 5) % 1; // each shred flies off and fades, one after another
         final p = Offset(bladeEnd - 20 + t * 30, (i.isEven ? -1 : 1) * (6 + t * 22) + sin(i * 2.3) * 4); // (off the teeth near its tip: just paper, they hurt nobody)
@@ -813,9 +825,13 @@ abstract class FighterArt {
     canvas.restore();
     // The fuel bar over the head (like the jetpack's strip, lying flat).
     const w = 40.0, top = -186.0;
-    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), Paint()..color = const Color(0xFF3A3328).withValues(alpha: 0.6));
-    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), Paint()..color = fuelGreen);
+    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), _fuelBack);
+    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), _fuelFill);
   }
+
+  // (Made once and reused every frame.)
+  static final Paint _sawShred = Paint(), _fuelBack = Paint()..color = const Color(0x993A3328), _fuelFill = Paint()..color = fuelGreen;
+  static final Paint _shadowPaint = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
 
   /// The gas can held in the front hand: upright when full, tipped forward
   /// with drips falling from the spout while it pours.
@@ -873,6 +889,7 @@ abstract class FighterArt {
       drawPaperStick(canvas, alpha: fade);
       canvas.restore();
     } else {
+      if (ArtStyle.folded) return foldedPaperBall(canvas, Offset(_stickCentre.dx, y), crumpleBallSize, alpha: fade);
       canvas.drawCircle(Offset(_stickCentre.dx, y), crumpleBallSize, Paint()..color = stickPaper.withValues(alpha: fade));
     }
   }
@@ -885,9 +902,7 @@ abstract class FighterArt {
     final k = 1 - (1 - shadowMinSize) * h / peak; // 1 on the floor, shadowMinSize at the top
     canvas.drawOval(
       Rect.fromCenter(center: Offset(0, h / fighterScale), width: shadowWidth * k, height: shadowHeight * k),
-      Paint()
-        ..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      _shadowPaint..color = const Color(0xFF000000).withValues(alpha: shadowAlpha * k * opacity),
     );
   }
 

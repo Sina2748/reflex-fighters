@@ -50,7 +50,13 @@ class Tones {
 class Facet {
   Facet(List<Offset> points, this.color)
       : path = _polygon(points),
-        paint = Paint()..shader = _gradient(points, color);
+        paint = Paint()..shader = _gradient(points, color) {
+    made++;
+  }
+
+  /// How many facets (each with its own gradient shader and Paint) have been made: the tests check this stops
+  /// growing once everything has been drawn once (nothing is made per frame).
+  static int made = 0;
   final Path path;
   final Paint paint;
   final Color color;
