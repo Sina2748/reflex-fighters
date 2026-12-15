@@ -6,6 +6,7 @@ import '../env.dart';
 import '../fighter.dart';
 import '../fighter_art.dart';
 import '../scale.dart';
+import 'folded_items.dart';
 import 'folded_parts.dart';
 import 'folded_poses.dart';
 import 'folded_skeleton.dart';
@@ -125,7 +126,8 @@ class _Ghost {
 
 /// A puff of paper dust: a pale hexagon that drifts, grows and fades (`puff` in the reference). World pixels.
 class _Dust {
-  double x = 0, y = 0, vx = 0, vy = 0, r = 0, age = 0, life = 0;
+  double x = 0, y = 0, vx = 0, vy = 0, r = 0, age = 0, life = 0, opacity = 1;
+  Color color = const Color(0xFFEDE7DA);
 }
 
 enum _ThrowKind { grenade, dart, mine }
@@ -185,6 +187,11 @@ class FoldedPrismArt extends FighterArt {
   int _prevDarts = 0, _prevMines = 0;
   double _skidLeft = 0, _landLagLeft = 0, _sinceShoveDust = 0;
   double _throwAge = double.infinity; // seconds since the last dart or mine throw started
+  // The held item (Task 7.1b): which, how it is held, and how far it is turned from the forearm (degrees).
+  HeldItem _held = HeldItem.none;
+  Grip? _grip;
+  double _itemTurn = 0;
+  final Paint _pip = Paint(), _drip = Paint();
   double _liftCarry = 0; // running: keeps the body level while both feet are off the floor (see [_lift])
   double _lunge = 0; // the strike's lunge: the whole body shifted forward (skeleton units), the back foot kept planted
   double _strikeFront = 0; // while a hit is out: the attack box front (skeleton x); 0 otherwise
@@ -211,12 +218,15 @@ class FoldedPrismArt extends FighterArt {
   final Paint _star = Paint();
   final Paint _fade = Paint();
   final Paint _shieldLayer = Paint();
+  final Paint _fuelBack = Paint()..color = const Color(0xFF3A3328).withValues(alpha: 0.6);
+  final Paint _fuelFill = Paint()..color = fuelGreen;
   final Paint _dustPaint = Paint();
   final Paint _speedLine = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
   static const Color _dustColor = Color(0xFFEDE7DA); // pale paper
+  static const Color _footDust = Color(0xFFF3E7C9); // cream (footfalls)
   static const Color _dizzyColor = Color(0xFFFFF1B8); // the little stars round a stunned head
 
   // (The classic per-character hooks: this art draws everything itself in [render].)
@@ -270,9 +280,41 @@ class FoldedPrismArt extends FighterArt {
     return Offset(front + FighterArt.restReach + FighterArt.sawOffset.dx - sawCentre.dx, fistY + FighterArt.sawOffset.dy - sawCentre.dy);
   }
 
-  /// Where the front and back fists grip the loop handle on top of the saw (feet space).
-  static Offset get sawGripFront => _sawOrigin + const Offset(-13, -16);
-  static Offset get sawGripBack => _sawOrigin + const Offset(-22, -16);
+  /// Where the front and back fists grip the loop handle on top of the saw, in the saw drawing's own units...
+  static const Offset _gripFrontLocal = Offset(-13, -16), _gripBackLocal = Offset(-22, -16);
+
+  /// ...the middle of the handle (the saw turns about it)...
+  static const Offset _sawPivotLocal = Offset(-17.5, -16);
+
+  /// ...and the blade's far tip.
+  static const Offset _sawTipLocal = Offset(sawBladeEnd, 0);
+
+  /// Where the fists grip the handle while the saw runs, level, exactly where it cuts (feet space).
+  static Offset get sawGripFront => _sawOrigin + _gripFrontLocal;
+  static Offset get sawGripBack => _sawOrigin + _gripBackLocal;
+
+  /// Carried (not running): the handle's middle at the upper chest (feet space, standing in guard), the saw
+  /// angled up so its tip is higher than the head, like carrying a real chainsaw.
+  static const Offset sawCarryPivot = Offset(24, -124);
+  static const double sawCarryAngle = -52; // degrees, as canvas.rotate (negative: tip up)
+  static const double sawRaiseTime = 0.2; // seconds to swing back up when it stops
+  static const double sawCarryBob = 0.4; // how much of the body's up and down it follows (held in the arms)
+
+  /// 0: carried (angled up), 1: level where it cuts. It swings down over the start-up (Fighter.sawStartup).
+  double _sawLevel = 0;
+  Offset _sawPivot = Offset.zero; // where the handle's middle is now (feet space)
+  double _sawAngle = 0; // and how the saw is turned about it (degrees)
+
+  /// How far down the saw has swung (0: carried, 1: level where it cuts).
+  double get sawLevel => _sawLevel;
+
+  /// A point of the held saw's drawing (its own units), where it is drawn now (feet space).
+  Offset sawPoint(Offset local) => _sawPivot + turned(local - _sawPivotLocal, _sawAngle);
+
+  /// The two grips and the blade's tip, where they are drawn now (feet space).
+  Offset get sawGripFrontNow => sawPoint(_gripFrontLocal);
+  Offset get sawGripBackNow => sawPoint(_gripBackLocal);
+  Offset get sawTipNow => sawPoint(_sawTipLocal);
 
   // --- Each frame: pick the pose to aim for, and spring towards it ---
 
@@ -295,13 +337,23 @@ class FoldedPrismArt extends FighterArt {
     final freeze = FoldedArt.freezePose;
     final settling = _settling(f);
     final (FoldedPose to, Springiness s) = freeze != FreezePose.off
-        ? _frozen(freeze, dt)
+        ? _frozen(freeze, dt, f)
         : settling
             ? _settlePose(f, inAir)
             : _poseFor(f, forward, inAir);
     if (freeze == FreezePose.strike) reach = front + Fighter.attackReach / fighterScale;
+    double? boxFront; // (feet space) the attack box front, when the fist itself doesn't go all the way
     if (freeze == FreezePose.off && !settling && f.state == FighterState.attacking && f.attackPhase == AttackPhase.active) {
-      reach = front + fullReach(f);
+      if (f.isStickSwing) {
+        // The stick is level along the forearm at the hit, gripped at its lower third: the fist goes to where the
+        // stick's far end lands on the attack box front (the arm moves to the stick's reach, never the other way).
+        boxFront = front + Fighter.stickReach / fighterScale;
+        reach = boxFront - stickBeyondGrip + figureScale * fistTipLength / 2;
+      } else if (f.isFanSwing) {
+        reach = front + Fighter.attackReach / fighterScale; // (the open fan is drawn by itself, out to its box)
+      } else {
+        reach = front + fullReach(f);
+      }
     }
     if (reach != null) reach /= figureScale; // the skeleton is drawn bigger, so it reaches less far in its own units
     spring.aim(to, s.$1, s.$2);
@@ -318,7 +370,7 @@ class FoldedPrismArt extends FighterArt {
         ..force(FoldedPose.iExt, extToReach(spring.current, reach, maxStretch: stick ? stickMaxStretch : punchMaxStretch));
       final p = spring.current;
       _lunge = (reach - FoldedJoints(p).fistTip(p).dx).clamp(0.0, maxLunge);
-      _strikeFront = reach;
+      _strikeFront = boxFront != null ? boxFront / figureScale : reach;
     } else {
       _lunge *= max(0.0, 1 - (settling ? 2 * lungeReturn : lungeReturn) * dt); // (quicker once the round is over)
       if (_lunge < 0.05) _lunge = 0;
@@ -331,7 +383,8 @@ class FoldedPrismArt extends FighterArt {
     final drop = FoldedJoints(spring.current).groundLift;
     _liftCarry = running ? -max(0.0, drop) : _liftCarry * max(0.0, 1 - 20 * dt);
     final sawHold = freeze == FreezePose.sawHold || (freeze == FreezePose.off && f.holdsSaw && f.state != FighterState.defeated);
-    if (sawHold) _gripSaw();
+    if (sawHold) _gripSaw(dt, f, freeze == FreezePose.sawHold);
+    _holdItem(dt, f, settling);
     flap.step(dt,
         leanSpeed: spring.leanSpeed,
         walking: freeze == FreezePose.walk || (freeze == FreezePose.off && f.state == FighterState.walking),
@@ -470,12 +523,12 @@ class FoldedPrismArt extends FighterArt {
 
   static final FoldedPose _sawHoldPose = FoldedPose.copy(guardPose);
 
-  (FoldedPose, Springiness) _frozen(FreezePose freeze, double dt) => switch (freeze) {
-        FreezePose.guard => (guardPose, idleSpring),
+  (FoldedPose, Springiness) _frozen(FreezePose freeze, double dt, Fighter f) => switch (freeze) {
+        FreezePose.guard => (_withCarry(guardPose, f), idleSpring),
         FreezePose.coil => (coilPose, coilSpring),
         FreezePose.strike => (strikePose, strikeSpring),
         FreezePose.block => (blockPose, blockSpring),
-        FreezePose.walk => (_walkOnTheSpot(dt), runSpring),
+        FreezePose.walk => (_withCarry(_walkOnTheSpot(dt), f), runSpring),
         FreezePose.jumpTop => (jumpPose, jumpSpring),
         FreezePose.dash => (dashPose, dashSpring),
         FreezePose.charge => (chargePose, dashSpring),
@@ -536,7 +589,7 @@ class FoldedPrismArt extends FighterArt {
       return (_target, coilSpring);
     }
     if (f.isPouring) return (_withPour(base), s);
-    return (base, s);
+    return (_withCarry(base, f), s);
   }
 
   (FoldedPose, Springiness) _freePose(Fighter f, double forward, bool inAir) {
@@ -559,7 +612,7 @@ class FoldedPrismArt extends FighterArt {
       walk.style = f.holdsSaw ? WalkStyle.heavy : WalkStyle.run;
       final before = sin(walk.phase);
       walk.advance(forward);
-      if (forward != 0 && sin(walk.phase).sign != before.sign) _puff(f, walk.dir > 0 ? 8 : -8, 2, -walk.dir); // a footfall: dust
+      if (forward != 0 && sin(walk.phase).sign != before.sign) _puff(f, walk.dir > 0 ? 8 : -8, 2, -walk.dir, size: 0.5, opacity: 0.5, color: _footDust); // a footfall: a little cream dust
       return (walk.pose, walk.run != null ? runSpring : walkSpring);
     }
     return (idlePose(clock), idleSpring);
@@ -619,12 +672,27 @@ class FoldedPrismArt extends FighterArt {
   }
 
   /// Both fists onto the chainsaw's handle (IK for the arms; the saw itself never moves), with a little shake while it runs.
-  void _gripSaw() {
+  void _gripSaw(double dt, Fighter f, bool frozen) {
+    // Carried, it is angled up and moves with the body; running, it swings down over the start-up so it is level,
+    // exactly where it cuts, by the time it can; when it stops it swings back up.
+    final running = !frozen && f.sawRunning;
+    if (!frozen && f.sawCutting) {
+      _sawLevel = 1;
+    } else if (running) {
+      _sawLevel = min(1.0, _sawLevel + dt / Fighter.sawStartup);
+    } else {
+      _sawLevel = max(0.0, _sawLevel - dt / sawRaiseTime);
+    }
     final p = spring.current;
     final j = FoldedJoints(p..ext = 1);
-    final lift = Offset(0, j.groundLift);
-    final (uaF, faF) = armIk(j.shoulderF, sawGripFront / figureScale - lift);
-    final (uaB, faB) = armIk(j.shoulderB, sawGripBack / figureScale - lift);
+    final lift = Offset(0, _lift(j));
+    final guard = FoldedJoints(guardPose), bob = (j.pelvis.dy + lift.dy - guard.pelvis.dy - guard.groundLift) * figureScale;
+    final e = _sawLevel * _sawLevel * (3 - 2 * _sawLevel);
+    final level = _sawOrigin + _sawPivotLocal;
+    _sawPivot = Offset.lerp(sawCarryPivot + Offset(0, bob * sawCarryBob), level, e)!;
+    _sawAngle = sawCarryAngle * (1 - e);
+    final (uaF, faF) = armIk(j.shoulderF, sawGripFrontNow / figureScale - lift);
+    final (uaB, faB) = armIk(j.shoulderB, sawGripBackNow / figureScale - lift);
     spring
       ..force(FoldedPose.iUaF, uaF)
       ..force(FoldedPose.iFaF, faF)
@@ -634,7 +702,8 @@ class FoldedPrismArt extends FighterArt {
   }
 
   /// Dust: [n] puffs at [localX] (feet units, forward positive) by the feet, drifting [dir] (forward 1, back -1, 0 up).
-  void _puff(Fighter f, double localX, int n, double dir) {
+  /// [size], [opacity] and [color]: the footfall puffs are smaller, fainter and cream.
+  void _puff(Fighter f, double localX, int n, double dir, {double size = 1, double opacity = 1, Color color = _dustColor}) {
     final sign = f.facingRight ? 1.0 : -1.0;
     for (var i = 0; i < n; i++) {
       if (particleCount >= maxParticles) _dropOldest();
@@ -643,8 +712,10 @@ class FoldedPrismArt extends FighterArt {
         ..y = f.position.y - 2 * fighterScale
         ..vx = (dir * 40 + (_random.nextDouble() - 0.5) * 70) * fighterScale * sign
         ..vy = (-20 - _random.nextDouble() * 30) * fighterScale
-        ..r = 3 + _random.nextDouble() * 3
-        ..life = dustLife + _random.nextDouble() * 0.2;
+        ..r = (3 + _random.nextDouble() * 3) * size
+        ..life = dustLife + _random.nextDouble() * 0.2
+        ..opacity = opacity
+        ..color = color;
       _dust.add(d);
     }
   }
@@ -662,32 +733,146 @@ class FoldedPrismArt extends FighterArt {
     }
   }
 
-  /// The held stick's angle around the fist (radians, as the classic art
-  /// turns it): raised back over the shoulder in the wind-up, straight along
-  /// the attack box at the hit, then low in front for the follow-through.
-  double _stickAngle(Fighter f) {
-    if (FoldedArt.freezePose == FreezePose.stickWindup) return stickWindupAngle;
-    if (f.state != FighterState.attacking || _settling(f)) return FighterArt.stickRestAngle;
+  // --- Held items (Task 7.1b) ---
+
+  /// [base] with the holding arm in the held item's carry pose (keeping a little of the run's arm swing), in [_target].
+  FoldedPose _withCarry(FoldedPose base, Fighter f) {
+    final g = gripFor(heldItemOf(f), f);
+    if (g == null || f.isPouring) return base;
+    if (_throwKind != _ThrowKind.grenade && _throwAge < throwHoldTime) return base; // (a dart flick or mine crouch shows)
+    final (iu, ifo) = g.front ? (FoldedPose.iUaF, FoldedPose.iFaF) : (FoldedPose.iUaB, FoldedPose.iFaB);
+    final swingU = (base.v[iu] - guardPose.v[iu]) * 0.25, swingF = (base.v[ifo] - guardPose.v[ifo]) * 0.25;
+    if (!identical(base, _target)) _target.setFrom(base);
+    _target.v[iu] = g.upper + swingU;
+    _target.v[ifo] = g.fore + swingF;
+    return _target;
+  }
+
+  /// Which item is held, in which hand, and how far it is turned from the forearm. The stick's turn follows the
+  /// swing exactly (its end must be on the attack box at the hit); the others ease to where the arm is going.
+  void _holdItem(double dt, Fighter f, bool settling) {
+    final item = f.state == FighterState.defeated ? HeldItem.none : heldItemOf(f);
+    final g = gripFor(item, f);
+    final changed = item != _held || !identical(g, _grip);
+    _held = item;
+    _grip = g;
+    if (g == null) return;
+    if (item == HeldItem.stick) {
+      _itemTurn = _stickTurn(f, settling);
+      return;
+    }
+    final aim = spring.target, fore = g.front ? aim.faF : aim.faB;
+    final want = fore - g.axis;
+    _itemTurn = changed ? want : lerpAngle(_itemTurn, want, min(1.0, dt * 18));
+  }
+
+  /// The stick's turn from the forearm: resting over the shoulder, then (swinging) up and back behind the head in
+  /// the wind-up, along the level forearm at the hit, low in front for the follow-through, and back to rest.
+  double _stickTurn(Fighter f, bool settling) {
+    final rest = stickGrip.turn;
+    final windup = stickWindupPose.faF - stickWindupAxis, follow = stickFollowPose.faF - stickFollowAxis;
+    if (FoldedArt.freezePose == FreezePose.stickWindup) return windup;
+    if (!f.isStickSwing || settling) return rest;
     final left = f.stateTimeLeft;
     switch (f.attackPhase) {
       case AttackPhase.windup:
-        final p = 1 - left / f.attackWindupTime;
-        return FighterArt.stickRestAngle + (stickWindupAngle - FighterArt.stickRestAngle) * p;
+        return lerpAngle(rest, windup, 1 - left / f.attackWindupTime);
       case AttackPhase.active:
         return 0;
       case AttackPhase.recovery:
         final p = 1 - left / f.attackRecoveryTime; // 0 -> 1
-        return p < 0.5 ? stickFollowAngle * p * 2 : stickFollowAngle + (FighterArt.stickRestAngle - stickFollowAngle) * (p - 0.5) * 2;
+        return p < 0.5 ? lerpAngle(0, follow, p * 2) : lerpAngle(follow, rest, (p - 0.5) * 2);
       case null:
-        return FighterArt.stickRestAngle;
+        return rest;
     }
   }
 
-  /// The stick at the top of the wind-up: raised up and back behind the head (radians; the classic art's is -1.8, up).
-  static const double stickWindupAngle = -2.5;
+  /// Where the held item's grip is (skeleton space, before the lift and lunge: the middle of the holding fist)
+  /// and how its drawing is turned there (degrees, as canvas.rotate), or null: nothing in a hand.
+  (Offset, double)? _itemFrame(FoldedJoints j, FoldedPose p) {
+    final g = _grip;
+    if (g == null) return null;
+    final at = g.front ? j.fistCentreF(p) : j.fistCentreB(p);
+    return (at, 90 - (g.front ? p.faF : p.faB) + _itemTurn);
+  }
 
-  /// The stick's follow-through: pointing down and forward (radians).
-  static const double stickFollowAngle = 0.7;
+  /// A point of the held item's drawing ([local], its own units), in skeleton space before the lift and lunge.
+  Offset _itemPoint((Offset, double) frame, Offset local) => frame.$1 + turned((local - _grip!.grip) / figureScale, frame.$2);
+
+  /// Feet space, for the tests: a point of the held item's drawing, and the middle of the fist that holds it.
+  (Offset item, Offset fist)? heldPointAndFist(Offset local) {
+    final p = spring.current, j = FoldedJoints(p), frame = _itemFrame(j, p);
+    if (frame == null) return null;
+    final shift = Offset(_lunge, _lift(j));
+    return ((_itemPoint(frame, local) + shift) * figureScale, (frame.$1 + shift) * figureScale);
+  }
+
+  /// The held item's grip point (its own units), or null.
+  Offset? get heldGrip => _grip?.grip;
+
+  /// What the folded art has in the hands now.
+  HeldItem get held => _held;
+
+  /// The held stick's far end (feet space), or null.
+  Offset? get stickEnd => _held == HeldItem.stick ? heldPointAndFist(const Offset(stickLength / 2, 0))?.$1 : null;
+
+  /// The stick is carried over the shoulder, behind the body (not while it swings out in front).
+  bool _stickBehind(Fighter f) =>
+      _held == HeldItem.stick && !(f.isStickSwing && !_settling(f) && (f.attackPhase == AttackPhase.active || f.attackPhase == AttackPhase.recovery));
+
+  /// Draw the held item in its hand (figure space, lifted).
+  void _drawHeld(Canvas canvas, Fighter f, (Offset, double) frame, double alpha) {
+    if (_held == HeldItem.fan && f.isFanSwing && _fanOpen(f) > 0.15) return; // (the big open fan is drawn instead)
+    canvas.save();
+    canvas.translate(frame.$1.dx, frame.$1.dy);
+    canvas.rotate(frame.$2 * pi / 180);
+    canvas.scale(1 / figureScale); // the item keeps its own size
+    canvas.translate(-_grip!.grip.dx, -_grip!.grip.dy);
+    drawHeldItemShape(canvas, _held, f, alpha: alpha, clock: clock);
+    canvas.restore();
+  }
+
+  /// How open a swinging fan is (0..1): it opens over the wind-up and folds back in the recovery.
+  double _fanOpen(Fighter f) {
+    final left = f.stateTimeLeft;
+    return switch (f.attackPhase) {
+      AttackPhase.windup => 1 - left / f.attackWindupTime,
+      AttackPhase.recovery => left / f.attackRecoveryTime,
+      _ => 1.0,
+    }.clamp(0.0, 1.0);
+  }
+
+  /// The jetpack on the back, leaning with the torso (figure space, lifted), drawn behind the body.
+  void _drawJetpack(Canvas canvas, Fighter f, FoldedJoints j, FoldedPose p) {
+    final at = j.pelvis + rot(-19, -30, p.lean);
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(p.lean * pi / 180);
+    canvas.scale(1 / figureScale);
+    final flicker = f.thrusting ? 0.6 + 0.4 * sin(clock * 40) : 0.0;
+    drawJetpack(canvas, fuel: f.jetFuel / Fighter.jetFuelTime, flame: flicker, white: f.isFlashing);
+    canvas.restore();
+  }
+
+  /// Darts or mines left, as dots over the head; and the drips from a pouring can's spout (figure space, lifted).
+  void _drawHeldExtras(Canvas canvas, Fighter f, FoldedJoints j, FoldedPose p, (Offset, double)? frame) {
+    final n = pipsFor(_held, f);
+    if (n > 0) {
+      final top = j.neck + rot(0, -46, p.lean + p.head);
+      _pip.color = _held == HeldItem.darts ? dartPaper : minePaper;
+      for (var i = 0; i < n; i++) {
+        canvas.drawCircle(top + Offset((i - (n - 1) / 2) * FighterArt.dartPipGap / figureScale, 0), FighterArt.dartPipSize / figureScale, _pip);
+      }
+    }
+    if (_held == HeldItem.gasCan && f.isPouring && frame != null) {
+      final spout = _itemPoint(frame, canSpout);
+      _drip.color = gasDark.withValues(alpha: 0.85);
+      for (var i = 0; i < 3; i++) {
+        final fall = ((clock * 3 + i / 3) % 1) * 45 / figureScale; // drops falling straight down from the spout
+        canvas.drawCircle(spout + Offset(0, fall), 2.5 / figureScale, _drip);
+      }
+    }
+  }
 
   // --- Drawing ---
 
@@ -707,7 +892,6 @@ class FoldedPrismArt extends FighterArt {
     _drawDust(canvas, f, side);
     final fading = defeat > 0;
     if (fading) canvas.saveLayer(null, _fade..color = Color.fromRGBO(0, 0, 0, 1 - defeat)); // the knockout fade
-    drawJetpackOnBack(canvas, f, 1);
 
     // Jump stretch and landing squash, around the feet (as the classic art).
     var stretchY = 1.0, widen = 1.0;
@@ -751,9 +935,15 @@ class FoldedPrismArt extends FighterArt {
     canvas.drawPath(_outline, _shadow);
     canvas.restore();
     final flat = f.isFlashing ? _flash : null;
+    final frame = _itemFrame(j, p), alpha = 1 - defeat;
+    if (f.holdsJetpack) _drawJetpack(canvas, f, j, p);
+    final behind = _stickBehind(f);
+    if (frame != null && behind) _drawHeld(canvas, f, frame, alpha); // the stick over the shoulder, behind the body
     var armShadowDone = false;
     for (var i = 0; i < _count; i++) {
       final pl = _placed[i]!;
+      // The held item just before the fist that holds it, so the fist wraps over it.
+      if (frame != null && !behind && identical(pl.part, _grip!.front ? body.fistF : body.fistB)) _drawHeld(canvas, f, frame, alpha);
       if (pl.frontArm && !armShadowDone) {
         armShadowDone = true;
         canvas.save();
@@ -768,6 +958,7 @@ class FoldedPrismArt extends FighterArt {
       pl.part.draw(canvas, body.crease, flat: flat);
       canvas.restore();
     }
+    _drawHeldExtras(canvas, f, j, p, frame);
     if (_shieldShown > 0) _drawShield(canvas, j, p);
     if (_dizzy || FoldedArt.freezePose == FreezePose.hurt) _drawDizzyStars(canvas, j, p);
 
@@ -785,15 +976,39 @@ class FoldedPrismArt extends FighterArt {
     }
     canvas.restore(); // (figure scale)
 
-    // Held items in the new fist, at their usual size.
-    final tip = (j.fistTip(p) + Offset(_lunge, lift)) * figureScale;
-    drawHeldItems(canvas, f, tip, attacking: f.state == FighterState.attacking && !_settling(f), stickAngle: _stickAngle(f));
+    // A swinging fan opens wide in front, as big as its wind (feet space, its own size).
+    if (_held == HeldItem.fan && f.isFanSwing && _fanOpen(f) > 0.15) {
+      drawSwingingFan(canvas, grow: _fanOpen(f), alpha: alpha * 0.9, white: f.isFlashing);
+    }
+    // A broken stick (or used-up fan) crumples from where it was held.
+    if (frame != null && (_held == HeldItem.stick || _held == HeldItem.fan)) {
+      stickCrumpleAt = (_itemPoint(frame, _held == HeldItem.stick ? Offset.zero : const Offset(0, -8)) + Offset(_lunge, lift)) * figureScale;
+    }
     canvas.restore(); // (squash)
 
-    drawHeldSawAtRest(canvas, f); // fixed, exactly where it cuts (the fists hold its handle)
+    if (f.holdsSaw) {
+      if (_sawLevel >= 1) {
+        drawHeldSawAtRest(canvas, f); // level: exactly where it cuts, as always (the fists hold its handle)
+      } else {
+        _drawCarriedSaw(canvas, f);
+      }
+    }
     drawStickCrumple(canvas);
     if (fading) canvas.restore();
     canvas.restore();
+  }
+
+  /// The chainsaw while carried or swinging down/up (feet space): turned about its handle, its fuel bar over the head.
+  void _drawCarriedSaw(Canvas canvas, Fighter f) {
+    canvas.save();
+    canvas.translate(_sawPivot.dx, _sawPivot.dy);
+    canvas.rotate(_sawAngle * pi / 180);
+    canvas.translate(-_sawPivotLocal.dx + sawCentre.dx, -_sawPivotLocal.dy + sawCentre.dy); // (drawPaperSaw centres itself on sawCentre)
+    drawPaperSaw(canvas, spin: f.sawRunning ? clock : 0, white: f.isFlashing);
+    canvas.restore();
+    const w = 40.0, top = -186.0; // the fuel bar, as FighterArt draws it
+    canvas.drawRect(const Rect.fromLTWH(-w / 2, top, w, 6), _fuelBack);
+    canvas.drawRect(Rect.fromLTWH(-w / 2, top, w * f.sawFuel / Fighter.sawFuelTime, 6), _fuelFill);
   }
 
   /// The dust puffs (feet space: they stay where they were made in the world).
@@ -809,7 +1024,7 @@ class FoldedPrismArt extends FighterArt {
         i == 0 ? _effects.moveTo(q.dx, q.dy) : _effects.lineTo(q.dx, q.dy);
       }
       _effects.close();
-      canvas.drawPath(_effects, _dustPaint..color = _dustColor.withValues(alpha: 0.75 * (1 - k)));
+      canvas.drawPath(_effects, _dustPaint..color = d.color.withValues(alpha: 0.75 * d.opacity * (1 - k)));
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/env.dart';
 import 'package:reflex_fighters/game/fighter_art.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/folded/folded_items.dart';
 import 'package:reflex_fighters/game/folded/folded_poses.dart';
 import 'package:reflex_fighters/game/folded/folded_prism_art.dart';
 import 'package:reflex_fighters/game/folded/folded_skeleton.dart';
@@ -200,40 +201,65 @@ void main() {
   });
 
   group('Task 7.1 moves', () {
-    test('chainsaw: both fists are on the drawn handle (within 3 units), standing, walking, running it, in the air', () {
+    test('chainsaw: carried angled up (tip above the head), level exactly on its hit zone once it can cut, back up when it stops; both fists always on the handle', () {
       final f = make()..pickUpSaw();
       final art = (f.art as FoldedSwitchArt).folded;
-      void check(String what) {
+      final headTop = -Fighter.bodyHeight / fighterScale; // (the figure is as tall as its hitbox)
+      void hands(String what) {
         final p = art.pose, j = FoldedJoints(p), lift = Offset(0, j.groundLift);
         const s = FoldedPrismArt.figureScale;
-        expect(((j.fistCentreF(p) + lift) * s - FoldedPrismArt.sawGripFront).distance, lessThan(3), reason: '$what front');
-        expect(((j.fistCentreB(p) + lift) * s - FoldedPrismArt.sawGripBack).distance, lessThan(3), reason: '$what back');
+        expect(((j.fistCentreF(p) + lift) * s - art.sawGripFrontNow).distance, lessThan(3), reason: '$what front');
+        expect(((j.fistCentreB(p) + lift) * s - art.sawGripBackNow).distance, lessThan(3), reason: '$what back');
+      }
+
+      void carried(String what) {
+        expect(art.sawLevel, 0, reason: what);
+        expect(art.sawTipNow.dy, lessThan(headTop), reason: '$what: the tip above the head');
+        hands(what);
       }
 
       for (var i = 0; i < 30; i++) {
         art.update(dt, f);
       }
-      check('standing');
+      carried('standing');
       f.state = FighterState.walking;
       for (var i = 0; i < 20; i++) {
         f.position.x += Fighter.walkSpeed * 0.6 * dt;
         art.update(dt, f);
-        check('walking $i');
+        carried('walking $i');
       }
+      // Running it: level by the end of the start-up, then exactly where it cuts.
       f.state = FighterState.idle;
       f.input.attack = f.input.attackPressed = true;
-      for (var i = 0; i < 12; i++) {
+      var cut = 0;
+      for (var i = 0; i < 20; i++) {
         f.step(dt, far);
         art.update(dt, f);
+        hands('starting $i');
+        if (f.sawCutting) {
+          expect(art.sawLevel, 1);
+          final blade = Rect.fromPoints(art.sawPoint(const Offset(sawBladeStart, -8)), art.sawPoint(const Offset(sawBladeEnd, 8)));
+          for (final (a, b) in [(blade.left, Fighter.sawBladeArt.left), (blade.top, Fighter.sawBladeArt.top), (blade.right, Fighter.sawBladeArt.right), (blade.bottom, Fighter.sawBladeArt.bottom)]) {
+            expect(a, closeTo(b, 0.01), reason: 'frame $i: the drawn blade is the hit zone');
+          }
+          expect((art.sawGripFrontNow - FoldedPrismArt.sawGripFront).distance, lessThan(0.01));
+          cut++;
+        }
       }
-      expect(f.sawRunning, isTrue);
-      check('running');
+      expect(cut, greaterThan(5));
+      // Let go: back up to the carry angle within about 0.2 s.
       f.input.attack = false;
+      for (var i = 0; i < 13; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+        hands('stopping $i');
+      }
+      carried('stopped');
       takeOff(f);
       for (var i = 0; i < 10; i++) {
         f.step(dt, far);
         art.update(dt, f);
-        check('in the air $i');
+        hands('in the air $i');
       }
     });
 
@@ -246,14 +272,82 @@ void main() {
         f.step(dt, far);
         art.update(dt, f);
         if (f.isStickSwing && f.attackPhase == AttackPhase.active) {
-          final p = art.pose;
-          final stickTip = (FoldedJoints(p).fistTip(p).dx + art.lunge) * FoldedPrismArt.figureScale + stickLength - FighterArt.stickGrip;
-          expect(stickTip, closeTo(Fighter.bodyWidth / 2 / fighterScale + Fighter.stickReach / fighterScale, 2));
+          final p = art.pose, end = art.stickEnd!;
+          expect(end.dx, closeTo(Fighter.bodyWidth / 2 / fighterScale + Fighter.stickReach / fighterScale, 2)); // the drawn stick's far end
+          expect(end.dy, closeTo(-Fighter.bodyHeight * 0.625 / fighterScale, Fighter.bodyHeight * 0.125 / fighterScale)); // (inside the box's height)
           expect(p.ext, lessThanOrEqualTo(FoldedPrismArt.stickMaxStretch + 1e-9));
           checked++;
         }
       }
       expect(checked, greaterThan(0));
+    });
+
+    test('held items: the grip point is in the fist (within 2 units) for every item, in every state, both ways, on the ground and in the air', () {
+      final items = <HeldItem, void Function(Fighter)>{
+        HeldItem.stick: (f) => f.pickUpStick(),
+        HeldItem.grenade: (f) => f.pickUpBomb(),
+        HeldItem.darts: (f) => f.pickUpDarts(),
+        HeldItem.fan: (f) => f.pickUpFan(),
+        HeldItem.gasCan: (f) => f.pickUpGasCan(),
+        HeldItem.mines: (f) => f.pickUpMine(),
+      };
+      var checked = 0;
+      for (final MapEntry(key: item, value: give) in items.entries) {
+        for (final state in FighterState.values.where((s) => s != FighterState.defeated)) {
+          for (final phase in state == FighterState.attacking ? AttackPhase.values : <AttackPhase?>[null]) {
+            for (final right in [true, false]) {
+              for (final air in [false, true]) {
+                final f = make(right: right);
+                give(f);
+                if (air) takeOff(f);
+                f
+                  ..state = state
+                  ..attackPhase = phase;
+                final art = (f.art as FoldedSwitchArt).folded;
+                for (var i = 0; i < 8; i++) {
+                  art.update(dt, f);
+                  f.position.x += 4;
+                }
+                final why = '$item $state $phase ${right ? 'right' : 'left'} ${air ? 'air' : 'ground'}';
+                expect(art.held, item, reason: why);
+                final (grip, fist) = art.heldPointAndFist(art.heldGrip!)!;
+                expect((grip - fist).distance, lessThan(2), reason: why);
+                expect(grip.dx.isFinite && grip.dy.isFinite, isTrue, reason: why);
+                checked++;
+              }
+            }
+          }
+        }
+      }
+      expect(checked, 240); // 6 items x 12 states and phases x 2 ways x ground and air
+    });
+
+    test('carry poses: each item has its own arm pose while standing, and the stick rests back over the shoulder', () {
+      final carried = <HeldItem, double>{};
+      for (final (item, give) in <(HeldItem, void Function(Fighter))>[
+        (HeldItem.stick, (f) => f.pickUpStick()),
+        (HeldItem.grenade, (f) => f.pickUpBomb()),
+        (HeldItem.darts, (f) => f.pickUpDarts()),
+        (HeldItem.gasCan, (f) => f.pickUpGasCan()),
+        (HeldItem.mines, (f) => f.pickUpMine()),
+      ]) {
+        final f = make();
+        give(f);
+        final art = (f.art as FoldedSwitchArt).folded;
+        for (var i = 0; i < 90; i++) {
+          art.update(dt, f);
+        }
+        final g = gripFor(item, f)!, p = art.pose;
+        expect(g.front ? p.uaF : p.uaB, closeTo(g.upper, 8), reason: '$item upper arm');
+        expect(g.front ? p.faF : p.faB, closeTo(g.fore, 8), reason: '$item forearm');
+        carried[item] = g.front ? p.faF : p.faB;
+        if (item == HeldItem.stick) {
+          final (end, fist) = art.heldPointAndFist(const Offset(stickLength / 2, 0))!;
+          expect(end.dx, lessThan(fist.dx)); // the far end back behind the hand...
+          expect(end.dy, lessThan(fist.dy - 40)); // ...and up over the shoulder
+        }
+      }
+      expect(carried.length, 5);
     });
 
     test('air punch: at the active moment the fist tip is at the attack box front (within 2 units), the legs tucked', () {

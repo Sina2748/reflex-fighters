@@ -584,6 +584,10 @@ abstract class FighterArt {
   /// A broken stick crumpling where it was held.
   void drawStickCrumple(Canvas canvas) => _drawCrumple(canvas);
 
+  /// Where the held stick (or fan) is drawn now (its middle, feet space): a broken one crumples from there.
+  /// (For art styles that draw the held items themselves.)
+  set stickCrumpleAt(Offset feet) => _stickCentre = feet;
+
   void render(Canvas canvas, Fighter f) {
     final defeat = (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
     if (defeat >= 1) return; // fully faded out
