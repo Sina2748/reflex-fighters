@@ -22,6 +22,7 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
+import 'folded/folded_prism_art.dart';
 import 'follow_camera.dart';
 import 'gas.dart';
 import 'hazards.dart';
@@ -312,7 +313,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     p1 = Fighter(
       color: blue,
-      art: PrismArt(),
+      art: FoldedSwitchArt(), // the new folded art, or the classic one (Test Lab "Fighter art")
       input: p1Input,
       facingRight: true,
       startPosition: Vector2(_arena.p1StartX, floorY),
@@ -354,11 +355,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
     match = MatchController(p1, p2)
       ..onHit = (defender) {
+        final attacker = defender == p1 ? p2 : p1;
+        if (attacker.state == FighterState.attacking) attacker.art.impact(); // (drawing only: the folded art's impact star)
         sounds.play(Sounds.hit);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
       }
       ..onBlock = (contact) {
+        for (final f in [p1, p2]) {
+          if (f.state == FighterState.attacking) f.art.impact(); // (drawing only)
+          if (f.isBlocking) f.art.blocked(); // (drawing only: the folded shield lights up)
+        }
         sounds.play(Sounds.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         _shake(blockShakeStrength, blockShakeTime);

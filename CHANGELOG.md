@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- New look for Prism, step 1 ("Folded Light", docs/art/design-language.md): a folded-paper fighter on a skeleton, moved by springs. Guard (breathing), a light run (the feet stay planted as it moves), the punch (wind-up, a stretchy strike whose fist reaches exactly as far as the punch does, a pale smear, a small star when it lands or is blocked) and the block (both forearms up). Other moves use stand-in poses for now; items are held in the new fist. Ember is unchanged. Nothing about the game changes. QA and dev: Test Lab "Fighter art: folded / classic" switches Prism back to the old look live, and "Freeze pose" holds Prism in guard, coil, strike, block or walk.
+- Folded Prism follow-up: on in QA, off in prod for now (prod keeps the classic look until every move is done); drawn 1.05x bigger so it is 160 units tall like its hitbox (the punch still lands exactly on the attack box front); a block shield again, a pale folded-paper hexagon in front of the forearms that folds out, is see-through, and lights up white when it stops a hit.
 
 ## 0.17.0 (11 Dec 2026)
 - Arenas are now built by hand, no longer from a random generator and a seed. The six arenas are stored as JSON and play exactly as before (every piece, start and item weight checked against v0.16.0, and the same simulation numbers). Each arena has a theme for its look (The Desk, Paper Dungeon, Paper Temple, Paper Ship, Paper Volcano); both Volcanoes use the Volcano theme. Sea and lava are now separate pieces, so one arena can have both.

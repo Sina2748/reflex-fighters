@@ -1,0 +1,249 @@
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui';
+
+// "Folded Light" fighters: the paper parts, copied from limb(), fist(),
+// foot(), torso(), belt(), head() and band() in docs/art/reference.html.
+// Each part is built ONCE in its own local space (its bone's space): its
+// facets' Paths, each facet's gradient Paint, one Path of all its creases and
+// its outline (for the shadow). Per frame only the canvas transform changes.
+
+/// One fighter's colours: three tones, the ink (crease lines, eye), the belt/headband and the eye's middle.
+class FoldedPalette {
+  const FoldedPalette({required this.light, required this.mid, required this.dark, required this.ink, required this.belt, required this.eye});
+  final Color light, mid, dark, ink, belt, eye;
+
+  static const prism = FoldedPalette(
+    light: Color(0xFFDDF1FC),
+    mid: Color(0xFFA3D5F2),
+    dark: Color(0xFF64ADDD),
+    ink: Color(0xFF1D3D52),
+    belt: Color(0xFFEEF8FE),
+    eye: Color(0xFFFFFFFF),
+  );
+}
+
+const Color _white = Color(0xFFFFFFFF), _black = Color(0xFF000000);
+
+/// `mix` in the reference: [a] moved [k] of the way to [b].
+Color mixColor(Color a, Color b, double k) => Color.lerp(a, b, k)!;
+
+/// Three tones for a part (`T` in the reference): the back limbs use a set one step darker.
+class Tones {
+  const Tones(this.l, this.m, this.d);
+  final Color l, m, d;
+}
+
+/// One flat face of a part, with its soft gradient (`grad()` in the
+/// reference): a lighter version of its colour at the top left of the facet,
+/// its colour in the middle, a little darker at the bottom right.
+class Facet {
+  Facet(List<Offset> points, this.color)
+      : path = _polygon(points),
+        paint = Paint()..shader = _gradient(points, color);
+  final Path path;
+  final Paint paint;
+  final Color color;
+
+  static Shader _gradient(List<Offset> points, Color c) {
+    var l = points.first.dx, t = points.first.dy, r = l, b = t;
+    for (final p in points) {
+      if (p.dx < l) l = p.dx;
+      if (p.dx > r) r = p.dx;
+      if (p.dy < t) t = p.dy;
+      if (p.dy > b) b = p.dy;
+    }
+    final w = r - l < 1e-3 ? 1e-3 : r - l, h = b - t < 1e-3 ? 1e-3 : b - t;
+    // From (0, 0) to (1, 1) of the facet's box, as SVG's objectBoundingBox gradient.
+    final box = Float64List.fromList([w, 0, 0, 0, 0, h, 0, 0, 0, 0, 1, 0, l, t, 0, 1]);
+    return Gradient.linear(Offset.zero, const Offset(1, 1), [mixColor(c, _white, 0.18), c, mixColor(c, _black, 0.1)], const [0, 0.5, 1], TileMode.clamp, box);
+  }
+}
+
+Path _polygon(List<Offset> points) => Path()..addPolygon(points, true);
+
+/// A paper part: its facets, its crease lines (every facet's edges, one Path) and its outline.
+class FoldedPart {
+  FoldedPart(List<(List<Offset>, Color)> facets, List<Offset> outline)
+      : facets = [for (final (pts, c) in facets) Facet(pts, c)],
+        outline = _polygon(outline),
+        creases = _creases(facets);
+
+  final List<Facet> facets;
+  final Path outline, creases;
+
+  static Path _creases(List<(List<Offset>, Color)> facets) {
+    final p = Path();
+    for (final (pts, _) in facets) {
+      p.addPolygon(pts, true);
+    }
+    return p;
+  }
+
+  /// Draw it in its own space. [flat]: every facet in this one paint (the hit flash), instead of its gradient.
+  void draw(Canvas canvas, Paint crease, {Paint? flat}) {
+    for (final f in facets) {
+      canvas.drawPath(f.path, flat ?? f.paint);
+    }
+    canvas.drawPath(creases, crease);
+  }
+}
+
+List<Offset> _pts(List<List<double>> xy, [double scale = 1]) => [for (final q in xy) Offset(q[0] * scale, q[1] * scale)];
+
+/// `limb()`: a kite along the bone (local +y), widest at [bulge] of its length, split along the bone and across its widest
+/// point into four facets. [lit] (1 or -1) is the side facing the light; the reference picks it from the bone's angle.
+FoldedPart limbPart(double len, double w, double w2, double bulge, int lit, Tones t) {
+  final a = const Offset(0, -3), c = Offset(0, len * bulge), b = Offset(0, len + 2);
+  Offset wide(int s) => Offset(s * w, len * bulge);
+  Offset end(int s) => Offset(s * w2, len + 2);
+  return FoldedPart([
+    ([a, wide(lit), c], t.l),
+    ([c, wide(lit), end(lit), b], mixColor(t.l, t.m, 0.45)),
+    ([a, wide(-lit), c], t.m),
+    ([c, wide(-lit), end(-lit), b], t.d),
+  ], [a, wide(1), end(1), end(-1), wide(-1)]);
+}
+
+/// Which side of a bone at [degrees] faces the light (top left): `lit` in limb().
+int litSide(double degrees) {
+  final r = degrees * pi / 180;
+  return (-cos(r) + sin(r)) > 0 ? 1 : -1;
+}
+
+/// `fist()`: a chunky hexagon (x 1.35) pointing along the forearm (local +y), plus a thumb.
+FoldedPart fistPart(Tones t) => FoldedPart([
+      (_pts([[-7, -3], [7, -3], [9, 5], [-9, 5]], 1.35), t.l),
+      (_pts([[-9, 5], [0, 5], [0, 12], [-6, 12]], 1.35), t.m),
+      (_pts([[0, 5], [9, 5], [6, 12], [0, 12]], 1.35), t.d),
+      (_pts([[-9, 1], [-13, 6], [-8, 9]], 1.35), t.m),
+    ], _pts([[-7, -3], [7, -3], [9, 5], [6, 12], [-6, 12], [-9, 5]], 1.35));
+
+/// `foot()`: a pointed wedge (x 1.15) that stays level, toe forward.
+FoldedPart footPart(Tones t) => FoldedPart([
+      (_pts([[-6, -4], [6, -5], [19, 3]], 1.15), t.l),
+      (_pts([[-6, -4], [19, 3], [-6, 1]], 1.15), t.m),
+      (_pts([[-6, 1], [19, 3], [19, 5], [-6, 5]], 1.15), t.d),
+    ], _pts([[-6, -4], [6, -5], [19, 3], [19, 5], [-6, 5]], 1.15));
+
+/// `torso()`: a wide-shouldered gi jacket with a light crossed lapel band, from the pelvis up.
+FoldedPart torsoPart(FoldedPalette c) {
+  final band = mixColor(c.light, _white, 0.35);
+  return FoldedPart([
+    (_pts([[-23, -42], [-14, -50], [-9, -50], [-16, -20]]), c.light),
+    (_pts([[-16, -20], [-9, -50], [7, 2], [-13, 2]]), mixColor(c.light, c.mid, 0.5)),
+    (_pts([[-1, -50], [14, -50], [25, -42], [16, -20], [13, -6]]), c.mid),
+    (_pts([[16, -20], [13, 2], [13, -6]]), c.dark),
+    (_pts([[-9, -50], [-1, -50], [13, -6], [13, 2], [7, 2]]), band),
+    (_pts([[-1, -50], [7, -50], [3, -41]]), c.dark),
+  ], _pts([[-13, 2], [13, 2], [16, -20], [25, -42], [14, -50], [-14, -50], [-23, -42], [-16, -20]]));
+}
+
+FoldedPart _flat(List<List<double>> xy, Color c) => FoldedPart([(_pts(xy), c)], _pts(xy));
+
+/// `belt()`, from the pelvis, in drawing order: two trailing tails, three skirt panels, the band and its knot.
+/// Each turns by its own angle (see FoldedPrismArt): the tails and panels trail behind with the flap.
+class BeltParts {
+  BeltParts(FoldedPalette c)
+      : tailLow = _flat([[-13, 0], [-12, 4], [-26, 18], [-25, 12]], mixColor(c.belt, _black, 0.18)),
+        tailHigh = _flat([[-13, -1], [-12, 3], [-30, 12], [-27, 6]], c.belt),
+        panelBack = _flat([[-16, 3], [-3, 3], [-9, 30], [-20, 26]], c.light),
+        panelMiddle = _flat([[-3, 3], [7, 3], [5, 32], [-5, 31]], mixColor(c.light, _white, 0.3)),
+        panelFront = _flat([[7, 3], [16, 3], [20, 27], [8, 31]], c.dark),
+        band = _flat([[-15, -4], [15, -4], [15, 4], [-15, 4]], c.belt),
+        knot = _flat([[7, -5], [13, -5], [13, 5], [7, 5]], mixColor(c.belt, _black, 0.1));
+  final FoldedPart tailLow, tailHigh, panelBack, panelMiddle, panelFront, band, knot;
+}
+
+/// `head()` and `band()` for Prism, from the neck: the neck, the ear fold, the
+/// diamond head (4 facets), the triangle eye with its white middle, then the
+/// headband's two tails and the band.
+class PrismHeadParts {
+  PrismHeadParts(FoldedPalette c)
+      : neck = _flat([[-4, 2], [4, 2], [3, -6], [-3, -6]], c.dark),
+        ear = _flat([[-12, -15], [-17, -24], [-6, -23]], c.dark),
+        head = FoldedPart([
+          (_pts([[2, -31], [-12, -15], [2, -14]]), c.light),
+          (_pts([[2, -31], [14, -16], [2, -14]]), mixColor(c.light, c.mid, 0.5)),
+          (_pts([[-12, -15], [3, 1], [2, -14]]), c.mid),
+          (_pts([[14, -16], [3, 1], [2, -14]]), c.dark),
+        ], _pts([[2, -31], [-12, -15], [3, 1], [14, -16]])),
+        eye = FoldedPart([
+          (_pts([[5, -20], [5, -10], [12, -15]]), c.ink),
+          (_pts([[6.6, -17.4], [6.6, -12.6], [9.6, -15]]), c.eye),
+        ], _pts([[5, -20], [5, -10], [12, -15]])),
+        bandTailLow = _flat([[-3, -25.5], [-21, -22], [-19, -18]], mixColor(c.belt, _black, 0.15)),
+        bandTailHigh = _flat([[-3, -24.5], [-18, -15], [-14, -13]], c.belt),
+        band = _flat([[-2.6, -26.5], [6.2, -26.5], [8.6, -22.5], [-4, -22.5]], c.belt);
+  final FoldedPart neck, ear, head, eye, bandTailLow, bandTailHigh, band;
+}
+
+/// Every part of one fighter, built once (see [FoldedBody.of]).
+class FoldedBody {
+  FoldedBody(this.palette)
+      : back = Tones(palette.mid, mixColor(palette.mid, palette.dark, 0.5), palette.dark),
+        front = Tones(palette.light, palette.mid, palette.dark),
+        torso = torsoPart(palette),
+        belt = BeltParts(palette),
+        head = PrismHeadParts(palette),
+        shield = shieldPart(palette) {
+    for (final lit in [1, -1]) {
+      upperArmB[lit] = limbPart(24, 8, 6, 0.3, lit, back);
+      forearmB[lit] = limbPart(22, 7, 4.5, 0.35, lit, back);
+      thighB[lit] = limbPart(38, 12.5, 9, 0.25, lit, back);
+      shinB[lit] = limbPart(36, 9, 11, 0.3, lit, back);
+      upperArmF[lit] = limbPart(24, 8, 6, 0.3, lit, front);
+      forearmF[lit] = limbPart(22, 7, 4.5, 0.35, lit, front);
+      thighF[lit] = limbPart(38, 12.5, 9, 0.25, lit, front);
+      shinF[lit] = limbPart(36, 9, 11, 0.3, lit, front);
+    }
+    fistB = fistPart(back);
+    fistF = fistPart(front);
+    footB = footPart(back);
+    footF = footPart(front);
+    crease = Paint()
+      ..color = palette.ink.withValues(alpha: 0.55)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..strokeJoin = StrokeJoin.round;
+    shieldCrease = Paint()
+      ..color = mixColor(palette.light, _white, 0.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeJoin = StrokeJoin.round;
+  }
+
+  final FoldedPalette palette;
+  final Tones back, front;
+  final FoldedPart torso;
+  final BeltParts belt;
+  final PrismHeadParts head;
+  final FoldedPart shield;
+  final Map<int, FoldedPart> upperArmB = {}, forearmB = {}, thighB = {}, shinB = {}, upperArmF = {}, forearmF = {}, thighF = {}, shinF = {};
+  late final FoldedPart fistB, fistF, footB, footF;
+  late final Paint crease, shieldCrease;
+
+  static final Map<FoldedPalette, FoldedBody> _made = {};
+
+  /// The parts for [palette], made the first time they're asked for and shared after that.
+  static FoldedBody of(FoldedPalette palette) => _made.putIfAbsent(palette, () => FoldedBody(palette));
+}
+
+/// The block shield: a tall pale paper hexagon around (0, 0), folded into six facets that meet at a point a little
+/// above and behind its middle (so it reads as paper, not glass). Lit from the top left like the body.
+FoldedPart shieldPart(FoldedPalette c, {double rx = shieldHalfWidth, double ry = shieldHalfHeight}) {
+  const fold = Offset(-3, -12);
+  final top = Offset(0, -ry), upR = Offset(rx, -ry / 2), lowR = Offset(rx, ry / 2), bottom = Offset(0, ry), lowL = Offset(-rx, ry / 2), upL = Offset(-rx, -ry / 2);
+  final pale = mixColor(c.light, _white, 0.6), soft = mixColor(c.light, _white, 0.25), shade = mixColor(c.light, c.mid, 0.5);
+  return FoldedPart([
+    ([upL, top, fold], pale),
+    ([top, upR, fold], soft),
+    ([upR, lowR, fold], c.light),
+    ([lowR, bottom, fold], shade),
+    ([bottom, lowL, fold], c.light),
+    ([lowL, upL, fold], soft),
+  ], [top, upR, lowR, bottom, lowL, upL]);
+}
+
+/// The shield's size (feet units, before the figure scale): about as tall as the classic glowing one.
+const double shieldHalfWidth = 18, shieldHalfHeight = 62;

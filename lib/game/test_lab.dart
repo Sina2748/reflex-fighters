@@ -6,6 +6,7 @@ import 'arena.dart';
 import 'arenas.dart';
 import 'cpu.dart';
 import 'env.dart';
+import 'folded/folded_prism_art.dart';
 import 'hazards.dart';
 import 'leaderboard.dart';
 import 'match.dart';
@@ -456,6 +457,14 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
+      LabLine('Fighter art',
+          values: const ['folded', 'classic'],
+          run: (i) => FoldedArt.useFoldedArt = i == 0,
+          shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine('Freeze pose',
+          values: [for (final p in FreezePose.values) p.name],
+          run: (i) => FoldedArt.freezePose = FreezePose.values[i],
+          shows: () => FoldedArt.freezePose.index),
       LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),
       LabLine.toggle('Hazards: springs', isOn: () => match.hazards.springsOn, turn: (on) => match.hazards.springsOn = on),
       LabLine.toggle('Hazards: fans', isOn: () => match.hazards.fansOn, turn: (on) => match.hazards.fansOn = on),

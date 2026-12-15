@@ -517,6 +517,63 @@ abstract class FighterArt {
   /// The stick broke (used up or knocked away): show it crumpling where it was.
   void crumpleStick() => _crumpleAge = 0;
 
+  /// A punch (or swing) of this fighter's landed or was blocked. Only art
+  /// styles with an impact star use it (see lib/game/folded/).
+  void impact() {}
+
+  /// This fighter's shield stopped a hit. Only art styles that light their
+  /// shield up use it (see lib/game/folded/).
+  void blocked() {}
+
+  // --- For other art styles (lib/game/folded/): the shared timers and the held items, drawn as here ---
+
+  /// Seconds the art has been running.
+  double get clock => _clock;
+
+  /// 0 while standing; 0 -> 1 as a knocked-out fighter fades (after its white flash).
+  double get defeatProgress => (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
+
+  /// 1 just after landing, back to 0 over [landSquashTime].
+  double get landSquashLeft => _landLeft > 0 ? _landLeft / landSquashTime : 0;
+
+  /// Where the fist reaches when the attack is active (feet space, past the body's front): see [_fullReach].
+  double fullReach(Fighter f) => _fullReach(f);
+
+  /// The soft oval on the floor under the fighter (feet space).
+  void drawGroundShadow(Canvas canvas, Fighter f, double opacity) => _drawShadow(canvas, f, opacity);
+
+  /// The jetpack on the back (feet space), drawn behind the body.
+  void drawJetpackOnBack(Canvas canvas, Fighter f, double alpha) {
+    if (!f.holdsJetpack) return;
+    final front = f.size.x / 2 / fighterScale, fistY = -f.size.y * 0.625 / fighterScale;
+    canvas.save();
+    canvas.translate(-front - 4, fistY + 6);
+    final flicker = f.thrusting ? 0.6 + 0.4 * sin(_clock * 40) : 0.0;
+    drawJetpack(canvas, fuel: f.jetFuel / Fighter.jetFuelTime, flame: flicker, alpha: alpha, white: f.isFlashing);
+    canvas.restore();
+  }
+
+  /// The held items (not the jetpack or the chainsaw) around the front fist's tip [tip] (feet space).
+  /// [attacking]: only the stick and the fan show, as while a classic fighter attacks.
+  void drawHeldItems(Canvas canvas, Fighter f, Offset tip, {required bool attacking, required double stickAngle, double alpha = 1}) {
+    if (f.holdsStick) _drawHeldStick(canvas, f, tip, stickAngle, alpha);
+    if (f.holdsFan) _drawHeldFan(canvas, f, tip, alpha);
+    if (attacking) return;
+    if (f.holdsBomb) _drawHeldBomb(canvas, f, tip);
+    if (f.holdsDarts) _drawHeldDarts(canvas, f, tip);
+    if (f.holdsMine) _drawHeldMine(canvas, f, tip);
+    if (f.holdsGasCan || f.isPouring) _drawHeldGasCan(canvas, f, tip);
+  }
+
+  /// The held chainsaw at its fixed spot, exactly where it cuts (Fighter.sawBladeArt), and its fuel bar.
+  void drawHeldSawAtRest(Canvas canvas, Fighter f) {
+    if (!f.holdsSaw) return;
+    _drawHeldSaw(canvas, f, Offset(f.size.x / 2 / fighterScale + restReach, -f.size.y * 0.625 / fighterScale));
+  }
+
+  /// A broken stick crumpling where it was held.
+  void drawStickCrumple(Canvas canvas) => _drawCrumple(canvas);
+
   void render(Canvas canvas, Fighter f) {
     final defeat = (_defeatTime / defeatFadeTime).clamp(0.0, 1.0);
     if (defeat >= 1) return; // fully faded out
