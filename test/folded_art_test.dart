@@ -119,7 +119,7 @@ void main() {
 
   group('walk', () {
     test('the walk phase stays still when the fighter does not move, and moves in step with the distance', () {
-      final w = WalkCycle();
+      final w = WalkCycle(style: WalkStyle.reference); // (one stride both ways; the run's is shorter backing off, see below)
       w.advance(0);
       expect(w.phase, 0);
       w.advance(10);
@@ -129,6 +129,10 @@ void main() {
       w.advance(-30); // backing off moves it on just as much, the other way round
       expect(w.dir, -1);
       expect(w.phase, closeTo(6 * after10, 1e-9));
+      final run = WalkCycle()..advance(10);
+      final forward10 = run.phase;
+      run.advance(-10);
+      expect(run.phase - forward10, closeTo(forward10 * RunStyle.forward.stride / RunStyle.backward.stride, 1e-9)); // (shorter steps backing off)
       // In the game: a fighter pushing against a wall (walking, not moving) keeps its phase.
       final f = make();
       final art = (f.art as FoldedSwitchArt).folded;
@@ -294,28 +298,66 @@ void main() {
       }
     });
 
-    test('the run without the chainsaw is exactly the 7.0 run: the same poses, frame for frame', () {
-      final f = make();
-      final art = (f.art as FoldedSwitchArt).folded;
-      final ref = PoseSpring(guardPose), refWalk = WalkCycle();
-      double? lastX;
-      f.state = FighterState.walking;
-      for (var i = 0; i < 120; i++) {
-        f.position.x += Fighter.walkSpeed * dt * (i < 80 ? 1 : -1); // (backing off too)
-        art.update(dt, f);
-        // 7.0: the phase from the distance moved, walkPose(run style), the walk spring (4000, 1).
-        final moved = lastX == null ? 0.0 : f.position.x - lastX;
-        lastX = f.position.x;
-        refWalk.advance(moved / fighterScale);
-        ref
-          ..aim(refWalk.pose, walkSpring.$1, walkSpring.$2)
-          ..step(dt);
-        for (var k = 0; k < FoldedPose.count; k++) {
-          expect(art.pose.v[k], closeTo(ref.current.v[k], 1e-9), reason: 'frame $i number $k');
+    for (final forward in [true, false]) {
+      test('the run ${forward ? 'forward' : 'backing off'}: long bouncy steps, hips near guard height, the standing knee nearly straight, planted feet never slide', () {
+        final f = make();
+        final art = (f.art as FoldedSwitchArt).folded;
+        final ref = PoseSpring(guardPose), refWalk = WalkCycle();
+        final run = forward ? RunStyle.forward : RunStyle.backward;
+        final guard = FoldedJoints(guardPose), guardHips = guard.pelvis.dy + guard.groundLift; // (y down is positive)
+        final side = forward ? 1.0 : -1.0;
+        double? lastX;
+        var low = double.infinity, high = -double.infinity, planted = 0;
+        final footAt = <bool, double>{}; // a planted foot's place on the floor (world units), front and back
+        final touched = <bool, bool>{};
+        f.state = FighterState.walking;
+        for (var i = 0; i < 150; i++) {
+          f.position.x += Fighter.walkSpeed * dt * side;
+          art.update(dt, f);
+          // The pose is exactly runPose (phase from the distance moved) on the walk spring.
+          final moved = lastX == null ? 0.0 : f.position.x - lastX;
+          lastX = f.position.x;
+          refWalk.advance(moved / fighterScale);
+          ref
+            ..aim(refWalk.pose, runSpring.$1, runSpring.$2)
+            ..step(dt);
+          for (var k = 0; k < FoldedPose.count; k++) {
+            expect(art.pose.v[k], closeTo(ref.current.v[k], 1e-9), reason: 'frame $i number $k');
+          }
+          if (i < 30) continue; // (settled into the run)
+          final p = art.pose, j = FoldedJoints(p), lift = j.groundLift + max(0.0, -0.0) - max(0.0, j.groundLift); // (level in the air)
+          final below = j.pelvis.dy + lift - guardHips; // how far below the guard's hips (y down)
+          low = min(low, below);
+          high = max(high, below);
+          final share = run.contact / (2 * run.stride); // each foot is planted for this share of a turn
+          for (final front in [true, false]) {
+            final ankle = front ? j.ankleF : j.ankleB;
+            final u = ((art.walk.phase + (front ? 0 : pi)) % (2 * pi)) / (2 * pi);
+            if (u > share) {
+              footAt.remove(front);
+              touched.remove(front);
+              continue;
+            }
+            planted++;
+            expect(ankle.dy + lift, closeTo(-5, 1.5), reason: 'frame $i ${front ? 'front' : 'back'} foot on the floor');
+            final bend = ((front ? p.thF - p.shF : p.thB - p.shB)).abs();
+            expect(bend, lessThanOrEqualTo(25), reason: 'frame $i ${front ? 'front' : 'back'} knee');
+            final x = f.position.x / fighterScale + ankle.dx * FoldedPrismArt.figureScale;
+            final landed = touched[front] ?? false; // (from the frame after it touches down: the spring is a frame behind)
+            touched[front] = true;
+            if (!landed) continue;
+            final was = footAt.putIfAbsent(front, () => x);
+            expect(x, closeTo(was, 1.5), reason: 'frame $i ${front ? 'front' : 'back'} foot slid');
+          }
         }
-      }
-      expect(WalkStyle.run, same(art.walk.style));
-    });
+        expect(high, lessThanOrEqualTo(5)); // never more than 5 below the guard's hips
+        expect(high - low, inInclusiveRange(2.5, 4.5)); // a bouncy bob: up to about 4 (up in the float)
+        expect(planted, greaterThan(10));
+        expect(art.walk.stride, run.stride);
+        // ignore: avoid_print
+        print('run ${forward ? 'forward' : 'back'}: hips from ${low.toStringAsFixed(1)} to ${high.toStringAsFixed(1)} below guard (minus: above), ${(Fighter.walkSpeed / fighterScale / run.stride).toStringAsFixed(1)} steps a second');
+      });
+    }
 
     test('a dart flick and a mine crouch are held 0.2 s in the drawing (the game\'s throw is 0.1 s)', () {
       for (final mine in [false, true]) {

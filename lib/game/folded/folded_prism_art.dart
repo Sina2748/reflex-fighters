@@ -185,6 +185,7 @@ class FoldedPrismArt extends FighterArt {
   int _prevDarts = 0, _prevMines = 0;
   double _skidLeft = 0, _landLagLeft = 0, _sinceShoveDust = 0;
   double _throwAge = double.infinity; // seconds since the last dart or mine throw started
+  double _liftCarry = 0; // running: keeps the body level while both feet are off the floor (see [_lift])
   double _lunge = 0; // the strike's lunge: the whole body shifted forward (skeleton units), the back foot kept planted
   double _strikeFront = 0; // while a hit is out: the attack box front (skeleton x); 0 otherwise
   bool _charged = false; // this dash has shoved someone: the shoulder charge
@@ -234,6 +235,9 @@ class FoldedPrismArt extends FighterArt {
   double get shieldShown => _shieldShown;
   double get shieldFlash => _shieldFlashLeft / shieldFlashTime;
 
+  /// How far the figure is moved down so it stands on the floor (see FoldedJoints.groundLift), level while running.
+  double _lift(FoldedJoints j) => j.groundLift + _liftCarry;
+
   /// The bounds of the figure's outline drawn last (feet space, before [figureScale]; for the tests).
   Rect get outlineBounds => _outline.getBounds();
 
@@ -247,7 +251,7 @@ class FoldedPrismArt extends FighterArt {
   void impact() {
     final p = spring.current, j = FoldedJoints(p), tip = j.fistTip(p);
     // Just past the fist; if the fist falls short of the attack box front, the star is at the box front.
-    _addStar(Offset(max(tip.dx + _lunge + starAhead, _strikeFront), tip.dy + j.groundLift));
+    _addStar(Offset(max(tip.dx + _lunge + starAhead, _strikeFront), tip.dy + _lift(j)));
   }
 
   @override
@@ -321,6 +325,11 @@ class FoldedPrismArt extends FighterArt {
       if (f.state != FighterState.attacking || settling) _strikeFront = 0;
     }
     if (_lunge > 0 && !inAir) _plantFeet();
+    // A run has moments with both feet off the floor: the body stays level then, rather than dropping until the
+    // lower foot touches (that would bob it up and down a lot). It eases back once the run stops.
+    final running = (freeze == FreezePose.walk || (freeze == FreezePose.off && !settling && f.state == FighterState.walking && !inAir)) && walk.run != null;
+    final drop = FoldedJoints(spring.current).groundLift;
+    _liftCarry = running ? -max(0.0, drop) : _liftCarry * max(0.0, 1 - 20 * dt);
     final sawHold = freeze == FreezePose.sawHold || (freeze == FreezePose.off && f.holdsSaw && f.state != FighterState.defeated);
     if (sawHold) _gripSaw();
     flap.step(dt,
@@ -334,7 +343,7 @@ class FoldedPrismArt extends FighterArt {
     }
     _smears.removeWhere((m) => m.age >= smearLife);
     if (reach != null) {
-      final p = spring.current, j = FoldedJoints(p), lift = Offset(0, j.groundLift);
+      final p = spring.current, j = FoldedJoints(p), lift = Offset(0, _lift(j));
       final tip = j.fistTip(p);
       // (It reaches the attack box front even if the fist falls short.)
       _smears.add(_Smear(Offset(max(tip.dx + _lunge, reach), tip.dy) + lift, j.shoulderF + Offset(_lunge, 0) + lift));
@@ -367,7 +376,7 @@ class FoldedPrismArt extends FighterArt {
       _sinceGhost += dt;
       if (_sinceGhost >= FighterArt.afterimageEvery) {
         _sinceGhost = 0;
-        _ghosts.add(_Ghost(x, Path.from(_outline)..shift(Offset(0, FoldedJoints(spring.current).groundLift))));
+        _ghosts.add(_Ghost(x, Path.from(_outline)..shift(Offset(0, _lift(FoldedJoints(spring.current))))));
         if (_ghosts.length > FighterArt.afterimageCount) _ghosts.removeAt(0);
       }
     } else {
@@ -466,7 +475,7 @@ class FoldedPrismArt extends FighterArt {
         FreezePose.coil => (coilPose, coilSpring),
         FreezePose.strike => (strikePose, strikeSpring),
         FreezePose.block => (blockPose, blockSpring),
-        FreezePose.walk => (_walkOnTheSpot(dt), walkSpring),
+        FreezePose.walk => (_walkOnTheSpot(dt), runSpring),
         FreezePose.jumpTop => (jumpPose, jumpSpring),
         FreezePose.dash => (dashPose, dashSpring),
         FreezePose.charge => (chargePose, dashSpring),
@@ -551,7 +560,7 @@ class FoldedPrismArt extends FighterArt {
       final before = sin(walk.phase);
       walk.advance(forward);
       if (forward != 0 && sin(walk.phase).sign != before.sign) _puff(f, walk.dir > 0 ? 8 : -8, 2, -walk.dir); // a footfall: dust
-      return (walk.pose, walkSpring);
+      return (walk.pose, walk.run != null ? runSpring : walkSpring);
     }
     return (idlePose(clock), idleSpring);
   }
@@ -686,7 +695,7 @@ class FoldedPrismArt extends FighterArt {
   void render(Canvas canvas, Fighter f) {
     final defeat = defeatProgress;
     if (defeat >= 1) return; // fully faded out
-    final p = spring.current, j = FoldedJoints(p), lift = j.groundLift;
+    final p = spring.current, j = FoldedJoints(p), lift = _lift(j);
     _place(j, p);
     final side = f.facingRight ? 1.0 : -1.0;
 

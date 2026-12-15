@@ -87,6 +87,7 @@ void lerpPose(FoldedPose into, FoldedPose a, FoldedPose b, double t) {
 typedef Springiness = (double k, double z);
 const Springiness idleSpring = (300, 0.6);
 const Springiness walkSpring = (4000, 1);
+const Springiness runSpring = (12000, 1); // the run's quicker steps: the feet land on time
 const Springiness coilSpring = (1400, 0.7);
 const Springiness strikeSpring = (1800, 0.45);
 const Springiness recoverSpring = (500, 0.4);

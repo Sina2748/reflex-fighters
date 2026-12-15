@@ -162,25 +162,97 @@ double extToReach(FoldedPose p, double reachX, {double maxStretch = 2.4}) {
 
 /// How a walk looks: step length, how high the swinging foot lifts, how far the hips drop, the lean.
 class WalkStyle {
-  const WalkStyle({required this.stride, required this.lift, required this.hip, required this.lean, required this.forearm});
+  const WalkStyle({required this.stride, required this.lift, required this.hip, required this.lean, required this.forearm, this.runForward, this.runBackward});
   final double stride, lift, hip, lean, forearm;
+
+  /// Not null: this style is a run ([runPose]), with these numbers forward and backing off (the others are unused).
+  final RunStyle? runForward, runBackward;
 
   /// The reference page's walk (190 units/s there).
   static const reference = WalkStyle(stride: 62, lift: 17, hip: 4, lean: 12, forearm: 125);
 
-  /// The game's: 440 px/s is about 590 units/s, so a light run: longer steps,
-  /// lower hips (so the feet can reach), more lean, arms bent more.
-  static const run = WalkStyle(stride: 84, lift: 24, hip: 12, lean: 20, forearm: 138);
+  /// 7.0's run (low hips, long steps): kept for reference; the game runs with [run].
+  static const run70 = WalkStyle(stride: 84, lift: 24, hip: 12, lean: 20, forearm: 138);
+
+  /// The game's: 440 px/s is about 590 units/s, so a run (see [RunStyle]).
+  static const run = WalkStyle(stride: 90, lift: 20, hip: -3.5, lean: 20, forearm: 138, runForward: RunStyle.forward, runBackward: RunStyle.backward);
 
   /// Carrying the chainsaw (60% speed): heavier, a wide stance, low hips, the feet barely lifting, little lean.
   static const heavy = WalkStyle(stride: 76, lift: 12, hip: 15, lean: 6, forearm: 130);
+}
+
+/// A run with long, bouncy steps and nearly straight standing legs: each foot
+/// is planted only for a short [contact] under the body (as far as a nearly
+/// straight leg reaches), then both feet are off the floor for a long float
+/// (the art keeps the body from dropping then) in which the back leg kicks
+/// back and up and the front leg reaches forward and paws back to land. The
+/// hips stay level at about guard height while a foot is planted and rise
+/// [float] at the top of each float.
+class RunStyle {
+  const RunStyle({required this.stride, required this.contact, required this.lift, required this.kick, required this.reach, required this.hip, required this.float, required this.lean, required this.forearm});
+
+  /// [stride]: the distance per step (one turn of the phase is two steps); [contact]: how far the body passes
+  /// over a planted foot; [lift]: how high the swinging foot rises; [kick]: how far it kicks back early in the
+  /// swing; [reach]: how far past its landing spot it reaches forward late in the swing.
+  final double stride, contact, lift, kick, reach, hip, float, lean, forearm;
+
+  static const forward = RunStyle(stride: 90, contact: 24, lift: 20, kick: 34, reach: 22, hip: -3.5, float: 4, lean: 20, forearm: 138);
+
+  /// Backing off: a shorter stride and less lean (leaning back).
+  static const backward = RunStyle(stride: 76, contact: 22, lift: 17, kick: 26, reach: 16, hip: -3.5, float: 3.5, lean: 10, forearm: 132);
+}
+
+/// The run's pose at [phase] (radians; one turn = two steps), [dir] 1 forward, -1 backing off.
+FoldedPose runPose(double phase, double dir, RunStyle r) {
+  final c = r.contact, f = c / (2 * r.stride); // each foot is planted for this share of a turn
+  (double, double, double) leg(double q) {
+    final u = (q % (2 * pi)) / (2 * pi);
+    double x, y, tilt;
+    if (u < f) {
+      final k = u / f; // planted: the body passes over it, exactly as far as it moves (no sliding)
+      x = c / 2 - c * k;
+      y = 0;
+      tilt = k > 0.6 ? (k - 0.6) / 0.4 * 18 : 0; // the heel lifts
+    } else {
+      final w = (u - f) / (1 - f), e = (1 - cos(pi * w)) / 2; // in the air: back and up, then reaching forward
+      x = -c / 2 + c * e - r.kick * sin(pi * w) * (1 - w) * (1 - w) * 1.5 + r.reach * sin(pi * w) * w * w * 2;
+      y = -r.lift * sin(pi * min(1.0, w / 0.85)); // (down a little early, so the leg is straight when it lands)
+      tilt = w < 0.3 ? 22 * (1 - w / 0.3) : -12 * sin(pi * (w - 0.3) / 0.7); // toe pushes off, then toe up
+    }
+    return (x * dir, y, tilt * dir);
+  }
+
+  final (fx, fy, fTilt) = leg(phase);
+  final (bx, by, bTilt) = leg(phase + pi);
+  // The hips: level while a foot is planted, rising [float] at the top of each float (two floats per turn).
+  final v = (phase % pi) / pi, planted = 2 * f; // where in this step, and the planted share of a step
+  final up = v < planted ? 0.0 : pow(sin(pi * (v - planted) / (1 - planted)), 2).toDouble();
+  final hip = r.hip - r.float * up;
+  final py = -74 + hip;
+  final (thF, shF) = legIk(Offset(3, py), Offset(fx, -5 + fy));
+  final (thB, shB) = legIk(Offset(-3, py), Offset(bx, -5 + by));
+  return FoldedPose.of(
+    lean: r.lean * dir + 2 * cos(2 * phase),
+    hip: hip,
+    head: -2 * cos(2 * phase),
+    thF: thF,
+    shF: shF,
+    thB: thB,
+    shB: shB,
+    footF: fTilt,
+    footB: bTilt,
+    uaF: 28 + 0.8 * bx, // the arms swing opposite to the legs
+    faF: r.forearm + 0.4 * bx,
+    uaB: 14 + 0.8 * fx,
+    faB: r.forearm - 10 + 0.4 * fx,
+  );
 }
 
 /// `walkPose` in the reference: the pose at walk [phase] (radians; one turn =
 /// two steps), [dir] 1 walking forward, -1 backing off. Each foot is planted on
 /// the floor while the body passes over it (IK keeps it there), lifts on an arc
 /// to swing forward, the heel lifts and the toe pushes off.
-FoldedPose walkPose(double phase, double dir, {WalkStyle style = WalkStyle.run}) {
+FoldedPose walkPose(double phase, double dir, {WalkStyle style = WalkStyle.run70}) {
   final s = style.stride, h = style.lift;
   (double, double, double) leg(double q) {
     q = q % (2 * pi);
@@ -235,11 +307,20 @@ class WalkCycle {
   /// [forward]: how far the fighter moved this frame, in drawing units, positive the way it faces.
   void advance(double forward) {
     if (forward == 0) return;
-    phase += 2 * pi * forward.abs() / (2 * style.stride); // two steps per turn
     dir = forward.sign;
+    phase += 2 * pi * forward.abs() / (2 * stride); // two steps per turn
   }
 
-  FoldedPose get pose => walkPose(phase, dir, style: style);
+  /// This style's run numbers for the way it is going, or null: a walk.
+  RunStyle? get run => dir > 0 ? style.runForward : style.runBackward;
+
+  /// The distance per step now.
+  double get stride => run?.stride ?? style.stride;
+
+  FoldedPose get pose {
+    final r = run;
+    return r != null ? runPose(phase, dir, r) : walkPose(phase, dir, style: style);
+  }
 }
 
 /// Every pose number chasing its target like a spring (`spring()` in the
