@@ -41,6 +41,7 @@ import 'ui_text.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
 import 'folded/folded_items_art.dart';
+import 'folded/folded_arena_art.dart';
 
 /// The whole game: the world (arena, two fighters, items), a camera that
 /// follows the fighters, the match rules and the on-screen text. The world is
@@ -249,6 +250,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
   Arena _arena;
   Arena get arena => _arena;
 
+  /// The folded look of the arena now (Task 7.4): its sky, far shapes and surfaces.
+  ArenaLook get arenaLook => lookForArena(_arena.themeId, arenaId: _arena.id);
+
+  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's.
+  bool get showsMenuLook => flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials;
+
   /// The floor line in the world.
   double get floorY => _arena.floorY;
 
@@ -278,6 +285,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return true;
   }
 
+  bool _flatShown = true;
+
+  /// Show or hide the classic flat sky and floor rectangles (only when the style changes, no Paint per frame).
+  void _showFlatSkyAndFloor(bool on) {
+    if (on == _flatShown) return;
+    _flatShown = on;
+    _sky.paint = Paint()..color = on ? _arena.backgroundColour : const Color(0x00000000);
+    _floor.paint = Paint()..color = on ? _arena.floorColour : const Color(0x00000000);
+  }
+
   /// The match moved to another arena (a new round, the demo's next match,
   /// the Test Lab): move the floor, the background and the camera's world
   /// there, and snap the camera to it.
@@ -288,10 +305,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _floor
       ..position = Vector2(0, a.floorY)
       ..size = Vector2(a.width, a.height - a.floorY)
-      ..paint = (Paint()..color = a.floorColour);
+      ..paint = (Paint()..color = _flatShown ? a.floorColour : const Color(0x00000000));
     _sky
       ..size = Vector2(a.width, a.floorY)
-      ..paint = (Paint()..color = a.backgroundColour);
+      ..paint = (Paint()..color = _flatShown ? a.backgroundColour : const Color(0x00000000));
     followCamera.resize(a.width, a.height);
     _roundsSeen = -1; // the camera snaps next frame
   }
@@ -313,6 +330,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       priority: -100, // behind everything
     );
     world.add(_sky);
+    world.add(_FoldedFloor(this));
+    camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
 
     p1 = Fighter(
       color: blue,
@@ -596,6 +615,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     _clock += dt;
     _updateShake(frozen ? 0 : gameDt);
+    _showFlatSkyAndFloor(!ArtStyle.folded); // (the folded style draws its own: _FoldedBackdrop, _FoldedFloor)
 
     final screen = flow.screen;
     final onTitle = screen == Screen.title;
@@ -1256,10 +1276,13 @@ class _ArenaPieces extends PositionComponent {
   _ArenaPieces(this.game) : super(priority: -2);
   final FighterGame game;
 
+  static final Paint _fade = Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner);
+
   @override
   void render(Canvas canvas) {
     if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return; // the letters need the room
     final faded = game.match.phase == MatchPhase.matchOver;
+    if (ArtStyle.folded) return _renderFolded(canvas, faded);
     if (faded) canvas.saveLayer(null, Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: FighterGame.arenaFadeOnWinner));
     final floor = game.floorY;
     final fold = Paint()
@@ -1315,6 +1338,28 @@ class _ArenaPieces extends PositionComponent {
 }
 
 extension on _ArenaPieces {
+  /// The folded style (Task 7.4): the ledges and folding screens from the arena's cached picture (light tops, mid
+  /// fronts, dark undersides in its surface colours), then the trees, moving platforms and spike walls.
+  void _renderFolded(Canvas canvas, bool faded) {
+    if (faded) canvas.saveLayer(null, _ArenaPieces._fade);
+    final floor = game.floorY, layout = game.arena.layout;
+    FoldedPlay.drawPieces(canvas, layout, game.arenaLook, floor, topThickness: FighterGame.ledgeTopThickness, faceHeight: FighterGame.ledgeFaceHeight);
+    for (final tree in layout.trees) {
+      foldedTree(canvas, tree, floor);
+    }
+    _foldedPlatforms(canvas, floor);
+    final h = game.match.hazards;
+    for (final w in layout.spikeWalls) {
+      if (h.isSpikeWallStanding(w)) {
+        foldedSpikeWall(canvas, w.rect(floor));
+      } else {
+        final age = h.crumbleAge(w);
+        if (age != null) _crumbleSpikes(canvas, w, floor, age);
+      }
+    }
+    if (faded) canvas.restore();
+  }
+
   /// A folded-paper tree: a brown trunk with a centre fold, three branches
   /// (flat paper ledges, so they read as places to stand) and paper leaves at
   /// each branch's tip and on top.
@@ -1402,7 +1447,7 @@ extension on _ArenaPieces {
       for (var i = 0; i <= n; i++) {
         foldedDot(canvas, Offset.lerp(a, b, i / n)!, 2.5);
       }
-      foldedPlatform(canvas, Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight), lift: p.isLift);
+      foldedPlatform(canvas, Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight), lift: p.isLift, look: game.arenaLook);
     }
   }
 
@@ -1643,7 +1688,7 @@ class _HazardPieces extends PositionComponent {
     for (final b in game.arena.layout.blocks) {
       final r = b.rect(floor);
       if (!broken.contains(b)) {
-        ArtStyle.folded ? foldedWall(canvas, r, b.material, h.hitsOf(b)) : _wall(canvas, r, b.material, h.hitsOf(b));
+        ArtStyle.folded ? foldedBlock(canvas, r, b.material, h.hitsOf(b), game.arenaLook) : _wall(canvas, r, b.material, h.hitsOf(b));
       } else {
         final age = h.crumbleAge(b);
         if (age != null) _anyCrumble(canvas, b.centreX, r.bottom + age * 300, b.material, age, wide: true); // (the scraps fall)
@@ -2418,6 +2463,7 @@ class _Whoosh extends PositionComponent {
 class _SeaWater extends PositionComponent {
   _SeaWater(this.game) : super(priority: 4); // in front of the fighters, under the thrown things
   final FighterGame game;
+  static final Paint _back = Paint();
   double _clock = 0;
 
   @override
@@ -2434,7 +2480,7 @@ class _SeaWater extends PositionComponent {
       final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
       final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
       // No floor band here: the arena's background down to the water.
-      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), Paint()..color = game.arena.backgroundColour);
+      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
       canvas.save();
       canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
       final surface = floor + Sea.surfaceDrop;
@@ -2826,6 +2872,37 @@ class HazardGallery extends PositionComponent {
   static void _item(Canvas canvas, void Function(Canvas) draw, double k) {
     canvas.scale(fighterScale * k);
     draw(canvas);
+  }
+}
+
+/// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
+/// shapes, from a cached picture, sliding at [parallax] x the camera. The menus and title show their own look.
+class _FoldedBackdrop extends Component {
+  _FoldedBackdrop(this.game);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!ArtStyle.folded) return;
+    const screen = Size(FighterGame.arenaWidth, FighterGame.arenaHeight);
+    if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
+    final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
+    final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
+    FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
+  }
+}
+
+/// The folded floor (Task 7.4): a light top strip, a mid front and a dark underside, from the arena's cached
+/// picture, behind everything else in the world. Not while the fighters are hidden (the menus show only their sky).
+class _FoldedFloor extends PositionComponent {
+  _FoldedFloor(this.game) : super(priority: -3);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    if (!ArtStyle.folded || (!game.p1.isVisible && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
+    final a = game.arena;
+    FoldedPlay.drawFloor(canvas, a.layout, game.arenaLook, a.width, a.floorY, a.height);
   }
 }
 

@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import '../arena.dart';
 import '../station_art.dart';
+import 'folded_arena_art.dart' show ArenaLook, block;
 import 'folded_items_art.dart';
 import 'folded_parts.dart';
 
@@ -162,6 +163,51 @@ void _wall(Canvas canvas, Rect r, WallMaterial m, int hits) {
       }
   }
 }
+
+/// A floor block or step in the arena's surface tones ([look]: a light top strip, a mid front, a dark underside, a
+/// crease), with its material marked on top: paper one fold, brick a mortar grid (and cracks as it is hit), cement
+/// bolts. Cached per block, damage and look.
+void foldedBlock(Canvas canvas, Rect r, WallMaterial m, int hits, ArenaLook look) => _cached(canvas, ('block', r, m, hits, look.edge, look.mid), (c) {
+      block(c, r, look);
+      final face = Rect.fromLTRB(r.left, r.top + 6, r.right, r.bottom - min(6.0, r.height * 0.3));
+      final mark = newPaint()
+        ..color = look.dark.withValues(alpha: 0.8)
+        ..strokeWidth = 1.5;
+      switch (m) {
+        case WallMaterial.paper:
+          c.drawLine(Offset(face.left + face.width * 0.62, face.top), Offset(face.left + face.width * 0.5, face.bottom), _crease);
+        case WallMaterial.brick:
+          const rowH = 15.0, brickW = 30.0;
+          c.save();
+          c.clipRect(face);
+          var row = 0;
+          for (var y = face.top; y < face.bottom; y += rowH, row++) {
+            if (y > face.top) c.drawLine(Offset(face.left, y), Offset(face.right, y), mark);
+            for (var x = face.left + (row.isOdd ? brickW / 2 : brickW); x < face.right; x += brickW) {
+              c.drawLine(Offset(x, y), Offset(x, y + rowH), mark);
+            }
+          }
+          c.restore();
+          final crack = newPaint()
+            ..color = _crackInk
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..strokeJoin = StrokeJoin.round;
+          for (var i = 0; i < hits; i++) {
+            final x = r.left + r.width * (0.3 + 0.35 * i), p = Path()..moveTo(x, r.top + 2);
+            for (var k = 1; k <= 4; k++) {
+              p.lineTo(x + (k.isOdd ? -8 : 6) * (i.isEven ? 1 : -1), r.top + r.height * k / 4);
+            }
+            c.drawPath(p, crack);
+          }
+        case WallMaterial.cement:
+          final bolt = newPaint()..color = look.dark;
+          for (final x in [r.left + 6.0, for (var x = r.left + 46.0; x < r.right - 40; x += 40) x, r.right - 6.0]) {
+            c.drawCircle(Offset(x, face.top + 5), 2, bolt);
+            c.drawCircle(Offset(x, face.bottom - 4), 2, bolt);
+          }
+      }
+    });
 
 /// Something broken: torn scraps in its material's colours that slump and fade out.
 void foldedCrumble(Canvas canvas, double centreX, double baseY, WallMaterial m, double age, double crumbleTime, {bool wide = false}) {
@@ -382,12 +428,12 @@ void _block(Canvas canvas, Rect r, Color light, Color mid, Color dark) {
 }
 
 /// A lift or ferry card at [r] (its top where you stand), in the block style, with arrows for the way it moves.
-void foldedPlatform(Canvas canvas, Rect r, {required bool lift}) {
+void foldedPlatform(Canvas canvas, Rect r, {required bool lift, ArenaLook? look}) {
   canvas.save();
   canvas.translate(r.left, r.top);
-  _cached(canvas, ('platform', r.width, r.height, lift), (c) {
+  _cached(canvas, ('platform', r.width, r.height, lift, look?.edge), (c) {
     final b = Rect.fromLTWH(0, 0, r.width, r.height);
-    _block(c, b, paperLight, paperMid, paperDark);
+    look == null ? _block(c, b, paperLight, paperMid, paperDark) : block(c, b, look);
     final arrow = newPaint()
       ..color = paperInk
       ..strokeWidth = 2
