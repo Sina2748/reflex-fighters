@@ -462,7 +462,7 @@ class TestLab {
           run: (i) => FoldedArt.useFoldedArt = i == 0,
           shows: () => FoldedArt.useFoldedArt ? 0 : 1),
       LabLine('Freeze pose',
-          values: [for (final p in FreezePose.values) p.name],
+          values: [for (final p in FreezePose.values) p.label],
           run: (i) => FoldedArt.freezePose = FreezePose.values[i],
           shows: () => FoldedArt.freezePose.index),
       LabLine.toggle('Hazards: walls', isOn: () => match.hazards.wallsOn, turn: (on) => match.hazards.wallsOn = on),

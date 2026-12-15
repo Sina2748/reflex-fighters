@@ -10,13 +10,34 @@ import 'folded_parts.dart';
 import 'folded_poses.dart';
 import 'folded_skeleton.dart';
 
-// "Folded Light" Prism (Task 7.0, docs/art/design-language.md): a paper puppet
-// on a skeleton, posed by springs. Guard, walk, punch and block are done;
-// every other state has a stand-in pose for now. Drawing only: it reads the
-// Fighter and never changes it (hitboxes, timings and rules are untouched).
+// "Folded Light" Prism (Tasks 7.0 and 7.1, docs/art/design-language.md): a
+// paper puppet on a skeleton, posed by springs between key poses. Every move
+// has its own pose except the knockout (still the old fade). Drawing only: it
+// reads the Fighter and never changes it (hitboxes, timings and rules are untouched).
 
 /// Which poses the Test Lab can freeze Prism in, to look at them.
-enum FreezePose { off, guard, coil, strike, block, walk }
+enum FreezePose {
+  off('off'),
+  guard('guard'),
+  coil('coil'),
+  strike('strike'),
+  block('block'),
+  walk('walk'),
+  jumpTop('jump top'),
+  dash('dash'),
+  charge('charge'),
+  shoved('shoved'),
+  skid('skid'),
+  hurt('hurt'),
+  grenadeWindup('grenade wind-up'),
+  stickWindup('stick wind-up'),
+  sawHold('chainsaw hold'),
+  jetpack('jetpack'),
+  pour('pour');
+
+  const FreezePose(this.label);
+  final String label;
+}
 
 /// The switches for the new art (the Test Lab changes them).
 abstract final class FoldedArt {
@@ -61,6 +82,15 @@ class FoldedSwitchArt extends FighterArt {
   void blocked() => folded.blocked();
 
   @override
+  void shoveLanded() => folded.shoveLanded();
+
+  @override
+  set roundOver(bool v) {
+    super.roundOver = v;
+    folded.roundOver = v;
+  }
+
+  @override
   void drawBody(Canvas canvas, ArtColors colors, double drift) => classic.drawBody(canvas, colors, drift);
 
   @override
@@ -82,15 +112,23 @@ class _Smear {
 
 class _Star {
   _Star(this.at);
-  final Offset at;
+  final Offset at; // figure space, the floor at 0 (before the figure scale)
   double age = 0;
 }
 
 class _Ghost {
-  _Ghost(this.x);
-  final double x;
+  _Ghost(this.x, this.outline);
+  final double x; // world x when it was left behind
+  final Path outline; // the figure's outline then (figure space, lifted)
   double age = 0;
 }
+
+/// A puff of paper dust: a pale hexagon that drifts, grows and fades (`puff` in the reference). World pixels.
+class _Dust {
+  double x = 0, y = 0, vx = 0, vy = 0, r = 0, age = 0, life = 0;
+}
+
+enum _ThrowKind { grenade, dart, mine }
 
 /// Prism in the folded style.
 class FoldedPrismArt extends FighterArt {
@@ -108,7 +146,7 @@ class FoldedPrismArt extends FighterArt {
   static const double smearLife = 0.09; // seconds the pale punch smear lasts
   static const double starLife = 0.14; // the impact star
   static const double starAhead = 8; // drawn this far in front of the fist
-  static const double ghostAlpha = 0.45; // dash afterimages: flat white copies
+  static const double ghostAlpha = 0.3; // dash afterimages: flat white folded silhouettes
 
   /// The whole figure is drawn this much bigger, around the feet, so it stands
   /// [Fighter.bodyHeight] tall like its hitbox and the classic figure (the
@@ -121,19 +159,45 @@ class FoldedPrismArt extends FighterArt {
   static const double shieldFlashTime = 0.18; // it lights up this long when it stops a hit
   static const double shieldGap = 4; // between the front forearm and the shield's back edge (figure units)
 
+  static const double skidTime = 0.2; // the skid pose after a dash (from act())
+  static const double throwHoldTime = 0.2; // a dart flick and a mine crouch are held this long in the drawing (the game's throw is 0.1 s)
+  static const double punchMaxStretch = 1.3; // the punch arm (ground and air) stretches at most this much...
+  static const double stickMaxStretch = 2; // ...the stick arm this much...
+  static const double maxLunge = 20; // ...and the body lunges forward up to this far (skeleton units) to cover the rest
+  static const double lungeReturn = 14; // how fast the lunge springs back after the hit (per second, of what is left)
+  static const double shoveDustEvery = 0.02; // a dust puff at the heels this often while being shoved
+  static const int maxParticles = 80; // dust and impact stars together, never more
+  static const double dustLife = 0.45; // (+ up to 0.2 more each)
+
+  final Random _random = Random(7); // (the dust's scatter; a fixed start, so the tests repeat)
   double? _lastX;
   final List<_Smear> _smears = [];
   final List<_Star> _stars = [];
   final List<_Ghost> _ghosts = [];
+  final List<_Dust> _dust = [];
   double _sinceGhost = FighterArt.afterimageEvery;
   double _shieldShown = 0; // 0 to 1: how far the shield has folded out
   double _shieldFlashLeft = 0;
 
+  // What the fighter was doing last frame (to see moves start and end).
+  FighterState? _prevState;
+  bool _prevAirborne = false;
+  int _prevDarts = 0, _prevMines = 0;
+  double _skidLeft = 0, _landLagLeft = 0, _sinceShoveDust = 0;
+  double _throwAge = double.infinity; // seconds since the last dart or mine throw started
+  double _lunge = 0; // the strike's lunge: the whole body shifted forward (skeleton units), the back foot kept planted
+  double _strikeFront = 0; // while a hit is out: the attack box front (skeleton x); 0 otherwise
+  bool _charged = false; // this dash has shoved someone: the shoulder charge
+  bool _dizzy = false; // stunned by a blocked punch: the little stars circle the head
+  _ThrowKind _throwKind = _ThrowKind.grenade;
+  double _airLean = 0; // the lean from steering in the air (degrees, forward positive)
+
   // Made once and reused every frame (no Paints, shaders or matrices made per frame).
   final List<_Placed?> _placed = List<_Placed?>.filled(32, null);
   int _count = 0;
-  final Path _outline = Path(), _armOutline = Path(), _effects = Path();
+  final Path _outline = Path(), _armOutline = Path(), _effects = Path(), _creases = Path();
   final Float64List _matrix = Float64List(16);
+  final FoldedPose _target = FoldedPose.copy(guardPose); // this frame's target, when it's built from parts
   final Paint _flash = Paint()..color = const Color(0xFFFFFFFF);
   final Paint _shadow = Paint()
     ..color = const Color(0x59000000) // 35% black
@@ -146,6 +210,13 @@ class FoldedPrismArt extends FighterArt {
   final Paint _star = Paint();
   final Paint _fade = Paint();
   final Paint _shieldLayer = Paint();
+  final Paint _dustPaint = Paint();
+  final Paint _speedLine = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+  static const Color _dustColor = Color(0xFFEDE7DA); // pale paper
+  static const Color _dizzyColor = Color(0xFFFFF1B8); // the little stars round a stunned head
 
   // (The classic per-character hooks: this art draws everything itself in [render].)
   @override
@@ -166,11 +237,38 @@ class FoldedPrismArt extends FighterArt {
   /// The bounds of the figure's outline drawn last (feet space, before [figureScale]; for the tests).
   Rect get outlineBounds => _outline.getBounds();
 
+  /// How far the body lunges forward at a strike now (skeleton units).
+  double get lunge => _lunge;
+
+  /// Dust puffs and impact stars alive now (never more than [maxParticles]).
+  int get particleCount => _dust.length + _stars.length;
+
   @override
   void impact() {
-    final p = spring.current, j = FoldedJoints(p);
-    _stars.add(_Star(j.fistTip(p) + Offset(starAhead, j.groundLift)));
+    final p = spring.current, j = FoldedJoints(p), tip = j.fistTip(p);
+    // Just past the fist; if the fist falls short of the attack box front, the star is at the box front.
+    _addStar(Offset(max(tip.dx + _lunge + starAhead, _strikeFront), tip.dy + j.groundLift));
   }
+
+  @override
+  void shoveLanded() {
+    _charged = true;
+    // A small white star where the shoulder meets them: the body's front, at chest height.
+    final front = Fighter.bodyWidth / 2 / fighterScale;
+    _addStar(Offset((front + 4) / figureScale, -100 / figureScale));
+  }
+
+  // --- The chainsaw's handle (feet space): both fists hold it, and it never moves (its blade is the hit zone) ---
+
+  /// The saw drawing's own (0, 0), in feet space: where FighterArt draws the held saw (see drawHeldSawAtRest).
+  static Offset get _sawOrigin {
+    final front = Fighter.bodyWidth / 2 / fighterScale, fistY = -Fighter.bodyHeight * 0.625 / fighterScale;
+    return Offset(front + FighterArt.restReach + FighterArt.sawOffset.dx - sawCentre.dx, fistY + FighterArt.sawOffset.dy - sawCentre.dy);
+  }
+
+  /// Where the front and back fists grip the loop handle on top of the saw (feet space).
+  static Offset get sawGripFront => _sawOrigin + const Offset(-13, -16);
+  static Offset get sawGripBack => _sawOrigin + const Offset(-22, -16);
 
   // --- Each frame: pick the pose to aim for, and spring towards it ---
 
@@ -180,29 +278,51 @@ class FoldedPrismArt extends FighterArt {
 
     final x = f.position.x;
     var moved = _lastX == null ? 0.0 : x - _lastX!;
-    if (moved.abs() > 150) moved = 0; // put back at the start of a round: not a step
+    final newRound = moved.abs() > 150; // put back at the start of a round: not a step
+    if (newRound) moved = 0;
     _lastX = x;
     final forward = moved / fighterScale * (f.facingRight ? 1 : -1);
+    final inAir = f.isAirborne;
+
+    _watchMoves(dt, f, inAir, forward, newRound);
 
     final front = f.size.x / 2 / fighterScale;
     double? reach; // the punch's stretch is set so the fist reaches here (feet space)
     final freeze = FoldedArt.freezePose;
-    final (FoldedPose to, Springiness s) = switch (freeze) {
-      FreezePose.guard => (guardPose, idleSpring),
-      FreezePose.coil => (coilPose, coilSpring),
-      FreezePose.strike => (strikePose, strikeSpring),
-      FreezePose.block => (blockPose, blockSpring),
-      FreezePose.walk => (_walkOnTheSpot(dt), walkSpring),
-      FreezePose.off => _poseFor(f, forward),
-    };
+    final settling = _settling(f);
+    final (FoldedPose to, Springiness s) = freeze != FreezePose.off
+        ? _frozen(freeze, dt)
+        : settling
+            ? _settlePose(f, inAir)
+            : _poseFor(f, forward, inAir);
     if (freeze == FreezePose.strike) reach = front + Fighter.attackReach / fighterScale;
-    if (freeze == FreezePose.off && f.state == FighterState.attacking && f.attackPhase == AttackPhase.active) {
+    if (freeze == FreezePose.off && !settling && f.state == FighterState.attacking && f.attackPhase == AttackPhase.active) {
       reach = front + fullReach(f);
     }
     if (reach != null) reach /= figureScale; // the skeleton is drawn bigger, so it reaches less far in its own units
     spring.aim(to, s.$1, s.$2);
     spring.step(dt);
-    if (reach != null) spring.force(FoldedPose.iExt, extToReach(spring.current, reach)); // the art shows the true reach
+    if (reach != null) {
+      // The hit is out (only about 5 frames): the lean and the arm snap straight and level to the strike (the smear
+      // covers the jump), stretches a little (at most [punchMaxStretch], [stickMaxStretch] for the stick), and the body lunges
+      // forward to cover the rest, so the fist (or the stick's end) is at the attack box front: the true reach.
+      final stick = f.isStickSwing || freeze == FreezePose.stickWindup;
+      spring
+        ..force(FoldedPose.iLean, to.lean) // (the shoulder pushed forward at once)
+        ..force(FoldedPose.iUaF, to.uaF)
+        ..force(FoldedPose.iFaF, to.faF)
+        ..force(FoldedPose.iExt, extToReach(spring.current, reach, maxStretch: stick ? stickMaxStretch : punchMaxStretch));
+      final p = spring.current;
+      _lunge = (reach - FoldedJoints(p).fistTip(p).dx).clamp(0.0, maxLunge);
+      _strikeFront = reach;
+    } else {
+      _lunge *= max(0.0, 1 - (settling ? 2 * lungeReturn : lungeReturn) * dt); // (quicker once the round is over)
+      if (_lunge < 0.05) _lunge = 0;
+      if (f.state != FighterState.attacking || settling) _strikeFront = 0;
+    }
+    if (_lunge > 0 && !inAir) _plantFeet();
+    final sawHold = freeze == FreezePose.sawHold || (freeze == FreezePose.off && f.holdsSaw && f.state != FighterState.defeated);
+    if (sawHold) _gripSaw();
     flap.step(dt,
         leanSpeed: spring.leanSpeed,
         walking: freeze == FreezePose.walk || (freeze == FreezePose.off && f.state == FighterState.walking),
@@ -215,28 +335,39 @@ class FoldedPrismArt extends FighterArt {
     _smears.removeWhere((m) => m.age >= smearLife);
     if (reach != null) {
       final p = spring.current, j = FoldedJoints(p), lift = Offset(0, j.groundLift);
-      _smears.add(_Smear(j.fistTip(p) + lift, j.shoulderF + lift));
+      final tip = j.fistTip(p);
+      // (It reaches the attack box front even if the fist falls short.)
+      _smears.add(_Smear(Offset(max(tip.dx + _lunge, reach), tip.dy) + lift, j.shoulderF + Offset(_lunge, 0) + lift));
     }
     for (final st in _stars) {
       st.age += dt;
     }
     _stars.removeWhere((st) => st.age >= starLife);
+    for (final d in _dust) {
+      d.age += dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      final drag = max(0.0, 1 - 4 * dt); // they slow down as they drift
+      d.vx *= drag;
+      d.vy *= drag;
+    }
+    _dust.removeWhere((d) => d.age >= d.life);
 
     // The block shield folds out while blocking (or frozen in the block pose), and lights up when it stops a hit.
-    final shielding = freeze == FreezePose.block || (freeze == FreezePose.off && f.isBlocking);
+    final shielding = freeze == FreezePose.block || (freeze == FreezePose.off && !settling && f.isBlocking);
     _shieldShown = (_shieldShown + (shielding ? dt : -dt) / shieldFadeTime).clamp(0.0, 1.0);
     if (_shieldFlashLeft > 0) _shieldFlashLeft = max(0, _shieldFlashLeft - dt);
 
-    // Dash afterimages (the classic timings): a flat white copy every few frames.
+    // Dash afterimages (the classic timings): a flat white folded silhouette every few frames.
     for (final g in _ghosts) {
       g.age += dt;
     }
     _ghosts.removeWhere((g) => g.age >= FighterArt.afterimageLife);
-    if (f.state == FighterState.dashing) {
+    if ((f.state == FighterState.dashing && !settling) || freeze == FreezePose.dash) {
       _sinceGhost += dt;
       if (_sinceGhost >= FighterArt.afterimageEvery) {
         _sinceGhost = 0;
-        _ghosts.add(_Ghost(x));
+        _ghosts.add(_Ghost(x, Path.from(_outline)..shift(Offset(0, FoldedJoints(spring.current).groundLift))));
         if (_ghosts.length > FighterArt.afterimageCount) _ghosts.removeAt(0);
       }
     } else {
@@ -244,60 +375,310 @@ class FoldedPrismArt extends FighterArt {
     }
   }
 
+  /// The round is over and this fighter is still up: the match no longer steps it, so its state is stuck where
+  /// the round ended (a punch held out, a block, a dash). The drawing eases back to the guard instead.
+  bool _settling(Fighter f) => roundOver && f.state != FighterState.defeated;
+
+  /// Back to the breathing guard (or the jump's pose while still falling), on a firm spring: settled in about 0.2 s.
+  (FoldedPose, Springiness) _settlePose(Fighter f, bool inAir) {
+    _dizzy = false;
+    if (!inAir) return (idlePose(clock), settleSpring);
+    final v = (f.verticalSpeed / Fighter.jumpSpeed).clamp(-1.0, 1.0);
+    lerpPose(_target, jumpPose, v < 0 ? jumpRisePose : jumpFallPose, v.abs());
+    return (_target, settleSpring);
+  }
+
+  /// Moves starting and ending (dust, the skid after a dash, which thing was thrown, the landing lag).
+  void _watchMoves(double dt, Fighter f, bool inAir, double forward, bool newRound) {
+    final state = f.state, prev = _prevState;
+    if (_skidLeft > 0) _skidLeft -= dt;
+    _throwAge += dt;
+    if (_landLagLeft > 0) _landLagLeft -= dt;
+    if (newRound || prev == null) {
+      _skidLeft = _landLagLeft = _lunge = _strikeFront = 0;
+      _throwAge = double.infinity;
+      _charged = _dizzy = false;
+    } else {
+      // Jumping off and landing: dust.
+      if (inAir && !_prevAirborne && f.verticalSpeed < 0) _puff(f, 0, 5, 0);
+      if (!inAir && _prevAirborne) {
+        _puff(f, 0, 7, 0);
+        // Landed while an air attack was winding up or recovering: the short landing lag (a crouch).
+        if (prev == FighterState.attacking && state == FighterState.stunned) _landLagLeft = Fighter.landingLag;
+      }
+      // A dash: dust where it starts; when it ends (not by a shove), the skid, with dust in front.
+      if (state == FighterState.dashing && prev != FighterState.dashing) {
+        _charged = false;
+        _puff(f, -6, 4, -1);
+      }
+      if (prev == FighterState.dashing && state != FighterState.dashing && !f.isShoved) {
+        _skidLeft = skidTime;
+        if (!inAir) _puff(f, 10, 5, 1);
+      }
+      // Stunned: by a blocked punch (dizzy, unless it's a shove, a fan or the landing lag).
+      if (state == FighterState.stunned && prev != FighterState.stunned) {
+        _dizzy = !f.isShoved && f.sinceBlown > Fighter.fanPushTime && _landLagLeft <= 0;
+      }
+      if (state != FighterState.stunned) _dizzy = false;
+      // A throw: which thing went (a dart and a mine both take dartThrowTime).
+      if (state == FighterState.throwing && prev != FighterState.throwing) {
+        _throwKind = f.minesLeft < _prevMines
+            ? _ThrowKind.mine
+            : f.dartsLeft < _prevDarts
+                ? _ThrowKind.dart
+                : f.throwDuration == Fighter.throwTime
+                    ? _ThrowKind.grenade
+                    : _ThrowKind.dart;
+        _throwAge = 0;
+      }
+    }
+    // Being shoved: dust at the heels as they slide.
+    if (f.isShoved && f.sinceShoved < Fighter.shoveTime && !inAir) {
+      _sinceShoveDust += dt;
+      if (_sinceShoveDust >= shoveDustEvery) {
+        _sinceShoveDust = 0;
+        _puff(f, -10, 1, -1);
+      }
+    } else {
+      _sinceShoveDust = shoveDustEvery;
+    }
+    // Steering in the air leans the body a little (towards where it's going).
+    final speed = dt > 0 ? forward * fighterScale / dt / Fighter.airSpeed : 0.0;
+    final want = inAir ? speed.clamp(-1.0, 1.0) * 8 : 0.0;
+    _airLean += (want - _airLean) * min(1.0, dt * 10);
+
+    _prevState = state;
+    _prevAirborne = inAir;
+    _prevDarts = f.dartsLeft;
+    _prevMines = f.minesLeft;
+  }
+
   FoldedPose _walkOnTheSpot(double dt) {
+    walk.style = WalkStyle.run;
     walk.advance(Fighter.walkSpeed / fighterScale * dt);
     return walk.pose;
   }
 
-  static final FoldedPose _throwStandIn = FoldedPose.copy(strikePose)..ext = 1;
+  static final FoldedPose _sawHoldPose = FoldedPose.copy(guardPose);
 
-  (FoldedPose, Springiness) _poseFor(Fighter f, double forward) {
-    final inAir = f.isAirborne;
+  (FoldedPose, Springiness) _frozen(FreezePose freeze, double dt) => switch (freeze) {
+        FreezePose.guard => (guardPose, idleSpring),
+        FreezePose.coil => (coilPose, coilSpring),
+        FreezePose.strike => (strikePose, strikeSpring),
+        FreezePose.block => (blockPose, blockSpring),
+        FreezePose.walk => (_walkOnTheSpot(dt), walkSpring),
+        FreezePose.jumpTop => (jumpPose, jumpSpring),
+        FreezePose.dash => (dashPose, dashSpring),
+        FreezePose.charge => (chargePose, dashSpring),
+        FreezePose.shoved => (shovedPose, shovedSpring),
+        FreezePose.skid => (skidPose, skidSpring),
+        FreezePose.hurt => (hurtPose, dizzySpring),
+        FreezePose.grenadeWindup => (grenadeWindupPose, coilSpring),
+        FreezePose.stickWindup => (stickWindupPose, coilSpring),
+        FreezePose.sawHold => (_sawHoldPose, idleSpring),
+        FreezePose.jetpack => (jetpackPose(clock), jumpSpring),
+        FreezePose.pour => (_withPour(guardPose), idleSpring),
+        FreezePose.off => (guardPose, idleSpring),
+      };
+
+  /// The pose to aim for (and its spring) for what the fighter is doing now.
+  (FoldedPose, Springiness) _poseFor(Fighter f, double forward, bool inAir) {
+    if (f.state == FighterState.defeated) return (hurtPose, hurtSpring); // (the knockout: the next task makes it shred)
     switch (f.state) {
-      case FighterState.idle:
-        return inAir ? (jumpPose, jumpSpring) : (idlePose(clock), idleSpring);
-      case FighterState.walking:
-        if (inAir) return (jumpPose, jumpSpring);
-        walk.advance(forward);
-        return (walk.pose, walkSpring);
       case FighterState.attacking:
-        return switch (f.attackPhase) {
-          AttackPhase.windup => (coilPose, coilSpring),
+        final stick = f.isStickSwing;
+        final (FoldedPose p, Springiness s) = switch (f.attackPhase) {
+          AttackPhase.windup => stick ? (stickWindupPose, coilSpring) : (coilPose, coilSpring),
           AttackPhase.active => (strikePose, strikeSpring),
-          _ => (guardPose, recoverSpring),
+          _ => stick ? (stickFollowPose, recoverSpring) : (guardPose, recoverSpring),
         };
+        return inAir ? (_tucked(p), s) : (p, s);
       case FighterState.blocking:
-        return (blockPose, blockSpring);
+        return inAir ? (_tucked(blockPose), blockSpring) : (blockPose, blockSpring);
       case FighterState.dashing:
-        return (dashStandIn, defaultSpring);
+        return _charged ? (chargePose, dashSpring) : (dashPose, dashSpring);
       case FighterState.stunned:
-        return (hurtPose, defaultSpring);
-      case FighterState.defeated:
-        return (hurtPose, hurtSpring);
-      case FighterState.jumping:
-        return (jumpPose, jumpSpring);
+        if (f.isShoved) return f.sinceShoved < Fighter.shoveTime ? (shovedPose, shovedSpring) : (skidPose, recoverSkidSpring);
+        if (f.sinceBlown < Fighter.fanPushTime) return (shovedPose, shovedSpring); // blown back by a fan: the same whip back
+        if (_landLagLeft > 0) return (crouchPose, coilSpring);
+        // Dizzy after a blocked punch: the hurt pose with a small wobble.
+        final w = sin(clock * 2 * pi * 3);
+        _target.setFrom(hurtPose);
+        _target.v[FoldedPose.iLean] += 5 * w;
+        _target.v[FoldedPose.iHead] -= 6 * w;
+        return (inAir ? _tucked(_target) : _target, dizzySpring);
       case FighterState.throwing:
-        return (_throwStandIn, strikeSpring);
+        if (_throwKind != _ThrowKind.grenade) return _heldThrow(inAir);
+        final p = f.throwDuration > 0 ? 1 - f.stateTimeLeft / f.throwDuration : 1.0; // 0 -> 1
+        return p < 0.45 ? (throwWhipPose, strikeSpring) : (followThroughPose, recoverSpring);
+      case FighterState.defeated:
+      case FighterState.idle:
+      case FighterState.walking:
+      case FighterState.jumping:
+        break;
+    }
+
+    // Free to move: standing, walking, in the air.
+    final (FoldedPose base, Springiness s) = _freePose(f, forward, inAir);
+    if (f.isWindingUp) {
+      // Winding a grenade up (walking or standing): the arm back and up over the shoulder.
+      _target.setFrom(base);
+      _upperBodyFrom(grenadeWindupPose);
+      return (_target, coilSpring);
+    }
+    if (f.isPouring) return (_withPour(base), s);
+    return (base, s);
+  }
+
+  (FoldedPose, Springiness) _freePose(Fighter f, double forward, bool inAir) {
+    if (f.inStation != null) return (guardPose, idleSpring); // in a booth: just the guard
+    if (_throwKind != _ThrowKind.grenade && _throwAge < throwHoldTime) return _heldThrow(inAir); // (held past the game's throw)
+    if (inAir) {
+      if (f.holdsJetpack) {
+        _target.setFrom(jetpackPose(clock));
+      } else {
+        // Stretched on take-off, tucked at the top, legs reaching down as it falls.
+        final v = (f.verticalSpeed / Fighter.jumpSpeed).clamp(-1.0, 1.0);
+        lerpPose(_target, jumpPose, v < 0 ? jumpRisePose : jumpFallPose, v.abs());
+      }
+      _target.v[FoldedPose.iLean] += _airLean;
+      return (_target, jumpSpring);
+    }
+    // A dash's skid, unless it runs straight on (the run carries on as it is).
+    if (_skidLeft > 0 && f.state != FighterState.walking) return (skidPose, skidSpring);
+    if (f.state == FighterState.walking) {
+      walk.style = f.holdsSaw ? WalkStyle.heavy : WalkStyle.run;
+      final before = sin(walk.phase);
+      walk.advance(forward);
+      if (forward != 0 && sin(walk.phase).sign != before.sign) _puff(f, walk.dir > 0 ? 8 : -8, 2, -walk.dir); // a footfall: dust
+      return (walk.pose, walkSpring);
+    }
+    return (idlePose(clock), idleSpring);
+  }
+
+  /// A dart flick (cocked beside the head, then snapped forward) or a mine crouch, by time since it started:
+  /// held for [throwHoldTime] in the drawing, longer than the game's 0.1 s throw.
+  (FoldedPose, Springiness) _heldThrow(bool inAir) {
+    final (FoldedPose p, Springiness s) = _throwKind == _ThrowKind.mine
+        ? (minePlacePose, coilSpring)
+        : _throwAge < 0.05
+            ? (dartCockPose, flickSpring)
+            : (dartFlickPose, flickSpring);
+    return inAir && _throwKind == _ThrowKind.dart ? (_tucked(p), s) : (p, s);
+  }
+
+  /// During a lunge the whole body is drawn [_lunge] further forward. Both feet stay on one floor line (leg IK):
+  /// the back foot where the pose puts it (so it stays planted while the body goes forward), the front foot where
+  /// the pose puts it; if a leg can't reach, its foot slides along the floor instead of lifting.
+  void _plantFeet() {
+    final j = FoldedJoints(spring.current), aim = spring.target; // (from the target's legs, not last frame's)
+    const reach = thighLength + shinLength - 1;
+    final back = j.hipB + dir(aim.thB, thighLength) + dir(aim.shB, shinLength) - Offset(_lunge, 0);
+    final front = j.hipF + dir(aim.thF, thighLength) + dir(aim.shF, shinLength);
+    final floorY = min(max(back.dy, front.dy), j.hipB.dy + reach);
+    final room = sqrt(max(0.0, reach * reach - (floorY - j.hipB.dy) * (floorY - j.hipB.dy)));
+    final (thB, shB) = legIk(j.hipB, Offset(back.dx.clamp(j.hipB.dx - room, j.hipB.dx + room), floorY));
+    final (thF, shF) = legIk(j.hipF, Offset(front.dx.clamp(j.hipF.dx - room, j.hipF.dx + room), floorY));
+    spring
+      ..force(FoldedPose.iThB, thB)
+      ..force(FoldedPose.iShB, shB)
+      ..force(FoldedPose.iThF, thF)
+      ..force(FoldedPose.iShF, shF);
+  }
+
+  /// [p] with the legs tucked (air attacks, the air block), in [_target].
+  FoldedPose _tucked(FoldedPose p) {
+    if (!identical(p, _target)) _target.setFrom(p);
+    tuckLegs(_target);
+    return _target;
+  }
+
+  /// [base] with the front arm pouring (tilted forward and down) and a little more lean, in [_target].
+  FoldedPose _withPour(FoldedPose base) {
+    if (!identical(base, _target)) _target.setFrom(base);
+    _target.v[FoldedPose.iUaF] = pourUpperArm;
+    _target.v[FoldedPose.iFaF] = pourForearm;
+    _target.v[FoldedPose.iLean] += pourLean;
+    return _target;
+  }
+
+  /// The lean, head and both arms of [p] into [_target] (the legs stay as they are).
+  void _upperBodyFrom(FoldedPose p) {
+    for (final i in const [FoldedPose.iExt, FoldedPose.iLean, FoldedPose.iHead, FoldedPose.iUaF, FoldedPose.iFaF, FoldedPose.iUaB, FoldedPose.iFaB]) {
+      _target.v[i] = p.v[i];
     }
   }
 
-  /// The held stick's angle around the fist (as the classic art turns it).
+  /// Both fists onto the chainsaw's handle (IK for the arms; the saw itself never moves), with a little shake while it runs.
+  void _gripSaw() {
+    final p = spring.current;
+    final j = FoldedJoints(p..ext = 1);
+    final lift = Offset(0, j.groundLift);
+    final (uaF, faF) = armIk(j.shoulderF, sawGripFront / figureScale - lift);
+    final (uaB, faB) = armIk(j.shoulderB, sawGripBack / figureScale - lift);
+    spring
+      ..force(FoldedPose.iUaF, uaF)
+      ..force(FoldedPose.iFaF, faF)
+      ..force(FoldedPose.iUaB, uaB)
+      ..force(FoldedPose.iFaB, faB)
+      ..force(FoldedPose.iExt, 1);
+  }
+
+  /// Dust: [n] puffs at [localX] (feet units, forward positive) by the feet, drifting [dir] (forward 1, back -1, 0 up).
+  void _puff(Fighter f, double localX, int n, double dir) {
+    final sign = f.facingRight ? 1.0 : -1.0;
+    for (var i = 0; i < n; i++) {
+      if (particleCount >= maxParticles) _dropOldest();
+      final d = _Dust()
+        ..x = f.position.x + (localX + (_random.nextDouble() - 0.5) * 14) * fighterScale * sign
+        ..y = f.position.y - 2 * fighterScale
+        ..vx = (dir * 40 + (_random.nextDouble() - 0.5) * 70) * fighterScale * sign
+        ..vy = (-20 - _random.nextDouble() * 30) * fighterScale
+        ..r = 3 + _random.nextDouble() * 3
+        ..life = dustLife + _random.nextDouble() * 0.2;
+      _dust.add(d);
+    }
+  }
+
+  void _addStar(Offset at) {
+    if (particleCount >= maxParticles) _dropOldest();
+    _stars.add(_Star(at));
+  }
+
+  void _dropOldest() {
+    if (_dust.isNotEmpty) {
+      _dust.removeAt(0);
+    } else if (_stars.isNotEmpty) {
+      _stars.removeAt(0);
+    }
+  }
+
+  /// The held stick's angle around the fist (radians, as the classic art
+  /// turns it): raised back over the shoulder in the wind-up, straight along
+  /// the attack box at the hit, then low in front for the follow-through.
   double _stickAngle(Fighter f) {
-    if (f.state != FighterState.attacking) return FighterArt.stickRestAngle;
+    if (FoldedArt.freezePose == FreezePose.stickWindup) return stickWindupAngle;
+    if (f.state != FighterState.attacking || _settling(f)) return FighterArt.stickRestAngle;
     final left = f.stateTimeLeft;
     switch (f.attackPhase) {
       case AttackPhase.windup:
         final p = 1 - left / f.attackWindupTime;
-        return FighterArt.stickRestAngle + (FighterArt.stickRaisedAngle - FighterArt.stickRestAngle) * p;
+        return FighterArt.stickRestAngle + (stickWindupAngle - FighterArt.stickRestAngle) * p;
       case AttackPhase.active:
         return 0;
       case AttackPhase.recovery:
-        final q = left / f.attackRecoveryTime, e = q * q * (3 - 2 * q);
-        return FighterArt.stickRestAngle * (1 - e);
+        final p = 1 - left / f.attackRecoveryTime; // 0 -> 1
+        return p < 0.5 ? stickFollowAngle * p * 2 : stickFollowAngle + (FighterArt.stickRestAngle - stickFollowAngle) * (p - 0.5) * 2;
       case null:
         return FighterArt.stickRestAngle;
     }
   }
+
+  /// The stick at the top of the wind-up: raised up and back behind the head (radians; the classic art's is -1.8, up).
+  static const double stickWindupAngle = -2.5;
+
+  /// The stick's follow-through: pointing down and forward (radians).
+  static const double stickFollowAngle = 0.7;
 
   // --- Drawing ---
 
@@ -307,12 +688,14 @@ class FoldedPrismArt extends FighterArt {
     if (defeat >= 1) return; // fully faded out
     final p = spring.current, j = FoldedJoints(p), lift = j.groundLift;
     _place(j, p);
+    final side = f.facingRight ? 1.0 : -1.0;
 
     canvas.save();
     canvas.translate(f.size.x / 2, f.size.y); // to the feet
     if (!f.facingRight) canvas.scale(-1, 1); // forward is always +x (the light flips too)
     canvas.scale(fighterScale);
     drawGroundShadow(canvas, f, 1 - defeat);
+    _drawDust(canvas, f, side);
     final fading = defeat > 0;
     if (fading) canvas.saveLayer(null, _fade..color = Color.fromRGBO(0, 0, 0, 1 - defeat)); // the knockout fade
     drawJetpackOnBack(canvas, f, 1);
@@ -333,13 +716,14 @@ class FoldedPrismArt extends FighterArt {
     canvas.save();
     canvas.scale(figureScale); // as tall as the hitbox (the held items are drawn outside this, at their usual size)
 
-    // Behind the fighter: dash afterimages, the punch smear.
+    // Behind the fighter: dash afterimages and speed lines, the punch smear.
     for (final g in _ghosts) {
       canvas.save();
-      canvas.translate((g.x - f.position.x) * (f.facingRight ? 1 : -1) / fighterScale / figureScale, lift);
-      canvas.drawPath(_outline, _ghost..color = Color.fromRGBO(255, 255, 255, ghostAlpha * (1 - g.age / FighterArt.afterimageLife)));
+      canvas.translate((g.x - f.position.x) * side / fighterScale / figureScale, 0);
+      canvas.drawPath(g.outline, _ghost..color = Color.fromRGBO(255, 255, 255, ghostAlpha * (1 - g.age / FighterArt.afterimageLife)));
       canvas.restore();
     }
+    if (f.state == FighterState.dashing || FoldedArt.freezePose == FreezePose.dash) _drawSpeedLines(canvas);
     if (_smears.length > 1) {
       _effects
         ..reset()
@@ -351,7 +735,7 @@ class FoldedPrismArt extends FighterArt {
       canvas.drawPath(_effects, _smear..color = body.palette.light.withValues(alpha: 0.45));
     }
 
-    canvas.translate(0, lift); // the lower foot on the floor
+    canvas.translate(_lunge, lift); // the lower foot on the floor (and the strike's lunge forward)
     // One soft shadow for the whole fighter, then the parts back to front, the front arm last with its own shadow.
     canvas.save();
     canvas.translate(3, 4);
@@ -375,11 +759,11 @@ class FoldedPrismArt extends FighterArt {
       pl.part.draw(canvas, body.crease, flat: flat);
       canvas.restore();
     }
-
     if (_shieldShown > 0) _drawShield(canvas, j, p);
+    if (_dizzy || FoldedArt.freezePose == FreezePose.hurt) _drawDizzyStars(canvas, j, p);
 
-    // The impact star.
-    canvas.translate(0, -lift); // (the stars were stored with the lift in)
+    // The impact stars.
+    canvas.translate(-_lunge, -lift); // (the stars were stored with the lift and lunge in)
     for (final st in _stars) {
       final k = st.age / starLife, r = 8 + k * 26;
       _effects.reset();
@@ -393,14 +777,63 @@ class FoldedPrismArt extends FighterArt {
     canvas.restore(); // (figure scale)
 
     // Held items in the new fist, at their usual size.
-    final tip = (j.fistTip(p) + Offset(0, lift)) * figureScale;
-    drawHeldItems(canvas, f, tip, attacking: f.state == FighterState.attacking, stickAngle: _stickAngle(f));
+    final tip = (j.fistTip(p) + Offset(_lunge, lift)) * figureScale;
+    drawHeldItems(canvas, f, tip, attacking: f.state == FighterState.attacking && !_settling(f), stickAngle: _stickAngle(f));
     canvas.restore(); // (squash)
 
-    drawHeldSawAtRest(canvas, f); // fixed, exactly where it cuts
+    drawHeldSawAtRest(canvas, f); // fixed, exactly where it cuts (the fists hold its handle)
     drawStickCrumple(canvas);
     if (fading) canvas.restore();
     canvas.restore();
+  }
+
+  /// The dust puffs (feet space: they stay where they were made in the world).
+  void _drawDust(Canvas canvas, Fighter f, double side) {
+    if (_dust.isEmpty) return;
+    for (final d in _dust) {
+      final k = d.age / d.life, r = d.r * (1 + 1.5 * k);
+      final c = Offset((d.x - f.position.x) * side / fighterScale, (d.y - f.position.y) / fighterScale);
+      _effects.reset();
+      for (var i = 0; i < 6; i++) {
+        final a = i * pi / 3 + d.r; // (each turned a little differently)
+        final q = c + Offset(cos(a) * r, sin(a) * r);
+        i == 0 ? _effects.moveTo(q.dx, q.dy) : _effects.lineTo(q.dx, q.dy);
+      }
+      _effects.close();
+      canvas.drawPath(_effects, _dustPaint..color = _dustColor.withValues(alpha: 0.75 * (1 - k)));
+    }
+  }
+
+  /// Three short speed lines streaming behind a dashing fighter (figure space, the floor at 0).
+  void _drawSpeedLines(Canvas canvas) {
+    for (var i = 0; i < 3; i++) {
+      final y = -50.0 - i * 34, flick = (clock * 9 + i * 0.37) % 1; // each runs backwards and starts again
+      final x0 = -34 - flick * 40, len = 26 + 10 * (i % 2);
+      canvas.drawLine(Offset(x0, y), Offset(x0 - len, y), _speedLine..color = Color.fromRGBO(255, 255, 255, 0.55 * (1 - flick)));
+    }
+  }
+
+  /// Stunned by a blocked punch: three small folded paper stars circling the head (figure space, lifted):
+  /// pale yellow, with dark creases from the middle to each point.
+  void _drawDizzyStars(Canvas canvas, FoldedJoints j, FoldedPose p) {
+    final centre = j.neck + rot(0, -32, p.lean + p.head);
+    _effects.reset();
+    _creases.reset();
+    for (var i = 0; i < 3; i++) {
+      final a = clock * 2 * pi * 1.4 + i * 2 * pi / 3;
+      final c = centre + Offset(cos(a) * 24, sin(a) * 7);
+      final r = sin(a) > 0 ? 8.0 : 6.4; // smaller behind the head
+      final turn = a * 40;
+      for (var k = 0; k < 4; k++) {
+        final o = rot(0, -r, k * 90.0 + turn), m1 = rot(2.2, -2.2, k * 90.0 + turn), m2 = rot(-2.2, -2.2, k * 90.0 + turn);
+        _effects.addPolygon([c + m2, c + o, c + m1, c], true);
+        _creases
+          ..moveTo(c.dx, c.dy)
+          ..lineTo(c.dx + o.dx, c.dy + o.dy);
+      }
+    }
+    canvas.drawPath(_effects, _star..color = _dizzyColor);
+    canvas.drawPath(_creases, body.crease);
   }
 
   /// The block shield: a pale folded paper hexagon just in front of the

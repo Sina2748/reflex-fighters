@@ -117,15 +117,20 @@ class FoldedJoints {
 
   /// The front fist's front tip (before [groundLift]).
   Offset fistTip(FoldedPose p) => handF + dir(p.faF, fistTipLength);
+
+  /// The middle of each fist (half way along it from the hand joint).
+  Offset fistCentreF(FoldedPose p) => handF + dir(p.faF, fistTipLength / 2);
+  Offset fistCentreB(FoldedPose p) => handB + dir(p.faB, fistTipLength / 2);
 }
 
 /// The arm stretch that puts the front fist's tip at [reachX] (feet space,
 /// forward from the feet) in pose [p]: the tip's x grows in step with the stretch.
-double extToReach(FoldedPose p, double reachX) {
+/// At most [maxStretch]: past that the fist falls short (the art lunges the body to cover the rest).
+double extToReach(FoldedPose p, double reachX, {double maxStretch = 2.4}) {
   final shoulderX = rot(5, -40, p.lean).dx;
   final perExt = upperArmLength * sin(p.uaF * _rad) + forearmLength * sin(p.faF * _rad);
   if (perExt < 5) return p.ext; // the arm points up or down: stretching it wouldn't move the fist forward
-  return ((reachX - shoulderX - fistTipLength * sin(p.faF * _rad)) / perExt).clamp(0.6, 2.4);
+  return ((reachX - shoulderX - fistTipLength * sin(p.faF * _rad)) / perExt).clamp(0.6, maxStretch);
 }
 
 /// Two-bone IK for a leg (`ik` in walkPose): the thigh and shin angles that put
@@ -141,6 +146,20 @@ double extToReach(FoldedPose p, double reachX) {
   return (thigh, atan2(ankle.dx - knee.dx, ankle.dy - knee.dy) / _rad);
 }
 
+/// Two-bone IK for an arm: the upper arm and forearm angles that put the
+/// middle of the fist at [target], from a shoulder at [shoulder] (arm not
+/// stretched). Out of reach, the arm points straight at it. The elbow bends down.
+(double upper, double fore) armIk(Offset shoulder, Offset target) {
+  const upper = upperArmLength, lower = forearmLength + fistTipLength / 2;
+  final dx = target.dx - shoulder.dx, dy = target.dy - shoulder.dy;
+  final d = min(sqrt(dx * dx + dy * dy), upper + lower - 0.5);
+  final base = atan2(dx, dy) / _rad;
+  final cosA = d < 1e-6 ? 1.0 : ((upper * upper + d * d - lower * lower) / (2 * upper * d)).clamp(-1.0, 1.0);
+  final ua = base - acos(cosA) / _rad;
+  final elbow = shoulder + dir(ua, upper);
+  return (ua, atan2(target.dx - elbow.dx, target.dy - elbow.dy) / _rad);
+}
+
 /// How a walk looks: step length, how high the swinging foot lifts, how far the hips drop, the lean.
 class WalkStyle {
   const WalkStyle({required this.stride, required this.lift, required this.hip, required this.lean, required this.forearm});
@@ -152,6 +171,9 @@ class WalkStyle {
   /// The game's: 440 px/s is about 590 units/s, so a light run: longer steps,
   /// lower hips (so the feet can reach), more lean, arms bent more.
   static const run = WalkStyle(stride: 84, lift: 24, hip: 12, lean: 20, forearm: 138);
+
+  /// Carrying the chainsaw (60% speed): heavier, a wide stance, low hips, the feet barely lifting, little lean.
+  static const heavy = WalkStyle(stride: 76, lift: 12, hip: 15, lean: 6, forearm: 130);
 }
 
 /// `walkPose` in the reference: the pose at walk [phase] (radians; one turn =
@@ -204,7 +226,9 @@ FoldedPose walkPose(double phase, double dir, {WalkStyle style = WalkStyle.run})
 /// time): standing still (or pushing against a wall) it stays put.
 class WalkCycle {
   WalkCycle({this.style = WalkStyle.run});
-  final WalkStyle style;
+
+  /// Can change mid-walk (picking up the chainsaw): the phase carries on.
+  WalkStyle style;
   double phase = 0;
   double dir = 1;
 

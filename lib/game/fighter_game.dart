@@ -331,6 +331,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     p1.onShove = p2.onShove = (shoved) {
       sounds.playThump(); // a soft paper thump (the dash sound already played)
       shoved.flash();
+      (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
     };
     p1.onSpring = p2.onSpring = sounds.playJump;
     p1.onJump = p2.onJump = sounds.playJump;

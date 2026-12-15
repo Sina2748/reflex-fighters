@@ -525,6 +525,16 @@ abstract class FighterArt {
   /// shield up use it (see lib/game/folded/).
   void blocked() {}
 
+  /// This fighter's dash just shoved the other one. Only art styles with a
+  /// shoulder-charge pose use it (see lib/game/folded/).
+  void shoveLanded() {}
+
+  /// The round is over (a knockout or time-out: the round-over or match-over
+  /// pause). The match sets it every frame; fighters aren't stepped then, so
+  /// their state stays as it was at the end. Only art styles with springy
+  /// poses use it, to ease back to their guard (drawing only).
+  bool roundOver = false;
+
   // --- For other art styles (lib/game/folded/): the shared timers and the held items, drawn as here ---
 
   /// Seconds the art has been running.

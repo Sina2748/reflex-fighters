@@ -419,6 +419,8 @@ class MatchController {
   }
 
   void update(double dt) {
+    // (Drawing only: the art eases the fighters back to their guard while the round is over.)
+    p1.art.roundOver = p2.art.roundOver = phase == MatchPhase.roundOver || phase == MatchPhase.matchOver;
     if (hitStopLeft > 0) {
       hitStopLeft -= dt; // frozen: nothing moves and no timers run
       return;

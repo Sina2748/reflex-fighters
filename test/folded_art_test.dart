@@ -6,10 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/env.dart';
+import 'package:reflex_fighters/game/fighter_art.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/folded/folded_poses.dart';
 import 'package:reflex_fighters/game/folded/folded_prism_art.dart';
 import 'package:reflex_fighters/game/folded/folded_skeleton.dart';
+import 'package:reflex_fighters/game/match.dart';
+import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/scale.dart';
 
 // Task 7.0: the folded Prism art (drawing only).
@@ -24,6 +27,16 @@ Fighter make({bool right = true}) => Fighter(
     startPosition: Vector2(600, 1230),
     arena: const ArenaLayout(width: 2400, edgeMargin: 60));
 
+/// Someone far away, for Fighter.step.
+final far = make(right: false)..position.x = 2300;
+
+/// Jump [f] (one frame of the real jump), so it is in the air.
+void takeOff(Fighter f) {
+  f.input.jumpPressed = true;
+  f.step(dt, far);
+  expect(f.isAirborne, isTrue);
+}
+
 /// Where the real attack box's front is, in the drawing's feet space.
 final double boxFront = Fighter.bodyWidth / 2 / fighterScale + Fighter.attackReach / fighterScale;
 
@@ -37,16 +50,15 @@ void main() {
       }
     });
 
-    test('the strike stretches the arm so the drawn fist tip reaches the attack box front (within 2 units)', () {
+    test('the strike pose: a stretch of at most 1.3 plus the lunge puts the drawn fist tip at the attack box front', () {
       const s = FoldedPrismArt.figureScale;
-      final ext = extToReach(strikePose, boxFront / s);
+      final ext = extToReach(strikePose, boxFront / s, maxStretch: FoldedPrismArt.punchMaxStretch);
       final p = FoldedPose.copy(strikePose)..ext = ext;
-      expect(FoldedJoints(p).fistTip(p).dx * s, closeTo(boxFront, 2));
-      expect(ext, inInclusiveRange(1.2, 2.0));
-      // (The reference's 1.38 falls short in this skeleton: the reach is about 110 units.)
-      final at138 = FoldedJoints(strikePose).fistTip(strikePose).dx;
+      final short = boxFront / s - FoldedJoints(p).fistTip(p).dx;
+      expect(ext, lessThanOrEqualTo(1.3));
+      expect(short, inInclusiveRange(0, FoldedPrismArt.maxLunge)); // (the lunge covers it)
       // ignore: avoid_print
-      print('strike: ext ${ext.toStringAsFixed(2)} reaches the box front ${boxFront.toStringAsFixed(1)}; ext 1.38 reaches ${at138.toStringAsFixed(1)}');
+      print('strike: ext ${ext.toStringAsFixed(2)}, lunge ${short.toStringAsFixed(1)} units to the box front ${boxFront.toStringAsFixed(1)}');
     });
 
     test('in a real punch, while the attack is active, the drawn fist tip is at the attack box front', () {
@@ -59,7 +71,8 @@ void main() {
         art.update(dt, f);
       }
       final p = art.pose;
-      expect(FoldedJoints(p).fistTip(p).dx * FoldedPrismArt.figureScale, closeTo(boxFront, 2));
+      expect((FoldedJoints(p).fistTip(p).dx + art.lunge) * FoldedPrismArt.figureScale, closeTo(boxFront, 2));
+      expect(p.ext, lessThanOrEqualTo(FoldedPrismArt.punchMaxStretch + 1e-9));
     });
 
     test('the drawn figure stands as tall as the hitbox (160 units), in guard and in block', () {
@@ -132,7 +145,7 @@ void main() {
     });
   });
 
-  test('drawing into a picture never throws: every state, both ways, with each item, folded and classic', () {
+  test('drawing never throws and the pose never has a NaN: every state, every item, both ways, on the ground and in the air, folded and classic', () {
     final items = <String, void Function(Fighter)>{
       'nothing': (_) {},
       'stick': (f) => f.pickUpStick(),
@@ -149,27 +162,307 @@ void main() {
       for (final state in FighterState.values) {
         for (final phase in state == FighterState.attacking ? AttackPhase.values : <AttackPhase?>[null]) {
           for (final right in [true, false]) {
-            for (final MapEntry(key: name, value: give) in items.entries) {
-              final f = make(right: right);
-              give(f);
-              f
-                ..state = state
-                ..attackPhase = phase;
-              if (state == FighterState.defeated) f.flash();
-              for (var i = 0; i < 4; i++) {
-                f.art.update(dt, f);
-                f.position.x += 3;
+            for (final air in [false, true]) {
+              for (final MapEntry(key: name, value: give) in items.entries) {
+                final f = make(right: right);
+                give(f);
+                if (air) takeOff(f);
+                f
+                  ..state = state
+                  ..attackPhase = phase;
+                if (state == FighterState.defeated) f.flash();
+                final why = '$state $phase ${right ? 'right' : 'left'} ${air ? 'air' : 'ground'} $name folded $folded';
+                for (var i = 0; i < 6; i++) {
+                  f.art.update(dt, f);
+                  f.position.x += 3;
+                  if (i == 2) {
+                    f.art
+                      ..impact()
+                      ..shoveLanded()
+                      ..blocked();
+                  }
+                }
+                final recorder = PictureRecorder();
+                expect(() => f.art.render(Canvas(recorder), f), returnsNormally, reason: why);
+                recorder.endRecording().dispose();
+                expect((f.art as FoldedSwitchArt).folded.pose.v.every((x) => x.isFinite), isTrue, reason: why);
               }
-              f.art.impact();
-              final recorder = PictureRecorder();
-              expect(() => f.art.render(Canvas(recorder), f), returnsNormally, reason: '$state $phase ${right ? 'right' : 'left'} $name folded $folded');
-              recorder.endRecording().dispose();
             }
           }
         }
       }
     }
     FoldedArt.useFoldedArt = true;
+  });
+
+  group('Task 7.1 moves', () {
+    test('chainsaw: both fists are on the drawn handle (within 3 units), standing, walking, running it, in the air', () {
+      final f = make()..pickUpSaw();
+      final art = (f.art as FoldedSwitchArt).folded;
+      void check(String what) {
+        final p = art.pose, j = FoldedJoints(p), lift = Offset(0, j.groundLift);
+        const s = FoldedPrismArt.figureScale;
+        expect(((j.fistCentreF(p) + lift) * s - FoldedPrismArt.sawGripFront).distance, lessThan(3), reason: '$what front');
+        expect(((j.fistCentreB(p) + lift) * s - FoldedPrismArt.sawGripBack).distance, lessThan(3), reason: '$what back');
+      }
+
+      for (var i = 0; i < 30; i++) {
+        art.update(dt, f);
+      }
+      check('standing');
+      f.state = FighterState.walking;
+      for (var i = 0; i < 20; i++) {
+        f.position.x += Fighter.walkSpeed * 0.6 * dt;
+        art.update(dt, f);
+        check('walking $i');
+      }
+      f.state = FighterState.idle;
+      f.input.attack = f.input.attackPressed = true;
+      for (var i = 0; i < 12; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+      }
+      expect(f.sawRunning, isTrue);
+      check('running');
+      f.input.attack = false;
+      takeOff(f);
+      for (var i = 0; i < 10; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+        check('in the air $i');
+      }
+    });
+
+    test('stick: at the active moment the stick\'s tip is at the attack box front (within 2 units)', () {
+      final f = make()..pickUpStick();
+      final art = (f.art as FoldedSwitchArt).folded;
+      f.input.attackPressed = true;
+      var checked = 0;
+      for (var i = 0; i < 40; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+        if (f.isStickSwing && f.attackPhase == AttackPhase.active) {
+          final p = art.pose;
+          final stickTip = (FoldedJoints(p).fistTip(p).dx + art.lunge) * FoldedPrismArt.figureScale + stickLength - FighterArt.stickGrip;
+          expect(stickTip, closeTo(Fighter.bodyWidth / 2 / fighterScale + Fighter.stickReach / fighterScale, 2));
+          expect(p.ext, lessThanOrEqualTo(FoldedPrismArt.stickMaxStretch + 1e-9));
+          checked++;
+        }
+      }
+      expect(checked, greaterThan(0));
+    });
+
+    test('air punch: at the active moment the fist tip is at the attack box front (within 2 units), the legs tucked', () {
+      final f = make();
+      final art = (f.art as FoldedSwitchArt).folded;
+      takeOff(f);
+      f.step(dt, far);
+      f.input.attackPressed = true;
+      var checked = 0;
+      for (var i = 0; i < 20; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+        if (f.isAirAttack && f.attackPhase == AttackPhase.active) {
+          final p = art.pose;
+          expect((FoldedJoints(p).fistTip(p).dx + art.lunge) * FoldedPrismArt.figureScale, closeTo(boxFront, 2));
+          expect(p.ext, lessThanOrEqualTo(FoldedPrismArt.punchMaxStretch + 1e-9));
+          expect(p.thF, greaterThan(50)); // (the front knee up)
+          checked++;
+        }
+      }
+      expect(checked, greaterThan(0));
+    });
+
+    test('the strike keeps both feet on the floor, lunge and all (punch and stick)', () {
+      for (final stick in [false, true]) {
+        final f = make();
+        if (stick) f.pickUpStick();
+        final art = (f.art as FoldedSwitchArt).folded;
+        f.input.attackPressed = true;
+        var checked = 0;
+        for (var i = 0; i < 40; i++) {
+          f.step(dt, far);
+          art.update(dt, f);
+          if (art.lunge > 0 || f.isAttackActive) {
+            final j = FoldedJoints(art.pose), floor = max(j.ankleF.dy, j.ankleB.dy);
+            expect(floor - j.ankleB.dy, lessThan(4), reason: '${stick ? 'stick' : 'punch'} frame $i back foot');
+            expect(floor - j.ankleF.dy, lessThan(4), reason: '${stick ? 'stick' : 'punch'} frame $i front foot');
+            checked++;
+          }
+        }
+        expect(checked, greaterThan(0));
+      }
+    });
+
+    test('the run without the chainsaw is exactly the 7.0 run: the same poses, frame for frame', () {
+      final f = make();
+      final art = (f.art as FoldedSwitchArt).folded;
+      final ref = PoseSpring(guardPose), refWalk = WalkCycle();
+      double? lastX;
+      f.state = FighterState.walking;
+      for (var i = 0; i < 120; i++) {
+        f.position.x += Fighter.walkSpeed * dt * (i < 80 ? 1 : -1); // (backing off too)
+        art.update(dt, f);
+        // 7.0: the phase from the distance moved, walkPose(run style), the walk spring (4000, 1).
+        final moved = lastX == null ? 0.0 : f.position.x - lastX;
+        lastX = f.position.x;
+        refWalk.advance(moved / fighterScale);
+        ref
+          ..aim(refWalk.pose, walkSpring.$1, walkSpring.$2)
+          ..step(dt);
+        for (var k = 0; k < FoldedPose.count; k++) {
+          expect(art.pose.v[k], closeTo(ref.current.v[k], 1e-9), reason: 'frame $i number $k');
+        }
+      }
+      expect(WalkStyle.run, same(art.walk.style));
+    });
+
+    test('a dart flick and a mine crouch are held 0.2 s in the drawing (the game\'s throw is 0.1 s)', () {
+      for (final mine in [false, true]) {
+        final f = make();
+        mine ? f.pickUpMine() : f.pickUpDarts();
+        final art = (f.art as FoldedSwitchArt).folded;
+        art.update(dt, f);
+        f.input.attackPressed = true;
+        var drawnFor = 0.0, gameFor = 0.0;
+        for (var i = 0; i < 30; i++) {
+          f.step(dt, far);
+          art.update(dt, f);
+          if (f.state == FighterState.throwing) gameFor += dt;
+          final want = mine ? minePlacePose : dartFlickPose;
+          if ((art.spring.target.uaF - want.uaF).abs() < 1e-9 || (art.spring.target.uaF - dartCockPose.uaF).abs() < 1e-9) drawnFor += dt;
+        }
+        expect(gameFor, closeTo(Fighter.dartThrowTime, dt + 1e-9), reason: mine ? 'mine' : 'dart');
+        expect(drawnFor, greaterThanOrEqualTo(0.2 - 1e-9), reason: mine ? 'mine' : 'dart');
+      }
+    });
+
+    test('particles: never more than 80 dust puffs and stars, even after 200 frames of dashing and landing', () {
+      final f = make();
+      final art = (f.art as FoldedSwitchArt).folded;
+      var most = 0;
+      for (var i = 0; i < 200; i++) {
+        if (i % 12 == 0) f.input.dashPressed = true;
+        if (i % 12 == 6) f.input.jumpPressed = true;
+        if (f.position.x > 2000) f.position.x = 600;
+        f.step(dt, far);
+        art.update(dt, f);
+        art.impact(); // (an impact star every frame too)
+        if (i % 5 == 0) art.shoveLanded();
+        most = max(most, art.particleCount);
+        expect(art.particleCount, lessThanOrEqualTo(FoldedPrismArt.maxParticles));
+      }
+      expect(most, greaterThan(20)); // (there really was a lot of dust)
+    });
+
+    test('the shoved fighter whips back', () {
+      final f = make();
+      final art = (f.art as FoldedSwitchArt).folded;
+      final pusher = make(right: false)..position.x = 600 + Fighter.bodyWidth * 0.9;
+      f.shovedBy(pusher);
+      for (var i = 0; i < 6; i++) {
+        f.step(dt, far);
+        art.update(dt, f);
+      }
+      expect(art.pose.lean, lessThan(-10)); // whipped back
+    });
+  });
+
+  group('after the round', () {
+    for (final stick in [false, true]) {
+      test('a knockout ${stick ? 'stick swing' : 'punch'}: 0.5 s later the winner is back in its guard (stretch 1, no lunge, the stick at rest)', () {
+        Fighter fighter(double x, bool right) => Fighter(
+            color: const Color(0xFF3FA9F5),
+            art: FoldedSwitchArt(),
+            input: PlayerInput(),
+            facingRight: right,
+            startPosition: Vector2(x, 1230),
+            arena: const ArenaLayout(width: 2400, edgeMargin: 60));
+        final reach = stick ? Fighter.stickReach : Fighter.attackReach;
+        final m = MatchController(fighter(600, true), fighter(600 + Fighter.bodyWidth + reach * 0.8, false), random: Random(1))..start(GameMode.twoPlayer);
+        void frame() {
+          m.update(dt);
+          m.p1.update(dt); // (Fighter.update runs the art, as the game does every frame)
+          m.p2.update(dt);
+        }
+
+        for (final item in m.items) {
+          item
+            ..dropWeight = 0
+            ..reset();
+        }
+        for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+          frame();
+        }
+        expect(m.phase, MatchPhase.fighting);
+        if (stick) m.p1.pickUpStick();
+        m.p1.input.attackPressed = true;
+        for (var i = 0; i < 60 && m.phase == MatchPhase.fighting; i++) {
+          frame();
+        }
+        expect(m.phase, isNot(MatchPhase.fighting), reason: 'the knockout');
+        expect(m.p2.state, FighterState.defeated);
+        expect(m.p1.state, FighterState.attacking); // (its real state is left as the round ended)
+        for (var t = 0.0; t < 0.5; t += dt) {
+          frame();
+        }
+        final art = (m.p1.art as FoldedSwitchArt).folded, p = art.pose;
+        expect(p.ext, closeTo(1, 0.02));
+        expect(art.lunge, 0);
+        for (final i in [FoldedPose.iLean, FoldedPose.iUaF, FoldedPose.iFaF, FoldedPose.iUaB, FoldedPose.iFaB, FoldedPose.iThF, FoldedPose.iThB]) {
+          expect(p.v[i], closeTo(guardPose.v[i], 7), reason: 'pose number $i'); // (the guard breathes a few degrees)
+        }
+        expect(art.particleCount, 0); // the impact star is gone
+        expect(m.p1.state, FighterState.attacking); // gameplay untouched
+      });
+    }
+
+    test('an air punch out when the round ends: the arm is back within 0.3 s, and 0.3 s after landing the winner is in its guard', () {
+      final m = MatchController(make(), make(right: false)..position.x = 900, random: Random(1))..start(GameMode.twoPlayer);
+      void frame() {
+        m.update(dt);
+        m.p1.update(dt);
+        m.p2.update(dt);
+      }
+
+      for (final item in m.items) {
+        item
+          ..dropWeight = 0
+          ..reset();
+      }
+      for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
+        frame();
+      }
+      m.p1.input.jumpPressed = true;
+      frame();
+      frame();
+      m.p1.input.attackPressed = true;
+      for (var i = 0; i < 60 && !(m.p1.isAirAttack && m.p1.attackPhase == AttackPhase.active); i++) {
+        frame();
+      }
+      expect(m.p1.isAirAttack && m.p1.attackPhase == AttackPhase.active, isTrue);
+      final art = (m.p1.art as FoldedSwitchArt).folded;
+      expect(art.pose.ext, greaterThan(1.1)); // (stretched out right now)
+      m.labEndRound(1); // the round ends with the punch out, in the air
+      for (var t = 0.0; t < 0.3; t += dt) {
+        frame();
+      }
+      expect(m.p1.isAirborne, isTrue); // (still falling: its normal pose there is the jump's)
+      expect(art.pose.ext, closeTo(1, 0.03)); // the arm is back already
+      expect(art.lunge, 0);
+      for (var i = 0; i < 120 && m.p1.isAirborne; i++) {
+        frame();
+      }
+      expect(m.p1.isAirborne, isFalse);
+      for (var t = 0.0; t < 0.3; t += dt) {
+        frame();
+      }
+      final p = art.pose;
+      expect(p.ext, closeTo(1, 0.02));
+      for (final i in [FoldedPose.iLean, FoldedPose.iUaF, FoldedPose.iFaF, FoldedPose.iUaB, FoldedPose.iFaB, FoldedPose.iThF, FoldedPose.iThB]) {
+        expect(p.v[i], closeTo(guardPose.v[i], 7), reason: 'pose number $i');
+      }
+    });
   });
 
   test('the switch starts on the folded art in QA and dev, and on the classic art in prod', () {
