@@ -32,14 +32,31 @@ final musicStarted = <FakeMusic>[];
 /// The music tracks playing now (not stopped), by file.
 Map<String, FakeMusic> get musicOn => {for (final m in musicStarted) if (!m.stopped) m.file: m};
 
+/// The sounds' clock in these tests: game time, not the real clock. (A test runs many seconds of play in a
+/// moment of real time, so on the real clock no sound would ever finish and the 16 voices would fill up.)
+double soundTime = 0;
+
+/// The game, with its sounds' clock moving on with every update.
+class SoundTestGame extends FighterGame {
+  SoundTestGame({super.sounds});
+
+  @override
+  void update(double dt) {
+    soundTime += dt;
+    super.update(dt);
+  }
+}
+
 /// A game whose sounds record what plays, with every file of the list there.
 FighterGame newGame() {
   played.clear();
   looping.clear();
   musicStarted.clear();
+  soundTime = 0;
   final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3'};
-  return FighterGame(
+  return SoundTestGame(
       sounds: Sounds(
+    clock: () => soundTime,
     player: (file, volume) async => played.add(file),
     loader: (_) async {},
     exists: (f) async => all.contains(f),
@@ -146,9 +163,20 @@ void main() {
 
   testWithGame<FighterGame>('the title screen demo plays its sound effects at the normal SOUND level while the CPUs fight', newGame, (game) async {
     await ready(game);
-    run(game, 30);
+    // The demo's first countdown starts before sound is unlocked (so its ready.mp3 isn't heard), and a round can
+    // last over 30 s: run the demo until a second countdown has started (at most 200 s of game time).
+    final m = game.match;
+    var countdowns = m.phase == MatchPhase.countdown ? 1 : 0;
+    m.onCountdownStart = ((orig) => () {
+          countdowns++;
+          orig?.call();
+        })(m.onCountdownStart);
+    for (var t = 0.0; countdowns < 2 && t < 200; t += dt) {
+      game.update(dt);
+    }
+    expect(countdowns, 2, reason: 'a second countdown within 200 s');
     expect(game.flow.demoRunning, isTrue);
-    expect(played, containsAll(['ready.mp3', 'fight.mp3'])); // the countdown, at least
+    expect(played, containsAll(['ready.mp3', 'fight.mp3'])); // the first round's FIGHT!, the second's countdown
     expect(game.sounds.level, SoundLevel.high);
     expect(game.sounds.silenced, isFalse);
   });
