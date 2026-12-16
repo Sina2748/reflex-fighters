@@ -602,10 +602,10 @@ void main() {
     });
   });
 
-  test('the switch starts on the folded art in QA and dev, and on the classic art in prod', () {
+  test('the switch starts on the folded art everywhere: QA, dev and prod', () {
     expect(FoldedArt.defaultFor('qa'), isTrue);
     expect(FoldedArt.defaultFor('dev'), isTrue);
-    expect(FoldedArt.defaultFor('prod'), isFalse);
+    expect(FoldedArt.defaultFor('prod'), isTrue);
     expect(FoldedArt.useFoldedArt, FoldedArt.defaultFor(appEnv));
   });
 
