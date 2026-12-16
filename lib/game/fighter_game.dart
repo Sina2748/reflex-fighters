@@ -289,10 +289,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   Screen? _soundScreen; // the screen the sounds last saw (a change stops every loop)
 
-  /// A sound from the fight; never while the title's demo plays (it may start before [Sounds.silenced] is set).
+  /// A sound from the fight (the title's demo plays them too, at the normal SOUND level, except [demoQuiet]).
   void _play(Sfx s) {
-    if (!match.demo) sounds.play(s);
+    if (match.demo && demoQuiet.contains(s)) return;
+    sounds.play(s);
   }
+
+  /// Not played in the title's demo: its wins belong to nobody (real matches keep them).
+  static const demoQuiet = {Sfx.win, Sfx.roundWin};
 
   /// The knockout sound for [f] knocked out by [cause] (Task 7.7), played over the hit's own sound.
   Sfx _koSound(Fighter f, KoCause cause) => switch (cause) {
@@ -304,18 +308,19 @@ class FighterGame extends FlameGame with KeyboardEvents {
         KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth => Sfx.koShred,
       };
 
-  /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' everywhere else.
-  static MusicTrack musicFor(Screen s) => switch (s) {
+  /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
+  /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
+  static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
-        Screen.title || Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results =>
-          MusicTrack.menu,
+        Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results => MusicTrack.menu,
+        Screen.title => null,
       };
 
   /// The three loops (Task 7.7), asked for every frame: the chainsaw running, the jetpack thrusting, any fire
-  /// burning. Only while a round is being fought on the play screen, never [stopped] (paused, "Still there?", the
-  /// Test Lab panel open), never on a menu or the demo: everything else stops them at once.
+  /// burning. Only while a round is being fought on the play screen or in the title's demo, never [stopped] (paused,
+  /// "Still there?", the Test Lab panel open), never on a menu: everything else stops them at once.
   void _updateLoops(bool stopped) {
-    final live = !stopped && flow.screen == Screen.playing && match.phase == MatchPhase.fighting;
+    final live = !stopped && (flow.screen == Screen.playing || flow.demoRunning) && match.phase == MatchPhase.fighting;
     sounds.setLoops({
       if (live && (p1.sawRunning || p2.sawRunning)) Sfx.saw,
       if (live && (p1.thrusting || p2.thrusting)) Sfx.jetpack,
@@ -493,7 +498,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         changeSound: sounds.stepLevel,
         musicLabel: () => sounds.music.level.label,
         changeMusic: sounds.music.stepLevel,
-        onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own: heard even as the silent demo starts)
+        onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
     lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds);
@@ -660,10 +665,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!isProd) lab.update(gameDt);
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
-    sounds.silenced = flow.demoRunning; // the demo is silent (the SOUND setting stays as it is)
     final wasDemo = flow.demoRunning;
     flow.update(gameDt); // moves the match on, unless it is paused
-    sounds.silenced = flow.demoRunning;
     if (wasDemo && !flow.demoRunning) _clearEffects();
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
@@ -674,8 +677,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _updateLoops(frozen || gameDt == 0);
     sounds.music.update(dt, // (real time: the fades go on under the Test Lab panel too)
         want: musicFor(flow.screen),
-        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere,
-        title: flow.screen == Screen.title);
+        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
     for (final f in [p1, p2]) {
       if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight

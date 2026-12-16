@@ -22,7 +22,7 @@ void main() {
     (game) async {
       await game.ready();
       await game.sounds.preload();
-      game.flow.handleKey(FlowKey.choose); // leave the title's silent demo
+      game.flow.handleKey(FlowKey.choose); // leave the title's demo
       game.update(0);
       played.clear();
       final m = game.match..mode = GameMode.twoPlayer;

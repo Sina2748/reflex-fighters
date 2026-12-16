@@ -468,7 +468,7 @@ void main() {
     expect(r.sounds.isLooping(Sfx.saw), isFalse);
   });
 
-  test('the sound board plays a loop for 2 s, also on the silent title', () async {
+  test('the sound board plays a loop for 2 s, even while silenced', () async {
     final r = Rig(files: allMp3())..sounds.unlock();
     await r.sounds.preload();
     r.sounds.silenced = true;

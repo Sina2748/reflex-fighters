@@ -183,7 +183,7 @@ class Sounds {
 
   bool unlocked = false;
 
-  /// Quiet for a while without touching the setting: the title screen's demo is silent.
+  /// Quiet for a while without touching the setting (nothing in the game uses it now: the title's demo has sound).
   bool _silenced = false;
   bool get silenced => _silenced;
   set silenced(bool value) {
@@ -194,9 +194,7 @@ class Sounds {
   /// The player has pressed a key: sounds may play from now on.
   void unlock() {
     unlocked = true;
-    music
-      ..unlocked = true
-      ..noteKey(); // (a key press also brings the title's music back)
+    music.unlocked = true;
     _engine?.unlock(); // (on the web: makes or wakes the one AudioContext)
   }
 
@@ -294,7 +292,7 @@ class Sounds {
   /// or its stand-in. Not within its [Sfx.minGap] of the last time, not past
   /// [maxVoices] unless it is louder than a sound already playing or it is a
   /// [Sfx.mustPlay] one. With [force] (a menu click, the Test Lab sound board)
-  /// it plays on the silent title too, and a loop plays for [previewLoopTime].
+  /// it plays even while [silenced], and a loop plays for [previewLoopTime].
   void play(Sfx s, {bool force = false}) {
     if (!unlocked) return _skipped(s, 'not unlocked');
     if (muted) return _skipped(s, 'muted');

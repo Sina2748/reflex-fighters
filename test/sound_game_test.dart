@@ -3,11 +3,12 @@ import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
+import 'package:reflex_fighters/game/gas.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
-// Task 7.7: the sounds in the real game: loops stop when they must, the demo is silent, the new hooks sound.
+// Task 7.7: the sounds in the real game: loops stop when they must, the demo sounds like a match, the new hooks sound.
 
 const dt = 1 / 60;
 
@@ -143,11 +144,53 @@ void main() {
     expect(looping, isEmpty);
   });
 
-  testWithGame<FighterGame>('the title screen demo stays silent: no sound, no loop, while the CPUs fight for 30 s', newGame, (game) async {
+  testWithGame<FighterGame>('the title screen demo plays its sound effects at the normal SOUND level while the CPUs fight', newGame, (game) async {
     await ready(game);
     run(game, 30);
     expect(game.flow.demoRunning, isTrue);
-    expect(played, isEmpty);
+    expect(played, containsAll(['ready.mp3', 'fight.mp3'])); // the countdown, at least
+    expect(game.sounds.level, SoundLevel.high);
+    expect(game.sounds.silenced, isFalse);
+  });
+
+  testWithGame<FighterGame>('the demo plays no win or round-won sound (real matches do)', newGame, (game) async {
+    await ready(game);
+    final m = game.match;
+    var rounds = 0;
+    m.onRoundWon = ((orig) => (int w) {
+          rounds++;
+          orig?.call(w);
+        })(m.onRoundWon);
+    var matches = 0;
+    m.onMatchWon = ((orig) => () {
+          matches++;
+          orig?.call();
+        })(m.onMatchWon);
+    while (matches < 2) {
+      game.update(dt);
+    }
+    expect(game.flow.demoRunning, isTrue);
+    expect(rounds, greaterThan(2));
+    expect(played, contains('fight.mp3')); // (the demo's other sounds play)
+    expect(played.where((f) => f == 'win.mp3' || f == 'round_win.mp3'), isEmpty);
+  });
+
+  testWithGame<FighterGame>('the demo plays the loops too (a fire burning), and leaving it for the menu stops them', newGame, (game) async {
+    await ready(game);
+    while (game.match.phase != MatchPhase.fighting) {
+      game.update(dt);
+    }
+    expect(game.flow.demoRunning, isTrue);
+    // (The CPUs steer the fighters, so the test lights a fire itself, then steps P1 out of it, away from P2.)
+    game.match.trails.add(GasTrail.pouredBy(game.p1)..light());
+    final x = game.p1.position.x;
+    game.p1.position.x = game.p2.position.x > x ? x - 150 : x + 150;
+    game.update(dt);
+    await pumpEventQueue();
+    expect(game.match.phase, MatchPhase.fighting);
+    expect(looping, contains('fire_loop.mp3'));
+    game.flow.handleKey(FlowKey.choose); // the main menu
+    game.update(dt);
     expect(looping, isEmpty);
   });
 
@@ -241,10 +284,12 @@ void main() {
     await ready(game);
     run(game, 1);
     await pumpEventQueue();
-    expect(musicOn.keys, ['music_menu.mp3']); // on the title (sound unlocked)
-    final menu = musicOn['music_menu.mp3'];
+    expect(musicOn, isEmpty); // none on the title
     game.flow.handleKey(FlowKey.choose); // the main menu
     run(game, 0.5);
+    await pumpEventQueue();
+    expect(musicOn.keys, ['music_menu.mp3']);
+    final menu = musicOn['music_menu.mp3'];
     game.flow.handleKey(FlowKey.down);
     game.flow.handleKey(FlowKey.down);
     game.flow.handleKey(FlowKey.choose); // HOW TO PLAY
@@ -267,14 +312,13 @@ void main() {
 
   testWithGame<FighterGame>('the crossfade: the old track fades out while the new fades in over 0.8 s', newGame, (game) async {
     await ready(game);
+    game.flow.handleKey(FlowKey.choose); // the main menu
     run(game, 1);
     await pumpEventQueue();
     final music = game.sounds.music;
     final full = MusicLevel.low.factor; // (the default level)
     expect(music.volumeOf(MusicTrack.menu), closeTo(full, 1e-9));
     expect(game.sounds.music.level, MusicLevel.low);
-    game.flow.handleKey(FlowKey.choose);
-    run(game, 0.5);
     game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
     game.update(dt);
     await pumpEventQueue();
@@ -328,20 +372,37 @@ void main() {
     expect(music.volumeOf(MusicTrack.fight), closeTo(full, 1e-9));
   });
 
-  testWithGame<FighterGame>('the title music fades out after 30 s with no key; a key brings it back', newGame, (game) async {
+  testWithGame<FighterGame>('no music on the title or its demo (its effects still play); the menu music fades in and out over 0.8 s', newGame, (game) async {
     await ready(game);
-    run(game, Music.titleIdleTime - 1);
+    final music = game.sounds.music;
+    final full = MusicLevel.low.factor;
+    run(game, 10);
     await pumpEventQueue();
+    expect(game.flow.demoRunning, isTrue);
+    expect(musicStarted, isEmpty); // no music...
+    expect(played, contains('fight.mp3')); // ...but the demo's sound effects
+    // Leaving the title for the menu: the menu music fades in.
+    game.flow.handleKey(FlowKey.choose);
+    game.update(dt);
+    await pumpEventQueue();
+    expect(music.volumeOf(MusicTrack.menu), closeTo(full * dt / Music.fadeTime, 1e-6));
+    run(game, Music.fadeTime);
+    expect(music.volumeOf(MusicTrack.menu), closeTo(full, 1e-9));
+    // Back to the title (the demo starts again): it fades out.
+    game.flow.handleKey(FlowKey.back);
+    game.update(dt);
     expect(game.flow.screen, Screen.title);
-    expect(musicOn.keys, ['music_menu.mp3']);
-    run(game, 1 + Music.fadeTime + 0.1);
+    expect(music.volumeOf(MusicTrack.menu), closeTo(full * (1 - dt / Music.fadeTime), 1e-6));
+    run(game, Music.fadeTime / 2);
+    expect(music.volumeOf(MusicTrack.menu), closeTo(full / 2, 0.01));
+    run(game, Music.fadeTime / 2 + 0.05);
     await pumpEventQueue();
+    expect(music.volumeOf(MusicTrack.menu), 0);
     expect(musicOn, isEmpty);
-    expect(game.sounds.music.volumeOf(MusicTrack.menu), 0);
-    game.sounds.unlock(); // (what every key press does)
-    run(game, Music.fadeTime + 0.1);
+    run(game, 5);
     await pumpEventQueue();
-    expect(musicOn.keys, ['music_menu.mp3']);
+    expect(game.flow.demoRunning, isTrue);
+    expect(musicOn, isEmpty); // (and it stays off through the demo)
   });
 
   testWithGame<FighterGame>('nothing plays before the first key press', newGame, (game) async {

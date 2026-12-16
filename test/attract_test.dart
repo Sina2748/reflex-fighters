@@ -332,7 +332,7 @@ void main() {
   // The booth soak test: the demo left running for hours must not pile anything up.
   final played = <String>[];
   testWithGame<FighterGame>(
-    '200 demo matches: components and items stay few, no sound plays, nothing is recorded',
+    '200 demo matches: components and items stay few, the sounds play, nothing is recorded',
     () => FighterGame(sounds: Sounds(player: (file, volume) async => played.add(file), loader: (_) async {})..unlock()),
     (game) async {
       await game.ready();
@@ -361,7 +361,7 @@ void main() {
       expect(mostSegments, lessThanOrEqualTo(segmentLimit));
       expect(arenasSeen, {for (final a in Arenas.all) a.id}); // across every arena
       expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
-      expect(played, isEmpty); // silent...
+      expect(played, isNotEmpty); // the demo has its sound effects...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched
       expect((m.streak.bestCount, m.run.best), (0, 0));
       expect(game.leaderboard.entries, isEmpty);

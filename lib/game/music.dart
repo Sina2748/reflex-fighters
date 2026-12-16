@@ -59,7 +59,6 @@ class Music {
   static const double dimTime = 0.3; // ...reached over this long, and back
   static const double duckFactor = 0.4; // while a win, round won, run over or record sound plays
   static const double duckBackTime = 0.3; // ...then back up over this long
-  static const double titleIdleTime = 30; // no key this long on the title: the music fades out
   static const double previewTime = 5; // the Test Lab sound board plays a track this long, then fades it out
   static const String storeKey = musicSettingKey;
 
@@ -115,12 +114,8 @@ class Music {
   double _dim = 1;
   double _duck = 1;
   double _duckLeft = 0;
-  double _idle = 0;
   MusicTrack? _preview;
   double _previewLeft = 0;
-
-  /// A key was pressed: the title's idle fade starts counting again (and brings the music back).
-  void noteKey() => _idle = 0;
 
   /// Lower the music for [seconds] (a big moment's sound is playing), then bring it back.
   void duck(double seconds) => _duckLeft = max(_duckLeft, seconds);
@@ -142,12 +137,9 @@ class Music {
 
   double _volume(MusicTrack t) => _level.factor * _tracks[t]!.fade * _dim * _duck;
 
-  /// Every frame: [want] is the track the screen wants (null: none), [dim] the
-  /// pause / "Still there?" / controls box, [title] the title screen (where
-  /// the music fades out after [titleIdleTime] with no key).
-  void update(double dt, {MusicTrack? want, bool dim = false, bool title = false}) {
-    _idle += dt;
-    if (title && _idle >= titleIdleTime) want = null;
+  /// Every frame: [want] is the track the screen wants (null: none, the other
+  /// fades out over [fadeTime]), [dim] the pause / "Still there?" / controls box.
+  void update(double dt, {MusicTrack? want, bool dim = false}) {
     if (_previewLeft > 0) {
       _previewLeft -= dt;
       want = _previewLeft > 0 ? _preview : (_preview == want ? want : null);
