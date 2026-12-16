@@ -154,7 +154,7 @@ class Hazards {
     final t = _sawTouch[part];
     if (t == null) {
       _sawTouch[part] = 0;
-      return hit(part);
+      return _sawHit(part);
     }
     final now = t + dt;
     if (now < sawHitEvery - 1e-9) {
@@ -162,7 +162,19 @@ class Hazards {
       return false;
     }
     _sawTouch[part] = now - sawHitEvery;
-    return hit(part);
+    return _sawHit(part);
+  }
+
+  /// True while a chainsaw's hit is being dealt (so [onWallHit] and [onBlockHit] know it was a saw).
+  bool sawing = false;
+
+  bool _sawHit(Object part) {
+    sawing = true;
+    try {
+      return hit(part);
+    } finally {
+      sawing = false;
+    }
   }
 
   /// The chainsaw stopped touching [part] (its next touch hits at once again).

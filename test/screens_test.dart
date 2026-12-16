@@ -35,8 +35,9 @@ ScreenFlow setup() {
   m.hazards
     ..fansOn = false // (hazards are tested in hazards_test.dart; here an idle fighter must stay put)
     ..pitsOn = false;
-  var soundOn = true;
-  return ScreenFlow(m, isSoundOn: () => soundOn, toggleSound: () => soundOn = !soundOn);
+  var level = 3;
+  const labels = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
+  return ScreenFlow(m, soundLabel: () => labels[level], changeSound: (step) => level = (level + step) % 4);
 }
 
 void run(ScreenFlow flow, double seconds) {
@@ -150,7 +151,7 @@ void main() {
     test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, and wraps round', () {
       final flow = setup()..handleKey(FlowKey.choose);
       expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: ON']);
+          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH']);
       press(flow, [FlowKey.up]);
       expect(flow.menuChoice, MenuItem.sound);
       press(flow, [FlowKey.down, FlowKey.down]);

@@ -14,6 +14,7 @@ import 'match.dart';
 import 'menu.dart';
 import 'pickup.dart';
 import 'screens.dart';
+import 'sounds.dart';
 
 /// One line of the Test Lab panel: a name, maybe a value to pick with
 /// Left/Right, and what Enter does with it. A switch (on/off) shows its real
@@ -75,7 +76,7 @@ enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, cl
 /// On prod ([enabled] false) it does nothing at all and ignores every key.
 class TestLab {
   TestLab(this.match,
-      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, this.store, this.openBuilder, bool? enabled})
+      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, this.store, this.openBuilder, this.sounds, bool? enabled})
       : enabled = enabled ?? !isProd,
         _setArena = setArena ?? match.setArena {
     lines = _buildLines();
@@ -171,6 +172,34 @@ class TestLab {
 
   late final List<LabLine> lines;
 
+  /// The game's sounds, for the sound board (tests may leave it out).
+  final Sounds? sounds;
+
+  /// Task 7.7: "Sound board": the panel lists every sound instead (its file, FOUND or the stand-in);
+  /// Up/Down picks, Enter plays it once (a loop for 2 s), Esc goes back to the Test Lab's lines.
+  bool showSoundBoard = false;
+
+  /// The highlighted sound on the sound board.
+  int soundSelected = 0;
+
+  List<LabLine> _soundLines = const [];
+
+  /// The sound board's lines, one per sound (made when it opens: after the files were looked for).
+  List<LabLine> get soundLines => _soundLines;
+
+  void _openSoundBoard(bool on) {
+    showSoundBoard = on;
+    final s = sounds;
+    if (!on || s == null) return;
+    _soundLines = [for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true))];
+    soundSelected = soundSelected.clamp(0, _soundLines.length - 1);
+  }
+
+  /// The list the panel shows now (the lines, or the sound board) and its highlighted row.
+  List<LabLine> get shownList => showSoundBoard ? _soundLines : lines;
+  int get highlighted => showSoundBoard ? soundSelected : selected;
+  set highlighted(int i) => showSoundBoard ? soundSelected = i : selected = i;
+
   /// The most lines the panel shows at once, so it fits on the screen. With
   /// more lines than this the list scrolls: moving the highlight past the
   /// bottom (or top) line brings the next ones into view.
@@ -181,21 +210,23 @@ class TestLab {
   /// The first line the panel shows. It moves only when it has to, so the
   /// highlighted line is always on screen.
   int get firstShown {
-    if (selected < _firstShown) _firstShown = selected;
-    if (selected >= _firstShown + shownLines) _firstShown = selected - shownLines + 1;
-    _firstShown = _firstShown.clamp(0, max(0, lines.length - shownLines));
+    final sel = highlighted, list = shownList;
+    if (sel < _firstShown) _firstShown = sel;
+    if (sel >= _firstShown + shownLines) _firstShown = sel - shownLines + 1;
+    _firstShown = _firstShown.clamp(0, max(0, list.length - shownLines));
     return _firstShown;
   }
 
   /// The lines the panel shows now, as (index, line), top to bottom.
   List<(int, LabLine)> get visibleLines {
     final first = firstShown;
-    return [for (var i = first; i < min(lines.length, first + shownLines); i++) (i, lines[i])];
+    final list = shownList;
+    return [for (var i = first; i < min(list.length, first + shownLines); i++) (i, list[i])];
   }
 
   /// Lines hidden above and below the panel's list (for its "more" arrows).
   bool get moreAbove => firstShown > 0;
-  bool get moreBelow => firstShown + shownLines < lines.length;
+  bool get moreBelow => firstShown + shownLines < shownList.length;
 
   final _frames = <double>[]; // real seconds of the latest frames, newest last
 
@@ -236,6 +267,22 @@ class TestLab {
         break;
     }
     if (!open) return false;
+    if (showSoundBoard) {
+      final list = shownList;
+      switch (lab) {
+        case LabKey.close:
+          showSoundBoard = false; // back to the Test Lab's lines
+        case LabKey.up when list.isNotEmpty:
+          soundSelected = (soundSelected - 1) % list.length;
+        case LabKey.down when list.isNotEmpty:
+          soundSelected = (soundSelected + 1) % list.length;
+        case LabKey.enter when list.isNotEmpty:
+          list[soundSelected].run(0);
+        default:
+          break;
+      }
+      return true;
+    }
     switch (lab) {
       case LabKey.close:
         open = false;
@@ -503,6 +550,7 @@ class TestLab {
         match.streak.resetBest();
         match.run.resetBest();
       }),
+      if (sounds != null) LabLine.toggle('Sound board', isOn: () => showSoundBoard, turn: _openSoundBoard),
     ];
   }
 }

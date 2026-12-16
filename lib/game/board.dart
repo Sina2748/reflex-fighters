@@ -1,4 +1,5 @@
 import 'leaderboard.dart';
+import 'sound_list.dart' show soundSettingKey;
 
 /// The second-screen board (the game opened with ?board): it re-reads the
 /// scores and the live state from the shared store about once a second,
@@ -70,6 +71,7 @@ class BoardView {
     if (_resetPressTimes.length < resetPresses) return false;
     _resetPressTimes.clear();
     board.clear();
+    store.write(soundSettingKey, 'high'); // the game's SOUND setting back to HIGH too (it reads it on its next title)
     _known.clear();
     _flashUntil.clear();
     return true;

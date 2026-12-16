@@ -35,10 +35,11 @@ ScreenFlow setup({ScoreStore? store}) {
       random: Random(1),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
-  var soundOn = true;
+  var level = 3;
+  const labels = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
   return ScreenFlow(m,
-      isSoundOn: () => soundOn,
-      toggleSound: () => soundOn = !soundOn,
+      soundLabel: () => labels[level],
+      changeSound: (step) => level = (level + step) % 4,
       leaderboard: Leaderboard(store ?? MemoryScoreStore()));
 }
 
@@ -320,12 +321,12 @@ void main() {
     final played = <String>[];
     final sounds = Sounds(player: (file, volume) async => played.add(file), loader: (_) async {})..unlock();
     sounds.silenced = true;
-    sounds.play(Sounds.hit);
+    sounds.play(Sfx.punch);
     expect(played, isEmpty);
     expect(sounds.muted, isFalse);
     sounds.silenced = false;
-    sounds.play(Sounds.hit);
-    expect(played, [Sounds.hit]);
+    sounds.play(Sfx.punch);
+    expect(played, [ShippedSound.hit]);
   });
 
   // The booth soak test: the demo left running for hours must not pile anything up.

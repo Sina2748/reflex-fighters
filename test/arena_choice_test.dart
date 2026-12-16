@@ -70,7 +70,7 @@ void nextRound(MatchController m) {
   }
 }
 
-ScreenFlow flowFor(MatchController m) => ScreenFlow(m, isSoundOn: () => true, toggleSound: () {});
+ScreenFlow flowFor(MatchController m) => ScreenFlow(m, soundLabel: () => 'HIGH', changeSound: (_) {});
 
 /// Press [keys] like a person would (waiting out the short guard after a screen appears).
 void press(ScreenFlow flow, List<FlowKey> keys) {
@@ -83,11 +83,11 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 }
 
 void main() {
-  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, and Left/Right do nothing', () {
+  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, and Left/Right do nothing (except on the SOUND line)', () {
     final m = rotating(), flow = flowFor(m);
     press(flow, [FlowKey.choose]); // the main menu
     expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound]);
-    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: ON']);
+    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH']);
     press(flow, [FlowKey.left, FlowKey.right, FlowKey.right]);
     expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.twoPlayer, null));
   });

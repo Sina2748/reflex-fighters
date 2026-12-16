@@ -226,6 +226,9 @@ class Stations {
   void Function(Robot r)? onRobotShoot;
   void Function(Bomb b)? onLaunch;
 
+  /// Called when a station's recharge is over and it can be used again.
+  void Function(StationState s)? onReady;
+
   /// A new arena: every station whole, empty and charged.
   void useLayout(ArenaLayout l) {
     layout = l;
@@ -406,7 +409,10 @@ class Stations {
         s.brokenAge = s.brokenAge! + dt;
         continue;
       }
-      if (s.rechargeLeft > 0) s.rechargeLeft = max(0, s.rechargeLeft - dt);
+      if (s.rechargeLeft > 0) {
+        s.rechargeLeft = max(0, s.rechargeLeft - dt);
+        if (s.rechargeLeft == 0 && s.user == null) onReady?.call(s);
+      }
       if (h != null && s.supports.isNotEmpty && s.supports.every(h.goneLedges.contains)) {
         breakStation(s); // the floor block under it broke
         continue;

@@ -287,6 +287,35 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   bool _flatShown = true;
 
+  Screen? _soundScreen; // the screen the sounds last saw (a change stops every loop)
+
+  /// A sound from the fight; never while the title's demo plays (it may start before [Sounds.silenced] is set).
+  void _play(Sfx s) {
+    if (!match.demo) sounds.play(s);
+  }
+
+  /// The knockout sound for [f] knocked out by [cause] (Task 7.7), played over the hit's own sound.
+  Sfx _koSound(Fighter f, KoCause cause) => switch (cause) {
+        KoCause.bomb || KoCause.mine || KoCause.missile => Sfx.koBlast,
+        KoCause.fire => Sfx.koBurn,
+        KoCause.sea => (arena.layout.seaUnder(f.position.x)?.lava ?? false) ? Sfx.sizzle : Sfx.splash,
+        KoCause.pit || KoCause.spikes => Sfx.koPin,
+        KoCause.saw => Sfx.koCut,
+        KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth => Sfx.koShred,
+      };
+
+  /// The three loops (Task 7.7), asked for every frame: the chainsaw running, the jetpack thrusting, any fire
+  /// burning. Only while a round is being fought on the play screen, never [stopped] (paused, "Still there?", the
+  /// Test Lab panel open), never on a menu or the demo: everything else stops them at once.
+  void _updateLoops(bool stopped) {
+    final live = !stopped && flow.screen == Screen.playing && match.phase == MatchPhase.fighting;
+    sounds.setLoops({
+      if (live && (p1.sawRunning || p2.sawRunning)) Sfx.saw,
+      if (live && (p1.thrusting || p2.thrusting)) Sfx.jetpack,
+      if (live && match.trails.any((t) => t.isBurningAnywhere)) Sfx.fire,
+    });
+  }
+
   /// Show or hide the classic flat sky and floor rectangles (only when the style changes, no Paint per frame).
   void _showFlatSkyAndFloor(bool on) {
     if (on == _flatShown) return;
@@ -349,28 +378,34 @@ class FighterGame extends FlameGame with KeyboardEvents {
       startPosition: Vector2(_arena.p2StartX, floorY),
       arena: _arena.layout,
     );
-    p1.onDash = p2.onDash = () => sounds.play(Sounds.dash);
+    p1.onDash = p2.onDash = () => _play(Sfx.dash);
     p1.onShove = p2.onShove = (shoved) {
-      sounds.playThump(); // a soft paper thump (the dash sound already played)
+      _play(Sfx.shove); // a body bump (the dash sound already played)
       shoved.flash();
       (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
     };
-    p1.onSpring = p2.onSpring = sounds.playJump;
-    p1.onJump = p2.onJump = sounds.playJump;
+    p1.onSpring = p2.onSpring = () => _play(Sfx.spring);
+    p1.onJump = p2.onJump = () => _play(Sfx.jump);
     for (final f in [p1, p2]) {
+      f.onSwing = () => _play(Sfx.swing);
+      f.onLand = () => _play(Sfx.land);
+      f.onKo = (cause) => _play(_koSound(f, cause)); // (layered on the hit's own sound)
       f.onStickBreak = f.onFanBreak = () {
-        sounds.playCrumple();
+        _play(Sfx.stickBreak);
         f.art.crumpleStick(); // (a used-up fan crumples the same way)
       };
-      f.onJetpackEmpty = () => world.add(_DroppedPack(f)); // it falls off and fades
+      f.onJetpackEmpty = () {
+        _play(Sfx.sputter);
+        world.add(_DroppedPack(f)); // it falls off and fades
+      };
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
-      f.onSawStart = () => sounds.play(Sounds.dash); // a short buzz as the teeth get going
+      f.onSawStart = () => _play(Sfx.sawStart);
       f.onSawEmpty = () {
-        sounds.playCrumple();
+        _play(Sfx.sputter);
         world.add(_BinnedItem(f, ItemKind.saw)); // out of fuel: it sputters and is gone
       };
       f.onThrowAway = (kind) {
-        sounds.playCrumple();
+        _play(Sfx.throwAway); // crumpled into a ball
         world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
       };
     }
@@ -380,7 +415,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onHit = (defender) {
         final attacker = defender == p1 ? p2 : p1;
         if (attacker.state == FighterState.attacking) attacker.art.impact(landed: true); // (drawing only: the folded art's impact star and hit-stop)
-        sounds.play(Sounds.hit);
+        _play(defender.koCause == KoCause.stick ? Sfx.stickHit : Sfx.punch);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
       }
@@ -389,26 +424,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
           if (f.state == FighterState.attacking) f.art.impact(); // (drawing only)
           if (f.isBlocking) f.art.blocked(); // (drawing only: the folded shield lights up)
         }
-        sounds.play(Sounds.block);
+        _play(Sfx.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         _shake(blockShakeStrength, blockShakeTime);
       }
-      ..onPickup = ((_) => sounds.playPickup())
-      ..onThrow = ((_) => sounds.playThrow())
-      ..onDartThrow = ((_) => sounds.playDart())
+      ..onPickup = ((_) => _play(Sfx.pickup))
+      ..onThrow = ((_) => _play(Sfx.grenadeThrow))
+      ..onDartThrow = ((_) => _play(Sfx.dart))
       ..onFanHit = (blown) {
-        sounds.play(Sounds.dash); // a whoosh
+        _play(Sfx.wind); // a gust
         _shake(blockShakeStrength, blockShakeTime);
       }
       ..onFanSwing = (swinger, what) {
         if (!isProd) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // QA/dev only
       }
       ..onMineFizzle = (mine) {
-        sounds.playThump();
+        _play(Sfx.fizzle);
         world.add(_Burst(Vector2(mine.x, mine.surfaceY - 6), radius: FighterGame.puffRadius)); // a small paper puff, no blast
       }
       ..onMineBurst = (mine, caught) {
-        sounds.playBurst();
+        _play(Sfx.blast);
         world.add(_Burst(Vector2(mine.x, mine.surfaceY - Mine.height), radius: Mine.blastRadius));
         for (final f in caught) {
           f.flash();
@@ -416,7 +451,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
       }
       ..onBurst = (bomb, caught) {
-        sounds.playBurst();
+        _play(Sfx.blast);
         world.add(_Burst(Vector2(bomb.x, bomb.y)));
         for (final f in caught) {
           f.flash();
@@ -424,23 +459,35 @@ class FighterGame extends FlameGame with KeyboardEvents {
         // A strong shake if it caught someone, a small one if it missed.
         _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
       }
-      ..onIgnite = ((_) => sounds.playThrow()) // a soft whoosh as the fuse runs
+      ..onIgnite = ((_) => _play(Sfx.ignite))
       ..onBurn = (burned) {
-        sounds.play(Sounds.hit);
+        _play(Sfx.punch);
         burned.flash();
         world.add(_Whoosh(Vector2(burned.position.x, burned.position.y - 10)));
         _shake(hitShakeStrength, hitShakeTime);
       }
-      ..onFight = (() => sounds.play(Sounds.start))
+      ..onFight = (() => _play(Sfx.fight))
+      ..onCountdownStart = (() => _play(Sfx.ready))
+      ..onRoundWon = ((_) => _play(Sfx.roundWin))
+      ..onOpponentBeaten = (() => _play(Sfx.streak))
+      ..onTimeUp = (() => _play(Sfx.timeUp))
+      ..onItemLanded = ((_) => _play(Sfx.itemLand))
+      ..onMineSet = ((_) => _play(Sfx.mineSet))
+      ..onPour = ((_) => _play(Sfx.pour))
       ..onMatchWon = () {
-        if (match.celebrates) sounds.play(Sounds.win);
+        _play(match.mode == GameMode.survival ? Sfx.runOver : Sfx.win); // (a run that makes the board gets its jingle with the initials)
       };
     final store = createBrowserStore();
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
-    flow = ScreenFlow(match, isSoundOn: () => !sounds.muted, toggleSound: sounds.toggleMute, leaderboard: leaderboard);
+    sounds.useStore(store); // the SOUND setting is remembered (rf_sound)
+    flow = ScreenFlow(match,
+        soundLabel: () => sounds.level.label,
+        changeSound: sounds.stepLevel,
+        onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own: heard even as the silent demo starts)
+        leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
-    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder);
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds);
     arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
@@ -456,54 +503,55 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Flames(this));
     world.add(_Wind(this));
     world.add(_SeaWater(this));
-    match.hazards.onWallHit = (wall, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
-    match.hazards.onBlockHit = (block, broke) => broke ? sounds.playCrumple() : sounds.play(Sounds.block);
+    match.hazards.onWallHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
+    match.hazards.onBlockHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
     for (final f in [p1, p2]) {
       f.onSpikes = () {
-        sounds.play(Sounds.hit);
+        _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, f.position.y - f.size.y / 2)));
         _shake(hitShakeStrength, hitShakeTime);
       };
       f.onPit = () {
-        sounds.play(Sounds.hit);
+        _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
         _shake(hitShakeStrength, hitShakeTime);
       };
       f.onSea = () {
-        sounds.play(Sounds.hit);
+        _play(Sfx.punch);
         world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.seaUnder(f.position.x)?.lava ?? false));
         _shake(hitShakeStrength, hitShakeTime);
       };
-      f.onMineRefused = () => sounds.play(Sounds.block);
+      f.onMineRefused = () => _play(Sfx.nope);
     }
     world.add(_StationBooths(this));
     world.add(_StationFronts(this));
     world.add(_StationShots(this));
     match.stations
-      ..onEnter = ((_, _) => sounds.playPickup())
-      ..onMissileLaunch = ((_) => sounds.playThrow()) // whoosh: the missile is off
-      ..onLeave = ((_, _) => sounds.play(Sounds.dash))
+      ..onEnter = ((_, _) => _play(Sfx.stationEnter))
+      ..onMissileLaunch = ((_) => _play(Sfx.missile))
+      ..onLeave = ((_, _) => _play(Sfx.stationExit))
+      ..onReady = ((_) => _play(Sfx.readyDing))
       ..onStrike = (s, broke) {
         if (broke) {
-          sounds.playCrumple();
+          _play(Sfx.wallBreak);
           _shake(blockShakeStrength, blockShakeTime);
         } else {
-          sounds.play(Sounds.block);
+          _play(Sfx.wallHit);
         }
       }
       ..onMissileBlast = (m) {
-        sounds.playBurst();
+        _play(Sfx.blast);
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
         _shake(blastShakeStrength, blastShakeTime);
       }
-      ..onRobotShoot = ((_) => sounds.playDart())
+      ..onRobotShoot = ((_) => _play(Sfx.dart))
       ..onRobotBroken = (r) {
-        sounds.playCrumple();
+        _play(Sfx.wallBreak);
         world.add(_Burst(Vector2(r.x, r.y - Robot.height / 2), radius: FighterGame.puffRadius));
       }
-      ..onLaunch = ((_) => sounds.playThrow());
+      ..onLaunch = ((_) => _play(Sfx.launcher));
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_AimArcs(this));
@@ -608,7 +656,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.update(gameDt); // moves the match on, unless it is paused
     sounds.silenced = flow.demoRunning;
     if (wasDemo && !flow.demoRunning) _clearEffects();
+    if (flow.screen != _soundScreen) {
+      _soundScreen = flow.screen;
+      sounds.stopLoops(); // a new screen: no loop carries over
+      if (_soundScreen == Screen.title) sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+    }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
+    _updateLoops(frozen || gameDt == 0);
     super.update(frozen ? 0 : gameDt);
     for (final f in [p1, p2]) {
       if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
@@ -646,7 +700,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
-    _demoLabel.text = demo ? 'DEMO' : '';
+    _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
@@ -810,6 +864,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
+    if (event is KeyDownEvent) sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -817,7 +872,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (used || lab.open) return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      sounds.unlock(); // any key press lets the browser play sound
       if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
         // A key for the screens (pause, a menu choice...). If it just resumed the match, the
@@ -1145,21 +1199,23 @@ class _LabPanel extends PositionComponent {
     TextPaint style(double size, Color c) => UiText.paint(size, c);
     final left = box.left + padding;
     var y = box.top + padding;
-    style(28, const Color(0xFFFFEB3B)).render(canvas, 'TEST LAB', Vector2(left, y));
+    style(28, const Color(0xFFFFEB3B)).render(canvas, lab.showSoundBoard ? 'SOUND BOARD' : 'TEST LAB', Vector2(left, y));
     // Arrows on the right say more lines are hidden above or below.
     final right = box.right - padding;
     final more = style(18, const Color(0xFFFFEB3B));
     if (lab.moreAbove) more.render(canvas, '\u25B2 more', Vector2(right, y + 30), anchor: Anchor.bottomRight);
     y += 50;
     for (final (i, line) in lab.visibleLines) {
-      final chosen = i == lab.selected;
+      final chosen = i == lab.highlighted;
       style(22, chosen ? FighterGame.white : FighterGame.grey)
           .render(canvas, '${chosen ? '>  ' : '    '}${line.text}', Vector2(left, y));
       y += lineHeight;
     }
     if (lab.moreBelow) more.render(canvas, '\u25BC more', Vector2(right, y - 6), anchor: Anchor.bottomRight);
     style(17, FighterGame.grey).render(
-        canvas, 'Up/Down choose    Left/Right change    Enter run    ` or Esc close', Vector2(left, y + 12));
+        canvas,
+        lab.showSoundBoard ? 'Up/Down choose    Enter play (a loop plays 2 s)    Esc back' : 'Up/Down choose    Left/Right change    Enter run    ` or Esc close',
+        Vector2(left, y + 12));
   }
 }
 
