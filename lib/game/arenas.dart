@@ -235,7 +235,7 @@ class Arenas {
   /// Arenas made in the arena builder and added as they are, without being
   /// made to pass the arena checks' layout rules (see arena_checks.dart): they
   /// only have to play well in the simulations (see test/arena_sim_test.dart).
-  static const Set<String> builderMade = {'test001'};
+  static const Set<String> builderMade = {'test001', 'treehouse', 'mall'};
 
   /// The arenas that pass every layout check and the play test's limits (all but [builderMade]).
   static List<Arena> get checked => [for (final a in all) if (!builderMade.contains(a.id)) a];

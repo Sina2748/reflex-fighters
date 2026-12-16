@@ -231,4 +231,87 @@ const test001Json = r'''
 }
 ''';
 
-const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json];
+const treeHouseJson = r'''
+{
+  "id": "treehouse",
+  "name": "Tree House",
+  "theme": "desk",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":340,"height":0},
+  "p2": {"x":1550,"height":0},
+  "itemWeights": {},
+  "pieces": [
+    {"kind":"floor","x":1050,"height":810,"material":"cement"},
+    {"kind":"tree","x":2010,"flip":false},
+    {"kind":"launcher","x":1060,"height":810},
+    {"kind":"spring","x":70,"width":60,"base":0},
+    {"kind":"ledge","x":490,"height":260,"width":320},
+    {"kind":"ledge","x":1550,"height":240,"width":320},
+    {"kind":"ledge","x":760,"height":420,"width":320},
+    {"kind":"ledge","x":1220,"height":380,"width":320},
+    {"kind":"ledge","x":790,"height":150,"width":180},
+    {"kind":"ledge","x":1170,"height":150,"width":180},
+    {"kind":"ledge","x":160,"height":1010,"width":320},
+    {"kind":"ledge","x":160,"height":810,"width":320},
+    {"kind":"ledge","x":400,"height":620,"width":180},
+    {"kind":"ledge","x":270,"height":430,"width":180}
+  ]
+}
+''';
+
+const mallJson = r'''
+{
+  "id": "mall",
+  "name": "Mall of Origmi",
+  "theme": "desk",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":1090,"height":0},
+  "p2": {"x":1550,"height":0},
+  "itemWeights": {},
+  "pieces": [
+    {"kind":"barrier","x":1360,"width":24,"height":80},
+    {"kind":"floor","x":310,"height":1040,"material":"cement"},
+    {"kind":"floor","x":2250,"height":200,"material":"paper"},
+    {"kind":"floor","x":2010,"height":200,"material":"paper"},
+    {"kind":"floor","x":1770,"height":200,"material":"paper"},
+    {"kind":"floor","x":1990,"height":410,"material":"paper"},
+    {"kind":"floor","x":1100,"height":440,"material":"paper"},
+    {"kind":"floor","x":680,"height":260,"material":"paper"},
+    {"kind":"spikes","x":670,"base":0},
+    {"kind":"robot","x":310,"height":1040},
+    {"kind":"spring","x":50,"width":60,"base":0},
+    {"kind":"spring","x":550,"width":60,"base":0},
+    {"kind":"sea","from":1630,"to":2400},
+    {"kind":"liftH","from":700,"to":1620,"height":390,"width":200,"speed":150},
+    {"kind":"liftH","from":700,"to":1100,"height":330,"width":200,"speed":150},
+    {"kind":"liftH","from":1230,"to":1440,"height":330,"width":200,"speed":150},
+    {"kind":"liftH","from":1610,"to":2200,"height":330,"width":200,"speed":150},
+    {"kind":"liftV","x":950,"from":500,"to":1080,"width":200,"speed":150},
+    {"kind":"liftH","from":1230,"to":1840,"height":500,"width":200,"speed":150},
+    {"kind":"liftV","x":790,"from":880,"to":1080,"width":200,"speed":150},
+    {"kind":"liftH","from":570,"to":1930,"height":950,"width":200,"speed":150},
+    {"kind":"ledge","x":310,"height":180,"width":320},
+    {"kind":"ledge","x":310,"height":350,"width":320},
+    {"kind":"ledge","x":310,"height":510,"width":320},
+    {"kind":"ledge","x":310,"height":680,"width":320},
+    {"kind":"ledge","x":300,"height":860,"width":240},
+    {"kind":"ledge","x":1080,"height":700,"width":180},
+    {"kind":"ledge","x":1400,"height":810,"width":180},
+    {"kind":"ledge","x":1640,"height":650,"width":180},
+    {"kind":"ledge","x":1890,"height":820,"width":180},
+    {"kind":"ledge","x":2120,"height":660,"width":180},
+    {"kind":"ledge","x":2160,"height":960,"width":180},
+    {"kind":"ledge","x":2200,"height":500,"width":180},
+    {"kind":"ledge","x":890,"height":170,"width":180},
+    {"kind":"ledge","x":1220,"height":170,"width":180},
+    {"kind":"ledge","x":1500,"height":170,"width":180},
+    {"kind":"ledge","x":630,"height":680,"width":320}
+  ]
+}
+''';
+
+const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson];
