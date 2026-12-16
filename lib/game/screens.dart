@@ -15,7 +15,7 @@ enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls
 enum FlowKey { up, down, left, right, choose, back, controls, other }
 
 /// The main menu's choices, top to bottom.
-enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound }
+enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound, music }
 
 /// The pause box's choices.
 enum PauseItem { resume, restart, mainMenu }
@@ -28,8 +28,16 @@ enum ResultsItem { playAgain, mainMenu }
 /// rules here (which screen, what is highlighted, the idle timers); the game draws it.
 class ScreenFlow {
   ScreenFlow(this.match,
-      {required this.soundLabel, required this.changeSound, this.onSound, Leaderboard? leaderboard, DateTime Function()? clock})
-      : leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
+      {required this.soundLabel,
+      required this.changeSound,
+      String Function()? musicLabel,
+      void Function(int step)? changeMusic,
+      this.onSound,
+      Leaderboard? leaderboard,
+      DateTime Function()? clock})
+      : musicLabel = musicLabel ?? (() => 'OFF'),
+        changeMusic = changeMusic ?? ((_) {}),
+        leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
         clock = clock ?? DateTime.now;
 
   // --- Tuning numbers ---
@@ -46,6 +54,12 @@ class ScreenFlow {
 
   /// Step the SOUND setting: 1 the next one (OFF -> LOW -> MEDIUM -> HIGH -> OFF), -1 back.
   final void Function(int step) changeSound;
+
+  /// The MUSIC setting now (for the menu's "MUSIC: OFF|LOW|MEDIUM|HIGH", Task 7.8).
+  final String Function() musicLabel;
+
+  /// Step the MUSIC setting: 1 the next one, -1 back.
+  final void Function(int step) changeMusic;
 
   /// Plays a menu sound (move, choose, back, pause; a new leaderboard entry).
   final void Function(Sfx sound)? onSound;
@@ -120,6 +134,7 @@ class ScreenFlow {
         MenuItem.howToPlay => 'HOW TO PLAY',
         MenuItem.leaderboard => 'LEADERBOARD',
         MenuItem.sound => 'SOUND: ${soundLabel()}',
+        MenuItem.music => 'MUSIC: ${musicLabel()}',
       };
 
   static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
@@ -238,6 +253,9 @@ class ScreenFlow {
             _sound(Sfx.uiMove);
           case FlowKey.left || FlowKey.right when menuChoice == MenuItem.sound:
             changeSound(key == FlowKey.left ? -1 : 1); // (the click after, so it is heard at the new level)
+            _sound(Sfx.uiMove);
+          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.music:
+            changeMusic(key == FlowKey.left ? -1 : 1);
             _sound(Sfx.uiMove);
           case FlowKey.back:
             _toTitle();
@@ -394,6 +412,8 @@ class ScreenFlow {
         screen = Screen.leaderboard;
       case MenuItem.sound:
         changeSound(1); // the next level, in place (OFF -> LOW -> MEDIUM -> HIGH -> OFF)
+      case MenuItem.music:
+        changeMusic(1); // the same, for the music
     }
   }
 

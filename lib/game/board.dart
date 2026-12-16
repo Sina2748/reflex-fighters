@@ -1,4 +1,5 @@
 import 'leaderboard.dart';
+import 'music.dart' show MusicLevel, musicSettingKey;
 import 'sound_list.dart' show soundSettingKey;
 
 /// The second-screen board (the game opened with ?board): it re-reads the
@@ -72,6 +73,7 @@ class BoardView {
     _resetPressTimes.clear();
     board.clear();
     store.write(soundSettingKey, 'high'); // the game's SOUND setting back to HIGH too (it reads it on its next title)
+    store.write(musicSettingKey, MusicLevel.low.name); // ...and MUSIC back to LOW
     _known.clear();
     _flashUntil.clear();
     return true;

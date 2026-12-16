@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:web/web.dart' as web;
 
+import 'music.dart' show MusicHandle;
 import 'sound_backend.dart';
 
 // Task 7.7b: every sound on the web goes through ONE shared AudioContext (the
@@ -19,7 +20,8 @@ SoundBackend createSoundBackend() => WebAudioBackend();
 
 class WebAudioBackend implements SoundBackend {
   web.AudioContext? _context;
-  web.GainNode? _master; // the volume knob every sound goes through
+  web.GainNode? _master; // the volume knob every sound effect goes through
+  web.GainNode? _musicMaster; // the music's own volume knob (Task 7.8)
 
   /// Bytes read before the first key press (decoding waits for the AudioContext).
   final Map<String, ByteData> _waiting = {};
@@ -36,6 +38,7 @@ class WebAudioBackend implements SoundBackend {
       try {
         final ctx = _context = web.AudioContext();
         _master = ctx.createGain()..connect(ctx.destination);
+        _musicMaster = ctx.createGain()..connect(ctx.destination);
       } catch (e) {
         debugPrint('No Web Audio in this browser: $e');
         return;
@@ -94,9 +97,11 @@ class WebAudioBackend implements SoundBackend {
   }
 
   /// Start [file] at [volume]: buffer source -> its own volume -> the master knob.
-  web.AudioBufferSourceNode? _start(String file, double volume, {bool loop = false}) {
+  web.AudioBufferSourceNode? _start(String file, double volume, {bool loop = false}) => _startOn(_master, file, volume, loop: loop)?.$1;
+
+  /// Start [file] through its own volume into [master]: the source and its volume node.
+  (web.AudioBufferSourceNode, web.GainNode)? _startOn(web.GainNode? master, String file, double volume, {bool loop = false}) {
     final ctx = _context;
-    final master = _master;
     final buffer = _buffers[file];
     if (ctx == null || master == null || buffer == null) return null;
     _wake();
@@ -108,7 +113,14 @@ class WebAudioBackend implements SoundBackend {
       ..connect(gain);
     source.onended = ((web.Event _) => gain.disconnect()).toJS;
     source.start();
-    return source;
+    return (source, gain);
+  }
+
+  @override
+  Future<MusicHandle?> startMusic(String file, double volume) async {
+    final started = _startOn(_musicMaster, file, volume, loop: true);
+    if (started == null) return null; // (not decoded yet: the music asks again when it starts next)
+    return _WebMusic(_context!, started.$1, started.$2);
   }
 
   @override
@@ -134,4 +146,33 @@ class WebAudioBackend implements SoundBackend {
   /// No pools: every decoded sound is ready to start at once, as often as needed.
   @override
   Future<BackendPool> Function(String file, int size)? get makePool => null;
+}
+
+/// A music track: a looping source through its own volume node into the music knob.
+class _WebMusic implements MusicHandle {
+  _WebMusic(this._ctx, this._source, this._gain);
+  final web.AudioContext _ctx;
+  final web.AudioBufferSourceNode _source;
+  final web.GainNode _gain;
+
+  @override
+  void setVolume(double volume) {
+    try {
+      // A tiny glide (20 ms) so a change each frame doesn't click.
+      _gain.gain.setTargetAtTime(volume, _ctx.currentTime, 0.02);
+    } catch (_) {
+      _gain.gain.value = volume;
+    }
+  }
+
+  @override
+  void stop() {
+    try {
+      _source
+        ..stop()
+        ..disconnect();
+    } catch (e) {
+      debugPrint('Could not stop the music: $e');
+    }
+  }
 }

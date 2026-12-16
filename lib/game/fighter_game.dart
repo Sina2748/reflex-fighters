@@ -304,6 +304,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
         KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth => Sfx.koShred,
       };
 
+  /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' everywhere else.
+  static MusicTrack musicFor(Screen s) => switch (s) {
+        Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
+        Screen.title || Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results =>
+          MusicTrack.menu,
+      };
+
   /// The three loops (Task 7.7), asked for every frame: the chainsaw running, the jetpack thrusting, any fire
   /// burning. Only while a round is being fought on the play screen, never [stopped] (paused, "Still there?", the
   /// Test Lab panel open), never on a menu or the demo: everything else stops them at once.
@@ -471,11 +478,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onRoundWon = ((_) => _play(Sfx.roundWin))
       ..onOpponentBeaten = (() => _play(Sfx.streak))
       ..onTimeUp = (() => _play(Sfx.timeUp))
-      ..onItemLanded = ((_) => _play(Sfx.itemLand))
       ..onMineSet = ((_) => _play(Sfx.mineSet))
       ..onPour = ((_) => _play(Sfx.pour))
       ..onMatchWon = () {
-        _play(match.mode == GameMode.survival ? Sfx.runOver : Sfx.win); // (a run that makes the board gets its jingle with the initials)
+        // A Survival run ending is silent for now: Sfx.runOver (and run_over.mp3) stay in the list, to come back later.
+        if (match.mode != GameMode.survival) _play(Sfx.win);
       };
     final store = createBrowserStore();
     leaderboard = Leaderboard(store);
@@ -484,6 +491,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow = ScreenFlow(match,
         soundLabel: () => sounds.level.label,
         changeSound: sounds.stepLevel,
+        musicLabel: () => sounds.music.level.label,
+        changeMusic: sounds.music.stepLevel,
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own: heard even as the silent demo starts)
         leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
@@ -663,6 +672,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateLoops(frozen || gameDt == 0);
+    sounds.music.update(dt, // (real time: the fades go on under the Test Lab panel too)
+        want: musicFor(flow.screen),
+        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere,
+        title: flow.screen == Screen.title);
     super.update(frozen ? 0 : gameDt);
     for (final f in [p1, p2]) {
       if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
@@ -1214,7 +1227,7 @@ class _LabPanel extends PositionComponent {
     if (lab.moreBelow) more.render(canvas, '\u25BC more', Vector2(right, y - 6), anchor: Anchor.bottomRight);
     style(17, FighterGame.grey).render(
         canvas,
-        lab.showSoundBoard ? 'Up/Down choose    Enter play (a loop plays 2 s)    Esc back' : 'Up/Down choose    Left/Right change    Enter run    ` or Esc close',
+        lab.showSoundBoard ? 'Up/Down choose    Enter play (a loop 2 s, music 5 s)    Esc back' : 'Up/Down choose    Left/Right change    Enter run    ` or Esc close',
         Vector2(left, y + 12));
   }
 }

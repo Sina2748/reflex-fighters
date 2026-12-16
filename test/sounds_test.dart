@@ -67,6 +67,8 @@ class CountingBackend implements SoundBackend {
   Future<void Function()> loop(String file, double volume) async => () {};
   @override
   Future<Future<void> Function(double)> Function(String, int)? get makePool => null;
+  @override
+  Future<MusicHandle?> startMusic(String file, double volume) async => null;
 }
 
 void main() {
@@ -209,7 +211,7 @@ void main() {
   });
 
   test('every measured length matches a file in assets/audio/, and every file there is measured', () {
-    final files = Directory('assets/audio').listSync().map((f) => f.uri.pathSegments.last).where((f) => f.endsWith('.mp3') || f.endsWith('.wav'));
+    final files = Directory('assets/audio').listSync().map((f) => f.uri.pathSegments.last).where((f) => (f.endsWith('.mp3') || f.endsWith('.wav')) && !f.startsWith('music_')); // (music isn't an effect)
     expect(soundLengths.keys.toSet(), files.toSet());
   });
 
@@ -351,6 +353,76 @@ void main() {
     expect(store.read('rf_sound'), 'high');
     b.readSetting(); // (the game reads it again on its next title)
     expect(b.level, SoundLevel.high);
+  });
+
+  test('the MUSIC setting is LOW at first, saved in rf_music and read back; the booth reset puts it back to LOW', () {
+    final store = MemoryScoreStore();
+    final a = Rig().sounds..useStore(store);
+    expect(a.music.level, MusicLevel.low);
+    a.music.stepLevel(1);
+    expect(store.read('rf_music'), 'medium');
+    a.music.level = MusicLevel.high;
+    final b = Rig().sounds..useStore(store);
+    expect(b.music.level, MusicLevel.high);
+    expect([for (final l in MusicLevel.values) l.factor], [0, 0.25, 0.45, 0.7]);
+
+    final view = BoardView(store);
+    final t0 = DateTime(2026, 12, 16);
+    for (var i = 0; i < BoardView.resetPresses; i++) {
+      view.staffResetKey(t0.add(Duration(milliseconds: 100 * i)));
+    }
+    expect(store.read('rf_music'), 'low');
+    b.readSetting();
+    expect(b.music.level, MusicLevel.low);
+  });
+
+  test('M mutes effects and music together, and un-mutes both to their last levels; SOUND: OFF leaves the music', () {
+    final s = Rig().sounds..music.level = MusicLevel.medium;
+    s.toggleMute();
+    expect((s.level, s.music.level), (SoundLevel.off, MusicLevel.off));
+    s.toggleMute();
+    expect((s.level, s.music.level), (SoundLevel.high, MusicLevel.medium));
+    s.level = SoundLevel.off; // the menu's SOUND: OFF
+    expect(s.music.level, MusicLevel.medium);
+    s.level = SoundLevel.high;
+    s.music.level = MusicLevel.off; // the menu's MUSIC: OFF
+    expect(s.level, SoundLevel.high);
+  });
+
+  test('missing music files: silent, no errors, and the effects still play', () async {
+    final started = <String>[];
+    final r = Rig(files: allMp3()); // (no music_*.mp3)
+    final s = Sounds(
+      player: (file, volume) async => r.played.add((file, volume)),
+      loader: (_) async {},
+      exists: (f) async => allMp3().contains(f),
+      musicPlayer: (file, volume) async {
+        started.add(file);
+        return null;
+      },
+    )..unlock();
+    await s.preload();
+    expect(s.music.found, isEmpty);
+    expect(s.music.describe(MusicTrack.menu), 'music_menu  missing (silent)');
+    for (var i = 0; i < 120; i++) {
+      s.music.update(1 / 60, want: MusicTrack.menu);
+    }
+    expect(started, isEmpty);
+    expect(s.music.volumeOf(MusicTrack.menu), 0);
+    s.play(Sfx.dash);
+    expect(r.played.single.$1, 'dash.mp3');
+  });
+
+  test('the music files load after every effect file', () async {
+    final loads = <String>[];
+    final s = Sounds(
+      player: (_, _) async {},
+      loader: (f) async => loads.addAll(f),
+      exists: (f) async => allMp3().contains(f) || f.startsWith('music_') && f.endsWith('.mp3'),
+    );
+    await s.preload();
+    expect(loads.sublist(loads.length - 2), ['music_menu.mp3', 'music_fight.mp3']);
+    expect(loads.where((f) => f.startsWith('music_')).length, 2);
   });
 
   test('loops: start while wanted, stop at once when not; muted, silenced (the demo) or locked: none', () async {

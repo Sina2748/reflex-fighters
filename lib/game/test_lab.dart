@@ -191,7 +191,11 @@ class TestLab {
     showSoundBoard = on;
     final s = sounds;
     if (!on || s == null) return;
-    _soundLines = [for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true))];
+    _soundLines = [
+      for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true)),
+      // Task 7.8: the music at the bottom (Enter: 5 s of it, then it fades out).
+      for (final t in MusicTrack.values) LabLine(s.music.describe(t), run: (_) => s.music.preview(t)),
+    ];
     soundSelected = soundSelected.clamp(0, _soundLines.length - 1);
   }
 

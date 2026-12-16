@@ -393,9 +393,6 @@ class MatchController {
   /// Called when the round's time runs out (a draw).
   void Function()? onTimeUp;
 
-  /// Called when a new item appears on the floor or a ledge.
-  void Function(FloorPickup item)? onItemLanded;
-
   /// Called when a fighter sets a mine down.
   void Function(Mine mine)? onMineSet;
 
@@ -533,7 +530,6 @@ class MatchController {
           full: lying >= FloorPickup.maxOnFloor, // (at most 5 lie around at once)
           arena: p1.arena);
       if (item.onFloor != wasOnFloor) lying += item.onFloor ? 1 : -1; // (counted as it changes, so two can't appear on the same frame past the limit)
-      if (!wasOnFloor && item.onFloor && picker == null) onItemLanded?.call(item);
       if (picker != null) onPickup?.call(picker);
     }
     _updateBomb(dt);

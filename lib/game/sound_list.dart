@@ -49,7 +49,6 @@ enum Sfx {
   spring(['spring'], 0.8, StandIn(ShippedSound.dash, _quiet)),
 
   // --- Items ---
-  itemLand(['item_land'], 0.35, StandIn.silent(), minGap: 0.1),
   pickup(['pickup'], 0.7, StandIn(ShippedSound.block, _loud)),
   throwAway(['crumple'], 0.7, StandIn(ShippedSound.dash, _quiet)),
   stickHit(['stick_hit'], 0.9, StandIn(ShippedSound.hit, _loud)),
@@ -148,7 +147,6 @@ const Map<String, double> soundLengths = {
   'fire_loop.mp3': 2.04,
   'fizzle.mp3': 0.53,
   'ignite.mp3': 0.62,
-  'item_land.mp3': 0.34,
   'jetpack_loop.mp3': 1.54,
   'jump.mp3': 0.34,
   'ko_blast.mp3': 1.03,
@@ -171,7 +169,7 @@ const Map<String, double> soundLengths = {
   'ready_ding.mp3': 0.43,
   'record.mp3': 1.54,
   'round_win.mp3': 1.54,
-  'run_over.mp3': 1.54,
+  'run_over.mp3': 0.53,
   'saw_cut.mp3': 0.62,
   'saw_loop.mp3': 1.54,
   'saw_start.mp3': 0.84,
@@ -184,7 +182,7 @@ const Map<String, double> soundLengths = {
   'station_exit.mp3': 0.43,
   'stick_break.mp3': 0.43,
   'stick_hit.mp3': 0.34,
-  'streak.mp3': 1.22,
+  'streak.mp3': 0.53,
   'swing_1.mp3': 0.24,
   'swing_2.mp3': 0.24,
   'throw.mp3': 0.34,

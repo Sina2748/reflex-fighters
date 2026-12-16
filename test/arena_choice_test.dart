@@ -83,11 +83,11 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 }
 
 void main() {
-  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, and Left/Right do nothing (except on the SOUND line)', () {
+  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and Left/Right do nothing (except on the SOUND and MUSIC lines)', () {
     final m = rotating(), flow = flowFor(m);
     press(flow, [FlowKey.choose]); // the main menu
-    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound]);
-    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH']);
+    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music]);
+    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF']);
     press(flow, [FlowKey.left, FlowKey.right, FlowKey.right]);
     expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.twoPlayer, null));
   });

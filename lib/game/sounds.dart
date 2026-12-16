@@ -6,9 +6,11 @@ import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
 import 'env.dart' show isProd;
 import 'leaderboard.dart' show ScoreStore;
+import 'music.dart';
 import 'sound_backend.dart';
 import 'sound_list.dart';
 
+export 'music.dart' show Music, MusicHandle, MusicLevel, MusicTrack, musicSettingKey;
 export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
@@ -62,6 +64,7 @@ class Sounds {
     Random? random,
     void Function(String line)? log,
     SoundBackend Function()? backend,
+    MusicStarter? musicPlayer,
   })  : _exists = exists ?? _inAssets,
         _clock = clock ?? _stopwatchClock(),
         _random = random ?? Random(),
@@ -72,10 +75,13 @@ class Sounds {
     _loader = loader ?? engine?.load ?? ((_) async {});
     _pools = pools ?? engine?.makePool;
     _looper = looper ?? engine?.loop ?? _fakeLoop(player!);
+    // Task 7.8: the music, through the same engine (a test hands in its own, or gets none).
+    music = Music(starter: musicPlayer ?? engine?.startMusic);
   }
 
   // --- Tuning numbers ---
   static const int poolSize = 3; // players kept ready for each file of a pooled sound
+  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.runOver, Sfx.record}; // the music is lowered under these
   static const int maxVoices = 16; // at most this many sounds at once (a loop counts as one)
   static const double previewLoopTime = 2; // the Test Lab sound board plays a loop this long
   static const String storeKey = soundSettingKey; // the SOUND setting in browser storage
@@ -138,8 +144,15 @@ class Sounds {
   /// Sound is off (M, or the menu's SOUND: OFF).
   bool get muted => _level == SoundLevel.off;
 
-  /// M: off, or back on at the last level.
-  void toggleMute() => level = muted ? _lastOn : SoundLevel.off;
+  /// The background music (Task 7.8): its own MUSIC setting, played through the same engine.
+  late final Music music;
+
+  /// M: everything off (effects and music), or both back on at their last levels.
+  void toggleMute() {
+    final anyOn = !muted || music.level != MusicLevel.off;
+    level = anyOn ? SoundLevel.off : _lastOn;
+    music.level = anyOn ? MusicLevel.off : music.lastOn;
+  }
 
   /// The menu's SOUND line: OFF -> LOW -> MEDIUM -> HIGH -> OFF ([step] 1), or back the other way.
   void stepLevel(int step) => level = SoundLevel.values[(_level.index + step) % SoundLevel.values.length];
@@ -147,11 +160,13 @@ class Sounds {
   /// Remember the setting in [store] (under [storeKey]) and read it from there now.
   void useStore(ScoreStore store) {
     _store = store;
+    music.useStore(store);
     readSetting();
   }
 
   /// Read the setting again (the board window's staff reset may have put it back to HIGH).
   void readSetting() {
+    music.readSetting();
     final saved = _store?.read(storeKey);
     final found = SoundLevel.values.where((l) => l.name == saved).firstOrNull;
     if (found == null || found == _level) return;
@@ -161,7 +176,10 @@ class Sounds {
   }
 
   /// The booth reset (Shift+R three times on the board): HIGH again.
-  static void resetSetting(ScoreStore store) => store.write(storeKey, SoundLevel.high.name);
+  static void resetSetting(ScoreStore store) {
+    store.write(storeKey, SoundLevel.high.name);
+    Music.resetSetting(store); // (and the music back to LOW)
+  }
 
   bool unlocked = false;
 
@@ -176,6 +194,9 @@ class Sounds {
   /// The player has pressed a key: sounds may play from now on.
   void unlock() {
     unlocked = true;
+    music
+      ..unlocked = true
+      ..noteKey(); // (a key press also brings the title's music back)
     _engine?.unlock(); // (on the web: makes or wakes the one AudioContext)
   }
 
@@ -224,14 +245,34 @@ class Sounds {
       debugPrint('Could not preload sounds: $e');
     }
     final makePool = _pools;
-    if (makePool == null) return;
-    for (final s in Sfx.values.where((s) => s.pooled)) {
-      for (final file in _found[s] ?? const <String>[]) {
-        try {
-          _pool[file] = await makePool(file, poolSize);
-        } catch (e) {
-          debugPrint('No sound pool for $file, playing it the plain way: $e');
+    if (makePool != null) {
+      for (final s in Sfx.values.where((s) => s.pooled)) {
+        for (final file in _found[s] ?? const <String>[]) {
+          try {
+            _pool[file] = await makePool(file, poolSize);
+          } catch (e) {
+            debugPrint('No sound pool for $file, playing it the plain way: $e');
+          }
         }
+      }
+    }
+    // The music last, so the effects are ready first. A missing track is simply silent.
+    for (final t in MusicTrack.values) {
+      for (final file in _candidates(t.name)) {
+        bool there;
+        try {
+          there = await _exists(file);
+        } catch (e) {
+          there = false;
+        }
+        if (!there) continue;
+        try {
+          await _loader([file]);
+          music.found[t] = file;
+        } catch (e) {
+          debugPrint('Could not preload the music $file: $e');
+        }
+        break;
       }
     }
   }
@@ -272,6 +313,7 @@ class Sounds {
     if (!_takeVoice(now, now + lengthOf(file), v, must: s.mustPlay)) return _skipped(s, 'voices full');
     _lastAt[s] = now;
     _fire(file, v);
+    if (duckingSounds.contains(s)) music.duck(lengthOf(file)); // the music steps back for the big moment
   }
 
   /// [s]'s file to play now and its volume, or (null, 0) for a silent stand-in.

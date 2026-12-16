@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import 'music.dart' show MusicHandle;
+
 export 'web_audio_stub.dart' if (dart.library.js_interop) 'web_audio.dart' show createSoundBackend;
 
 // Task 7.7b: the engine that actually makes the sound. On the web it is one
@@ -31,6 +33,9 @@ abstract class SoundBackend {
 
   /// Makes a pool of [size] ready players for [file], or null when this engine needs none.
   Future<BackendPool> Function(String file, int size)? get makePool;
+
+  /// Start [file] looping as music at [volume], on the music's own volume knob; null if it can't.
+  Future<MusicHandle?> startMusic(String file, double volume);
 }
 
 /// flame_audio (audioplayers): the engine away from the web.
@@ -55,10 +60,29 @@ class FlameAudioBackend implements SoundBackend {
   @override
   Future<BackendPool> Function(String file, int size)? get makePool => _pool;
 
+  @override
+  Future<MusicHandle?> startMusic(String file, double volume) async =>
+      _PlayerMusic(await FlameAudio.loop(file, volume: volume), file);
+
   static Future<BackendPool> _pool(String file, int size) async {
     final pool = await FlameAudio.createPool(file, maxPlayers: size);
     return (volume) async {
       await pool.start(volume: volume);
     };
+  }
+}
+
+/// Music through one audioplayers player (away from the web).
+class _PlayerMusic implements MusicHandle {
+  _PlayerMusic(this._player, this._file);
+  final AudioPlayer _player;
+  final String _file;
+
+  @override
+  void setVolume(double volume) => unawaited(_player.setVolume(volume).catchError((Object e) => debugPrint('Could not set the music volume: $e')));
+
+  @override
+  void stop() {
+    unawaited(_player.stop().then((_) => _player.dispose()).catchError((Object e) => debugPrint('Could not stop $_file: $e')));
   }
 }
