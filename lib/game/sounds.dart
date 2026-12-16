@@ -1,14 +1,15 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
 import 'env.dart' show isProd;
 import 'leaderboard.dart' show ScoreStore;
+import 'sound_backend.dart';
 import 'sound_list.dart';
 
+export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
 /// Plays a sound file from assets/audio/ once, at a volume from 0 to 1.
@@ -47,6 +48,9 @@ enum SoundLevel {
 /// plays until [unlock]. A sound that fails to load or play is skipped: the
 /// game keeps going. The player, loader, file check, pools, loops and clock
 /// can all be handed in, so tests run with no real audio.
+///
+/// The real sound comes from ONE engine made here (Task 7.7b): on the web the
+/// shared Web Audio engine (web_audio.dart), elsewhere flame_audio.
 class Sounds {
   Sounds({
     SoundPlayer? player,
@@ -57,15 +61,18 @@ class Sounds {
     double Function()? clock,
     Random? random,
     void Function(String line)? log,
-  })  : _player = player ?? ((file, volume) => FlameAudio.play(file, volume: volume)),
-        _loader = loader ?? FlameAudio.audioCache.loadAll,
-        _exists = exists ?? _inAssets,
-        // Real pools and loops only with the real player (tests hand in a player and get none, or their own).
-        _pools = pools ?? (player == null ? _realPool : null),
-        _looper = looper ?? (player == null ? _realLoop : _fakeLoop(player)),
+    SoundBackend Function()? backend,
+  })  : _exists = exists ?? _inAssets,
         _clock = clock ?? _stopwatchClock(),
         _random = random ?? Random(),
-        _log = log ?? (isProd ? null : debugPrint);
+        _log = log ?? (isProd ? null : debugPrint) {
+    // The real engine only when a test hasn't handed in its own player (then no pools, and its own loops).
+    final engine = _engine = player == null ? (backend ?? createSoundBackend)() : null;
+    _player = player ?? engine!.play;
+    _loader = loader ?? engine?.load ?? ((_) async {});
+    _pools = pools ?? engine?.makePool;
+    _looper = looper ?? engine?.loop ?? _fakeLoop(player!);
+  }
 
   // --- Tuning numbers ---
   static const int poolSize = 3; // players kept ready for each file of a pooled sound
@@ -73,11 +80,12 @@ class Sounds {
   static const double previewLoopTime = 2; // the Test Lab sound board plays a loop this long
   static const String storeKey = soundSettingKey; // the SOUND setting in browser storage
 
-  final SoundPlayer _player;
-  final SoundLoader _loader;
+  late final SoundBackend? _engine;
+  late final SoundPlayer _player;
+  late final SoundLoader _loader;
   final SoundExists _exists;
-  final PoolMaker? _pools;
-  final LoopStarter _looper;
+  late final PoolMaker? _pools;
+  late final LoopStarter _looper;
   final double Function() _clock;
   final Random _random;
 
@@ -99,20 +107,6 @@ class Sounds {
   static Future<bool> _inAssets(String file) async {
     final manifest = await (_manifest ??= AssetManifest.loadFromAssetBundle(rootBundle));
     return manifest.listAssets().contains('assets/audio/$file');
-  }
-
-  static Future<SoundPool> _realPool(String file, int size) async {
-    final pool = await FlameAudio.createPool(file, maxPlayers: size);
-    return (volume) async {
-      await pool.start(volume: volume);
-    };
-  }
-
-  static Future<void Function()> _realLoop(String file, double volume) async {
-    final p = await FlameAudio.loop(file, volume: volume);
-    return () {
-      unawaited(p.stop().then((_) => p.dispose()).catchError((Object e) => debugPrint('Could not stop $file: $e')));
-    };
   }
 
   /// With a test's player: a loop "plays" once through it and stops quietly.
@@ -180,7 +174,10 @@ class Sounds {
   }
 
   /// The player has pressed a key: sounds may play from now on.
-  void unlock() => unlocked = true;
+  void unlock() {
+    unlocked = true;
+    _engine?.unlock(); // (on the web: makes or wakes the one AudioContext)
+  }
 
   bool get _canPlay => unlocked && !muted;
 

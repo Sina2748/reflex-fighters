@@ -49,7 +49,47 @@ class Rig {
 /// Every file every sound names, as .mp3 (all of them are in assets/audio/).
 Set<String> allMp3() => {for (final s in Sfx.values) for (final f in s.files) '$f.mp3'};
 
+/// A stand-in engine that counts what it is asked to do.
+class CountingBackend implements SoundBackend {
+  static int made = 0;
+  CountingBackend() {
+    made++;
+  }
+  final played = <String>[];
+  var unlocks = 0;
+  @override
+  void unlock() => unlocks++;
+  @override
+  Future<void> load(List<String> files) async {}
+  @override
+  Future<void> play(String file, double volume) async => played.add(file);
+  @override
+  Future<void Function()> loop(String file, double volume) async => () {};
+  @override
+  Future<Future<void> Function(double)> Function(String, int)? get makePool => null;
+}
+
 void main() {
+  test('200 sounds in a row go through ONE engine (no new engine per sound, no pools)', () async {
+    CountingBackend.made = 0;
+    CountingBackend? engine;
+    var now = 0.0;
+    final sounds = Sounds(
+      backend: () => engine = CountingBackend(),
+      exists: (f) async => allMp3().contains(f),
+      clock: () => now,
+    );
+    await sounds.preload();
+    for (var i = 0; i < 200; i++) {
+      sounds.unlock(); // (every key press)
+      now += 1;
+      sounds.play(i.isEven ? Sfx.punch : Sfx.dash);
+    }
+    expect(CountingBackend.made, 1);
+    expect(engine!.played.length, 200);
+    expect(engine!.unlocks, 200);
+  });
+
   test('every sound has 1 to 3 files and a stand-in that ships today', () {
     for (final s in Sfx.values) {
       expect(s.files.length, inInclusiveRange(1, 3), reason: s.name);
