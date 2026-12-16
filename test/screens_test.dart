@@ -35,8 +35,13 @@ ScreenFlow setup() {
   m.hazards
     ..fansOn = false // (hazards are tested in hazards_test.dart; here an idle fighter must stay put)
     ..pitsOn = false;
-  var soundOn = true;
-  return ScreenFlow(m, isSoundOn: () => soundOn, toggleSound: () => soundOn = !soundOn);
+  var level = 3, music = 1;
+  const labels = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
+  return ScreenFlow(m,
+      soundLabel: () => labels[level],
+      changeSound: (step) => level = (level + step) % 4,
+      musicLabel: () => labels[music],
+      changeMusic: (step) => music = (music + step) % 4);
 }
 
 void run(ScreenFlow flow, double seconds) {
@@ -147,12 +152,12 @@ void main() {
       expect(flow.menuChoice, MenuItem.twoPlayer);
     });
 
-    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, and wraps round', () {
+    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and wraps round', () {
       final flow = setup()..handleKey(FlowKey.choose);
       expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: ON']);
+          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW']);
       press(flow, [FlowKey.up]);
-      expect(flow.menuChoice, MenuItem.sound);
+      expect(flow.menuChoice, MenuItem.music);
       press(flow, [FlowKey.down, FlowKey.down]);
       expect(flow.menuChoice, MenuItem.survival);
     });
@@ -177,8 +182,13 @@ void main() {
         }
       }
       final flow = setup()..handleKey(FlowKey.choose);
-      press(flow, [FlowKey.up, FlowKey.choose]);
+      press(flow, [FlowKey.up, FlowKey.up, FlowKey.choose]);
       expect(flow.menuLabel(MenuItem.sound), 'SOUND: OFF');
+      expect(flow.screen, Screen.mainMenu);
+      press(flow, [FlowKey.down, FlowKey.choose]); // MUSIC: the next level, in place
+      expect(flow.menuLabel(MenuItem.music), 'MUSIC: MEDIUM');
+      press(flow, [FlowKey.left, FlowKey.left]);
+      expect(flow.menuLabel(MenuItem.music), 'MUSIC: OFF');
       expect(flow.screen, Screen.mainMenu);
     });
 

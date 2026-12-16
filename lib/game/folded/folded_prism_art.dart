@@ -45,11 +45,11 @@ enum FreezePose {
 /// The switches for the new art (the Test Lab changes them).
 abstract final class FoldedArt {
   /// true: the fighters are drawn in the folded style; false: the classic shapes. The same switch as the items
-  /// and hazards ([ArtStyle.folded]): on in QA (and dev), off in prod.
+  /// and hazards ([ArtStyle.folded]): on everywhere, prod included.
   static bool get useFoldedArt => ArtStyle.folded;
   static set useFoldedArt(bool on) => ArtStyle.folded = on;
 
-  /// The switch's starting value for a build environment: the folded art everywhere but prod.
+  /// The switch's starting value for a build environment: the folded art in every one.
   static bool defaultFor(String env) => ArtStyle.defaultFor(env);
 
   /// Not [FreezePose.off]: Prism holds this pose whatever it is doing (walk animates on the spot).

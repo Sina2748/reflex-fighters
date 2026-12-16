@@ -366,6 +366,20 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when the held item is thrown away (S / Down), with what it was.
   void Function(ItemKind kind)? onThrowAway;
 
+  /// Called when a punch (or a stick or fan swing) starts, landing or not (the game plays a swish).
+  void Function()? onSwing;
+
+  /// Called when this fighter lands on the floor, a ledge or a lift after a jump or fall of more than [landSoundDrop].
+  void Function()? onLand;
+
+  /// Called once when this fighter is knocked out, with what did it.
+  void Function(KoCause cause)? onKo;
+
+  /// A landing after a drop this big (or more) calls [onLand] (smaller ones are just steps).
+  static const double landSoundDrop = 40;
+
+  double _airTop = double.infinity; // the highest the feet have been since leaving the ground (for [onLand])
+
   /// Holding a stick: either swings left, or the last swing is still going.
   bool get holdsStick => stickUses > 0 || _swingingStick;
 
@@ -414,6 +428,7 @@ class Fighter extends PositionComponent with HasVisibility {
     thrusting = false;
     _slideLeft = 0;
     _airborne = false;
+    _airTop = double.infinity;
     _verticalSpeed = 0;
     input.clear();
   }
@@ -523,6 +538,7 @@ class Fighter extends PositionComponent with HasVisibility {
     attackResolved = false;
     _flashLeft = 0;
     _airborne = false;
+    _airTop = double.infinity;
     _verticalSpeed = 0;
     _slideSpeed = _slideLeft = 0;
     stickUses = 0;
@@ -690,7 +706,9 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when an attack from the other fighter (or a hazard, see [cause]) lands.
   void takeHit({KoCause cause = KoCause.punch}) {
     koCause ??= cause;
+    final first = state != FighterState.defeated;
     state = FighterState.defeated;
+    if (first) onKo?.call(koCause!);
     attackPhase = null;
     _loseStick(); // the stick is knocked away
     holdsBomb = false; // a grenade not yet thrown just disappears (no burst), even mid wind-up
@@ -887,6 +905,7 @@ class Fighter extends PositionComponent with HasVisibility {
       _verticalSpeed = 0;
     }
     final before = position.y;
+    _airTop = min(_airTop, before);
     // The exact formula for constant gravity (the average speed over the frame), so a jump is the
     // same height at any frame rate; a very long fall stops speeding up at [maxFallSpeed].
     final newSpeed = min(_verticalSpeed + gravity * dt, maxFallSpeed);
@@ -904,6 +923,8 @@ class Fighter extends PositionComponent with HasVisibility {
       position.y = ground;
       _verticalSpeed = 0;
       _airborne = false;
+      if (ground - _airTop > landSoundDrop) onLand?.call();
+      _airTop = double.infinity;
       airAttackUsed = false; // a new jump gets its air attack again
       if (isAirAttack) {
         if (attackPhase == AttackPhase.active) {
@@ -1061,6 +1082,7 @@ class Fighter extends PositionComponent with HasVisibility {
     if (_swingingStick) stickUses--;
     _swingingFan = !_swingingStick && fanUses > 0;
     if (_swingingFan) fanUses--;
+    onSwing?.call();
     state = FighterState.attacking;
     attackPhase = AttackPhase.windup;
     _stateTimer = attackWindupTime;

@@ -42,8 +42,8 @@ ScreenFlow setup([Leaderboard? board]) {
   final m = MatchController(make(300), make(980, facingRight: false),
       random: Random(1), cpu: CpuBrain(passive, random: Random(2)), levelFor: (_) => passive);
   return ScreenFlow(m,
-      isSoundOn: () => true,
-      toggleSound: () {},
+      soundLabel: () => 'HIGH',
+      changeSound: (_) {},
       leaderboard: board ?? Leaderboard(MemoryScoreStore()),
       clock: () => t0);
 }

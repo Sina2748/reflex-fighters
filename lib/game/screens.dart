@@ -4,6 +4,7 @@ import 'attract.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
+import 'sound_list.dart';
 
 /// Which screen is showing. A match is going on in [playing], [paused],
 /// [controls] (the keys, over the frozen match), [stillThere], [initials]
@@ -14,7 +15,7 @@ enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls
 enum FlowKey { up, down, left, right, choose, back, controls, other }
 
 /// The main menu's choices, top to bottom.
-enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound }
+enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound, music }
 
 /// The pause box's choices.
 enum PauseItem { resume, restart, mainMenu }
@@ -27,8 +28,16 @@ enum ResultsItem { playAgain, mainMenu }
 /// rules here (which screen, what is highlighted, the idle timers); the game draws it.
 class ScreenFlow {
   ScreenFlow(this.match,
-      {required this.isSoundOn, required this.toggleSound, Leaderboard? leaderboard, DateTime Function()? clock})
-      : leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
+      {required this.soundLabel,
+      required this.changeSound,
+      String Function()? musicLabel,
+      void Function(int step)? changeMusic,
+      this.onSound,
+      Leaderboard? leaderboard,
+      DateTime Function()? clock})
+      : musicLabel = musicLabel ?? (() => 'OFF'),
+        changeMusic = changeMusic ?? ((_) {}),
+        leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
         clock = clock ?? DateTime.now;
 
   // --- Tuning numbers ---
@@ -40,11 +49,22 @@ class ScreenFlow {
 
   final MatchController match;
 
-  /// Sound is on (for the menu's "SOUND: ON|OFF").
-  final bool Function() isSoundOn;
+  /// The SOUND setting now (for the menu's "SOUND: OFF|LOW|MEDIUM|HIGH").
+  final String Function() soundLabel;
 
-  /// Flip sound on or off.
-  final void Function() toggleSound;
+  /// Step the SOUND setting: 1 the next one (OFF -> LOW -> MEDIUM -> HIGH -> OFF), -1 back.
+  final void Function(int step) changeSound;
+
+  /// The MUSIC setting now (for the menu's "MUSIC: OFF|LOW|MEDIUM|HIGH", Task 7.8).
+  final String Function() musicLabel;
+
+  /// Step the MUSIC setting: 1 the next one, -1 back.
+  final void Function(int step) changeMusic;
+
+  /// Plays a menu sound (move, choose, back, pause; a new leaderboard entry).
+  final void Function(Sfx sound)? onSound;
+
+  void _sound(Sfx s) => onSound?.call(s);
 
   /// The best Survival runs ("King of the Booth").
   final Leaderboard leaderboard;
@@ -113,7 +133,8 @@ class ScreenFlow {
         MenuItem.survival => 'SURVIVAL',
         MenuItem.howToPlay => 'HOW TO PLAY',
         MenuItem.leaderboard => 'LEADERBOARD',
-        MenuItem.sound => 'SOUND: ${isSoundOn() ? 'ON' : 'OFF'}',
+        MenuItem.sound => 'SOUND: ${soundLabel()}',
+        MenuItem.music => 'MUSIC: ${musicLabel()}',
       };
 
   static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
@@ -219,47 +240,70 @@ class ScreenFlow {
         if (key == FlowKey.choose) {
           match.stopDemo(); // clears the arena, so the players' match starts clean
           _toMenu();
+          _sound(Sfx.uiChoose);
         }
         return true;
       case Screen.mainMenu:
         switch (key) {
           case FlowKey.up:
             menuChoice = MenuItem.values[(menuChoice.index - 1) % MenuItem.values.length];
+            _sound(Sfx.uiMove);
           case FlowKey.down:
             menuChoice = MenuItem.values[(menuChoice.index + 1) % MenuItem.values.length];
+            _sound(Sfx.uiMove);
+          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.sound:
+            changeSound(key == FlowKey.left ? -1 : 1); // (the click after, so it is heard at the new level)
+            _sound(Sfx.uiMove);
+          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.music:
+            changeMusic(key == FlowKey.left ? -1 : 1);
+            _sound(Sfx.uiMove);
           case FlowKey.back:
             _toTitle();
+            _sound(Sfx.uiBack);
           case FlowKey.choose:
             _chooseMenu();
+            _sound(Sfx.uiChoose);
           default:
             break; // other keys do nothing here (the game picks the arenas by itself)
         }
         return true;
       case Screen.howToPlay:
       case Screen.leaderboard:
-        if (key == FlowKey.back || key == FlowKey.choose) screen = Screen.mainMenu; // (the cursor stays on the item you came from)
+        if (key == FlowKey.back || key == FlowKey.choose) {
+          screen = Screen.mainMenu; // (the cursor stays on the item you came from)
+          _sound(Sfx.uiBack);
+        }
         return true;
       case Screen.playing:
         if (key == FlowKey.controls) {
           screen = Screen.controls; // the keys, over the frozen match
+          _sound(Sfx.uiPause);
           return true;
         }
         if (key != FlowKey.back) return false; // every other key is for the fighters
         screen = Screen.paused;
         pauseChoice = PauseItem.resume;
+        _sound(Sfx.uiPause);
         return true;
       case Screen.controls:
-        if (key == FlowKey.controls || key == FlowKey.back || key == FlowKey.choose) screen = Screen.playing; // Tab again, Esc or Enter: back to the fight
+        if (key == FlowKey.controls || key == FlowKey.back || key == FlowKey.choose) {
+          screen = Screen.playing; // Tab again, Esc or Enter: back to the fight
+          _sound(Sfx.uiPause);
+        }
         return true;
       case Screen.paused:
         switch (key) {
           case FlowKey.up:
             pauseChoice = PauseItem.values[(pauseChoice.index - 1) % PauseItem.values.length];
+            _sound(Sfx.uiMove);
           case FlowKey.down:
             pauseChoice = PauseItem.values[(pauseChoice.index + 1) % PauseItem.values.length];
+            _sound(Sfx.uiMove);
           case FlowKey.back:
             screen = Screen.playing; // Esc again: resume
+            _sound(Sfx.uiPause);
           case FlowKey.choose:
+            _sound(pauseChoice == PauseItem.resume ? Sfx.uiPause : Sfx.uiChoose);
             _choosePause();
           default:
             break; // Left/Right and other keys do nothing here
@@ -272,16 +316,22 @@ class ScreenFlow {
         switch (key) {
           case FlowKey.up:
             entry!.change(1);
+            _sound(Sfx.uiMove);
           case FlowKey.down:
             entry!.change(-1);
+            _sound(Sfx.uiMove);
           case FlowKey.left:
             entry!.move(-1);
+            _sound(Sfx.uiMove);
           case FlowKey.right:
             entry!.move(1);
+            _sound(Sfx.uiMove);
           case FlowKey.choose:
             entry!.confirm();
+            _sound(Sfx.uiChoose);
           case FlowKey.back:
             entry!.back(); // the letter before; on the first one, skip saving
+            _sound(Sfx.uiBack);
           default:
             break;
         }
@@ -293,9 +343,12 @@ class ScreenFlow {
           case FlowKey.up:
           case FlowKey.down:
             resultsChoice = resultsChoice == ResultsItem.playAgain ? ResultsItem.mainMenu : ResultsItem.playAgain;
+            _sound(Sfx.uiMove);
           case FlowKey.back:
             _leaveToMenu();
+            _sound(Sfx.uiBack);
           case FlowKey.choose:
+            _sound(Sfx.uiChoose);
             if (resultsChoice == ResultsItem.playAgain) {
               match.restart();
               _toPlaying();
@@ -335,6 +388,7 @@ class ScreenFlow {
         : leaderboard.add(LeaderboardEntry(initials: entry!.initials, beaten: match.run.beaten, when: clock()));
     entry = null;
     match.noteInput();
+    if (lastRank != null) _sound(Sfx.record); // a new leaderboard entry
     _showResults();
   }
 
@@ -357,7 +411,9 @@ class ScreenFlow {
         leaderboard.reload();
         screen = Screen.leaderboard;
       case MenuItem.sound:
-        toggleSound(); // flips in place
+        changeSound(1); // the next level, in place (OFF -> LOW -> MEDIUM -> HIGH -> OFF)
+      case MenuItem.music:
+        changeMusic(1); // the same, for the music
     }
   }
 

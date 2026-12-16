@@ -381,6 +381,24 @@ class MatchController {
   /// Called when "FIGHT!" appears at the end of each countdown.
   void Function()? onFight;
 
+  /// Called when a round's countdown starts ("ROUND n", or Survival's "OPPONENT n").
+  void Function()? onCountdownStart;
+
+  /// 2 PLAYERS: called when player [winner] (1 or 2) takes a round.
+  void Function(int winner)? onRoundWon;
+
+  /// Survival: called when the player beats an opponent (the run goes on).
+  void Function()? onOpponentBeaten;
+
+  /// Called when the round's time runs out (a draw).
+  void Function()? onTimeUp;
+
+  /// Called when a fighter sets a mine down.
+  void Function(Mine mine)? onMineSet;
+
+  /// Called when a fighter starts pouring the gas can.
+  void Function(Fighter pourer)? onPour;
+
   /// Called once when the winner (or run-over) screen appears.
   void Function()? onMatchWon;
 
@@ -532,6 +550,7 @@ class MatchController {
       if (f.placedMine) {
         f.placedMine = false;
         mines.add(Mine.placedBy(f)); // it stays until someone sets it off or the round ends...
+        onMineSet?.call(mines.last);
         while (mines.length > maxMinesInArena) {
           onMineFizzle?.call(mines.removeAt(0)); // ...or too many are down: the oldest fizzles out (a puff, no blast)
         }
@@ -540,6 +559,7 @@ class MatchController {
       if (f.startedPour) {
         f.startedPour = false;
         trails.add(GasTrail.pouredBy(f)); // the first drop, at the feet
+        onPour?.call(f);
       }
     }
     _updateGas(dt);
@@ -992,6 +1012,13 @@ class MatchController {
     }
     phase = MatchPhase.roundOver;
     phaseTimer = roundOverTime;
+    if (winner == 0) {
+      if (roundTimeLeft <= 0) onTimeUp?.call();
+    } else if (mode == GameMode.survival) {
+      if (winner == 1) onOpponentBeaten?.call();
+    } else {
+      onRoundWon?.call(winner);
+    }
   }
 
   void _nextRoundOrEnd() {
@@ -1083,6 +1110,7 @@ class MatchController {
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
+    onCountdownStart?.call();
   }
 
   /// Call on any key press. On the winner screen it restarts the 8 second

@@ -15,19 +15,22 @@ void main() {
 
   final played = <String>[];
   testWithGame<FighterGame>(
-    'the run-over screen plays the win sound only for a new best',
-    () => FighterGame(sounds: Sounds(player: (file, volume) async => played.add(file), loader: (_) async {})..unlock()),
+    'the match-over screen plays the win fanfare in 2 PLAYERS; a Survival run ends silently (run_over is off for now)',
+    () => FighterGame(
+        sounds: Sounds(player: (file, volume) async => played.add(file), loader: (_) async {}, exists: (f) async => f == 'run_over.mp3')
+          ..unlock()),
     (game) async {
       await game.ready();
-      game.flow.handleKey(FlowKey.choose); // leave the title's silent demo
+      await game.sounds.preload();
+      game.flow.handleKey(FlowKey.choose); // leave the title's demo
       game.update(0);
-      final m = game.match..mode = GameMode.survival;
-      m.run.isNewBest = false;
+      played.clear();
+      final m = game.match..mode = GameMode.twoPlayer;
       m.onMatchWon!();
-      expect(played, isEmpty);
-      m.run.isNewBest = true;
+      expect(played, [ShippedSound.win]); // (no win.mp3 here: its stand-in)
+      m.mode = GameMode.survival;
       m.onMatchWon!();
-      expect(played, [Sounds.win]);
+      expect(played, [ShippedSound.win]); // (run_over.mp3 is there, but not played)
     },
   );
 }
