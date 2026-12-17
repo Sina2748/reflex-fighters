@@ -1001,7 +1001,7 @@ class _Screens extends PositionComponent {
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
-  static const padLine1 = 'Controller: stick move · Cross jump · Square attack · Triangle/R1 block';
+  static const padLine1 = 'Controller: stick move · Cross jump · Square attack · R1 block';
   static const padLine2 = 'Circle/L1 dash · Down throw away · Options pause · Share controls';
   static const padInitialsLine = 'Controller: Up/Down letter · Left/Right move · Cross OK · Circle back';
 
