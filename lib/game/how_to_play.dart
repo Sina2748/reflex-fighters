@@ -17,6 +17,7 @@ import 'gas.dart';
 import 'hazards.dart';
 import 'key_chips.dart';
 import 'items.dart';
+import 'pickup.dart' show StickPickup;
 import 'scale.dart';
 import 'station_art.dart';
 import 'ui_text.dart';
@@ -524,8 +525,7 @@ class GrabDemo extends CardDemo {
 /// A stick lying on the floor at [x], like the pickups.
 void drawStickOnFloor(Canvas canvas, double x) {
   canvas.save();
-  canvas.translate(x, CardDemo.floor - 7);
-  canvas.rotate(-pi / 2); // lying down
+  canvas.translate(x, CardDemo.floor - StickPickup.stickHeight / 2); // as a pickup lies (drawn level)
   canvas.scale(fighterScale);
   drawPaperStick(canvas);
   canvas.restore();

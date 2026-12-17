@@ -226,6 +226,6 @@ enum Move {
   /// What it does in a word or two ("throw away"), for the controller lines.
   final String short;
 
-  /// The controls box's controller wording: "Circle/L1 dash".
-  String get padLine => '${padAlso == null ? pad : '$pad/$padAlso'} $short';
+  /// Every controller button that does it (the controls box's controller column: Circle and L1).
+  List<String> get padButtons => [pad, ?padAlso];
 }

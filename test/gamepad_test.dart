@@ -14,8 +14,9 @@ const dt = 1 / 60;
 
 /// A made-up controller: press and let go of its buttons, push its stick.
 class FakePad {
-  FakePad(this.index);
+  FakePad(this.index, {this.id = ''});
   final int index;
+  final String id;
   final buttons = List<bool>.filled(18, false);
   final axes = [0.0, 0.0, 0.0, 0.0];
 
@@ -26,7 +27,7 @@ class FakePad {
     axes[1] = y;
   }
 
-  PadSnapshot get snapshot => PadSnapshot(index: index, buttons: [...buttons], axes: [...axes]);
+  PadSnapshot get snapshot => PadSnapshot(index: index, buttons: [...buttons], axes: [...axes], id: id);
 }
 
 /// The controllers plugged in now.
@@ -136,6 +137,41 @@ void main() {
       pads.update(dt);
       expect(pads.padsFor(oneControllerPlays, GameMode.twoPlayer).single.index, 3);
       expect(pads.padsFor(3 - oneControllerPlays, GameMode.twoPlayer), isEmpty);
+    });
+
+    test('the labels follow the pad type: Xbox / XInput is Xbox, a Nintendo pad Nintendo, a DualShock 4 or unknown PlayStation', () {
+      expect(PadStyle.fromId('Xbox 360 Controller (XInput STANDARD GAMEPAD)'), PadStyle.xbox);
+      expect(PadStyle.fromId('xbox wireless controller'), PadStyle.xbox);
+      expect(PadStyle.fromId('045e-02fd-XINPUT pad'), PadStyle.xbox);
+      expect(PadStyle.fromId('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)'), PadStyle.playStation);
+      expect(PadStyle.fromId('Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)'), PadStyle.nintendo);
+      expect(PadStyle.fromId('Nintendo Switch Joy-Con'), PadStyle.nintendo);
+      expect(PadStyle.fromId('Some Gamepad'), PadStyle.playStation);
+      expect(PadStyle.fromId(''), PadStyle.playStation);
+    });
+
+    test('with two different pads, the labels are those of the pad that pressed a button most recently', () {
+      final ps = FakePad(0, id: 'Wireless Controller'), xbox = FakePad(1, id: 'Xbox Wireless Controller');
+      final list = [ps, xbox];
+      final pads = Gamepads(reader: () => [for (final p in list) p.snapshot]);
+      pads.update(dt);
+      expect(pads.style, PadStyle.playStation); // nobody pressed yet: the first one
+      xbox.press(PadButton.cross);
+      pads.update(dt);
+      expect(pads.style, PadStyle.xbox);
+      xbox.release(PadButton.cross);
+      pads.update(dt);
+      expect(pads.style, PadStyle.xbox); // (it stays until the other one presses)
+      ps.press(PadButton.square);
+      pads.update(dt);
+      expect(pads.style, PadStyle.playStation);
+      ps.release(PadButton.square);
+      xbox.stick(0.9, 0); // the stick counts as a press too
+      pads.update(dt);
+      expect(pads.style, PadStyle.xbox);
+      list.remove(xbox); // unplugged: back to the one still there
+      pads.update(dt);
+      expect(pads.style, PadStyle.playStation);
     });
 
     test('"Controller 1 connected" shows for a few seconds after one connects, "2 controllers connected" for two', () {
@@ -377,6 +413,32 @@ void main() {
       expect(game.flow.idle, lessThan(0.1));
       run(game, 2); // ...but just holding it doesn't keep resetting the timer
       expect(game.flow.idle, greaterThan(1.9));
+    });
+
+    testWithGame<FighterGame>('a controller press keeps the pause box and the Tab box from timing out (60 s), like a key', newGame, (game) async {
+      await game.ready();
+      final pad = plugIn(game, 1).single;
+      fight(game);
+      for (final (open, keep) in [(PadButton.options, PadButton.dpadDown), (PadButton.share, 6)]) {
+        pad.press(open);
+        game.update(dt);
+        pad.release(open);
+        final box = open == PadButton.options ? Screen.paused : Screen.controls;
+        expect(game.flow.screen, box);
+        run(game, ScreenFlow.menuIdleTime - 1);
+        pad.press(keep); // a press that keeps the box open: the 60 s start again
+        game.update(dt);
+        pad.release(keep);
+        run(game, ScreenFlow.menuIdleTime - 1);
+        expect(game.flow.screen, box);
+        run(game, 1.2);
+        expect(game.flow.screen, Screen.title);
+        run(game, 0.5); // (the title ignores keys for a moment)
+        game.flow.handleKey(FlowKey.choose); // back into a match for the next box
+        run(game, 0.5);
+        game.flow.handleKey(FlowKey.choose);
+        run(game, MatchController.countdownTime + 0.1);
+      }
     });
 
     testWithGame<FighterGame>('with the Test Lab panel or the arena builder open, a controller does nothing', newGame,

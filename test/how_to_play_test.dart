@@ -74,10 +74,14 @@ void main() {
         final card = page[i];
         final demo = HowToPlay.demoRect(r, withButtons: card.buttons.isNotEmpty, lines: card.lines.length);
         expect(demo.height, greaterThan(90), reason: card.name);
-        for (final pad in [false, true]) {
-          final w = KeyChips.width(HowToPlay.buttonLabels(card.buttons, pad: pad), HowToPlay.buttonSize);
-          expect(w, lessThan(r.width - 24), reason: '${card.name} chips (pad: $pad)');
+        for (final style in PadStyle.values) {
+          KeyChips.style = style;
+          for (final pad in [false, true]) {
+            final w = KeyChips.width(HowToPlay.buttonLabels(card.buttons, pad: pad), HowToPlay.buttonSize);
+            expect(w, lessThan(r.width - 24), reason: '${card.name} chips (pad: $pad, $style)');
+          }
         }
+        KeyChips.style = PadStyle.playStation;
       }
     }
   });
@@ -157,6 +161,37 @@ void main() {
     }
   });
 
+  test('the PlayStation face buttons are round symbol chips, as wide as a chip is tall; L1, R1, Options, Share stay text', () {
+    for (final b in ['Cross', 'Circle', 'Square', 'Triangle']) {
+      expect(KeyChips.isFace(KeyPart(b)), isTrue);
+      expect(KeyChips.width([([KeyPart(b)], FighterGame.white)], 16), KeyChips.chipHeight(16));
+    }
+    for (final b in ['L1', 'R1', 'Options', 'Share', 'Down']) {
+      expect(KeyChips.isFace(KeyPart(b)), isFalse);
+    }
+    expect(KeyChips.isFace(const KeyPart.text('Cross')), isFalse); // (plain words stay words)
+    expect(Move.dash.padButtons, ['Circle', 'L1']);
+  });
+
+  test('the chips name the buttons the way the pad does: Xbox A B X Y / RB LB Menu View, Nintendo B A Y X / R L + -', () {
+    expect([for (final b in ['Cross', 'Circle', 'Square', 'Triangle', 'R1', 'L1', 'Options', 'Share', 'Down', 'stick']) KeyChips.label(b, PadStyle.xbox)],
+        ['A', 'B', 'X', 'Y', 'RB', 'LB', 'Menu', 'View', 'Down', 'stick']);
+    expect([for (final b in ['Cross', 'Circle', 'Square', 'Triangle', 'R1', 'L1', 'Options', 'Share']) KeyChips.label(b, PadStyle.nintendo)],
+        ['B', 'A', 'Y', 'X', 'R', 'L', '+', '-']);
+    expect(KeyChips.label('Cross', PadStyle.playStation), 'Cross'); // (drawn as the symbol)
+    expect(KeyChips.xboxColours.keys, ['A', 'B', 'X', 'Y']);
+  });
+
+  test("the Tab / Share box's controller column fits inside the box (the widest row: Circle + L1)", () {
+    // The box is controlsBoxPadWidth (760) wide around the middle; the column starts 465 - 275 = 190 right of the middle.
+    for (final style in PadStyle.values) {
+      KeyChips.style = style;
+      final widest = Move.values.map((m) => KeyChips.width([(KeyChips.chips(m.padButtons), FighterGame.white)], 22)).reduce((a, b) => a > b ? a : b);
+      expect(190 + widest, lessThan(760 / 2 - 16), reason: '$style');
+    }
+    KeyChips.style = PadStyle.playStation;
+  });
+
   group('in the game', () {
     testWithGame<FighterGame>('Left / Right flip the pages and wrap; opening starts on page 1; Esc goes back', newGame, (game) async {
       await game.ready();
@@ -228,6 +263,24 @@ void main() {
       plugged.clear();
       game.update(dt);
       expect(game.howToShowsPad, isFalse);
+    });
+
+    testWithGame<FighterGame>('every screen\'s controller chips follow the pad that pressed last (Xbox, then the DualShock 4)', newGame, (game) async {
+      await game.ready();
+      final none = List<bool>.filled(18, false), cross = [...none]..[PadButton.cross] = true;
+      plugged
+        ..add(PadSnapshot(index: 0, buttons: none, id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c)'))
+        ..add(PadSnapshot(index: 1, buttons: none, id: 'Xbox Wireless Controller (XInput STANDARD GAMEPAD)'));
+      game.update(dt);
+      expect(KeyChips.style, PadStyle.playStation);
+      plugged[1] = PadSnapshot(index: 1, buttons: cross, id: plugged[1].id); // the Xbox pad presses A
+      game.update(dt);
+      expect(KeyChips.style, PadStyle.xbox);
+      plugged[0] = PadSnapshot(index: 0, buttons: cross, id: plugged[0].id); // then the DualShock presses Cross
+      game.update(dt);
+      expect(KeyChips.style, PadStyle.playStation);
+      plugged.clear();
+      game.update(dt);
     });
 
     testWithGame<FighterGame>('the demos are cosmetic: no sounds, nothing in the world; flipping or leaving leaves nothing behind',

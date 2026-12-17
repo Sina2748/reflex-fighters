@@ -41,8 +41,8 @@ class ScreenFlow {
         clock = clock ?? DateTime.now;
 
   // --- Tuning numbers ---
-  static const double menuIdleTime = 20; // no key this long on a menu screen, the pause box or the controls box: back to the title
-  static const double idlePauseTime = 20; // no key this long during a match: "Still there?"
+  static const double menuIdleTime = 60; // no key this long on a menu screen, the pause box or the controls box: back to the title
+  static const double idlePauseTime = 60; // no key this long during a match: "Still there?"
   static const double idleQuitTime = 10; // ...and this much longer: back to the title
   static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears...
   static const double backGuardTime = 0.25; // ...but Esc only this long, so a quick second Esc still goes back again

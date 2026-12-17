@@ -916,6 +916,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         ignore: builderOpen || (!isProd && lab.open),
         repeat: _repeatScreens.contains(flow.screen),
         hintShowing: flow.screen == Screen.mainMenu);
+    KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
     if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
@@ -1027,11 +1028,17 @@ class _Screens extends PositionComponent {
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
+  static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
-  static final padLine1 = 'Controller: ${[Move.move, Move.jump, Move.attack, Move.block].map((m) => m.padLine).join(' · ')}';
-  static final padLine2 = [Move.dash, Move.throwAway, Move.pause, Move.controls].map((m) => m.padLine).join(' · ');
-  static const padInitialsLine = 'Controller: Up/Down letter · Left/Right move · Cross OK · Circle back';
+  /// The initials screen's controller hint, with the button chips.
+  static const padInitialsHint = <KeyPart>[
+    KeyPart.text('Controller:  Up/Down letter  ·  Left/Right move  ·'),
+    KeyPart('Cross'),
+    KeyPart.text('OK  ·'),
+    KeyPart('Circle'),
+    KeyPart.text('back'),
+  ];
 
   static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
 
@@ -1112,30 +1119,35 @@ class _Screens extends PositionComponent {
 
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
-  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
-    final p1X = left + 205, p2X = left + 335; // (room for "Throw item away")
+  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival, bool pad = false}) {
+    final p1X = left + 205, p2X = left + 335, padX = left + 465; // (room for "Throw item away")
     _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
         colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+    if (pad) _write(canvas, 'PAD', padX, topY - 55, 26, anchor: Anchor.centerLeft);
     for (var i = 0; i < Move.values.length; i++) {
       final Move(label: move, :p1, :p2) = Move.values[i];
       final y = topY + i * gap;
       _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
       KeyChips.draw(canvas, [(KeyChips.chips(p1), FighterGame.blue)], p1X, y, 22, centred: false); // (the same chips as How to Play)
       KeyChips.draw(canvas, [(KeyChips.chips(p2), survival ? FighterGame.blue : FighterGame.orange)], p2X, y, 22, centred: false);
+      if (pad) KeyChips.draw(canvas, [(KeyChips.chips(Move.values[i].padButtons), FighterGame.white)], padX, y, 22, centred: false);
     }
   }
 
   /// Tab during a match: the keys in a box over the frozen fight.
   void _controlsBox(Canvas canvas) {
     const cx = FighterGame.arenaWidth / 2;
-    _box(canvas, 700, 600);
+    final pad = game.howToShowsPad; // a controller connected: its column of button chips too
+    _box(canvas, pad ? controlsBoxPadWidth : 700, 600);
     _write(canvas, 'CONTROLS', cx, 120, 44, colour: FighterGame.white);
-    _movesTable(canvas, cx - 210, 215, 40, survival: game.match.mode == GameMode.survival);
-    _write(canvas, padLine1, cx, 556, 18, colour: FighterGame.grey);
-    _write(canvas, padLine2, cx, 580, 18, colour: FighterGame.grey);
-    _write(canvas, 'Tab or Esc  back to the fight', cx, 624, 20, colour: FighterGame.grey);
+    _movesTable(canvas, cx - (pad ? 275 : 210), 225, 42, survival: game.match.mode == GameMode.survival, pad: pad);
+    if (pad) {
+      KeyChips.draw(canvas, [([const KeyPart.text('Tab or Esc,  or'), KeyPart(Move.controls.pad), const KeyPart.text('back to the fight')], FighterGame.grey)], cx, 624, 20);
+    } else {
+      _write(canvas, 'Tab or Esc  back to the fight', cx, 624, 20, colour: FighterGame.grey);
+    }
   }
 
   /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
@@ -1161,7 +1173,7 @@ class _Screens extends PositionComponent {
       }
     }
     _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
-    _write(canvas, padInitialsLine, cx, 572, 22, colour: FighterGame.grey);
+    KeyChips.draw(canvas, [(padInitialsHint, FighterGame.grey)], cx, 576, 22);
   }
 }
 

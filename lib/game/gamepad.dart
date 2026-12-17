@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'controls.dart' show HeldButtons;
 import 'gamepad_stub.dart' if (dart.library.js_interop) 'gamepad_web.dart' show readGamepads;
 import 'menu.dart' show GameMode;
@@ -20,7 +22,10 @@ const int oneControllerPlays = 1;
 
 /// One controller as read this frame.
 class PadSnapshot {
-  const PadSnapshot({required this.index, this.buttons = const [], this.axes = const []});
+  const PadSnapshot({required this.index, this.buttons = const [], this.axes = const [], this.id = ''});
+
+  /// What the browser calls it (Gamepad.id), e.g. "Wireless Controller (STANDARD GAMEPAD Vendor: 054c ...)".
+  final String id;
 
   /// The browser's slot number for it (the lowest connected one is the first controller).
   final int index;
@@ -33,6 +38,24 @@ class PadSnapshot {
 
   bool button(int i) => i >= 0 && i < buttons.length && buttons[i];
   double axis(int i) => i >= 0 && i < axes.length ? axes[i] : 0;
+}
+
+/// Which buttons a pad has printed on it: the labels its chips show (Task 8.1 tidy).
+enum PadStyle {
+  playStation,
+  xbox,
+  nintendo;
+
+  /// From a pad's id: "Xbox" or "XInput" is Xbox; "Nintendo", "Switch", "Joy-Con", "Pro Controller" or
+  /// Nintendo's vendor number (057e) is Nintendo; anything else (PlayStation, unknown) shows PlayStation labels.
+  static PadStyle fromId(String id) {
+    final s = id.toLowerCase();
+    if (s.contains('xbox') || s.contains('xinput')) return xbox;
+    if (s.contains('nintendo') || s.contains('switch') || s.contains('joy-con') || s.contains('pro controller') || s.contains('057e')) {
+      return nintendo;
+    }
+    return playStation;
+  }
 }
 
 /// The "standard" layout's button numbers (DualShock names; Xbox: A, B, X, Y...).
@@ -123,6 +146,10 @@ class Gamepads {
     if (hintShowing) _hintLeft = _hintLeft > dt ? _hintLeft - dt : 0;
     if (connected == 0) _hintLeft = 0;
 
+    _ids
+      ..clear()
+      ..addAll({for (final p in all) p.index: p.id});
+    if (!_ids.containsKey(_lastPressed)) _lastPressed = null;
     final pads = ignore ? const <PadSnapshot>[] : all;
     final seen = <int>{};
     final out = <PadFrame>[];
@@ -155,6 +182,7 @@ class Gamepads {
         }
       }
       out.add(PadFrame(pad.index, held, pressed, repeated, anyPress: anyPress));
+      if (anyPress) _lastPressed = pad.index;
     }
     // Unplugged (or ignored): forgotten, so nothing stays held, and it starts afresh when it comes back.
     _before.removeWhere((i, _) => !seen.contains(i));
@@ -164,6 +192,14 @@ class Gamepads {
   }
 
   final Map<int, List<bool>> _rawBefore = {};
+  final Map<int, String> _ids = {};
+  int? _lastPressed; // the pad that pressed something most recently
+
+  /// The labels to show: those of the pad that pressed a button most recently (or the first one connected).
+  PadStyle get style {
+    final id = _ids[_lastPressed] ?? (_ids.isEmpty ? null : _ids[_ids.keys.reduce(min)]);
+    return id == null ? PadStyle.playStation : PadStyle.fromId(id);
+  }
 
   static bool _anyNewButton(PadSnapshot pad, List<bool>? before) {
     for (var i = 0; i < pad.buttons.length; i++) {

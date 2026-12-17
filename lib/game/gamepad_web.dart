@@ -16,6 +16,7 @@ List<PadSnapshot> readGamepads() {
             index: pad.index,
             buttons: [for (final b in pad.buttons.toDart) b.pressed || b.value > 0.5],
             axes: [for (final a in pad.axes.toDart) a.toDartDouble],
+            id: pad.id,
           ),
     ];
   } catch (_) {
