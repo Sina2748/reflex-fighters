@@ -24,6 +24,7 @@ import 'fighter.dart';
 import 'fighter_art.dart';
 import 'folded/folded_prism_art.dart';
 import 'follow_camera.dart';
+import 'gamepad.dart';
 import 'gas.dart';
 import 'hazards.dart';
 import 'items.dart';
@@ -48,8 +49,9 @@ import 'folded/folded_arena_art.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds, Arena? arena})
+  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads})
       : sounds = sounds ?? Sounds(),
+        pads = gamepads ?? Gamepads(),
         _arena = arena ?? Arena.desk,
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
@@ -196,6 +198,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
   final Sounds sounds;
+
+  /// The game controllers (Task 8.0), read once per frame.
+  final Gamepads pads;
+  Set<LogicalKeyboardKey> _keysHeld = const {}; // the keys held now (from the last key event)
+  bool _padsSeen = false; // a controller has shown up: until then the keys work exactly as before
+  bool _padsListening = false; // the fighters took the controllers last frame
+  final List<HeldButtons> _padHeld = [HeldButtons.none, HeldButtons.none]; // what each player's controllers held last frame
+
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
   late final Fighter p1;
@@ -663,6 +673,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!isProd) lab.noteFrame(dt);
     final gameDt = isProd ? dt : lab.gameTime(dt);
     if (!isProd) lab.update(gameDt);
+    _readPads(dt);
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
@@ -867,13 +878,72 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static bool _isEffect(Component c) =>
       c is _Spark || c is _Burst || c is _Pop || c is _DroppedPack || c is _BinnedItem || c is _Splash || c is _Whoosh;
 
-  /// Send the keys to the fighters (not while the CPU plays both of them).
+  /// Send the keys to the fighters (not while the CPU plays both of them), with what their controllers hold.
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
-    if (!match.cpuVsCpu) applyKeys(match.mode, event, keysPressed, p1Input, p2Input);
+    if (!match.cpuVsCpu) {
+      applyKeys(match.mode, event, keysPressed, p1Input, p2Input,
+          pad1: Gamepads.heldOf(pads.padsFor(1, match.mode)), pad2: Gamepads.heldOf(pads.padsFor(2, match.mode)));
+    }
+  }
+
+  // --- Game controllers (Task 8.0; the rules are in gamepad.dart) ---
+
+  /// The screens where a held direction repeats (never in a fight).
+  static const _repeatScreens = {
+    Screen.mainMenu, Screen.howToPlay, Screen.leaderboard, Screen.initials, Screen.paused, Screen.results, //
+  };
+
+  /// Once per frame: read the controllers, send their screen keys the way the keyboard's go, and their
+  /// buttons to the fighters. Ignored completely while the Test Lab panel or the arena builder is open.
+  void _readPads(double dt) {
+    pads.update(dt,
+        ignore: builderOpen || (!isProd && lab.open),
+        repeat: _repeatScreens.contains(flow.screen),
+        hintShowing: flow.screen == Screen.mainMenu);
+    if (pads.frames.isNotEmpty) _padsSeen = true;
+    if (!_padsSeen) return;
+    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+    var used = false;
+    final screen = flow.screen;
+    for (final key in pads.flowKeys(inFight: flow.fightersListen)) {
+      if (flow.handleKey(key)) used = true; // the same path as the keys: the guards, the idle timers, "Still there?"
+      if (flow.screen != screen) break; // one screen change a frame (Circle and Square together: resume, not resume-and-pause)
+    }
+    _padsToFighters(pressesCount: !used);
+  }
+
+  /// The controllers' buttons to the fighters: held buttons are the keyboard's OR the controller's,
+  /// written whenever the controller's change (so neither cancels the other out). [pressesCount] false:
+  /// a press this frame was for the screens (pause, resume...), not for the fighters.
+  void _padsToFighters({required bool pressesCount}) {
+    if (!flow.fightersListen) {
+      _padsListening = false;
+      return;
+    }
+    final starting = !_padsListening; // just started or resumed: catch up with what is held now
+    _padsListening = true;
+    for (final player in [1, 2]) {
+      final cpu = player == 1 ? match.p1IsCpu : match.p2IsCpu;
+      if (cpu) continue; // the CPU presses its own buttons (and both in CPU vs CPU)
+      final input = player == 1 ? p1Input : p2Input;
+      final mine = pads.padsFor(player, match.mode);
+      final held = Gamepads.heldOf(mine);
+      if (starting || held != _padHeld[player - 1]) {
+        ((keysFor(match.mode, player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
+      }
+      _padHeld[player - 1] = held;
+      if (!pressesCount) continue;
+      final pressed = Gamepads.pressedOf(mine);
+      if (pressed.contains(PadAction.attack)) input.attackPressed = true;
+      if (pressed.contains(PadAction.dash)) input.dashPressed = true;
+      if (pressed.contains(PadAction.jump)) input.jumpPressed = true;
+      if (pressed.contains(PadAction.down)) input.throwAwayPressed = true;
+    }
   }
 
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
+    _keysHeld = Set.of(keysPressed);
     if (_builderTest && event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && !lab.open) {
       endBuilderTest(); // a test match from the arena builder: Esc goes back to the builder
       return KeyEventResult.handled;
@@ -928,6 +998,12 @@ class _Screens extends PositionComponent {
   static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
+  static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
+
+  /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
+  static const padLine1 = 'Controller: stick move · Cross jump · Square attack · Triangle/R1 block';
+  static const padLine2 = 'Circle/L1 dash · Down throw away · Options pause · Share controls';
+  static const padInitialsLine = 'Controller: Up/Down letter · Left/Right move · Cross OK · Circle back';
 
   static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
 
@@ -974,6 +1050,8 @@ class _Screens extends PositionComponent {
       case Screen.mainMenu:
         _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
             FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
+        final padHint = game.pads.hint; // "Controller 1 connected", for a few seconds (bottom middle: clear of the corners)
+        if (padHint.isNotEmpty) _write(canvas, padHint, cx, padHintY, hintSize, colour: FighterGame.grey);
       case Screen.howToPlay:
         _howToPlay(canvas);
       case Screen.leaderboard:
@@ -1038,10 +1116,12 @@ class _Screens extends PositionComponent {
   /// Tab during a match: the keys in a box over the frozen fight.
   void _controlsBox(Canvas canvas) {
     const cx = FighterGame.arenaWidth / 2;
-    _box(canvas, 560, 520);
-    _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
-    _movesTable(canvas, cx - 210, 245, 42, survival: game.match.mode == GameMode.survival);
-    _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
+    _box(canvas, 700, 600);
+    _write(canvas, 'CONTROLS', cx, 120, 44, colour: FighterGame.white);
+    _movesTable(canvas, cx - 210, 215, 40, survival: game.match.mode == GameMode.survival);
+    _write(canvas, padLine1, cx, 556, 18, colour: FighterGame.grey);
+    _write(canvas, padLine2, cx, 580, 18, colour: FighterGame.grey);
+    _write(canvas, 'Tab or Esc  back to the fight', cx, 624, 20, colour: FighterGame.grey);
   }
 
   /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
@@ -1067,6 +1147,7 @@ class _Screens extends PositionComponent {
       }
     }
     _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
+    _write(canvas, padInitialsLine, cx, 572, 22, colour: FighterGame.grey);
   }
 
   void _howToPlay(Canvas canvas) {
@@ -1107,6 +1188,7 @@ class _Screens extends PositionComponent {
     // Bottom: how to win, and the way back.
     _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 592,
         22);
+    _write(canvas, '$padLine1 · $padLine2', cx, 626, 16, colour: FighterGame.grey);
     _backHint(canvas);
   }
 }

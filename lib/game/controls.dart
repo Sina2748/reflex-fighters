@@ -32,6 +32,69 @@ class PlayerInput {
   }
 }
 
+/// The "held" buttons of one player, from the keyboard or a controller (Task 8.0).
+class HeldButtons {
+  const HeldButtons({
+    this.left = false,
+    this.right = false,
+    this.block = false,
+    this.attack = false,
+    this.down = false,
+    this.up = false,
+  });
+
+  static const none = HeldButtons();
+
+  final bool left;
+  final bool right;
+  final bool block;
+  final bool attack;
+  final bool down;
+  final bool up;
+
+  /// Held in either one.
+  HeldButtons operator |(HeldButtons other) => HeldButtons(
+        left: left || other.left,
+        right: right || other.right,
+        block: block || other.block,
+        attack: attack || other.attack,
+        down: down || other.down,
+        up: up || other.up,
+      );
+
+  void writeTo(PlayerInput input) {
+    input.left = left;
+    input.right = right;
+    input.block = block;
+    input.attack = attack;
+    input.down = down;
+    input.up = up;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HeldButtons &&
+      other.left == left &&
+      other.right == right &&
+      other.block == block &&
+      other.attack == attack &&
+      other.down == down &&
+      other.up == up;
+
+  @override
+  int get hashCode => Object.hash(left, right, block, attack, down, up);
+
+  @override
+  String toString() => 'HeldButtons(${[
+        if (left) 'left',
+        if (right) 'right',
+        if (block) 'block',
+        if (attack) 'attack',
+        if (down) 'down',
+        if (up) 'up'
+      ].join(' ')})';
+}
+
 /// Which keys a player uses. Each action can have more than one key, so
 /// player 2 works on laptops without a number pad.
 class KeyMap {
@@ -69,14 +132,17 @@ class KeyMap {
         label: label,
       );
 
-  void apply(KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput input) {
+  /// Which of this player's buttons the [held] keys hold.
+  HeldButtons heldFrom(Set<LogicalKeyboardKey> held) {
     bool any(Set<LogicalKeyboardKey> keys) => keys.any(held.contains);
-    input.left = any(left);
-    input.right = any(right);
-    input.block = any(block);
-    input.attack = any(attack);
-    input.down = any(throwAway);
-    input.up = any(jump);
+    return HeldButtons(
+        left: any(left), right: any(right), block: any(block), attack: any(attack), down: any(throwAway), up: any(jump));
+  }
+
+  /// A key went down or up: the held buttons are the keys held now, plus whatever the player's
+  /// controller holds ([also], Task 8.0), so the keyboard and the controller don't cancel each other out.
+  void apply(KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput input, {HeldButtons also = HeldButtons.none}) {
+    (heldFrom(held) | also).writeTo(input);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;
@@ -113,12 +179,20 @@ final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W o
 
 /// Send a key press to the right player's input for this mode.
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.
-void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2) {
+/// [pad1] and [pad2]: what each player's controller holds now (Task 8.0).
+void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2,
+    {HeldButtons pad1 = HeldButtons.none, HeldButtons pad2 = HeldButtons.none}) {
   switch (mode) {
     case GameMode.twoPlayer:
-      player1Keys.apply(event, held, p1);
-      player2Keys.apply(event, held, p2);
+      player1Keys.apply(event, held, p1, also: pad1);
+      player2Keys.apply(event, held, p2, also: pad2);
     case GameMode.survival:
-      soloKeys.apply(event, held, p1);
+      soloKeys.apply(event, held, p1, also: pad1);
   }
 }
+
+/// The key set player [player] (1 or 2) uses in [mode] (none for the CPU's player 2 in Survival).
+KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
+      GameMode.twoPlayer => player == 1 ? player1Keys : player2Keys,
+      GameMode.survival => player == 1 ? soloKeys : null,
+    };

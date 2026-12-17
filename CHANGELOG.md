@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Play with a game controller: DualShock 4 / standard pads, menus too.
 
 ## 0.19.0 (16 Dec 2026)
 - The folded-paper look ("Folded Light") is now on prod too: the fighters, their knockouts, the items, the hazards, the walls, the stations and the arenas are all drawn in folded paper.
