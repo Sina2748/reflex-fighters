@@ -196,3 +196,36 @@ KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
       GameMode.twoPlayer => player == 1 ? player1Keys : player2Keys,
       GameMode.survival => player == 1 ? soloKeys : null,
     };
+
+/// Every move with its keys for each player and its controller button: the one list the Tab / Share
+/// controls box, How to Play's cards and the hints all read, so they can't drift apart.
+enum Move {
+  move('Move', ['A', 'D'], ['Arrows'], 'stick', 'move'),
+  jump('Jump', ['W'], ['Up'], 'Cross', 'jump'),
+  attack('Attack', ['F'], [',', '1'], 'Square', 'attack'),
+  block('Block', ['G'], ['.', '2'], 'R1', 'block'),
+  dash('Dash: shove!', ['H'], ['/', '3'], 'Circle', 'dash', padAlso: 'L1'),
+  throwAway('Throw item away', ['S'], ['Down'], 'Down', 'throw away'),
+  pause('Pause', ['Esc'], ['Esc'], 'Options', 'pause'),
+  controls('Controls', ['Tab'], ['Tab'], 'Share', 'controls');
+
+  const Move(this.label, this.p1, this.p2, this.pad, this.short, {this.padAlso});
+
+  /// "Dash: shove!" (the moves table's first column).
+  final String label;
+
+  /// Player 1's and player 2's keys, one per chip (either key of a player works; in Survival one player uses both sets).
+  final List<String> p1, p2;
+
+  /// The controller button (PlayStation names, in words: the font has no button symbols).
+  final String pad;
+
+  /// A second button that does it too, listed only in the controls box ("Circle/L1").
+  final String? padAlso;
+
+  /// What it does in a word or two ("throw away"), for the controller lines.
+  final String short;
+
+  /// The controls box's controller wording: "Circle/L1 dash".
+  String get padLine => '${padAlso == null ? pad : '$pad/$padAlso'} $short';
+}

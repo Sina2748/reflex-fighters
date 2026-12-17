@@ -27,7 +27,9 @@ import 'follow_camera.dart';
 import 'gamepad.dart';
 import 'gas.dart';
 import 'hazards.dart';
+import 'how_to_play.dart';
 import 'items.dart';
+import 'key_chips.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -201,6 +203,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The game controllers (Task 8.0), read once per frame.
   final Gamepads pads;
+
+  /// How to Play's pages of cards and their little looping demos (Task 8.1).
+  final howTo = HowToPlay();
+
+  /// How to Play shows the controller's buttons (one is connected), not the keys; it switches live.
+  bool get howToShowsPad => pads.connected > 0;
+  FlowKey? _keyRepeat; // How to Play: the Left or Right key held now (it repeats like a held controller direction)
+  double _keyRepeatLeft = 0;
   Set<LogicalKeyboardKey> _keysHeld = const {}; // the keys held now (from the last key event)
   bool _padsSeen = false; // a controller has shown up: until then the keys work exactly as before
   bool _padsListening = false; // the fighters took the controllers last frame
@@ -674,6 +684,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final gameDt = isProd ? dt : lab.gameTime(dt);
     if (!isProd) lab.update(gameDt);
     _readPads(dt);
+    _repeatHeldKeys(dt);
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
@@ -683,6 +694,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
       _soundScreen = flow.screen;
       sounds.stopLoops(); // a new screen: no loop carries over
       if (_soundScreen == Screen.title) sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+    }
+    if (flow.screen == Screen.howToPlay) {
+      howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
+    } else if (howTo.running) {
+      howTo.close(); // left the screen: nothing of the demos is kept
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateLoops(frozen || gameDt == 0);
@@ -912,6 +928,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _padsToFighters(pressesCount: !used);
   }
 
+  /// How to Play: a held Left or Right key flips on through the pages, with the menus' repeat timing.
+  void _repeatHeldKeys(double dt) {
+    FlowKey? key;
+    if (flow.screen == Screen.howToPlay && !(!isProd && lab.open)) {
+      final left = _keysHeld.contains(LogicalKeyboardKey.keyA) || _keysHeld.contains(LogicalKeyboardKey.arrowLeft);
+      final right = _keysHeld.contains(LogicalKeyboardKey.keyD) || _keysHeld.contains(LogicalKeyboardKey.arrowRight);
+      if (left != right) key = left ? FlowKey.left : FlowKey.right;
+    }
+    if (key != _keyRepeat) {
+      _keyRepeat = key; // (just pressed: the key's own press flipped once already)
+      _keyRepeatLeft = Gamepads.repeatDelay;
+      return;
+    }
+    if (key == null) return;
+    _keyRepeatLeft -= dt;
+    if (_keyRepeatLeft > 0) return;
+    _keyRepeatLeft += Gamepads.repeatEvery;
+    flow.handleKey(key);
+  }
+
   /// The controllers' buttons to the fighters: held buttons are the keyboard's OR the controller's,
   /// written whenever the controller's change (so neither cancels the other out). [pressesCount] false:
   /// a press this frame was for the screens (pause, resume...), not for the fighters.
@@ -984,14 +1020,6 @@ class _Screens extends PositionComponent {
 
   static const Color dim = Color(0x99000000); // laid over the frozen match
   static const Color boxColour = Color(0xF00E1A2B);
-  static const double howToPlayLeft = 110; // the moves column...
-  static const double howToPlayRight = 690; // ...and the items column
-  static const double stickDrawScale = 1.2; // items are drawn bigger than in the arena (the small ones more so)...
-  static const double smallItemDrawScale = 1.6; // ...but small enough that all seven fit one under another
-  static const double itemRowTop = 196; // the first item's row...
-  static const double itemRowGap = 54; // ...and the gap between rows (seven items)
-  static const double itemTextSize = 20;
-  static const double itemLineGap = 24; // between the two lines of an item's description
   static const double initialsY = 420; // the three big letters...
   static const double initialsGap = 120; // ...this far apart
 
@@ -1001,8 +1029,8 @@ class _Screens extends PositionComponent {
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
-  static const padLine1 = 'Controller: stick move · Cross jump · Square attack · R1 block';
-  static const padLine2 = 'Circle/L1 dash · Down throw away · Options pause · Share controls';
+  static final padLine1 = 'Controller: ${[Move.move, Move.jump, Move.attack, Move.block].map((m) => m.padLine).join(' · ')}';
+  static final padLine2 = [Move.dash, Move.throwAway, Move.pause, Move.controls].map((m) => m.padLine).join(' · ');
   static const padInitialsLine = 'Controller: Up/Down letter · Left/Right move · Cross OK · Circle back';
 
   static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
@@ -1053,7 +1081,8 @@ class _Screens extends PositionComponent {
         final padHint = game.pads.hint; // "Controller 1 connected", for a few seconds (bottom middle: clear of the corners)
         if (padHint.isNotEmpty) _write(canvas, padHint, cx, padHintY, hintSize, colour: FighterGame.grey);
       case Screen.howToPlay:
-        _howToPlay(canvas);
+        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad); // (Task 8.1: pages of cards)
+        _backHint(canvas);
       case Screen.leaderboard:
         drawBoard(canvas, game.leaderboard.entries, streakLine: game.match.streak.bestText);
         _backHint(canvas);
@@ -1081,21 +1110,6 @@ class _Screens extends PositionComponent {
     }
   }
 
-  /// How to Play's line about the stations (see stations.dart).
-  static const stationsLine = 'Stations: hold S / Down to get in, 10 s inside. Break a booth to KO whoever is in it.';
-
-  /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
-  static const moves = [
-    ('Move', 'A  D', 'Arrows'),
-    ('Jump', 'W', 'Up'),
-    ('Attack', 'F', ',  or  1'),
-    ('Block', 'G', '.  or  2'),
-    ('Dash: shove!', 'H', '/  or  3'),
-    ('Throw item away', 'S', 'Down'),
-    ('Pause', 'Esc', 'Esc'),
-    ('Controls', 'Tab', 'Tab'),
-  ];
-
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
   void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
@@ -1104,12 +1118,12 @@ class _Screens extends PositionComponent {
     _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
         colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
-    for (var i = 0; i < moves.length; i++) {
-      final (move, p1, p2) = moves[i];
+    for (var i = 0; i < Move.values.length; i++) {
+      final Move(label: move, :p1, :p2) = Move.values[i];
       final y = topY + i * gap;
       _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
-      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-      _write(canvas, p2, p2X, y, 26, colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+      KeyChips.draw(canvas, [(KeyChips.chips(p1), FighterGame.blue)], p1X, y, 22, centred: false); // (the same chips as How to Play)
+      KeyChips.draw(canvas, [(KeyChips.chips(p2), survival ? FighterGame.blue : FighterGame.orange)], p2X, y, 22, centred: false);
     }
   }
 
@@ -1148,48 +1162,6 @@ class _Screens extends PositionComponent {
     }
     _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
     _write(canvas, padInitialsLine, cx, 572, 22, colour: FighterGame.grey);
-  }
-
-  void _howToPlay(Canvas canvas) {
-    const cx = FighterGame.arenaWidth / 2, left = howToPlayLeft, right = howToPlayRight;
-    _write(canvas, 'HOW TO PLAY', cx, 70, 56);
-
-    // Left: the moves, with each player's keys.
-    _movesTable(canvas, left, 205, 42, survival: false);
-    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 42 - 6, itemTextSize,
-        colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    _write(canvas, stationsLine, left, 205 + moves.length * 42 + 22, itemTextSize, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-
-    // Right: every item, each with its real shape.
-    _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    final items = <(void Function(Canvas), double, List<String>)>[
-      (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
-      (drawPaperBomb, smallItemDrawScale, ['Grenade: hold attack to aim,', "bursts where it lands, can't be blocked"]),
-      (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
-      (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
-      (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
-      (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
-      (drawPaperSaw, smallItemDrawScale, ["Chainsaw: hold attack to cut. Can't be blocked: run!"]),
-    ];
-    for (var i = 0; i < items.length; i++) {
-      final (draw, size, lines) = items[i];
-      final y = itemRowTop + i * itemRowGap;
-      canvas.save();
-      canvas.translate(right + 50, y);
-      canvas.scale(fighterScale * size); // the arena's size, bigger
-      draw(canvas);
-      canvas.restore();
-      for (var l = 0; l < lines.length; l++) {
-        _write(canvas, lines[l], right + 120, y - (lines.length - 1) * itemLineGap / 2 + l * itemLineGap, itemTextSize,
-            anchor: Anchor.centerLeft);
-      }
-    }
-
-    // Bottom: how to win, and the way back.
-    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 592,
-        22);
-    _write(canvas, '$padLine1 · $padLine2', cx, 626, 16, colour: FighterGame.grey);
-    _backHint(canvas);
   }
 }
 

@@ -88,7 +88,14 @@ class ScreenFlow {
     if (value == _screen) return;
     _screen = value;
     screenAge = 0;
+    if (value == Screen.howToPlay) howToPage = 0; // How to Play always opens on its first page (the Test Lab's jump too)
   }
+
+  /// How to Play's pages (Task 8.1): 1 MOVES, 2 ITEMS, 3 ARENA.
+  static const int howToPages = 3;
+
+  /// The How to Play page showing (0 is the first).
+  int howToPage = 0;
 
   /// True just after a menu or results screen appeared: keys do nothing yet,
   /// so a player still mashing attack can't choose something by accident.
@@ -268,6 +275,18 @@ class ScreenFlow {
         }
         return true;
       case Screen.howToPlay:
+        // Left / Right flip the pages (round and round); Enter turns to the next one, and on the last goes back.
+        if (key == FlowKey.left || key == FlowKey.right) {
+          howToPage = (howToPage + (key == FlowKey.left ? -1 : 1)) % howToPages;
+          _sound(Sfx.uiMove);
+        } else if (key == FlowKey.choose && howToPage < howToPages - 1) {
+          howToPage++;
+          _sound(Sfx.uiMove);
+        } else if (key == FlowKey.back || key == FlowKey.choose) {
+          screen = Screen.mainMenu; // (the cursor stays on the item you came from)
+          _sound(Sfx.uiBack);
+        }
+        return true;
       case Screen.leaderboard:
         if (key == FlowKey.back || key == FlowKey.choose) {
           screen = Screen.mainMenu; // (the cursor stays on the item you came from)
@@ -483,6 +502,7 @@ class ScreenFlow {
     if (match.phase != MatchPhase.title) match.leave();
     leaderboard.reload();
     screen = menuScreen;
+    if (menuScreen == Screen.howToPlay) howToPage = 0; // (also when it was showing already)
     idle = 0;
   }
 

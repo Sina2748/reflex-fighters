@@ -5,6 +5,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 
 ## Unreleased (on QA, coming in the next release)
 - Play with a game controller: DualShock 4 / standard pads, menus too.
+- New How to Play: three pages of cards (moves, items, arena), each with a little looping demo drawn with the real fighters, items and hazards. Left / Right flip the pages; the cards show the keys, or the controller's buttons when one is connected.
 
 ## 0.19.0 (16 Dec 2026)
 - The folded-paper look ("Folded Light") is now on prod too: the fighters, their knockouts, the items, the hazards, the walls, the stations and the arenas are all drawn in folded paper.

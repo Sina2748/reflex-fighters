@@ -177,6 +177,7 @@ void main() {
           press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
           expect(flow.screen, screen);
           expect(flow.onMenus, isTrue); // no fighters or arena behind it
+          if (screen == Screen.howToPlay && backKey == FlowKey.choose) flow.howToPage = ScreenFlow.howToPages - 1; // (Enter leaves from the last page)
           press(flow, [backKey]);
           expect(flow.screen, Screen.mainMenu);
         }

@@ -1,0 +1,1114 @@
+import 'dart:math';
+
+import 'package:flame/components.dart';
+import 'package:flutter/painting.dart';
+
+import 'arena.dart';
+import 'bomb.dart';
+import 'controls.dart';
+import 'dart.dart';
+import 'fighter.dart';
+import 'fighter_art.dart';
+import 'fighter_game.dart' show FighterGame;
+import 'folded/folded_arena_art.dart' show block, menuLook;
+import 'folded/folded_hazards_art.dart';
+import 'folded/folded_prism_art.dart' show FoldedSwitchArt;
+import 'gas.dart';
+import 'hazards.dart';
+import 'key_chips.dart';
+import 'items.dart';
+import 'scale.dart';
+import 'station_art.dart';
+import 'ui_text.dart';
+
+// Task 8.1: How to Play as three pages of cards (1 MOVES, 2 ITEMS, 3 ARENA). Each card has a small looping
+// demo at the top, drawn with the real game drawings: real Fighter objects (in the current art style) pressing
+// scripted buttons, with the real items and hazards (grenades, darts, mines, gasoline, springs, fans, walls...).
+// The demos are cosmetic only: they live here, outside the match and the world, play no sounds and touch
+// nothing else; flipping the page or leaving the screen throws them away.
+
+/// What one card shows: its demo, its name, its short line(s) and, on the moves page, its buttons.
+class HowToCard {
+  const HowToCard(this.name, this.lines, this.demo, {this.buttons = const []});
+  final String name;
+  final List<String> lines;
+  final CardDemo Function() demo;
+
+  /// The moves whose keys (or controller buttons) show under the name.
+  final List<Move> buttons;
+}
+
+/// The three pages and everything on them.
+class HowToPlay {
+  static const pageNames = ['MOVES', 'ITEMS', 'ARENA'];
+
+  // --- Layout (the 1280 x 720 screen) ---
+  static const double titleY = 58; // "HOW TO PLAY"...
+  static const double pageTitleY = 112; // ..."MOVES  1/3" under it
+  static const double gridTop = 140, gridBottom = 598; // the cards fill this band...
+  static const double gridLeft = 84, gridRight = FighterGame.arenaWidth - 84; // ...between the page arrows
+  static const double gap = 18; // between cards
+  static const double bottomLineY = 624; // the page's own line under the grid
+  static const double dotsY = 662; // the page dots
+  static const double arrowInset = 34; // the "<" ">" this far in from the screen's edges
+  static const double startStagger = 0.27; // each card's demo starts this much later than the one before
+
+  static const String hintLine = 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.';
+
+  /// Every card, page by page.
+  static final List<List<HowToCard>> pages = [
+    [
+      HowToCard('Punch', ['One clean hit wins.'], PunchDemo.new, buttons: [Move.attack]),
+      HowToCard('Block', ['Stops punches and darts.'], BlockDemo.new, buttons: [Move.block]),
+      HowToCard('Jump', ['Jump up through ledges.'], JumpDemo.new, buttons: [Move.jump]),
+      HowToCard('Dash: shove!', ['Works through a shield.'], DashDemo.new, buttons: [Move.dash]),
+      HowToCard('Grab / throw away', ['Walk over items to grab.'], GrabDemo.new, buttons: [Move.throwAway]),
+      HowToCard('In the air too', ['Attack, block, grab in the air.'], AirDemo.new, buttons: [Move.jump, Move.attack]),
+    ],
+    [
+      HowToCard('Stick', ['Longer reach, ${Fighter.stickUsesPerPickup} swings.'], StickDemo.new),
+      HowToCard('Grenade', ["Hold to aim. Can't be blocked."], GrenadeDemo.new),
+      HowToCard('Darts', ['${Fighter.dartsPerBundle} throws, blockable.'], DartsDemo.new),
+      HowToCard('Jetpack', ['Hold attack to fly.'], JetpackDemo.new),
+      HowToCard('Mines', ['Drop them. They walk in: boom.'], MinesDemo.new),
+      HowToCard('Gas can', ['Pour a trail. It catches fire.'], GasDemo.new),
+      HowToCard('Chainsaw', ["Can't be blocked: run!"], SawDemo.new),
+    ],
+    [
+      HowToCard('Spring', ['Bounce up high.'], SpringDemo.new),
+      HowToCard('Fan', ['Wind pushes you.'], FanDemo.new),
+      HowToCard('Spikes', ['Touch = KO.'], SpikesDemo.new),
+      HowToCard('Sea / lava', ['Fall in = KO.'], SeaDemo.new),
+      HowToCard('Walls', ['Paper 1 hit, brick 3, cement never.'], WallsDemo.new),
+      HowToCard('Lifts and ferries', ['Ride them across.'], LiftsDemo.new),
+      HowToCard('Stations', ['Hold Down to get in, 10 s.', 'Break a booth: KO inside.'], StationDemo.new),
+    ],
+  ];
+
+  int? _page; // the page whose demos are running (null: none)
+  List<CardDemo> demos = const [];
+
+  /// The demos running now (tests).
+  bool get running => demos.isNotEmpty;
+
+  /// Every frame while How to Play shows [page]: a new page starts its demos afresh (staggered).
+  void update(double dt, int page) {
+    if (page != _page) {
+      _page = page;
+      demos = [
+        for (var i = 0; i < pages[page].length; i++) pages[page][i].demo()..start(delay: i * startStagger),
+      ];
+    }
+    for (final d in demos) {
+      d.update(dt);
+    }
+  }
+
+  /// The screen is gone: drop the demos (nothing of them is left anywhere).
+  void close() {
+    _page = null;
+    demos = const [];
+  }
+
+  /// Where each of [count] cards goes: 6 as 3 x 2, 7 as 4 over 3 (the short row centred).
+  static List<Rect> cardRects(int count) {
+    final perRow = count <= 6 ? 3 : 4;
+    final rows = (count / perRow).ceil();
+    final w = (gridRight - gridLeft - gap * (perRow - 1)) / perRow;
+    final h = (gridBottom - gridTop - gap * (rows - 1)) / rows;
+    return [
+      for (var i = 0; i < count; i++)
+        () {
+          final row = i ~/ perRow, inRow = min(perRow, count - row * perRow), col = i % perRow;
+          final left = (gridLeft + gridRight) / 2 - (inRow * w + (inRow - 1) * gap) / 2 + col * (w + gap);
+          return Rect.fromLTWH(left, gridTop + row * (h + gap), w, h);
+        }(),
+    ];
+  }
+
+  // --- Drawing ---
+  static final Paint _panel = Paint()..color = const Color(0xB30A1422);
+  static final Paint _panelEdge = Paint()
+    ..color = const Color(0x55B0BEC5)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  static final Paint _demoBack = Paint()..color = const Color(0x66050B14);
+
+  /// The text under each card's demo: name, buttons (moves page), line(s).
+  static const double nameSize = 22, buttonSize = 16, lineSize = 16, lineGap = 20, buttonRow = 30;
+
+  /// The demo's part of a card (the rest is its text).
+  static Rect demoRect(Rect card, {required bool withButtons, int lines = 1}) {
+    final text = 34 + (withButtons ? buttonRow : 0) + lines * lineGap;
+    return Rect.fromLTRB(card.left + 8, card.top + 8, card.right - 8, card.bottom - text);
+  }
+
+  /// The chips for [moves]: each player's keys, or the controller's buttons when [pad] (one is connected).
+  /// Two moves together ("In the air too": jump + attack) show just the first key of each: W + F, Up + ,.
+  static List<KeyGroup> buttonLabels(List<Move> moves, {required bool pad}) {
+    List<KeyPart> parts(List<String> Function(Move) keys) => [
+          for (var i = 0; i < moves.length; i++) ...[
+            if (i > 0) const KeyPart.text('+'),
+            ...KeyChips.chips(moves.length > 1 ? [keys(moves[i]).first] : keys(moves[i])),
+          ],
+        ];
+    return pad
+        ? [(parts((m) => [m.pad]), FighterGame.white)]
+        : [(parts((m) => m.p1), FighterGame.blue), (parts((m) => m.p2), FighterGame.orange)];
+  }
+
+  /// The line under the moves grid: pause and controls, with their key or button chips.
+  static List<KeyGroup> movesHint({required bool pad}) => [
+        for (final m in [Move.pause, Move.controls])
+          ([KeyPart.text(m.label), KeyPart(pad ? m.pad : m.p1.first)], FighterGame.grey),
+      ];
+
+  void render(Canvas canvas, int page, {required bool pad}) {
+    const cx = FighterGame.arenaWidth / 2;
+    _text(canvas, 'HOW TO PLAY', cx, titleY, 52, FighterGame.white);
+    _text(canvas, '${pageNames[page]}  ${page + 1}/${pages.length}', cx, pageTitleY, 26, FighterGame.grey);
+    final cards = pages[page];
+    final rects = cardRects(cards.length);
+    for (var i = 0; i < cards.length; i++) {
+      final card = cards[i], r = rects[i];
+      final rr = RRect.fromRectAndRadius(r, const Radius.circular(14));
+      canvas.drawRRect(rr, _panel);
+      canvas.drawRRect(rr, _panelEdge);
+      final withButtons = card.buttons.isNotEmpty;
+      final demo = demoRect(r, withButtons: withButtons, lines: card.lines.length);
+      canvas.drawRRect(RRect.fromRectAndRadius(demo, const Radius.circular(9)), _demoBack);
+      if (i < demos.length) demos[i].render(canvas, demo);
+      var y = demo.bottom + 18;
+      _text(canvas, card.name, r.center.dx, y, nameSize, FighterGame.white, bold: true);
+      y += 24;
+      if (withButtons) {
+        y += 3;
+        KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad), r.center.dx, y, buttonSize);
+        y += buttonRow - 3;
+      }
+      for (final line in card.lines) {
+        _text(canvas, line, r.center.dx, y, lineSize, FighterGame.grey);
+        y += lineGap;
+      }
+    }
+    if (page == 0) KeyChips.draw(canvas, movesHint(pad: pad), cx, bottomLineY, 17);
+    if (page == 2) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
+    // The page dots and the arrows at the edges.
+    for (var i = 0; i < pages.length; i++) {
+      final x = cx + (i - (pages.length - 1) / 2) * 26;
+      canvas.drawCircle(Offset(x, dotsY), 6, i == page ? (Paint()..color = FighterGame.white) : _dotOff);
+    }
+    _text(canvas, '<', arrowInset, (gridTop + gridBottom) / 2, 40, FighterGame.grey, bold: true);
+    _text(canvas, '>', FighterGame.arenaWidth - arrowInset, (gridTop + gridBottom) / 2, 40, FighterGame.grey, bold: true);
+  }
+
+  static final Paint _dotOff = Paint()
+    ..color = FighterGame.grey
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
+
+  static void _text(Canvas canvas, String text, double x, double y, double size, Color colour, {bool bold = false}) =>
+      UiText.paint(size, colour, title: bold || size >= 52).render(canvas, text, Vector2(x, y), anchor: Anchor.center);
+}
+
+// =====================================================================================================
+// The demos
+// =====================================================================================================
+
+/// One card's looping demo: a little scene with real fighters pressing scripted buttons for [length]
+/// seconds, then a short [pause], then everything starts again exactly as it was.
+abstract class CardDemo {
+  CardDemo() {
+    setUp();
+  }
+
+  static const double floor = 600; // the floor line in every demo's world
+  static const double pause = 0.7; // still, between two loops
+  static const double fadeTime = 0.18; // the scene fades out at the end of the pause and back in
+
+  /// The part of the demo's world that must show (widened, or made taller upwards, to the card's shape).
+  Rect get view => const Rect.fromLTRB(420, 390, 860, 640);
+
+  /// What is actually shown in the card (see [view]), as last drawn.
+  Rect shown = Rect.zero;
+
+  /// [view] stretched to [area]'s shape: wider about its middle, or taller upwards (the floor stays put).
+  Rect fitted(Rect area) {
+    final v = view, aspect = area.width / area.height;
+    if (v.width / v.height < aspect) return Rect.fromCenter(center: v.center, width: v.height * aspect, height: v.height);
+    return Rect.fromLTRB(v.left, v.bottom - v.width / aspect, v.right, v.bottom);
+  }
+
+  /// Seconds of action in one loop (the [pause] comes after).
+  double get length;
+
+  double get loop => length + pause;
+
+  /// Seconds into the loop now.
+  double t = 0;
+  double _before = 0; // [t] last frame (for [at])
+  double _wait = 0; // the stagger before the first loop
+
+  /// Loops finished (tests).
+  int loops = 0;
+
+  /// The fighters, and the arena pieces they feel (if any).
+  final List<Fighter> fighters = [];
+  Hazards? hazards;
+  double clock = 0;
+
+  /// Far away, never drawn: the one a lone fighter faces.
+  late final Fighter _nobody = Fighter(color: FighterGame.grey, input: PlayerInput(), facingRight: false, startPosition: Vector2(100000, floor));
+
+  /// Make the fighters and pieces (once).
+  void setUp();
+
+  /// The start of every loop: whatever each fighter holds at the start, and the props back as they were.
+  void begin() {}
+
+  /// Every frame of the action: press buttons (see [at]) and run the props.
+  void script(double dt);
+
+  /// The script runs in the [pause] too (to hold a fighter against the wind).
+  bool get scriptsInPause => false;
+
+  /// Draw what is behind the fighters (the floor first) and in front of them.
+  void drawBehind(Canvas canvas) => drawFloor(canvas);
+  void drawInFront(Canvas canvas) {}
+
+  Fighter prism(double x, {bool facingRight = true, ArenaLayout arena = ArenaLayout.empty, double startHeight = 0}) =>
+      _fighter(FighterGame.blue, FoldedSwitchArt(), x, facingRight, arena, startHeight);
+
+  Fighter ember(double x, {bool facingRight = false, ArenaLayout arena = ArenaLayout.empty, double startHeight = 0}) =>
+      _fighter(FighterGame.orange, FoldedSwitchArt.ember(), x, facingRight, arena, startHeight);
+
+  Fighter _fighter(Color colour, FighterArt art, double x, bool right, ArenaLayout arena, double startHeight) {
+    final f = Fighter(color: colour, art: art, input: PlayerInput(), facingRight: right, startPosition: Vector2(x, floor), arena: arena);
+    if (startHeight > 0) f.moveToArena(arena, Vector2(x, floor), startHeight: startHeight);
+    fighters.add(f);
+    return f;
+  }
+
+  /// Give the fighters these arena pieces (springs, walls...).
+  Hazards useHazards(ArenaLayout layout) {
+    final h = Hazards(layout);
+    for (final f in fighters) {
+      f.hazards = h;
+    }
+    return hazards = h;
+  }
+
+  /// Start, [delay] seconds from now (the cards start one after another).
+  void start({double delay = 0}) {
+    _wait = delay;
+    _restart();
+  }
+
+  void _restart() {
+    t = _before = 0;
+    hazards?.startRound();
+    for (final f in fighters) {
+      f.reset();
+    }
+    begin();
+  }
+
+  /// True on the frame the loop passes [time] (to press a button once).
+  bool at(double time) => _before < time && t >= time;
+
+  /// True while the loop is between [from] and [to] (to hold a button).
+  bool during(double from, double to) => t >= from && t < to;
+
+  void update(double dt) {
+    clock += dt;
+    if (_wait > 0) {
+      _wait -= dt;
+      return;
+    }
+    _before = t;
+    t += dt;
+    if (t >= loop) {
+      loops++;
+      _restart();
+      return;
+    }
+    for (final f in fighters) {
+      final input = f.input;
+      input.left = input.right = input.block = input.attack = input.down = input.up = false; // (held only while the script holds them)
+    }
+    if (t < length || scriptsInPause) script(dt);
+    hazards?.update(dt);
+    for (final f in fighters) {
+      f.step(dt, _opponent(f));
+      f.update(dt); // (the hit flash and the art's own timers)
+      if (f.fellInSea) f.sunk = min(f.sunk + FighterGame.sinkSpeed * dt, f.size.y + 40);
+    }
+  }
+
+  Fighter _opponent(Fighter f) => fighters.length > 1 ? fighters.firstWhere((o) => o != f) : _nobody;
+
+  /// Draw the scene fitted into [area] (clipped to it).
+  void render(Canvas canvas, Rect area) {
+    final v = shown = fitted(area);
+    final k = area.width / v.width;
+    final fade = _wait > 0
+        ? 1.0
+        : min(1.0, min(t / fadeTime, (loop - t) / fadeTime)).clamp(0.0, 1.0);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(area, const Radius.circular(9)));
+    if (fade < 1) canvas.saveLayer(area, Paint()..color = Color.fromRGBO(255, 255, 255, fade));
+    canvas.translate(area.center.dx, area.center.dy);
+    canvas.scale(k);
+    canvas.translate(-v.center.dx, -v.center.dy);
+    drawBehind(canvas);
+    for (final f in fighters) {
+      if (f.isVisible) drawFighter(canvas, f);
+    }
+    drawInFront(canvas);
+    if (fade < 1) canvas.restore();
+    canvas.restore();
+  }
+
+  /// [f] where it stands, as the game draws it.
+  static void drawFighter(Canvas canvas, Fighter f) {
+    canvas.save();
+    canvas.translate(f.position.x - f.size.x / 2, f.position.y - f.size.y);
+    f.render(canvas);
+    canvas.restore();
+  }
+
+  /// The floor across the view (the menus' paper look), leaving out [gaps] (the sea).
+  void drawFloor(Canvas canvas, {List<(double, double)> gaps = const []}) {
+    final v = shown;
+    var x = v.left - 20;
+    for (final g in [...gaps, (v.right + 20, v.right + 20)]) {
+      if (g.$1 > x) block(canvas, Rect.fromLTRB(x, floor, g.$1, v.bottom + 20), menuLook);
+      x = g.$2;
+    }
+  }
+
+  /// A ledge, as the arenas draw them.
+  static void drawLedge(Canvas canvas, Ledge l) =>
+      block(canvas, Rect.fromLTWH(l.left, l.top(floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight), menuLook);
+
+  /// The flash and impact star of a landed (or blocked) hit, and a little slide back: no knockout.
+  static void flinch(Fighter hitter, Fighter hit) {
+    hit.flash();
+    hit.pushedBackBy(hitter);
+    hitter.art.impact();
+  }
+}
+
+// --- Page 1: moves ---
+
+class PunchDemo extends CardDemo {
+  late Fighter p, e;
+  @override
+  double get length => 1.5;
+  @override
+  void setUp() {
+    p = prism(560);
+    e = ember(665);
+  }
+
+  @override
+  void script(double dt) {
+    if (at(0.35)) p.input.attackPressed = true;
+    if (p.isAttackActive && !p.attackResolved) {
+      p.attackResolved = true;
+      CardDemo.flinch(p, e); // (a dummy: it flinches, no knockout)
+    }
+  }
+}
+
+class BlockDemo extends CardDemo {
+  late Fighter p, e;
+  @override
+  double get length => 1.5;
+  @override
+  void setUp() {
+    p = prism(560);
+    e = ember(665);
+  }
+
+  @override
+  void script(double dt) {
+    if (during(0.1, 1.3)) p.input.block = true;
+    if (at(0.4)) e.input.attackPressed = true;
+    if (e.isAttackActive && !e.attackResolved) {
+      e.attackResolved = true;
+      e.getBlocked(); // the punch bounces off the shield
+      p.art.blocked();
+    }
+  }
+}
+
+class JumpDemo extends CardDemo {
+  late Fighter p;
+  static const ledge = Ledge(centreX: 760, width: 170, height: 110);
+  @override
+  Rect get view => const Rect.fromLTRB(440, 290, 880, 640);
+  @override
+  double get length => 1.5;
+  @override
+  void setUp() => p = prism(520, arena: const ArenaLayout(ledges: [ledge]));
+
+  @override
+  void script(double dt) {
+    if (at(0.2)) p.input.jumpPressed = true;
+    if (during(0.2, 1.0) && p.position.x < ledge.centreX) p.input.right = true;
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    CardDemo.drawLedge(canvas, ledge);
+  }
+}
+
+class DashDemo extends CardDemo {
+  late Fighter p, e;
+  @override
+  Rect get view => const Rect.fromLTRB(400, 390, 920, 640);
+  @override
+  double get length => 1.4;
+  @override
+  void setUp() {
+    p = prism(430);
+    e = ember(650);
+    p.onShove = (shoved) {
+      shoved.flash();
+      p.art.shoveLanded();
+    };
+  }
+
+  @override
+  void script(double dt) {
+    if (during(0.0, 1.2)) e.input.block = true; // (a shove gets through a shield)
+    if (at(0.3)) p.input.dashPressed = true;
+  }
+}
+
+class GrabDemo extends CardDemo {
+  late Fighter p;
+  bool _onFloor = true;
+  static const stickX = 640.0;
+  @override
+  double get length => 1.9;
+  @override
+  void setUp() {
+    p = prism(470);
+    p.onThrowAway = (_) => p.art.crumpleStick();
+  }
+
+  @override
+  void begin() => _onFloor = true;
+
+  @override
+  void script(double dt) {
+    if (during(0.15, 0.8)) p.input.right = true;
+    if (_onFloor && (p.position.x - stickX).abs() < 20) {
+      _onFloor = false;
+      p.pickUpStick(); // walking over it picks it up
+    }
+    if (at(1.3)) p.input.throwAwayPressed = true;
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    if (_onFloor) drawStickOnFloor(canvas, stickX);
+  }
+}
+
+/// A stick lying on the floor at [x], like the pickups.
+void drawStickOnFloor(Canvas canvas, double x) {
+  canvas.save();
+  canvas.translate(x, CardDemo.floor - 7);
+  canvas.rotate(-pi / 2); // lying down
+  canvas.scale(fighterScale);
+  drawPaperStick(canvas);
+  canvas.restore();
+}
+
+class AirDemo extends CardDemo {
+  late Fighter p;
+  @override
+  Rect get view => const Rect.fromLTRB(440, 280, 840, 640);
+  @override
+  double get length => 1.5;
+  @override
+  void setUp() => p = prism(500);
+
+  @override
+  void script(double dt) {
+    if (at(0.2)) p.input.jumpPressed = true;
+    if (during(0.2, 0.9)) p.input.right = true;
+    if (at(0.42)) p.input.attackPressed = true;
+  }
+}
+
+// --- Page 2: items ---
+
+class StickDemo extends CardDemo {
+  late Fighter p, e;
+  @override
+  double get length => 1.5;
+  @override
+  void begin() => p.pickUpStick();
+  @override
+  void setUp() {
+    p = prism(520);
+    e = ember(520 + Fighter.bodyWidth + Fighter.stickReach - 10); // in the stick's reach (out of a punch's)
+  }
+
+  @override
+  void script(double dt) {
+    if (at(0.35)) p.input.attackPressed = true;
+    if (p.isAttackActive && !p.attackResolved) {
+      p.attackResolved = true;
+      CardDemo.flinch(p, e);
+    }
+  }
+}
+
+class GrenadeDemo extends CardDemo {
+  late Fighter p, e;
+  Bomb? bomb;
+  double? _burstAge;
+  Offset _burstAt = Offset.zero;
+  static final double hold = Bomb.holdFor(360); // held just long enough to land on Ember
+  @override
+  Rect get view => const Rect.fromLTRB(400, 330, 880, 640);
+  @override
+  double get length => 2.3;
+  @override
+  void setUp() {
+    p = prism(430);
+    e = ember(800);
+  }
+
+  @override
+  void begin() {
+    p.pickUpBomb();
+    bomb = null;
+    _burstAge = null;
+  }
+
+  @override
+  void script(double dt) {
+    if (at(0.2)) p.input.attackPressed = true;
+    if (during(0.2, 0.2 + hold)) p.input.attack = true; // hold to aim...
+    if (p.threwBomb) {
+      p.threwBomb = false; // ...let go: it flies
+      bomb = Bomb.thrownBy(p, hold: p.lastThrowHold);
+    }
+    final b = bomb;
+    if (b != null && b.update(dt)) {
+      bomb = null;
+      _burstAge = 0;
+      _burstAt = b.centre;
+      if (Bomb.blastAt(b.centre, e.body)) e.takeHit(cause: KoCause.bomb);
+    }
+    if (_burstAge != null) _burstAge = _burstAge! + dt;
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    if (p.isWindingUp) {
+      final arc = Bomb.preview(p, p.throwHold);
+      for (var i = 4; i < arc.path.length; i += FighterGame.aimDotGap.toInt()) {
+        foldedDot(canvas, arc.path[i], FighterGame.aimDotSize);
+      }
+      foldedLandingCross(canvas, arc.landing, FighterGame.aimCrossSize);
+    }
+    final b = bomb;
+    if (b != null) {
+      var at = b.centre;
+      final leaving = (b.age / Fighter.throwTime).clamp(0.0, 1.0);
+      if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(b.thrower), at, leaving)!;
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      canvas.rotate(FighterGame.bombSpin * b.age * (b.goingRight ? 1 : -1));
+      canvas.scale(fighterScale);
+      drawPaperBomb(canvas, pin: false);
+      canvas.restore();
+    }
+    final age = _burstAge;
+    if (age != null && age < 0.45) foldedBlastCircle(canvas, _burstAt, Bomb.blastRadius * (0.5 + age / 0.9), 1 - age / 0.45);
+  }
+}
+
+class DartsDemo extends CardDemo {
+  late Fighter p, e;
+  final List<Dart> darts = [];
+  @override
+  double get length => 1.9;
+  @override
+  void setUp() {
+    p = prism(450);
+    e = ember(800);
+  }
+
+  @override
+  void begin() {
+    p.pickUpDarts();
+    darts.clear();
+  }
+
+  @override
+  void script(double dt) {
+    e.input.block = true; // (blocking: the darts bounce off)
+    if (at(0.25) || at(0.85)) p.input.attackPressed = true;
+    if (p.threwDart) {
+      p.threwDart = false;
+      darts.add(Dart.thrownBy(p));
+    }
+    for (final d in darts) {
+      d.update(dt);
+      if (d.dangerous && d.box.overlaps(e.body)) {
+        d.bounce();
+        e.art.blocked();
+      }
+    }
+    darts.removeWhere((d) => d.done);
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    for (final d in darts) {
+      canvas.save();
+      canvas.translate(d.x, d.y);
+      canvas.rotate(d.angle);
+      canvas.scale(fighterScale);
+      canvas.rotate(d.x * 0.08); // a shuriken spins as it flies
+      drawPaperDart(canvas, alpha: d.landed ? (1 - d.landedAge / (Dart.landedTime + Dart.fadeTime)).clamp(0.0, 1.0) : 1);
+      canvas.restore();
+    }
+  }
+}
+
+class JetpackDemo extends CardDemo {
+  late Fighter p;
+  @override
+  Rect get view => const Rect.fromLTRB(480, 260, 880, 640);
+  @override
+  double get length => 2.1;
+  @override
+  void setUp() => p = prism(560);
+  @override
+  void begin() => p.pickUpJetpack();
+
+  @override
+  void script(double dt) {
+    if (during(0.2, 0.5)) p.input.attack = true; // flying while held
+    if (during(0.3, 0.9)) p.input.right = true;
+  }
+}
+
+class MinesDemo extends CardDemo {
+  late Fighter p, e;
+  Mine? mine;
+  double? _burstAge;
+  Offset _burstAt = Offset.zero;
+  @override
+  Rect get view => const Rect.fromLTRB(400, 390, 1000, 640);
+  @override
+  double get length => 2.4;
+  @override
+  void setUp() {
+    p = prism(620);
+    e = ember(960);
+  }
+
+  @override
+  void begin() {
+    p.pickUpMine();
+    mine = null;
+    _burstAge = null;
+  }
+
+  @override
+  void script(double dt) {
+    if (at(0.2)) p.input.attackPressed = true; // drop one at the feet
+    if (p.placedMine) {
+      p.placedMine = false;
+      mine = Mine.placedBy(p);
+    }
+    if (during(0.5, 0.9)) p.input.left = true; // walk away from it
+    if (during(1.0, 2.0) && e.state != FighterState.defeated) e.input.left = true; // Ember walks in...
+    final m = mine;
+    if (m != null) {
+      m.update(dt);
+      if (m.setOffBy(e)) {
+        mine = null; // ...boom
+        _burstAge = 0;
+        _burstAt = m.centre;
+        e.takeHit(cause: KoCause.mine);
+      }
+    }
+    if (_burstAge != null) _burstAge = _burstAge! + dt;
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    final m = mine;
+    if (m != null) {
+      canvas.save();
+      canvas.translate(m.centre.dx, m.centre.dy);
+      canvas.scale(fighterScale);
+      drawPaperMine(canvas, armed: m.armed, blink: m.armed ? 1 : 0, clock: m.age);
+      canvas.restore();
+    }
+    final age = _burstAge;
+    if (age != null && age < 0.45) foldedBlastCircle(canvas, _burstAt, Mine.blastRadius * (0.5 + age / 0.9), 1 - age / 0.45);
+  }
+}
+
+class GasDemo extends CardDemo {
+  late Fighter p;
+  GasTrail? trail;
+  static const double burn = 1.0; // (a demo's flames die down sooner than the real 6 s)
+  @override
+  Rect get view => const Rect.fromLTRB(390, 390, 890, 640);
+  @override
+  double get length => 2.6;
+  @override
+  void setUp() => p = prism(420);
+
+  @override
+  void begin() {
+    p.pickUpGasCan();
+    trail = null;
+  }
+
+  @override
+  void script(double dt) {
+    if (at(0.15)) p.input.attackPressed = true; // start pouring...
+    if (p.startedPour) {
+      p.startedPour = false;
+      trail = GasTrail.pouredBy(p);
+    }
+    if (during(0.15, 1.15)) p.input.right = true; // ...walking on
+    if (at(0.85) && p.isPouring) p.emptyGasCan(); // (a short pour)
+    final tr = trail;
+    if (tr == null) return;
+    if (tr.pouring) p.isPouring ? tr.pourAt(p) : tr.endPour();
+    if (at(1.3)) tr.light(); // it catches fire
+    tr.update(dt);
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    final tr = trail;
+    if (tr == null) return;
+    for (final s in tr.segments) {
+      final lit = tr.litAt(s);
+      if (lit != null && tr.age > lit + burn) continue; // burned away
+      foldedGasStrip(canvas, tr.rect(s), warning: false);
+    }
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    final tr = trail;
+    if (tr == null) return;
+    beginFlames();
+    for (final s in tr.segments) {
+      final lit = tr.litAt(s);
+      if (lit == null || tr.age < lit) continue;
+      final burning = tr.age - lit;
+      final grow = (burning / FighterGame.flameGrowTime).clamp(0.0, 1.0);
+      final shrink = ((burn - burning) / FighterGame.flameShrinkTime).clamp(0.0, 1.0);
+      final count = max(1, ((s.right - s.left) / 18).floor());
+      for (var i = 0; i < count; i++) {
+        final x = s.left + (i + 0.5) * (s.right - s.left) / count;
+        final h = GasTrail.flameHeight * grow * shrink * (0.7 + 0.3 * sin(clock * FighterGame.flameFlickerSpeed + x * 0.37));
+        if (h >= 1) addFlame(x, tr.surfaceY(s), h);
+      }
+    }
+    flushFlames(canvas);
+  }
+}
+
+class SawDemo extends CardDemo {
+  late Fighter p, e;
+  @override
+  double get length => 1.9;
+  @override
+  void setUp() {
+    p = prism(470);
+    e = ember(760);
+  }
+
+  @override
+  void begin() => p.pickUpSaw();
+
+  @override
+  void script(double dt) {
+    if (during(0.15, 1.5)) p.input.attack = true; // the blade runs while held...
+    if (during(0.45, 1.3)) p.input.right = true; // ...walk into them
+    if (e.state == FighterState.defeated) return;
+    e.input.block = during(0.3, 1.5); // a shield doesn't help
+    if (p.sawCutting && p.sawBox.overlaps(e.body)) e.takeHit(cause: KoCause.saw);
+  }
+}
+
+// --- Page 3: the arena ---
+
+class SpringDemo extends CardDemo {
+  late Fighter p;
+  static const spring = Spring(centreX: 640);
+  @override
+  Rect get view => const Rect.fromLTRB(450, 380, 830, 640);
+  @override
+  double get length => 2.2;
+  @override
+  void setUp() {
+    p = prism(490, arena: const ArenaLayout(springs: [spring]));
+    useHazards(p.arena);
+  }
+
+  @override
+  void script(double dt) {
+    if (during(0.15, 0.75)) p.input.right = true; // onto it: thrown up out of sight, and back down past it
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    foldedSpring(canvas, spring, CardDemo.floor, hazards!.squash(spring), pusherAccent('desk'));
+  }
+}
+
+class FanDemo extends CardDemo {
+  late Fighter p;
+  static const fan = Fan(x: 400, alwaysOn: true);
+  @override
+  Rect get view => const Rect.fromLTRB(330, 340, 900, 640);
+  @override
+  double get length => 2.4;
+  @override
+  void setUp() {
+    p = prism(600, arena: const ArenaLayout(fans: [fan]));
+    useHazards(p.arena);
+  }
+
+  @override
+  bool get scriptsInPause => true;
+
+  @override
+  void script(double dt) {
+    if (t >= 1.0 && p.position.x > 600) p.input.left = true; // pushed along, then walks back against it (and stays)
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    foldedFan(canvas,
+        base: Offset(fan.x, CardDemo.floor - 5),
+        head: FighterGame.fanHeadCentre(fan, CardDemo.floor),
+        radius: FighterGame.fanHeadRadius,
+        spin: clock * FighterGame.fanSpinSpeed,
+        blowing: true,
+        dir: 1,
+        clock: clock,
+        accent: pusherAccent('desk'));
+  }
+}
+
+class SpikesDemo extends CardDemo {
+  late Fighter p, e;
+  static const wall = Barrier(centreX: 880, width: 24, height: 110);
+  static const pit = Pit(centreX: 430, width: 130);
+  static const layout = ArenaLayout(spikeWalls: [wall], pits: [pit]);
+  @override
+  Rect get view => const Rect.fromLTRB(360, 390, 900, 640);
+  @override
+  double get length => 1.6;
+  @override
+  void setUp() {
+    p = prism(700, arena: layout);
+    e = ember(580, arena: layout, facingRight: true);
+    useHazards(layout);
+  }
+
+  @override
+  void script(double dt) {
+    if (during(0.2, 1.0)) {
+      p.input.right = true; // into the spike wall...
+      e.input.left = true; // ...and into the tacks
+    }
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    foldedPit(canvas, pit, CardDemo.floor);
+    foldedSpikeWall(canvas, wall.rect(CardDemo.floor));
+  }
+}
+
+class SeaDemo extends CardDemo {
+  late Fighter p, e;
+  static const sea = Sea(fromX: 280, toX: 520);
+  static const lava = Sea(fromX: 760, toX: 1000, lava: true);
+  static const layout = ArenaLayout(sea: [sea, lava]);
+  @override
+  Rect get view => const Rect.fromLTRB(380, 390, 900, 640);
+  @override
+  double get length => 1.6;
+  @override
+  void setUp() {
+    p = prism(600, arena: layout);
+    e = ember(680, arena: layout);
+    useHazards(layout);
+  }
+
+  @override
+  void script(double dt) {
+    if (during(0.2, 1.0)) {
+      p.input.left = true; // into the sea...
+      e.input.right = true; // ...and into the lava
+    }
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas, gaps: [(sea.left, sea.right), (lava.left, lava.right)]);
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    for (final w in [sea, lava]) {
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(w.left, CardDemo.floor - 40, w.right, shown.bottom + 20));
+      foldedSea(canvas, w, CardDemo.floor + Sea.surfaceDrop, shown.bottom + 20, clock);
+      canvas.restore();
+    }
+  }
+}
+
+class WallsDemo extends CardDemo {
+  late Fighter p;
+  static const paper = Barrier(centreX: 560, width: 36, height: 120, material: WallMaterial.paper);
+  static const brick = Barrier(centreX: 690, width: 36, height: 120, material: WallMaterial.brick);
+  static const cement = Barrier(centreX: 820, width: 36, height: 120, material: WallMaterial.cement);
+  static const layout = ArenaLayout(walls: [paper, brick, cement]);
+  @override
+  Rect get view => const Rect.fromLTRB(420, 430, 860, 640);
+  @override
+  double get length => 3.8;
+  @override
+  void setUp() {
+    p = prism(450, arena: layout);
+    useHazards(layout);
+  }
+
+  @override
+  void script(double dt) {
+    p.input.right = true; // walking along the walls: punching each one in reach until it breaks
+    final wall = hazards!.wallTouching(p.attackBox, CardDemo.floor, fromX: p.position.x);
+    if (wall != null && p.canAct) p.input.attackPressed = true;
+    if (p.isAttackActive && !p.attackResolved) {
+      if (wall != null) {
+        p.attackResolved = true;
+        hazards!.hit(wall);
+      }
+    }
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    final h = hazards!;
+    for (final w in layout.walls) {
+      if (h.isStanding(w)) {
+        foldedWall(canvas, w.rect(CardDemo.floor), w.material, h.hitsOf(w));
+      } else {
+        final age = h.crumbleAge(w);
+        if (age != null) foldedCrumble(canvas, w.centreX, CardDemo.floor, w.material, age, Hazards.crumbleTime);
+      }
+    }
+  }
+}
+
+class LiftsDemo extends CardDemo {
+  late Fighter p, e;
+  static const ferry = MovingPlatform(fromX: 560, fromHeight: 60, toX: 830, toHeight: 60, width: 180, speed: 200);
+  static const lift = MovingPlatform(fromX: 400, fromHeight: 30, toX: 400, toHeight: 150, width: 150, speed: 120);
+  static const layout = ArenaLayout(platforms: [ferry, lift]);
+  @override
+  Rect get view => const Rect.fromLTRB(300, 330, 940, 640);
+  @override
+  double get length => MovingPlatform.pauseTime + ferry.travelTime + 0.2; // one way across
+  @override
+  void setUp() {
+    p = prism(560, arena: layout, startHeight: 60);
+    e = ember(400, arena: layout, startHeight: 30, facingRight: true);
+    useHazards(layout);
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    for (final l in hazards!.platformLedges) {
+      foldedPlatform(canvas, Rect.fromLTWH(l.left, l.top(CardDemo.floor), l.width, FighterGame.ledgeTopThickness + FighterGame.ledgeFaceHeight),
+          lift: l.platform.isLift, look: menuLook);
+    }
+  }
+
+  @override
+  void script(double dt) {}
+}
+
+class StationDemo extends CardDemo {
+  late Fighter p;
+  static const station = Station(kind: StationKind.missile, x: 600);
+  bool _inside = false;
+  double _missileAge = -1;
+  @override
+  Rect get view => const Rect.fromLTRB(400, 380, 960, 640);
+  @override
+  double get length => 2.8;
+  @override
+  void setUp() => p = prism(440);
+
+  @override
+  void begin() {
+    _inside = false;
+    _missileAge = -1;
+  }
+
+  @override
+  void script(double dt) {
+    if (!_inside && p.position.x < station.x) p.input.right = during(0.1, 0.9);
+    if (during(0.55, 0.85)) p.input.down = true; // hold Down in front of it...
+    if (at(0.85)) _inside = true; // ...in
+    if (at(1.2)) _missileAge = 0; // a missile flies out
+    if (_missileAge >= 0) _missileAge += dt;
+  }
+
+  @override
+  void drawBehind(Canvas canvas) {
+    drawFloor(canvas);
+    final r = station.rect(CardDemo.floor);
+    drawBoothBack(canvas, r, station.kind, boothTrim(menuLook.mid), counter: !_inside);
+    if (!_inside && p.input.down) drawChargeBar(canvas, r, (t - 0.55) / 0.3);
+  }
+
+  @override
+  void drawInFront(Canvas canvas) {
+    final r = station.rect(CardDemo.floor);
+    if (_inside) drawBoothFront(canvas, r, station.kind); // in it: the counter in front of them
+    if (_missileAge >= 0) {
+      final k = _missileAge;
+      final at = Offset(r.center.dx + 40 + 330 * k, r.top - 20 - 150 * k + 120 * k * k); // up out of the booth, over to the right
+      canvas.save();
+      canvas.translate(at.dx, at.dy);
+      drawMissile(canvas, atan2(-150 + 240 * k, 330), flame: 0.6 + 0.4 * sin(clock * 40));
+      canvas.restore();
+    }
+  }
+}
