@@ -71,6 +71,11 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jumpSpeed = 1490 * fighterScale; // pixels per second upwards at take-off
   static const double gravity = 4250 * fighterScale; // pixels per second, per second: ~0.70 s in the air, ~195 px high
   static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
+  // Edge grip (Task 8.2): surfaces hold a fighter a little past their ends, so nobody drops off sooner than they expect.
+  static const double edgeGrip = 18; // standing: still on a surface while the body's middle is within this past its end
+  // (ledges, branches, floor blocks, wall tops, lifts and ferries; and the floor at the sea, lava or tacks' edge)
+  static const double coyoteTime = 0.10; // walked off an edge: a jump still works this long, and the fall starts after it
+  static const double landingGrip = 12; // falling onto a surface: lands with the middle up to this far past its end
   static const double maxFallSpeed = 2300; // falls never get faster than this (38 px a frame); only a fall from jetpack height gets there
 
   // --- In the air: attack, block and pick up (Task 5.9) ---
@@ -474,11 +479,44 @@ class Fighter extends PositionComponent with HasVisibility {
   /// How far the feet are above the floor (0 on the floor, the ledge's height on a ledge).
   double get heightAboveFloor => floorY - position.y;
 
-  /// The ledge this fighter is standing on (null on the floor or in the air).
-  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges);
+  /// The ledge this fighter is standing on (null on the floor or in the air): the middle over it, or within
+  /// [edgeGrip] past its end, or just walked off it ([coyoteTime]).
+  Ledge? get standingLedge {
+    if (_airborne) return null;
+    final on = _surfaceUnderFeet();
+    if (on != null || position.y >= floorY) return on;
+    // Not in the air and above the floor: just walked off the surface stood on (coyote time), or about to be
+    // found off it when it next moves (see [fall]): still on it till then.
+    final last = _coyoteLeft > 0 ? _coyoteLedge : _lastStood;
+    return last != null && !goneLedges.contains(last) ? last : null;
+  }
+
+  Ledge? _surfaceUnderFeet() =>
+      arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: edgeGrip);
 
   /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
-  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges) - position.y;
+  double get heightAboveGround =>
+      arena.groundBelow(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: edgeGrip) - position.y;
+
+  // Coyote time (Task 8.2): just walked off [_coyoteLedge], still at its height for [_coyoteLeft] more seconds.
+  Ledge? _lastStood; // the surface stood on last frame
+  Ledge? _takeOff; // the surface the current jump started from (it lands back on it within [edgeGrip], see [fall])
+  Ledge? _coyoteLedge;
+  double _coyoteLeft = 0;
+
+  /// Walked off an edge a moment ago and can still jump as if standing (tests).
+  bool get inCoyoteTime => !_airborne && _coyoteLeft > 0;
+
+  /// May walking off [last] give coyote time? Only walking off it on your own: not shoved, knocked back,
+  /// blown or pushed by the wind, and not when it broke or a lift went away under the feet.
+  bool _coyoteAllowed(Ledge? last) {
+    if (last == null || goneLedges.contains(last)) return false;
+    if ((position.y - last.top(floorY)).abs() > 0.001) return false; // (a lift moved away: you fall at once)
+    if (isSliding || isShoved || sinceBlown < fanPushTime + 0.05 || state != FighterState.walking) return false;
+    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (dir == 0 || (dir > 0) != (position.x > last.centreX)) return false; // walking off that end, not pushed off it
+    return (hazards?.windOn(body, floorY, airborne: false) ?? 0) == 0;
+  }
 
   /// The lifts and ferries where they are right now (none without hazards).
   List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
@@ -541,6 +579,9 @@ class Fighter extends PositionComponent with HasVisibility {
     _airTop = double.infinity;
     _verticalSpeed = 0;
     _slideSpeed = _slideLeft = 0;
+    _lastStood = null;
+    _takeOff = null;
+    _endCoyote();
     stickUses = 0;
     _swingingStick = false;
     holdsBomb = false;
@@ -873,7 +914,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
     _touchHazards(dt);
     final on = standingLedge;
-    riding = on is PlatformLedge ? on : null;
+    riding = on is PlatformLedge && _coyoteLeft <= 0 ? on : null; // (just walked off one: it doesn't carry you)
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
@@ -900,9 +941,21 @@ class Fighter extends PositionComponent with HasVisibility {
   /// starts a fall. The match also calls this after a round ends, so nobody is left floating.
   void fall(double dt) {
     if (!_airborne) {
-      if (position.y >= floorY || standingLedge != null) return; // on the floor, or still on the ledge
+      if (position.y >= floorY) return _stoodOn(null); // on the floor
+      final on = _surfaceUnderFeet();
+      if (on != null) return _stoodOn(on); // still on the ledge (or within the grip past its end)
+      // Off the end: walked off on your own, the fall waits [coyoteTime] (a jump still works till then).
+      if (_coyoteLeft <= 0 && _coyoteLedge == null && _coyoteAllowed(_lastStood)) {
+        _coyoteLedge = _lastStood;
+        _coyoteLeft = coyoteTime;
+      }
+      if (_coyoteLeft > 0 && !goneLedges.contains(_coyoteLedge)) {
+        _coyoteLeft -= dt;
+        if (_coyoteLeft > 0) return;
+      }
       _airborne = true; // walked (or was pushed) off the end of a ledge
       _verticalSpeed = 0;
+      _endCoyote();
     }
     final before = position.y;
     _airTop = min(_airTop, before);
@@ -917,12 +970,24 @@ class Fighter extends PositionComponent with HasVisibility {
       _verticalSpeed = max(0, _verticalSpeed);
     }
     if (position.y < before) _bumpHead(before); // rising: a floor block or raised wall above stops the head
-    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges) : null;
+    var ledge = _verticalSpeed > 0
+        ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: landingGrip)
+        : null;
+    // Back down on the surface jumped from: it holds the feet as far past its end as standing did ([edgeGrip]), so a hop
+    // straight up from the very edge comes down on it again.
+    final home = _takeOff;
+    if (ledge == null && _verticalSpeed > 0 && home != null && !goneLedges.contains(home) && home.isOver(position.x, grip: edgeGrip)) {
+      final top = home.top(floorY);
+      final wasAbove = home is PlatformLedge ? max(top, home.lastTop(floorY)) : top;
+      if (before <= wasAbove + 0.001 && position.y >= top) ledge = home;
+    }
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
       position.y = ground;
       _verticalSpeed = 0;
       _airborne = false;
+      _endCoyote();
+      _takeOff = null;
       if (ground - _airTop > landSoundDrop) onLand?.call();
       _airTop = double.infinity;
       airAttackUsed = false; // a new jump gets its air attack again
@@ -938,6 +1003,17 @@ class Fighter extends PositionComponent with HasVisibility {
       }
       if (state == FighterState.jumping) state = FighterState.idle; // landed
     }
+  }
+
+  /// Standing on [on] (null: the floor) this frame: no coyote time going.
+  void _stoodOn(Ledge? on) {
+    _lastStood = on;
+    _endCoyote();
+  }
+
+  void _endCoyote() {
+    _coyoteLeft = 0;
+    _coyoteLedge = null;
   }
 
   /// Rising into a floor block or a raised wall from below (they aren't
@@ -1186,8 +1262,11 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     if (input.attackPressed && !isPouring) return _attack(); // one attack button (it does nothing while pouring: walk on)
     if (input.jumpPressed) {
+      final from = standingLedge;
+      _takeOff = from != null && from.isOver(position.x, grip: edgeGrip) ? from : null; // (not from coyote time: off the edge already)
       state = FighterState.jumping;
       _airborne = true;
+      _endCoyote(); // (a jump in coyote time: from the height of the edge just left)
       _verticalSpeed = -jumpSpeed;
       onJump?.call();
       return;
@@ -1275,13 +1354,13 @@ class Fighter extends PositionComponent with HasVisibility {
       if (!_airborne) _trySpring(h, floorY - position.y); // (a spring up on a floor block, ledge, branch or wall)
       return;
     }
-    if (h.seaUnder(position.x) != null) {
+    if (h.seaUnder(position.x, grip: edgeGrip) != null) { // (only once the middle is more than the grip past dry ground)
       takeHit(cause: KoCause.sea);
       fellInSea = true;
       onSea?.call();
       return;
     }
-    if (h.pitUnder(position.x) != null) {
+    if (h.pitUnder(position.x, grip: edgeGrip) != null) {
       takeHit(cause: KoCause.pit);
       fellInPit = true;
       onPit?.call();

@@ -273,6 +273,7 @@ class CpuBrain {
   bool _sawAttack = false; // already reacted to the player's current attack
   final _sawDarts = <Dart>{}; // incoming darts it already decided about
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
+  double? _stepOffGoal; // stepping off a lift or ferry's end towards here (it carries on once past the end)
   LevelMove? _rideMove; // the lift or ferry ride it got on for (null: none)
 
   /// The arena checks: make this move (a ride) instead of finding the way, so that move itself is tested.
@@ -333,6 +334,7 @@ class CpuBrain {
     _sawDarts.clear();
     _airGoal = null;
     _rideMove = null;
+    _stepOffGoal = null;
     _mineHeld = 0;
     _minesLeftSeen = 0;
     _sinceSwap = double.infinity;
@@ -1164,6 +1166,7 @@ class CpuBrain {
       return;
     }
     _rideMove = null; // (off any platform)
+    _stepOffGoal = null;
     final mine = graph.levelAt(standing, x); // (with sea, the floor is islands: see LedgeGraph.islands)
     var goal = targetX;
     final skipSprings = {
@@ -1288,6 +1291,17 @@ class CpuBrain {
     final input = me.input, x = me.position.x, p = on.platform;
     final ride = _rideMove?.platform == p ? _rideMove : null;
     double goal = on.centreX; // (the middle: the wind and the ends can't push it off)
+    // Already past the end, stepping off (the feet hold a little past it, Fighter.edgeGrip): carry on, even if the
+    // platform has stopped waiting meanwhile.
+    final stepping = _stepOffGoal;
+    final pastEnd = x > on.right ? 1 : (x < on.left ? -1 : 0);
+    if (stepping != null && pastEnd != 0 && (stepping - on.centreX).sign == pastEnd) {
+      _goalX = _airGoal = stepping;
+      input.left = stepping < x - airSteerSlack;
+      input.right = stepping > x + airSteerSlack;
+      return;
+    }
+    _stepOffGoal = null;
     for (final atEnd in [false, true]) {
       if (!p.waitingAt(atEnd, clock, left: exitTime)) continue;
       if (ride != null && ride.boardAtEnd == atEnd) continue; // (just got on here)
@@ -1303,6 +1317,7 @@ class CpuBrain {
       if (drop > 0 && past > 0 && past <= LedgeGraph.stepOffReach(drop) - stepOffMargin) {
         goal = aim;
         _airGoal = aim;
+        _stepOffGoal = aim;
         break;
       }
       // Otherwise jump from the end nearest it (or from right under it), steering there.
@@ -1469,7 +1484,7 @@ class CpuBrain {
     if (dangers.isEmpty) return;
     final input = me.input;
     final x = me.position.x;
-    if (me.isAirborne) {
+    if (me.isAirborne || me.inCoyoteTime) { // (just walked off an edge, Fighter.coyoteTime: as good as in the air)
       // Where it will come down (null: the floor): under where it is steering, if it aimed somewhere (a ledge, a ferry).
       final probe = _airGoal ?? x;
       final ground = me.arena.groundBelow(probe, me.position.y, me.floorY, moving: me.movingLedges, wallTops: false);
@@ -1486,7 +1501,13 @@ class CpuBrain {
         final up = -me.verticalSpeed, h = max(0.0, me.floorY - (below?.height ?? 0) - me.position.y); // above where it lands
         final reach = Fighter.airSpeed * (up + sqrt(max(0.0, up * up + 2 * Fighter.gravity * h))) / Fighter.gravity;
         final wantRight = input.right != input.left ? input.right : toRight < toLeft;
-        final goRight = wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
+        // (A side that runs into the world's edge, like lava up to the wall, has nowhere to land: never that way.)
+        final rightOpen = pit.right + pitSafety <= me.arena.maxX, leftOpen = pit.left - pitSafety >= me.arena.minX;
+        final goRight = !rightOpen
+            ? false
+            : !leftOpen
+                ? true
+                : wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
         input.right = goRight;
         input.left = !goRight;
         _airPushed = goRight ? 1 : -1;
@@ -1549,8 +1570,9 @@ class CpuBrain {
 
   /// The ledge [f] stands on or is above (null: the floor).
   static Ledge? _levelOf(Fighter f) {
-    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges, wallTops: false); // (its route map has no wall tops)
-    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges, wallTops: false);
+    // (its route map has no wall tops; the feet hold [Fighter.edgeGrip] past an end, as the fighter's own do)
+    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges, wallTops: false, grip: Fighter.edgeGrip);
+    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges, wallTops: false, grip: Fighter.edgeGrip);
   }
 
   /// From where it stands, could its attack reach [other]: a punch across

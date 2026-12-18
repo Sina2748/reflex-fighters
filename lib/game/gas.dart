@@ -140,7 +140,9 @@ class GasTrail {
   /// where they are now; in the air nothing is poured (a gap).
   void pourAt(Fighter f) {
     if (!pouring) return;
-    final x = f.position.x, ledge = f.standingLedge;
+    final ledge = f.standingLedge;
+    // (Feet holding on just past a ledge's end, see Fighter.edgeGrip: the gasoline still only goes on the ledge.)
+    final x = ledge == null ? f.position.x : f.position.x.clamp(ledge.left, ledge.right).toDouble();
     // In the air, or on the floor over the sea (only for the moment they fall in): no gasoline is poured there.
     if (f.isAirborne || (ledge == null && f.arena.seaUnder(x) != null)) {
       _lastX = null; // the next drop starts a new stretch where they land

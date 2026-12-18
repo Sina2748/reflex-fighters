@@ -394,10 +394,11 @@ class Hazards {
   // --- Pits ---
 
   /// The pit whose tacks are under [x], if pits are on.
-  Pit? pitUnder(double x) {
+  /// [grip]: only more than this far in from its edges (see Fighter.edgeGrip).
+  Pit? pitUnder(double x, {double grip = 0}) {
     if (!pitsOn) return null;
     for (final p in arena.pits) {
-      if (p.isOver(x)) return p;
+      if (p.isOver(x, grip: grip)) return p;
     }
     return null;
   }
@@ -405,7 +406,8 @@ class Hazards {
   // --- Sea ---
 
   /// The stretch of sea (or lava) under [x], if the sea is on.
-  Sea? seaUnder(double x) => seaOn ? arena.seaUnder(x) : null;
+  /// [grip]: only more than this far past the edge of dry ground (see Fighter.edgeGrip).
+  Sea? seaUnder(double x, {double grip = 0}) => seaOn ? arena.seaUnder(x, grip: grip) : null;
 
   // --- Moving platforms ---
 

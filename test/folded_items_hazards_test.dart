@@ -136,7 +136,8 @@ void main() {
           facingRight: right,
           startPosition: Vector2(x, 1230),
           arena: ArenaLayout.standard);
-      final m = MatchController(make(500, true), make(1700, false), random: Random(3), cpu: CpuBrain(const CpuLevel(reactionTime: 0.1, blockChance: 0.3, attackRange: 100, aggression: 0.7), random: Random(4)))
+      final m = MatchController(make(500, true), make(1700, false), random: Random(3), cpu: CpuBrain(const CpuLevel(reactionTime: 0.1, blockChance: 0.3, attackRange: 100, aggression: 0.7), random: Random(4)),
+          p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(5))) // (both brains seeded, so the two runs are the same match)
         ..start(GameMode.twoPlayer)
         ..labSetCpuVsCpu(true);
       final seen = <Object>[

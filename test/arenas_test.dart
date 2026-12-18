@@ -144,14 +144,17 @@ void main() {
             var wasAirborne = false;
             for (var t = 0.0; t < 3; t += dt) {
               me.step(dt, other);
-              if (me.isAirborne) {
+              if (me.isAirborne || me.inCoyoteTime) {
                 wasAirborne = true;
-                me.input.left = me.input.right = false; // drop straight down
+                me.input.left = me.input.right = false; // off the edge: let go and drop straight down
               } else if (wasAirborne) {
                 break;
               }
             }
-            expect(graph.levelAt(me.standingLedge, me.position.x), graph.landingAfterWalkOff(l, left: left));
+            final expected = graph.landingAfterWalkOff(l, left: left);
+            if (!(me.standingLedge is PlatformLedge && graph.isFloor(expected))) { // (a lift or ferry passing below may catch you: it moves on)
+              expect(graph.levelAt(me.standingLedge, me.position.x), expected);
+            }
             expect(me.fellInPit, isFalse, reason: 'walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} lands in a pit');
           }
         }

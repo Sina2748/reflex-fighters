@@ -21,7 +21,9 @@ import 'ledge_graph.dart';
 class ArenaChecks {
   // --- Tuning numbers ---
   static const double startClearance = 200; // the starts are at least this far from every pit and spring
-  static const double walkOffClearance = 30; // walking off a ledge end lands at least this far from a pit's edge
+  static const double walkOffClearance = 30; // walking off a ledge end lands at least this far from where you'd fall in a pit
+  // (the pit's or the water's edge plus Fighter.edgeGrip: the feet hold that far past it, Task 8.2)
+  static const double _deadly = walkOffClearance - Fighter.edgeGrip;
   static const double jumpTime = 4; // a real fighter (the CPU) must make each jump in this long...
   static const double springTime = 5; // ...and each spring or updraft move in this long
 
@@ -222,7 +224,7 @@ class ArenaChecks {
               final aim = graph.aimOnto(move.platform!.ledgeAt(!move.boardAtEnd), move.to);
               if (aim != null) reach(segment(aim));
             } else if (move.isWalkOff && graph.isFloor(move.to)) {
-              reach(segment(move.walkOffLeft! ? level.left - 1 : level.right + 1));
+              reach(segment(LedgeGraph.walkOffX(level, left: move.walkOffLeft!)));
             } else if (move.to != null) {
               reach(move.to!);
             }
@@ -277,13 +279,13 @@ class ArenaChecks {
     }
     for (final l in world.ledges) {
       for (final left in [true, false]) {
-        final x = left ? l.left - 1 : l.right + 1;
+        final x = LedgeGraph.walkOffX(l, left: left); // (where the drop starts: past the grip and the coyote time)
         final wallInTheWay = left ? l.left <= world.minX : l.right >= world.maxX;
         if (wallInTheWay) continue;
         if (graph.walkOffIntoSea(l, left: left)) {
           out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} drops into the sea');
         } else if (graph.isFloor(graph.landingAfterWalkOff(l, left: left)) &&
-            world.sea.any((w) => x > w.left - walkOffClearance && x < w.right + walkOffClearance)) {
+            world.sea.any((w) => x > w.left - _deadly && x < w.right + _deadly)) {
           out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands right at the water');
         }
       }
@@ -343,11 +345,11 @@ class ArenaChecks {
       }
       for (final atEnd in [false, true]) {
         final stop = p.ledgeAt(atEnd);
-        for (final x in [stop.left - 1, stop.right + 1]) {
+        for (final x in [LedgeGraph.walkOffX(stop, left: true), LedgeGraph.walkOffX(stop, left: false)]) {
           final below = world.ledges.any((l) => l.height < stop.height && l.isOver(x));
           if (below) continue;
           for (final pit in world.pits) {
-            if (x > pit.left - walkOffClearance && x < pit.right + walkOffClearance) {
+            if (x > pit.left - _deadly && x < pit.right + _deadly) {
               out.add('getting off the $name at its ${atEnd ? 'far end' : 'start'} lands by the pit at ${pit.centreX}');
             }
           }
@@ -390,9 +392,9 @@ class ArenaChecks {
     for (final l in world.ledges) {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left) || !graph.isFloor(graph.landingAfterWalkOff(l, left: left))) continue;
-        final x = left ? l.left - 1 : l.right + 1;
+        final x = LedgeGraph.walkOffX(l, left: left);
         for (final p in world.pits) {
-          if (x > p.left - walkOffClearance && x < p.right + walkOffClearance) {
+          if (x > p.left - _deadly && x < p.right + _deadly) {
             out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} lands on the pit at ${p.centreX}');
           }
         }
@@ -471,8 +473,11 @@ class ArenaChecks {
     for (final l in world.ledges) {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left)) continue;
-        final landed = graph.levelAt(_walkOff(arena, l, left: left), left ? l.left - 1 : l.right + 1);
-        if (landed != graph.landingAfterWalkOff(l, left: left)) {
+        final on = _walkOff(arena, l, left: left);
+        final landed = graph.levelAt(on, LedgeGraph.walkOffX(l, left: left));
+        final expected = graph.landingAfterWalkOff(l, left: left);
+        if (on is PlatformLedge && graph.isFloor(expected)) continue; // (caught by a lift or ferry passing below: it moves on)
+        if (landed != expected) {
           out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} h ${l.height} lands somewhere else than the graph says');
         }
       }
@@ -566,9 +571,9 @@ class ArenaChecks {
     var wasAirborne = false;
     for (var t = 0.0; t < 3; t += dt) {
       me.step(dt, other);
-      if (me.isAirborne) {
+      if (me.isAirborne || me.inCoyoteTime) {
         wasAirborne = true;
-        me.input.left = me.input.right = false; // drop straight down
+        me.input.left = me.input.right = false; // off the edge: let go and drop straight down
       } else if (wasAirborne) {
         break;
       }

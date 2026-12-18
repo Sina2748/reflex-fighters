@@ -189,7 +189,7 @@ class LedgeGraph {
   /// (An island from another graph of the same arena counts as this graph's island in the same place.)
   /// (A ledge split by a wall, see [LedgeGraph.new]: its part at [x], or the nearest one.)
   Ledge? levelAt(Ledge? ledge, double x) {
-    if (ledge == null) return islandAt(x);
+    if (ledge == null) return islandAt(x) ?? _islandWithin(x, Fighter.edgeGrip); // (standing just past the water's edge: still on it)
     final parts = _parts[ledge];
     if (parts != null) {
       double off(Ledge p) => x < p.left ? p.left - x : (x > p.right ? x - p.right : 0);
@@ -212,7 +212,7 @@ class LedgeGraph {
     if (from == null) return true;
     final keep = isFloor(from) ? islandEdgeKeep : 0.0; // (from an island: not from right at the water's edge)
     final gap = max(0.0, max(to.left - (from.right - keep), (from.left + keep) - to.right)); // 0 if one is over the other
-    return gap <= jumpReach(rise) - reachMargin;
+    return gap <= jumpReach(rise) - reachMargin + Fighter.landingGrip; // (landing [Fighter.landingGrip] past its end still lands)
   }
 
   /// The floor blocks' part of [canJump]: you can't jump up through a floor
@@ -325,30 +325,46 @@ class LedgeGraph {
     return to.height >= top && to.height <= top + updraftCarry - headroom && to.isOver(fan.x);
   }
 
+  /// How far past a ledge's end a fighter walking off it (and letting go, as the route map's "drop straight
+  /// down" means) is when it starts to drop: the feet hold [Fighter.edgeGrip] past the end, plus the frame
+  /// it steps off in (Task 8.2). (Keep walking through the coyote time and you carry on further, as in a jump.)
+  static const double walkOffDrift = Fighter.edgeGrip + Fighter.walkSpeed / 60 + 1;
+
+  /// Where a fighter walking off [ledge]'s left (or right) end starts to drop.
+  static double walkOffX(Ledge ledge, {required bool left}) => left ? ledge.left - walkOffDrift : ledge.right + walkOffDrift;
+
   /// Can you walk off [ledge]'s left (or right) end, or is the wall in the way
   /// (or the sea below, with nothing to land on)?
   bool canWalkOff(Ledge ledge, {required bool left}) =>
-      (left ? ledge.left > arena.minX : ledge.right < arena.maxX) &&
+      (left ? ledge.left - Fighter.edgeGrip > arena.minX : ledge.right + Fighter.edgeGrip < arena.maxX) && // (the feet hold past the end)
       !(left ? _wallEnds[ledge]?.$1 ?? false : _wallEnds[ledge]?.$2 ?? false) && // (a wall at that end: you can't walk off there)
       !walkOffIntoSea(ledge, left: left);
 
   /// Does walking off [ledge]'s left (or right) end drop you straight into the sea (no ledge or island below)?
   bool walkOffIntoSea(Ledge ledge, {required bool left}) {
     if (islands.isEmpty) return false;
-    final x = left ? ledge.left - 1 : ledge.right + 1;
-    return arena.seaUnder(x) != null && !arena.ledges.any((l) => l.height < ledge.height && l.isOver(x));
+    final x = walkOffX(ledge, left: left);
+    return arena.seaUnder(x, grip: Fighter.edgeGrip) != null && !arena.ledges.any((l) => l.height < ledge.height && l.isOver(x));
   }
 
   /// Where you land after walking off [ledge]'s left (or right) end and
   /// dropping straight down: the highest ledge below that spot, or the floor
   /// (null, or with sea the island there; null over the water).
   Ledge? landingAfterWalkOff(Ledge ledge, {required bool left}) {
-    final x = left ? ledge.left - 1 : ledge.right + 1;
+    final x = walkOffX(ledge, left: left);
     Ledge? best;
     for (final l in arena.ledges) {
-      if (l.height < ledge.height && l.isOver(x) && (best == null || l.height > best.height)) best = l;
+      if (l.height < ledge.height && l.isOver(x, grip: Fighter.landingGrip) && (best == null || l.height > best.height)) best = l;
     }
-    return best ?? islandAt(x);
+    return best ?? islandAt(x) ?? _islandWithin(x, Fighter.edgeGrip);
+  }
+
+  /// The island whose dry ground is within [grip] of [x] (the feet hold on just past the water's edge).
+  Ledge? _islandWithin(double x, double grip) {
+    for (final i in islands) {
+      if (x >= i.left - grip && x <= i.right + grip) return i;
+    }
+    return null;
   }
 
   // --- Riding a lift or ferry ---
