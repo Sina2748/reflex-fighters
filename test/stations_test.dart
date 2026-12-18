@@ -997,11 +997,15 @@ void main() {
       expect(back.toJsonText(), a.toJsonText());
       for (final game in Arenas.all) {
         final kinds = [for (final s in Arena.parse(game.toJsonText()).layout.stations) s.kind];
-        // Only the arenas added from the builder have stations: test 001 a missile one, Tree House a launcher, the Mall a quadcopter one (it was a robot one).
+        // The arenas added from the builder have one station each: test 001 a missile one, Tree House a launcher, the Mall a
+        // quadcopter one (it was a robot one); Task 8.7's three have two each, every pair once.
         expect(kinds, switch (game.id) {
           'test001' => [StationKind.missile],
           'treehouse' => [StationKind.launcher],
           'mall' => [StationKind.quadcopter],
+          'harbour' => [StationKind.missile, StationKind.quadcopter],
+          'jadesteps' => [StationKind.quadcopter, StationKind.launcher],
+          'keep' => [StationKind.launcher, StationKind.missile],
           _ => isEmpty,
         }, reason: game.id);
       }

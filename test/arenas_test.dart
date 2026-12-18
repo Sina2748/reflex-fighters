@@ -253,6 +253,11 @@ void main() {
             if (right && s.left > edge) outer = min(outer, s.left - 40);
             if (!right && s.right < edge) outer = max(outer, s.right + 40);
           }
+          for (final t in world.trees) {
+            final trunk = t.trunk; // (solid: nobody stands inside it)
+            if (right && trunk.left > edge) outer = min(outer, trunk.left - 40);
+            if (!right && trunk.right < edge) outer = max(outer, trunk.right + 40);
+          }
           return right ? (edge, max(edge, outer)) : (min(edge, outer), edge);
         }
 

@@ -225,7 +225,7 @@ void main() {
           expect(seen[i], (arena, 'Arena ${i % n + 1}: ${arena.name}'), reason: 'seed $seed, opponent ${i + 1}');
         }
       }
-      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi']);
+      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
