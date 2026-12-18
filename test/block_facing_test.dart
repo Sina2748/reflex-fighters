@@ -120,6 +120,6 @@ void main() {
     });
     expect(thrown, greaterThan(0));
     expect((m.p2.position.x - m.p1.position.x).abs(), lessThan(Fighter.bodyWidth + 120)); // (it didn't back off to throw)
-    expect(Stations.useTime, 10); // (unchanged)
+    expect(Stations.useTime, 20); // (Task 8.5: 20 s inside)
   });
 }

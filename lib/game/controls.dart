@@ -27,8 +27,13 @@ class PlayerInput {
   /// W / Up (the jump key) is held (inside the missile or launcher station it steers).
   bool up = false;
 
+  /// A controller's stick pushed past its dead zone, as a direction (x right, y down; null: not pushed, or keys).
+  /// Inside the missile station it points the missile anywhere, not just 8 ways (Task 8.5); the CPU sets it too.
+  Offset? stick;
+
   void clear() {
     left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = down = up = false;
+    stick = null;
   }
 }
 

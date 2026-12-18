@@ -19,6 +19,7 @@ import 'key_chips.dart';
 import 'items.dart';
 import 'pickup.dart' show StickPickup;
 import 'scale.dart';
+import 'stations.dart' show Stations;
 import 'station_art.dart';
 import 'ui_text.dart';
 
@@ -82,7 +83,7 @@ class HowToPlay {
       HowToCard('Sea / lava', ['Fall in = KO.'], SeaDemo.new),
       HowToCard('Walls', ['Paper 1 hit, brick 3, cement never.'], WallsDemo.new),
       HowToCard('Lifts and ferries', ['Ride them across.'], LiftsDemo.new),
-      HowToCard('Stations', ['Hold Down to get in, 10 s.', 'Break a booth: KO inside.'], StationDemo.new),
+      HowToCard('Stations', ['Hold Down to get in, ${Stations.useTime.round()} s.', 'Missile: point it. Launcher: move', 'the target, attack to throw.'], StationDemo.new),
     ],
   ];
 

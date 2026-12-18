@@ -1,4 +1,5 @@
 import 'dart:math' show min;
+import 'dart:ui' show Offset;
 
 import 'controls.dart' show HeldButtons;
 import 'gamepad_stub.dart' if (dart.library.js_interop) 'gamepad_web.dart' show readGamepads;
@@ -93,7 +94,10 @@ enum PadAction {
 
 /// One controller this frame: what it holds, what just went down, and the menu repeats.
 class PadFrame {
-  PadFrame(this.index, this.held, this.pressed, this.repeated, {required this.anyPress});
+  PadFrame(this.index, this.held, this.pressed, this.repeated, {required this.anyPress, this.stick});
+
+  /// The left stick past the dead zone, as a direction (x right, y down), or null.
+  final Offset? stick;
 
   final int index;
   final Set<PadAction> held;
@@ -181,7 +185,8 @@ class Gamepads {
           timers[d] = left;
         }
       }
-      out.add(PadFrame(pad.index, held, pressed, repeated, anyPress: anyPress));
+      final sx = pad.axis(0), sy = pad.axis(1);
+      out.add(PadFrame(pad.index, held, pressed, repeated, anyPress: anyPress, stick: sx * sx + sy * sy > deadZone * deadZone ? Offset(sx, sy) : null));
       if (anyPress) _lastPressed = pad.index;
     }
     // Unplugged (or ignored): forgotten, so nothing stays held, and it starts afresh when it comes back.
@@ -257,6 +262,9 @@ class Gamepads {
       up: any(PadAction.jump) || any(PadAction.up),
     );
   }
+
+  /// The stick direction of the first of [pads] pushed past the dead zone, or null.
+  static Offset? stickOf(List<PadFrame> pads) => pads.map((p) => p.stick).whereType<Offset>().firstOrNull;
 
   /// What went down this frame on [pads] together.
   static Set<PadAction> pressedOf(List<PadFrame> pads) => {for (final p in pads) ...p.pressed};

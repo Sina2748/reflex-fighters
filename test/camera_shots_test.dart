@@ -80,6 +80,8 @@ void main() {
   });
 
   test('a missile far from both fighters: the view takes in it and both fighters (or is all the way out); after it explodes, back to the two within about 1 s', () {
+    Stations.missileAssist = 0; // (flying straight on across the arena, not curving back to the other fighter)
+    addTearDown(() => Stations.missileAssist = 0.25);
     final (m, cam) = setUp(arenaWith([Piece(Pieces.missile, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     m.p1.input.attackPressed = true;
@@ -127,12 +129,12 @@ void main() {
     final (m, cam) = setUp(arenaWith([Piece(Pieces.launcher, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     frame(m, cam); // (S / Down let go)
-    for (var t = 0.0; t < 1; t += dt) {
-      m.p1.input.up = true; // the longest throw: 900 px
+    for (var t = 0.0; t < 1.5; t += dt) {
+      m.p1.input.right = true; // the target cross out to the longest throw: 900 px
       frame(m, cam);
     }
     m.p1.input
-      ..up = false
+      ..right = false
       ..attackPressed = true;
     frame(m, cam);
     final b = m.stations.bombs.single;

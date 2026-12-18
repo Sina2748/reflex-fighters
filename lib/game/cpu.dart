@@ -602,6 +602,8 @@ class CpuBrain {
       ..left = false
       ..right = false
       ..up = false
+      ..down = false
+      ..stick = null
       ..block = false;
     _plan = _Plan.wait;
     _stationGoal = null;
@@ -624,13 +626,10 @@ class CpuBrain {
           if (s.missileReady && inRange) input.attackPressed = true;
           return;
         }
+        // Point it at the player (give or take its aim error), as a player would with the stick (Task 8.5).
         final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
-        final diff = (want - m.angle + pi) % (2 * pi) - pi; // the shorter way round, -pi..pi (+: clockwise)
-        if (diff > missileDeadband) {
-          input.down = true; // down: clockwise
-        } else if (diff < -missileDeadband) {
-          input.up = true; // up: anticlockwise
-        }
+        final diff = (want - m.angle + pi) % (2 * pi) - pi; // -pi..pi
+        if (diff.abs() > missileDeadband) input.stick = Offset(cos(want), sin(want));
       case StationKind.robot:
         final r = s.robot;
         if (r == null) return; // (broken: it pops out by itself)
@@ -649,23 +648,14 @@ class CpuBrain {
           _stationTapIn = null;
         }
       case StationKind.launcher:
+        // Move the target cross onto the player (give or take its aim error), then throw (Task 8.5).
         final st = s.station;
-        final toThem = opponent.position.x + _stationAim - st.x;
-        final right = toThem > 0;
-        if (right != s.facingRight) {
-          input.right = right; // turn the booth to face them
-          input.left = !right;
-          return;
-        }
-        final want = toThem.abs().clamp(Stations.launcherMinDistance, Stations.launcherMaxDistance).toDouble();
-        if (want < launcherSafeDistance || opponent.state == FighterState.defeated) return; // too close: its own booth would take the blast
-        final off = want - s.throwDistance;
+        final want = stations.clampTarget(s, opponent.position.x + _stationAim);
+        if ((want - st.x).abs() < launcherSafeDistance || opponent.state == FighterState.defeated) return; // too close: its own booth would take the blast
+        final off = want - s.targetX;
         if (off.abs() > launcherDistanceSlack) {
-          if (off > 0) {
-            input.up = true;
-          } else {
-            input.down = true;
-          }
+          input.right = off > 0;
+          input.left = off < 0;
           _stationTapIn = null;
         } else if (tap()) {
           input.attackPressed = true;

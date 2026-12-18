@@ -105,6 +105,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
   static const double aimDotSize = 2.5; // ...this big...
   static const double aimCrossSize = 9; // ...ending in a cross this big where it first touches the ground
+  static const double missileAimLine = 150; // a station's missile: a faint dotted line this far ahead of it...
+  static const double missileAimGap = 16; // ...a dot every this many pixels
   static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
@@ -975,6 +977,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       final input = player == 1 ? p1Input : p2Input;
       final mine = pads.padsFor(player, match.mode);
       final held = Gamepads.heldOf(mine);
+      input.stick = Gamepads.stickOf(mine); // (the missile station points the missile anywhere with it)
       if (starting || held != _padHeld[player - 1]) {
         ((keysFor(match.mode, player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
       }
@@ -2752,6 +2755,17 @@ class _StationBooths extends PositionComponent {
 
   static final _number = UiText.paint(15, FighterGame.white, title: true);
   static final _ready = UiText.paint(13, chargeGreen, title: true);
+  static final _hint = UiText.paint(14, FighterGame.white);
+
+  /// The one-line hint over a booth for its first [Stations.hintTime] inside (Task 8.5), or null.
+  static String? stationHint(StationState s, {required bool pad}) {
+    if (s.usedFor >= Stations.hintTime) return null;
+    return switch (s.station.kind) {
+      StationKind.missile => pad ? 'Steer with the stick' : 'Steer with the arrows',
+      StationKind.launcher => pad ? 'Move the target with the stick, attack to throw' : 'Move the target, attack to throw',
+      StationKind.robot => null,
+    };
+  }
 
   @override
   void render(Canvas canvas) {
@@ -2779,6 +2793,8 @@ class _StationBooths extends PositionComponent {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
       }
+      final hint = s.inUse ? stationHint(s, pad: game.howToShowsPad) : null;
+      if (hint != null) _hint.render(canvas, hint, Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove - 24), anchor: Anchor.center);
     }
     // Holding S / Down in front of one: its bar fills up.
     for (final f in [game.p1, game.p2]) {
@@ -2832,6 +2848,11 @@ class _StationShots extends PositionComponent with FightOnly {
     for (final s in stations.all) {
       final m = s.missile;
       if (m != null) {
+        // A faint dotted line ahead of it, the way it flies (Task 8.5: you can see where it's heading).
+        final aim = Paint()..color = _colour(m.sender).withValues(alpha: 0.4);
+        for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
+          canvas.drawCircle(m.centre + Offset(cos(m.angle), sin(m.angle)) * d, FighterGame.aimDotSize, aim);
+        }
         canvas.save();
         canvas.translate(m.x, m.y);
         drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
@@ -2846,7 +2867,7 @@ class _StationShots extends PositionComponent with FightOnly {
       }
       final u = s.user;
       if (u != null && s.station.kind == StationKind.launcher) {
-        // Where the next one goes (both players see it): its dotted arc and cross (up / down: distance, left / right: the way it faces).
+        // Where the next one goes (both players see it): its dotted arc and the target cross (moved with the direction keys).
         final path = stations.launchFor(s).pathAhead;
         final colour = _colour(u).withValues(alpha: 0.45);
         final dot = Paint()..color = colour;

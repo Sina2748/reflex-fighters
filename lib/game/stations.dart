@@ -17,15 +17,15 @@ import 'pickup.dart';
 // rules here; the game draws them (the match does the hits on fighters).
 
 /// A guided paper missile from a missile station, launched by a press of
-/// attack. It flies at a steady [speed]; up turns it anticlockwise and down
-/// clockwise, whichever way it heads (held, it flies full loops). It explodes
+/// attack. It flies at a steady [speed]; it turns towards the screen direction held (the keys' 8 ways, or a stick's
+/// any way), and with nothing held curves gently towards the other fighter (see [Stations.missileAssist]). It explodes
 /// on touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
 class Missile {
   Missile(this.sender, this.x, this.y, this.angle);
 
   // --- Tuning numbers ---
   static const double speed = 350; // pixels per second, always
-  static const double turnRate = pi; // radians per second (180°) while up or down is held
+  static const double turnRate = pi; // radians per second (180°) while it turns towards the direction held
   static const double blastRadius = 150; // its blast: bigger than a grenade's (Bomb.blastRadius, 112.5)
   static const double radius = 9; // the part that hits (a circle round its middle)
   static const double length = 34; // how long it is drawn
@@ -47,9 +47,14 @@ class Missile {
   /// Which way it is flying, at its speed.
   Offset get velocity => Offset(cos(angle), sin(angle)) * speed;
 
-  /// Turn ([turn]: -1 anticlockwise, 1 clockwise, 0 straight on) and fly for [dt].
-  void fly(double dt, int turn) {
-    angle += turn * turnRate * dt;
+  /// Turn towards the heading [towards] (radians; null: straight on) at [rate] radians a second, the shorter way
+  /// round and never past it (Task 8.5: you point it where you want it to go), and fly for [dt].
+  void fly(double dt, {double? towards, double rate = turnRate}) {
+    if (towards != null) {
+      final off = (towards - angle + pi) % (2 * pi) - pi; // -pi..pi (+: clockwise)
+      final step = rate * dt;
+      angle += off.abs() <= step ? off : step * off.sign;
+    }
     x += cos(angle) * speed * dt;
     y += sin(angle) * speed * dt;
     age += dt;
@@ -147,10 +152,12 @@ class StationState {
   /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
   bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
 
-  /// The launcher: which way the booth faces, how far it throws (see
-  /// [Stations.launcherMinDistance]), the wait before it can throw again, and grenades thrown this use.
+  /// The launcher (Task 8.5): which way the booth faces (towards its target), where its target cross is on the floor
+  /// (x), how long the direction keys have been left alone (after [Stations.launcherFollowDelay] the target drifts
+  /// after the other fighter), the wait before it can throw again, and grenades thrown this use.
   bool facingRight = true;
-  double throwDistance = Stations.launcherStartDistance;
+  double targetX = 0;
+  double targetIdle = 0;
   double launchCooldown = 0;
   int shotsFired = 0;
 
@@ -176,7 +183,7 @@ class Stations {
   }
 
   // --- Tuning numbers ---
-  static const double useTime = 10; // seconds inside, then you're popped out...
+  static const double useTime = 20; // seconds inside, then you're popped out...
   static const double rechargeTime = 10; // ...and it recharges this long
   static const double enterHoldTime = 0.2; // hold S / Down this long in front of it to get in
   static const int strikesToBreak = 7; // a punch, stick swing, dart, missile or 0.25 s of running saw is one strike...
@@ -186,10 +193,13 @@ class Stations {
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
   static const double missileRelaunch = 1; // after a missile explodes, the next can be launched (attack) this long later at the soonest
   static const double launcherEvery = 0.3; // the launcher throws one grenade per press of attack, at most this often
-  static const double launcherMinDistance = 150; // up / down set how far it throws (on flat ground): from this...
-  static const double launcherMaxDistance = 900; // ...to this...
-  static const double launcherStartDistance = 400; // ...starting here each time you get in...
-  static const double launcherDistanceSpeed = 600; // ...changing this fast (pixels per second) while held
+  static const double launcherMinDistance = 150; // its target cross goes from this far from the booth (either side)...
+  static const double launcherMaxDistance = 900; // ...to this far (on flat ground)...
+  static const double launcherTargetSpeed = 900; // ...moved this fast (pixels per second) with the direction keys or stick...
+  static const double launcherFollowDelay = 0.5; // ...and left alone this long, it drifts after the other fighter...
+  static const double launcherFollow = 250; // ...this fast (pixels per second; 0: it stays put)
+  static double missileAssist = 0.25; // a missile with no direction held curves towards the other fighter at this part of its turn rate (0: straight; a var so it can be tried off)
+  static const double hintTime = 2; // the hint over the booth ("Steer with the arrows"...) shows this long after getting in
   static const double missileStartAbove = 14; // the missile starts this far above the booth's top
   static const double ledgeThickness = 20; // a missile pops on a ledge this thick (its drawn top and face)
 
@@ -321,6 +331,7 @@ class Stations {
   /// robot station (where Down does nothing else), a press of S / Down gets
   /// you out early. (In the missile and launcher stations Down steers.)
   void controls(double dt, List<Fighter> fighters) {
+    _fighters = fighters;
     for (final f in fighters) {
       final mine = stateOf(f);
       if (mine != null) {
@@ -348,15 +359,44 @@ class Stations {
     }
   }
 
+  /// The fighters (from [controls]): a missile curves towards, and a launcher's target starts on, the user's opponent.
+  List<Fighter> _fighters = const [];
+
+  /// The other fighter than [f] (null: none, or knocked out).
+  Fighter? opponentOf(Fighter f) {
+    for (final o in _fighters) {
+      if (!identical(o, f)) return o.state == FighterState.defeated ? null : o;
+    }
+    return null;
+  }
+
+  /// Test Lab: put [f] on this arena's first [kind] station (recharged, whole) and in it. False if there is none.
+  bool labEnter(Fighter f, StationKind kind) {
+    final s = all.where((s) => s.station.kind == kind).firstOrNull;
+    if (s == null || f.state == FighterState.defeated || stateOf(f) != null) return false;
+    if (s.user != null) _finish(s);
+    s
+      ..brokenAge = null
+      ..strikes = 0
+      ..rechargeLeft = 0;
+    f.position.setValues(s.station.x, s.station.surfaceY(f.floorY));
+    _enter(f, s);
+    return true;
+  }
+
   void _enter(Fighter f, StationState s) {
+    final them = opponentOf(f);
     s
       ..user = f
       ..usedFor = 0
       ..shotsFired = 0
       ..facingRight = f.facingRight
-      ..throwDistance = launcherStartDistance
+      ..targetIdle = 0
       ..launchCooldown = 0
       ..downFromEntering = true;
+    // The launcher's target cross starts on the other fighter (as near as it can reach).
+    s.targetX = clampTarget(s, them?.position.x ?? s.station.x + (f.facingRight ? 1 : -1) * (launcherMinDistance + launcherMaxDistance) / 2);
+    s.facingRight = s.targetX >= s.station.x;
     final right = f.facingRight;
     f.enterStation(s.station);
     final st = s.station, floorY = f.floorY;
@@ -424,11 +464,23 @@ class Stations {
       if (!input.down && s.usedFor > 0) s.downFromEntering = false; // (not in the frame it got in: getting in clears the keys)
       final down = input.down && !s.downFromEntering; // (not the S / Down still held from getting in)
       final upDown = (input.up ? 1 : 0) - (down ? 1 : 0); // up / down held (W / S, or the arrows)
+      final stick = input.stick;
       switch (s.station.kind) {
         case StationKind.missile:
           final m = s.missile;
           if (m != null) {
-            m.fly(dt, -upDown); // up: anticlockwise (-1), down: clockwise (1)
+            // Point it where you want it to go: the direction held (a stick's, or the keys' 8 ways). Nothing held: a
+            // gentle curve towards the other fighter.
+            final held = stick ?? (dir != 0 || upDown != 0 ? Offset(dir.toDouble(), -upDown.toDouble()) : null);
+            final them = opponentOf(u);
+            if (held != null) {
+              m.fly(dt, towards: atan2(held.dy, held.dx));
+            } else if (them != null && missileAssist > 0) {
+              final c = them.body.center;
+              m.fly(dt, towards: atan2(c.dy - m.y, c.dx - m.x), rate: Missile.turnRate * missileAssist);
+            } else {
+              m.fly(dt);
+            }
             if (_missileHitsWorld(m)) explodeMissile(s);
           } else {
             if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);
@@ -438,8 +490,22 @@ class Stations {
           final r = s.robot;
           if (r != null) _driveRobot(s, r, dt);
         case StationKind.launcher:
-          if (dir != 0) s.facingRight = dir > 0; // left / right turn the booth
-          s.throwDistance = (s.throwDistance + upDown * launcherDistanceSpeed * dt).clamp(launcherMinDistance, launcherMaxDistance).toDouble();
+          // Move the target cross (left / right, or the stick); left alone a moment, it drifts after the other fighter.
+          final move = stick != null ? (stick.dx.abs() > 0.2 ? stick.dx.clamp(-1.0, 1.0) : 0.0) : dir.toDouble();
+          if (move != 0) {
+            s
+              ..targetIdle = 0
+              ..targetX = clampTarget(s, s.targetX + move * launcherTargetSpeed * dt, from: s.targetX);
+          } else {
+            s.targetIdle += dt;
+            final them = opponentOf(u);
+            if (them != null && launcherFollow > 0 && s.targetIdle >= launcherFollowDelay) {
+              final want = clampTarget(s, them.position.x);
+              final step = launcherFollow * dt;
+              s.targetX = (want - s.targetX).abs() <= step ? want : s.targetX + step * (want - s.targetX).sign;
+            }
+          }
+          s.facingRight = s.targetX >= s.station.x; // the booth turns to face its target
           if (s.launchCooldown > 0) s.launchCooldown = max(0, s.launchCooldown - dt);
           if (input.attackPressed && s.launchCooldown <= 1e-9) {
             final b = launchFor(s);
@@ -457,9 +523,28 @@ class Stations {
     }
   }
 
-  /// Where the launcher [s] is aimed: [StationState.throwDistance] the way the booth faces (on the floor, inside the world).
-  double launcherTarget(StationState s) =>
-      (s.station.x + (s.facingRight ? 1 : -1) * s.throwDistance).clamp(layout.minX, layout.maxX).toDouble();
+  /// Where the launcher [s] is aimed: its target cross (on the floor, see [StationState.targetX]).
+  double launcherTarget(StationState s) => s.targetX;
+
+  /// [x] as a target for [s]: [launcherMinDistance] to [launcherMaxDistance] from the booth, on either side, inside
+  /// the world. Moved towards the booth from [from], it hops over the near zone to the other side.
+  double clampTarget(StationState s, double x, {double? from}) {
+    final c = s.station.x;
+    var side = (from ?? x) >= c ? 1.0 : -1.0;
+    var d = x - c;
+    if (d * side < launcherMinDistance) {
+      final pushedIn = from != null && (x - from) * side < 0; // moved towards the booth from that side
+      if (pushedIn) side = -side; // over to the other side
+      d = side * launcherMinDistance;
+    }
+    d = d.clamp(-launcherMaxDistance, launcherMaxDistance);
+    var out = c + d;
+    if (out < layout.minX || out > layout.maxX) {
+      out = out.clamp(layout.minX, layout.maxX).toDouble();
+      if ((out - c).abs() < launcherMinDistance) out = (c - d.sign * launcherMinDistance).clamp(layout.minX, layout.maxX).toDouble(); // (no room that side)
+    }
+    return out;
+  }
 
   /// The launcher [s]'s next grenade, leaving the top of its booth on an arc
   /// that comes down on the floor at its target (see [launcherTarget]),
