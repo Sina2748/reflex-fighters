@@ -20,14 +20,14 @@ class Dart {
         y = thrower.position.y - thrower.size.y * 0.625,
         _speedX = thrower.facingRight ? speed : -speed,
         cause = KoCause.dart,
-        robot = null;
+        drone = null;
 
-  /// Shot by a station's robot ([robot]) driven by [thrower], from ([x], [y]) the way [right] says.
-  Dart.shotBy(this.thrower, this.robot, this.x, this.y, {required bool right})
+  /// Shot by a station's drone ([drone]) driven by [thrower], from ([x], [y]) the way [right] says.
+  Dart.shotBy(this.thrower, this.drone, this.x, this.y, {required bool right})
       : floorY = thrower.floorY,
         arena = thrower.arena,
         _speedX = right ? speed : -speed,
-        cause = KoCause.robot;
+        cause = KoCause.drone;
 
   // --- Tuning numbers ---
   static const double speed = 900; // pixels per second forwards
@@ -45,11 +45,11 @@ class Dart {
 
   final Fighter thrower;
 
-  /// What a hit with it counts as (a robot's dart: "robot").
+  /// What a hit with it counts as (a drone's dart: "drone").
   final KoCause cause;
 
-  /// The robot that shot it (null: thrown by hand). It goes when the robot's station time is up.
-  final Object? robot;
+  /// The drone that shot it (null: thrown by hand). It goes when the drone's station time is up.
+  final Object? drone;
   final double floorY;
   final ArenaLayout arena;
 

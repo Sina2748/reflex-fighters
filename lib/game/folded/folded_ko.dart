@@ -20,7 +20,7 @@ KoEffect koEffectFor(KoCause? cause) => switch (cause) {
       KoCause.sea => KoEffect.soggy,
       KoCause.saw => KoEffect.cut,
       // (A pit's tacks or a spike wall shred too, bursting up from underneath.)
-      KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth || KoCause.pit || KoCause.spikes || null => KoEffect.shred,
+      KoCause.punch || KoCause.stick || KoCause.dart || KoCause.drone || KoCause.booth || KoCause.pit || KoCause.spikes || null => KoEffect.shred,
     };
 
 /// A 2D affine map: x' = a x + c y + tx, y' = b x + d y + ty (the same conventions as Canvas).

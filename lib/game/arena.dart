@@ -184,11 +184,11 @@ class Tree {
 
 /// What a station sends out (see stations.dart).
 enum StationKind {
-  /// A guided paper missile, steered with left / right.
+  /// A guided paper missile, pointed with the direction keys.
   missile,
 
-  /// A small paper robot, driven about; it shoots darts.
-  robot,
+  /// A small paper quadcopter, flown anywhere; it shoots darts (Task 8.6: it replaced the robot).
+  quadcopter,
 
   /// A paper catapult that throws grenades all over the arena.
   launcher,

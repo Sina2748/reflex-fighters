@@ -13,7 +13,7 @@ Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', widt
       Piece(Pieces.p1, {'x': 700.0, 'height': 0.0}),
       Piece(Pieces.p2, {'x': 1700.0, 'height': 0.0}),
       Piece(Pieces.missile, {'x': 450.0, 'height': 0.0}),
-      Piece(Pieces.robot, {'x': 1950.0, 'height': 0.0}),
+      Piece(Pieces.quadcopter, {'x': 1950.0, 'height': 0.0}),
       Piece(Pieces.ledge, {'x': 1200.0, 'height': 150.0, 'width': 320.0}),
       Piece(Pieces.launcher, {'x': 1200.0, 'height': 150.0}),
     ]);
@@ -32,7 +32,7 @@ void main() {
     // to 6.4), a CPU flying a missile at another CPU ends rounds quickly; about 4.8 s here.)
     expect(s.averageRound, inInclusiveRange(4, 12));
     expect(s.timeOuts / s.rounds, lessThan(0.10));
-    for (final way in ['missile', 'robot', 'grenade']) {
+    for (final way in ['missile', 'drone', 'grenade']) {
       expect(s.share(way), lessThanOrEqualTo(0.40), reason: '$way ends ${(100 * s.share(way)).round()}% of rounds');
     }
     expect(s.share('booth'), lessThanOrEqualTo(0.25));

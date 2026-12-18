@@ -282,7 +282,7 @@ const mallJson = r'''
     {"kind":"floor","x":1100,"height":440,"material":"paper"},
     {"kind":"floor","x":680,"height":260,"material":"paper"},
     {"kind":"spikes","x":670,"base":0},
-    {"kind":"robot","x":310,"height":1040},
+    {"kind":"quadcopter","x":310,"height":1040},
     {"kind":"spring","x":50,"width":60,"base":0},
     {"kind":"spring","x":550,"width":60,"base":0},
     {"kind":"sea","from":1630,"to":2400},

@@ -219,16 +219,23 @@ class CpuBrain {
   static const double missileJumpLead = 0.3; // over one coming level it jumps only this long before it would hit
   static const double missileLevelSlope = 0.5; // a missile is "coming level" when it climbs or dives slower than this part of its speed
   static const double dodgeHold = 0.25; // ...and keeps dodging this long after the missile's path stops threatening it (a steered missile flickers)
-  static const double stationThreatBonus = 0.5; // notices a station's missile or a robot's dart at its block chance plus this (they are easy to see coming)
-  static const double robotDartJumpRange = 110; // a robot's dart it won't block, this close: it jumps over it
+  static const double stationThreatBonus = 0.5; // notices a station's missile or a drone's dart at its block chance plus this (they are easy to see coming)
+  static const double droneDartJumpRange = 110; // a drone's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
   static const double missileLaunchRange = 1800; // launches a missile with the player this close across (about 5 s of flight)
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
   static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
   static const double launcherDistanceSlack = 25; // throws once its distance is within this of what it wants
-  static const double robotPunchRange = 40; // punches a robot this close past its fist's reach
-  static const double robotSameHeight = 30; // its robot shoots when its feet are within this of the player's
+  static const double dronePunchRange = 40; // punches a drone this close past its fist's reach (and low enough to reach)
+  static const double droneKeepAway = 250; // flies its quadcopter this far to the side of the player...
+  static const double droneAimHeight = 0.87; // ...its darts at this part of the player's height (the head: over the fist's reach)...
+  static const double droneBob = 35; // ...bobbing up and down this much...
+  static const double droneBobSpeed = 2.2; // ...this fast (radians per second), so it isn't a sitting target
+  static const double droneSlack = 15; // close enough to where it wants to be (pixels)
+  static const double droneSameHeight = 20; // it fires once its darts fly within this of that height
+  static const double droneFireRange = 700; // ...and the player is this close across
+  static const double droneStuckTime = 0.3; // pushing sideways this long without moving (a ledge or wall in the way): it climbs over
 
   // --- Swapping items: throwing away what it holds for something better close by ---
   static const double swapReach = 250; // a better item this close (centre to centre, height counts too)...
@@ -307,13 +314,14 @@ class CpuBrain {
   double _stationGoalFor = 0; // seconds it has been on its way to it
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
   bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
-  double? _stationTapIn; // inside a robot or launcher station: seconds until its next press of attack (its reaction time)
+  double? _stationTapIn; // inside a drone or launcher station: seconds until its next press of attack (its reaction time)
   final _missileSeenFor = <Missile, double>{}; // missiles threatening it, and for how long (it reacts after its reaction time)
   _Dodge _dodgeMove = _Dodge.stay; // its way out of a missile's path right now...
   double _dodgeLeft = 0; // ...kept up this much longer
   final _missileLastAngle = <Missile, double>{}; // each missile's heading last frame (how fast it is turning: see [_missileHitAhead])
-  final _jumpDarts = <Object>{}; // robot darts it decided not to block: it jumps over them instead
-  double? _robotLastX; // where its robot was last frame (stuck against a wall: it hops)
+  final _jumpDarts = <Object>{}; // drone darts it decided not to block: it jumps over them instead
+  double _droneClock = 0; // flying its quadcopter: the clock its bobbing goes by...
+  double _droneStuckFor = 0; // ...and how long it has pushed sideways without moving
   bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
@@ -351,7 +359,7 @@ class CpuBrain {
     _dodgeLeft = 0;
     _missileLastAngle.clear();
     _jumpDarts.clear();
-    _robotLastX = null;
+    _droneClock = _droneStuckFor = 0;
     _gasHeld = 0;
     _gasNoticed.clear();
     _minesNoticed.clear();
@@ -512,7 +520,7 @@ class CpuBrain {
   /// flight from danger is never held back.)
   bool _noRepeats(double dt, Fighter me, Fighter opponent) {
     final input = me.input;
-    final emergency = const {'dodge missile', 'flee grenade', 'punch robot', 'jump dart'}.contains(_thoughtNow);
+    final emergency = const {'dodge missile', 'flee grenade', 'punch drone', 'jump dart'}.contains(_thoughtNow);
     final move = _moveNow(me);
     if (move == null) return false;
     final n = _moves.length;
@@ -592,7 +600,7 @@ class CpuBrain {
   Stations? _stations; // the arena's stations this frame (null: none)
 
   /// Inside a station: steer the missile at the player with up / down (give
-  /// or take its aim error) to explode near them, drive the robot at them and
+  /// or take its aim error) to explode near them, drive the drone at them and
   /// tap attack once level with them (at its reaction time), or turn the
   /// launcher towards them, set its distance and throw (never so close that
   /// it would hit its own booth).
@@ -629,19 +637,33 @@ class CpuBrain {
         final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
         final diff = (want - m.angle + pi) % (2 * pi) - pi; // -pi..pi
         if (diff.abs() > missileDeadband) input.stick = Offset(cos(want), sin(want));
-      case StationKind.robot:
-        final r = s.robot;
-        if (r == null) return; // (broken: it pops out by itself)
-        final dx = opponent.position.x + _stationAim * 0.3 - r.x;
-        input
-          ..right = dx > 30
-          ..left = dx < -30;
-        final stuck = _robotLastX != null && (input.left || input.right) && (r.x - _robotLastX!).abs() < 0.5 && !r.airborne;
-        if (stuck || (opponent.position.y < r.y - robotSameHeight && (dx.abs() < 200) && !r.airborne)) input.jumpPressed = true;
-        _robotLastX = r.x;
-        final level = (r.y - opponent.position.y).abs() <= robotSameHeight;
+      case StationKind.quadcopter:
+        // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire at its
+        // reaction time; stuck against something on the way: up and over it.
+        final r = s.drone;
+        if (r == null || opponent.state == FighterState.defeated) return; // (broken: it pops out by itself)
+        _droneClock += dt;
+        final world = opponent.arena;
+        var side = r.x >= opponent.position.x ? 1.0 : -1.0;
+        final edge = opponent.position.x + side * droneKeepAway;
+        if (edge > world.maxX || edge < world.minX) side = -side;
+        final shotY = opponent.position.y - opponent.size.y * droneAimHeight;
+        final wantX = opponent.position.x + side * droneKeepAway;
+        final wantY = shotY + Drone.height / 2 + droneBob * sin(_droneClock * droneBobSpeed);
+        // (where it would drift to a stop: so it lets go in time)
+        final stopX = r.x + r.vx * r.vx.abs() / (2 * Drone.drag), stopY = r.y + r.vy * r.vy.abs() / (2 * Drone.drag);
+        final ex = wantX - stopX;
+        var ey = wantY - stopY;
+        _droneStuckFor = ex.abs() > droneSlack && r.vx.abs() < 5 ? _droneStuckFor + dt : 0;
+        if (_droneStuckFor > droneStuckTime) ey = -Drone.climbSpeed; // (up and over)
         final facing = r.facingRight == (opponent.position.x > r.x);
-        if (level && facing && opponent.state != FighterState.defeated) {
+        var stickX = ex.abs() > droneSlack ? (ex / 120).clamp(-1.0, 1.0) : 0.0;
+        if (stickX != 0 && stickX.abs() <= Drone.stickDeadZone) stickX = Drone.stickDeadZone * 1.5 * stickX.sign;
+        if (stickX == 0 && !facing) stickX = Drone.stickDeadZone * 1.5 * (opponent.position.x > r.x ? 1 : -1); // (a nudge to turn round)
+        final stickY = ey.abs() > droneSlack ? (ey / 120).clamp(-1.0, 1.0) : 0.0;
+        if (stickX != 0 || stickY != 0) input.stick = Offset(stickX, stickY);
+        final level = (r.y - Drone.height / 2 - shotY).abs() <= droneSameHeight;
+        if (level && facing && (opponent.position.x - r.x).abs() <= droneFireRange) {
           if (tap()) input.attackPressed = true;
         } else {
           _stationTapIn = null;
@@ -738,15 +760,17 @@ class CpuBrain {
     return best;
   }
 
-  /// A robot (not its own) close in front, on its level: punch it.
-  bool _robotInReach(Fighter me) {
+  /// A quadcopter (not its own) close in front, low enough for its fist: punch it.
+  bool _droneInReach(Fighter me) {
     final stations = _stations;
     if (stations == null) return false;
-    for (final r in stations.robots) {
+    for (final r in stations.drones) {
       if (r.sender == me) continue;
       final dx = r.x - me.position.x;
-      if (dx.abs() > me.size.x / 2 + Robot.width / 2 + Fighter.attackReach + robotPunchRange - 20) continue;
-      if ((dx > 0) != me.facingRight || (r.y - me.position.y).abs() > 30) continue;
+      if (dx.abs() > me.size.x / 2 + Drone.width / 2 + Fighter.attackReach + dronePunchRange - 20) continue;
+      if ((dx > 0) != me.facingRight) continue;
+      final top = me.position.y - me.size.y * 0.75, bottom = me.position.y - me.size.y * 0.5; // (the fist's height: see Fighter.attackBox)
+      if (r.hitBox.bottom < top || r.hitBox.top > bottom) continue; // flying too high (or too low) to punch
       return true;
     }
     return false;
@@ -825,11 +849,11 @@ class CpuBrain {
           dart.goingRight == (dart.x < me.position.x) &&
           (dart.box.bottom > me.body.top && dart.box.top < me.body.bottom); // (not one flying under or over it)
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
-      final fromRobot = dart.robot != null; // (a robot's darts are easy to see coming: see [stationThreatBonus])
-      if (_random.nextDouble() < (fromRobot ? min(1.0, level.blockChance + stationThreatBonus) : level.blockChance)) {
+      final fromDrone = dart.drone != null; // (a drone's darts are easy to see coming: see [stationThreatBonus])
+      if (_random.nextDouble() < (fromDrone ? min(1.0, level.blockChance + stationThreatBonus) : level.blockChance)) {
         _blockIn ??= level.reactionTime;
         _blockingDart = true;
-      } else if (fromRobot) {
+      } else if (fromDrone) {
         _jumpDarts.add(dart); // it won't block this one: it jumps over it when it gets close (out of its line)
       } else {
         _thoughtNow = 'missed dart';
@@ -838,7 +862,7 @@ class CpuBrain {
     _jumpDarts.removeWhere((d) => !darts.contains(d));
     for (final d in darts) {
       if (!_jumpDarts.contains(d) || _blockIn != null || _blockLeft > 0) continue;
-      if ((d.x - me.position.x).abs() < robotDartJumpRange && !me.isAirborne && me.canAct) {
+      if ((d.x - me.position.x).abs() < droneDartJumpRange && !me.isAirborne && me.canAct) {
         input.jumpPressed = true;
         _jumpDarts.remove(d);
         _thoughtNow = 'jump dart';
@@ -879,9 +903,9 @@ class CpuBrain {
       }
     }
 
-    // A robot (not its own) right in front: punch it now, whatever the plan (robots are quick; one hit breaks it).
-    if (me.canAct && !me.isAirborne && !_holdingFire && _robotInReach(me)) {
-      _thoughtNow = 'punch robot';
+    // A drone (not its own) right in front: punch it now, whatever the plan (drones are quick; one hit breaks it).
+    if (me.canAct && !me.isAirborne && !_holdingFire && _droneInReach(me)) {
+      _thoughtNow = 'punch drone';
       input.attackPressed = true;
       input.left = input.right = false;
       _plan = _Plan.wait;
@@ -1711,8 +1735,8 @@ class CpuBrain {
 
   void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX, Map<double, Ledge> ledgeItems) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
-    if (_robotInReach(me) && !_holdingFire) {
-      input.attackPressed = true; // a robot close in front: punch it (one hit breaks it)
+    if (_droneInReach(me) && !_holdingFire) {
+      input.attackPressed = true; // a drone close in front: punch it (one hit breaks it)
       _plan = _Plan.wait;
       return;
     }

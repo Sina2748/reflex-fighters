@@ -13,7 +13,7 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// The camera frames a station's missile, robot or launcher grenade too, while it is out.
+// The camera frames a station's missile, quadcopter or launcher grenade too, while it is out.
 
 const dt = 1 / 60;
 const floor = 1230.0;
@@ -113,16 +113,46 @@ void main() {
     expect((cam.centre - c).distance, lessThan(30));
   });
 
-  test('a robot out is framed too', () {
-    final (m, cam) = setUp(arenaWith([Piece(Pieces.robot, {'x': 300.0, 'height': 0.0})]));
+  test('a quadcopter out is framed too', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     for (var t = 0.0; t < 3.5; t += dt) {
       m.p1.input.right = true; // drive it right, away from both fighters
       frame(m, cam);
     }
-    final r = s.robot!;
+    final r = s.drone!;
     expect(r.x, greaterThan(1500));
     expect(shows(cam, r.hitBox) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
+  });
+
+  test('the quadcopter stays at least 80 px (on screen) inside the view: up at the ceiling, out at both sides, down at the floor', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
+    final s = getIn(m, cam);
+    frame(m, cam); // (S / Down let go)
+    final r = s.drone!;
+    // Up to the ceiling, left to the edge, right to the other edge, down to the floor (within its 20 s).
+    for (final (what, seconds, up, down, left, right) in [
+      ('up', 4.0, true, false, false, false),
+      ('left', 2.0, false, false, true, false),
+      ('right', 6.5, false, false, false, true),
+      ('down', 3.5, false, true, false, false),
+    ]) {
+      var worst = double.infinity;
+      for (var t = 0.0; t < seconds; t += dt) {
+        m.p1.input
+          ..up = up
+          ..down = down
+          ..left = left
+          ..right = right;
+        frame(m, cam);
+        if (t < 1) continue; // (the camera glides after it, as before: checked once it has caught up)
+        final v = cam.visible, b = r.hitBox;
+        worst = min(worst, [b.left - v.left, v.right - b.right, b.top - v.top, v.bottom - b.bottom].reduce(min) * cam.zoom); // (screen pixels)
+      }
+      expect(m.stations.drones, contains(r));
+      // (Down on the floor the floor line is the limit: 120 px of world under it, like the fighters' feet.)
+      expect(worst, greaterThanOrEqualTo(what == 'down' ? Arena.floorFromBottom * cam.lowestZoom - 1 : FollowCamera.extraRoom - 1), reason: '$what: $worst px');
+    }
   });
 
   test('a launcher grenade in flight is framed with the spot it lands on (its cross)', () {

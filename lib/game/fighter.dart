@@ -25,7 +25,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, robot, booth }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, drone, booth }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -344,9 +344,9 @@ class Fighter extends PositionComponent with HasVisibility {
   void Function()? onJump;
 
   /// The x of the nearest thing coming at this fighter right now (a dart, a
-  /// robot's dart, a robot, a missile; not its own), or null: none. The match
+  /// drone's dart, a drone, a missile; not its own), or null: none. The match
   /// sets it. While blocking, the fighter faces it (see [step]), so a shield
-  /// can stop a robot's dart from behind; humans and the CPU alike.
+  /// can stop a drone's dart from behind; humans and the CPU alike.
   double? Function()? incomingThreatX;
 
   /// Called when the stick is used up or knocked away (the game plays a sound).
@@ -563,7 +563,7 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   /// Everything the stick sweeps through to get there, from the body's front to the tip at the stick's height: what a
-  /// wall, floor block, booth or robot right in front takes the swing from (the swing comes through there).
+  /// wall, floor block, booth or drone right in front takes the swing from (the swing comes through there).
   Rect get stickSweep {
     final box = stickBox, frontX = facingRight ? position.x + size.x / 2 : position.x - size.x / 2;
     return facingRight ? Rect.fromLTRB(frontX, box.top, box.right, box.bottom) : Rect.fromLTRB(box.left, box.top, frontX, box.bottom);
@@ -922,7 +922,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
     // Always face the opponent, unless mid-attack or mid-dash, or walking
     // into a breakable wall (then face it, to punch it down). While blocking,
-    // face the nearest thing coming at you instead (a dart from behind, a robot).
+    // face the nearest thing coming at you instead (a dart from behind, a drone).
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
     final threatX = isBlocking ? incomingThreatX?.call() : null;

@@ -2,15 +2,17 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
+import 'arenas.dart' show Arena;
 import 'bomb.dart';
 import 'dart.dart';
 import 'fighter.dart';
+import 'follow_camera.dart';
 import 'hazards.dart';
 import 'pickup.dart';
 
 // Stations (Tasks 6.2 and 6.4): small paper booths in an arena. Stand in
 // front of one and hold S / Down for a moment to get in; inside, your keys
-// drive what it sends out (a guided missile, a little robot, or a grenade
+// drive what it sends out (a guided missile, a little drone, or a grenade
 // catapult) for [Stations.useTime] seconds. Then you pop out and it
 // recharges. The booth takes the hits meant for you while you're inside, and
 // breaks after [Stations.strikesToBreak] of them: that knocks you out. Only
@@ -61,42 +63,57 @@ class Missile {
   }
 }
 
-/// A small paper robot from a robot station: it walks (faster than a
-/// fighter), hops, and shoots a dart for each press of attack. One hit of anything breaks it.
-class Robot {
-  Robot(this.sender, this.x, this.y, {required this.facingRight});
+/// A small folded-paper quadcopter from a quadcopter station (Task 8.6: it replaced the robot). It takes off from the
+/// top of the booth and flies with the four directions: sideways at about a fighter's speed (speeding up and drifting
+/// to a stop, so it feels like flying), up and down, and with nothing held it hovers where it is (no gravity). It
+/// bumps and stops at the ceiling and the world's edges (a little in from them, see [Stations.droneEdgeRoom]). Attack shoots a dart the
+/// way it faces. It flies through thin ledges, branches and lifts both ways (Task 8.6 follow-up), but not walls, floor
+/// blocks, trunks or booths. One hit of anything breaks it; so do the sea, lava, tacks and spikes.
+class Drone {
+  Drone(this.sender, this.x, this.y, {required this.facingRight}) : takeOff = Offset(x, y);
 
   // --- Tuning numbers ---
-  static const double width = 40;
-  static const double height = Fighter.bodyHeight / 2; // half a fighter tall (60)
-  static const double walkFactor = 1.2; // it walks at 120% of a fighter's speed
-  static const double hopHeight = 160; // up: a hop this high
-  static final double hopSpeed = sqrt(2 * Fighter.gravity * hopHeight);
+  static const double width = 36; // rotor tip to rotor tip: about half a fighter wide
+  static const double height = 16; // body and rotors
+  static const double flySpeed = Fighter.walkSpeed; // sideways, at full speed...
+  static const double climbSpeed = 300; // ...up and down...
+  static const double accel = 2200; // ...speeding up this fast (pixels per second, each second)...
+  static const double drag = 1500; // ...and drifting to a stop this fast with nothing held
+  static const double stickDeadZone = 0.2; // a controller's stick pushed less than this: nothing held
+  static const double maxTilt = 0.25; // it tilts towards the way it flies, up to this (radians, at full speed)
   static const double shootEvery = 0.15; // one dart per press of attack, at most this often
+  static const double windFactor = 1; // a fan pushes it like a thrown dart (Hazards.thrownNudge): a little
+  static const double takeOffAbove = 6; // it starts this far over the top of its booth
+  static const double edgeSlack = 20; // it keeps this much more than the camera's room from the world's top and sides (the camera glides)
 
-  /// The fighter driving it (its darts can't hurt them).
+  /// The fighter flying it (its darts can't hurt them).
   final Fighter sender;
 
-  /// The middle of its feet.
+  /// The middle of its bottom (where it rests on a surface).
   double x, y;
+
+  /// Where it took off (the edge room never keeps it from there: a booth high up near the top of the world).
+  final Offset takeOff;
   bool facingRight;
-  double vy = 0;
-  bool airborne = false;
-  bool walking = false;
+  double vx = 0, vy = 0;
   double shootCooldown = 0;
 
-  /// Seconds since it came out (for the walk drawing).
+  /// Seconds since it took off (for the rotors).
   double age = 0;
 
   /// Its station's time is up (or the round ended): it and its darts are gone.
   bool gone = false;
 
-  static const double antenna = 16; // its antenna sticks up this far: hits count on it too (a punch comes in at chest height)
+  /// Resting on a surface (pushed down onto it).
+  bool resting = false;
+
+  /// How far it leans (radians, + clockwise: towards the right when flying right).
+  double get tilt => (vx / flySpeed).clamp(-1.0, 1.0) * maxTilt;
 
   Rect get body => Rect.fromLTWH(x - width / 2, y - height, width, height);
 
-  /// What a punch, swing, dart, missile or blast has to touch to break it: its body and antenna.
-  Rect get hitBox => Rect.fromLTWH(x - width / 2, y - height - antenna, width, height + antenna);
+  /// What a punch, swing, dart, missile or blast has to touch to break it.
+  Rect get hitBox => body;
 }
 
 /// A missile's explosion, for the match to do (see [Stations.blasts]):
@@ -139,12 +156,12 @@ class StationState {
   /// Seconds a running chainsaw has been touching it (for its next strike).
   double? sawTouch;
 
-  /// What it sent out this use (missile or robot; null: none, or gone).
+  /// What it sent out this use (missile or drone; null: none, or gone).
   Missile? missile;
-  Robot? robot;
+  Drone? drone;
 
-  /// This use's robot after it broke (its darts in the air fly on until the time is up).
-  Robot? brokenRobot;
+  /// This use's drone after it broke (its darts in the air fly on until the time is up).
+  Drone? brokenDrone;
 
   /// The missile station: seconds until the next missile can be launched (after a blast; 0: it can).
   double missileWait = 0;
@@ -226,7 +243,7 @@ class Stations {
   /// Grenades from launchers, still in the air (or landed this frame; the match bursts them).
   final bombs = <Bomb>[];
 
-  /// Darts robots shot this frame: the match takes them into its own list (they fly like any dart).
+  /// Darts drones shot this frame: the match takes them into its own list (they fly like any dart).
   final shotDarts = <Dart>[];
 
   /// Missiles that exploded this frame: the match does their blasts (see [MissileBlast]).
@@ -243,8 +260,8 @@ class Stations {
 
   /// The booth [s] broke with [f] inside: they're knocked out (the match does the KO: hit stop, sound).
   void Function(Fighter f, StationState s)? onBoothKo;
-  void Function(Robot r)? onRobotBroken;
-  void Function(Robot r)? onRobotShoot;
+  void Function(Drone r)? onDroneBroken;
+  void Function(Drone r)? onDroneShoot;
   void Function(Bomb b)? onLaunch;
 
   /// Called when a station's recharge is over and it can be used again.
@@ -291,9 +308,9 @@ class Stations {
   void _clearOut(StationState s) {
     s.missile = null;
     s.missileWait = 0;
-    s.robot?.gone = true;
-    s.brokenRobot?.gone = true;
-    s.robot = s.brokenRobot = null;
+    s.drone?.gone = true;
+    s.brokenDrone?.gone = true;
+    s.drone = s.brokenDrone = null;
   }
 
   /// The station [f] is inside (null: none).
@@ -318,15 +335,15 @@ class Stations {
   /// The missiles flying right now.
   List<Missile> get missiles => [for (final s in all) ?s.missile];
 
-  /// The robots out right now.
-  List<Robot> get robots => [for (final s in all) ?s.robot];
+  /// The drones out right now.
+  List<Drone> get drones => [for (final s in all) ?s.drone];
 
   /// What the camera frames besides the fighters while it is out (see
-  /// FollowCamera.frame): each missile, each robot, and each launcher grenade
+  /// FollowCamera.frame): each missile, each drone, and each launcher grenade
   /// in the air with the spot it will land on (its cross). Empty with no station in use.
   List<Rect> get cameraTargets => [
         for (final m in missiles) m.box,
-        for (final r in robots) r.hitBox,
+        for (final r in drones) r.hitBox,
         for (final b in bombs)
           if (!b.landed) ...[
             Rect.fromCircle(center: Offset(b.x, b.y), radius: BombPickup.size / 2),
@@ -338,15 +355,13 @@ class Stations {
   double enterHeldBy(Fighter f) => _enterHeld[f] ?? 0;
 
   /// Before the fighters move: in front of a station, S / Down gets you in
-  /// (held [enterHoldTime]) instead of throwing your item away; inside the
-  /// robot station (where Down does nothing else), a press of S / Down gets
-  /// you out early. (In the missile and launcher stations Down steers.)
+  /// (held [enterHoldTime]) instead of throwing your item away. (Inside, Down
+  /// steers: the missile and the launcher's target, and the quadcopter flies down.)
   void controls(double dt, List<Fighter> fighters) {
     _fighters = fighters;
     for (final f in fighters) {
       final mine = stateOf(f);
       if (mine != null) {
-        if (f.input.throwAwayPressed && mine.station.kind == StationKind.robot) _finish(mine);
         f.input.throwAwayPressed = false;
         continue;
       }
@@ -418,13 +433,9 @@ class Stations {
     switch (st.kind) {
       case StationKind.missile:
         break; // a press of attack launches one (see [update])
-      case StationKind.robot:
-        final reach = Station.width / 2 + Robot.width / 2 + 4;
-        double spot(bool r) => (st.x + (r ? reach : -reach)).clamp(Robot.width / 2, layout.width - Robot.width / 2);
-        bool clear(double x) => !(hazards?.solids ?? layout.fixedSolids)
-            .any((b) => Rect.fromLTWH(x - Robot.width / 2, st.surfaceY(floorY) - Robot.height, Robot.width, Robot.height).overlaps(b.rect(floorY)));
-        final side = clear(spot(right)) || !clear(spot(!right)) ? right : !right;
-        s.robot = Robot(f, spot(side), st.surfaceY(floorY), facingRight: side);
+      case StationKind.quadcopter:
+        // It takes off from the top of the booth, facing the way its pilot did.
+        s.drone = Drone(f, st.x, st.rect(floorY).top - Drone.takeOffAbove, facingRight: right);
       case StationKind.launcher:
         break; // one grenade per press of attack (see [update])
     }
@@ -438,8 +449,8 @@ class Stations {
     onMissileLaunch?.call(s.missile!);
   }
 
-  /// [f]'s use of [s] is over (time up, S / Down in the robot station, its
-  /// robot destroyed, or the booth broke: then [ko]): they pop out (knocked
+  /// [f]'s use of [s] is over (time up, S / Down in the drone station, its
+  /// drone destroyed, or the booth broke: then [ko]): they pop out (knocked
   /// out if [ko]), what it sent out is gone (a launcher's grenades in the air fly on), and it recharges.
   void _finish(StationState s, {bool ko = false}) {
     final f = s.user;
@@ -448,7 +459,7 @@ class Stations {
     f.leaveStation();
     s.rechargeLeft = s.broken ? 0 : rechargeTime;
     s.missile = null; // (time up: it's gone, no blast)
-    breakRobot(s);
+    breakDrone(s);
     _clearOut(s);
     onLeave?.call(f, s);
     if (ko) onBoothKo?.call(f, s);
@@ -456,7 +467,7 @@ class Stations {
 
   /// Every frame of the fight, before the fighters move (after [controls]):
   /// the stations in use do what their user's keys say, missiles fly,
-  /// robots walk, launchers throw; time runs out; broken ones settle.
+  /// drones walk, launchers throw; time runs out; broken ones settle.
   void update(double dt) {
     final h = hazards;
     for (final s in all) {
@@ -501,9 +512,9 @@ class Stations {
             if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);
             if (input.attackPressed && s.missileReady) _launchMissile(s); // one at a time, by a press of attack
           }
-        case StationKind.robot:
-          final r = s.robot;
-          if (r != null) _driveRobot(s, r, dt);
+        case StationKind.quadcopter:
+          final r = s.drone;
+          if (r != null) _driveDrone(s, r, dt);
         case StationKind.launcher:
           // Move the target (any way: the keys' 8, or the stick's); left alone a moment, it drifts after the other
           // fighter's feet (onto ledges too).
@@ -536,7 +547,7 @@ class Stations {
           }
       }
       input.attackPressed = false; // (used by the station: the fighter is frozen inside)
-      if (s.user == null) continue; // (its robot was destroyed: popped out)
+      if (s.user == null) continue; // (its drone was destroyed: popped out)
       s.usedFor += dt;
       if (s.usedFor >= useTime - 1e-9) _finish(s);
     }
@@ -660,7 +671,7 @@ class Stations {
 
   /// Does [m] touch something solid: the world's edges, the floor, a wall or
   /// screen, a tree, a spike wall, a floor block, a ledge (any side), or a
-  /// booth other than its own? (Fighters and robots: the match.)
+  /// booth other than its own? (Fighters and drones: the match.)
   bool _missileHitsWorld(Missile m) {
     final floorY = m.sender.floorY, r = Missile.radius;
     if (m.x - r <= 0 || m.x + r >= layout.width || m.y + r >= floorY || m.y - r <= floorY - layout.ceiling) return true;
@@ -688,20 +699,20 @@ class Stations {
     onMissileBlast?.call(m);
   }
 
-  /// [s]'s robot breaks; its driver pops out (the booth starts recharging).
-  void breakRobot(StationState s) {
-    final r = s.robot;
+  /// [s]'s drone breaks; its driver pops out (the booth starts recharging).
+  void breakDrone(StationState s) {
+    final r = s.drone;
     if (r == null) return;
-    s.robot = null;
-    s.brokenRobot = r;
-    onRobotBroken?.call(r);
+    s.drone = null;
+    s.brokenDrone = r;
+    onDroneBroken?.call(r);
     if (s.user != null) _finish(s);
   }
 
-  /// The station whose robot is [r] (null: none).
-  StationState? robotsStation(Robot r) {
+  /// The station whose drone is [r] (null: none).
+  StationState? dronesStation(Drone r) {
     for (final s in all) {
-      if (s.robot == r) return s;
+      if (s.drone == r) return s;
     }
     return null;
   }
@@ -714,60 +725,86 @@ class Stations {
     return null;
   }
 
-  /// A robot driven by [r]'s user: walk, hop, shoot; fall, land, bump into
-  /// walls; sea, lava, pits and spikes break it.
-  void _driveRobot(StationState s, Robot r, double dt) {
+  /// A quadcopter flown by [r]'s user: fly (speed up, drift, hover), bump into what's solid, shoot; the sea, lava,
+  /// tacks and spikes break it.
+  void _driveDrone(StationState s, Drone r, double dt) {
     final input = s.user!.input, floorY = r.sender.floorY, h = hazards;
-    final startX = r.x;
     r.age += dt;
-    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    r.x += dir * Fighter.walkSpeed * Robot.walkFactor * dt;
-    r.walking = dir != 0;
-    if (dir != 0) r.facingRight = dir > 0;
-    if (input.jumpPressed && !r.airborne) {
-      r.airborne = true;
-      r.vy = -Robot.hopSpeed;
+    // Where it wants to go: the stick, or the keys (Down only once the S / Down from getting in is let go).
+    final down = input.down && !s.downFromEntering;
+    var want = Offset(((input.right ? 1 : 0) - (input.left ? 1 : 0)).toDouble(), ((down ? 1 : 0) - (input.up ? 1 : 0)).toDouble());
+    final stick = input.stick;
+    if (stick != null) want = stick.distance < Drone.stickDeadZone ? Offset.zero : stick / max(1.0, stick.distance);
+    if (want.dx.abs() > 0.2) r.facingRight = want.dx > 0;
+    double approach(double v, double target, double rate) => (target - v).abs() <= rate * dt ? target : v + rate * dt * (target - v).sign;
+    r.vx = approach(r.vx, want.dx * Drone.flySpeed, want.dx == 0 ? Drone.drag : Drone.accel);
+    r.vy = approach(r.vy, want.dy * Drone.climbSpeed, want.dy == 0 ? Drone.drag : Drone.accel);
+    // A fan pushes it a little (like a thrown dart).
+    final mid = Offset(r.x, r.y - Drone.height / 2);
+    final windX = (h?.nudgeAt(mid, floorY) ?? 0) * Drone.windFactor, windY = (h?.nudgeUpAt(mid, floorY) ?? 0) * Drone.windFactor;
+    // Fly, one way at a time: whatever is solid stops it at its side (no bounce).
+    final solids = _droneSolids(floorY);
+    final room = droneEdgeRoom;
+    final top = layout.ceiling.isFinite ? min(floorY - layout.ceiling + room, r.takeOff.dy - Drone.height) : double.negativeInfinity;
+    r.x += (r.vx + windX) * dt;
+    for (final b in solids) {
+      if (!r.body.overlaps(b)) continue;
+      r.x = r.vx + windX > 0 ? b.left - Drone.width / 2 : b.right + Drone.width / 2;
+      r.vx = 0;
+    }
+    final left = min(room + Drone.width / 2, r.takeOff.dx), right = max(layout.width - room - Drone.width / 2, r.takeOff.dx);
+    if (r.x < left || r.x > right) {
+      r.x = r.x.clamp(left, right).toDouble();
+      r.vx = 0;
+    }
+    final dy = (r.vy + windY) * dt;
+    r.y += dy;
+    r.resting = false;
+    for (final b in solids) {
+      if (!r.body.overlaps(b)) continue;
+      if (dy >= 0) {
+        r.y = b.top; // down onto it: it rests there
+        r.resting = true;
+      } else {
+        r.y = b.bottom + Drone.height;
+      }
+      r.vy = 0;
+    }
+    if (r.y >= floorY) {
+      r.y = floorY;
+      r.vy = 0;
+      r.resting = true;
+    }
+    if (r.y - Drone.height < top) {
+      r.y = top + Drone.height;
+      r.vy = 0;
     }
     if (r.shootCooldown > 0) r.shootCooldown -= dt;
     if (input.attackPressed && r.shootCooldown <= 1e-9) {
-      final dx = (r.facingRight ? 1 : -1) * (Robot.width / 2 + Dart.width / 2);
-      shotDarts.add(Dart.shotBy(r.sender, r, r.x + dx, r.y - Robot.height * 0.55, right: r.facingRight));
-      r.shootCooldown = Robot.shootEvery;
-      onRobotShoot?.call(r);
+      final dx = (r.facingRight ? 1 : -1) * (Drone.width / 2 + Dart.width / 2);
+      shotDarts.add(Dart.shotBy(r.sender, r, r.x + dx, r.y - Drone.height / 2, right: r.facingRight));
+      r.shootCooldown = Drone.shootEvery;
+      onDroneShoot?.call(r);
     }
-    // Falling (off a ledge's end too) and landing, like a fighter.
-    final moving = h?.platformLedges ?? const <PlatformLedge>[];
-    final gone = h?.goneLedges ?? const <Ledge>{};
-    if (!r.airborne && r.y < floorY - 0.001 && layout.ledgeUnder(r.x, r.y, floorY, moving: moving, gone: gone) == null) {
-      r.airborne = true;
-      r.vy = 0;
-    }
-    if (r.airborne) {
-      final before = r.y;
-      final v = min(r.vy + Fighter.gravity * dt, Fighter.maxFallSpeed);
-      r.y += (r.vy + v) / 2 * dt;
-      r.vy = v;
-      final ledge = r.vy > 0 ? layout.landingLedge(r.x, before, r.y, floorY, moving: moving, gone: gone) : null;
-      final ground = ledge?.top(floorY) ?? floorY;
-      if (r.y >= ground) {
-        r.y = ground;
-        r.vy = 0;
-        r.airborne = false;
-      }
-    }
-    // Walls, screens, trunks and floor blocks stop it (it can't climb them).
-    for (final b in h?.solids ?? layout.fixedSolids) {
-      if (!r.body.overlaps(b.rect(floorY))) continue;
-      const half = Robot.width / 2;
-      final fromSide = startX + half <= b.left || startX - half >= b.right;
-      final goLeft = fromSide ? startX < b.centreX : r.x < b.centreX;
-      r.x = goLeft ? b.left - half : b.right + half;
-    }
-    r.x = r.x.clamp(Robot.width / 2, layout.width - Robot.width / 2).toDouble();
-    // Spikes, the sea, lava and pits break it.
-    final onFloor = !r.airborne && r.y >= floorY - 0.001;
+    // Spikes, and down on the sea, lava or tacks, break it.
     final spiked = (h?.standingSpikeWalls ?? layout.spikeWalls).any((w) => r.body.inflate(1).overlaps(w.rect(floorY)));
-    if (spiked || (onFloor && (h?.seaUnder(r.x) != null || h?.pitUnder(r.x) != null))) breakRobot(s);
+    final onFloor = r.y >= floorY - 0.001;
+    if (spiked || (onFloor && (h?.seaUnder(r.x) != null || h?.pitUnder(r.x) != null))) breakDrone(s);
+  }
+
+  /// What a quadcopter can't fly through: walls, screens, trunks, spike walls and floor blocks standing now, and the
+  /// booths. (Thin ledges, branches, lifts and ferries it flies through, up and down, like a fighter jumping up.)
+  List<Rect> _droneSolids(double floorY) => [
+        for (final b in hazards?.solids ?? layout.fixedSolids) b.rect(floorY),
+        for (final s in all)
+          if (!s.broken) s.station.rect(floorY),
+      ];
+
+  /// How far a quadcopter keeps from the top and the sides of the world: enough that the camera, fully zoomed out, can
+  /// still show [FollowCamera.extraRoom] round it (the view can't go past the world's edges).
+  double get droneEdgeRoom {
+    final worldHeight = layout.ceiling.isFinite ? layout.ceiling + Arena.floorFromBottom : FollowCamera.viewHeight;
+    return FollowCamera.extraRoom / FollowCamera.lowestZoomFor(layout.width, worldHeight) + Drone.edgeSlack;
   }
 
   /// [n] strikes on [s] (a punch, stick, dart, saw: 1; a grenade blast: [blastStrikes]).
@@ -818,9 +855,9 @@ class Stations {
     return best;
   }
 
-  /// A robot [r] touches that isn't [except]'s own, or null.
-  Robot? robotTouching(Rect r, {Fighter? except}) {
-    for (final b in robots) {
+  /// A drone [r] touches that isn't [except]'s own, or null.
+  Drone? droneTouching(Rect r, {Fighter? except}) {
+    for (final b in drones) {
       if (b.sender != except && r.overlaps(b.hitBox)) return b;
     }
     return null;

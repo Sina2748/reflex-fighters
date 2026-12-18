@@ -12,7 +12,7 @@ import 'package:reflex_fighters/game/match.dart';
 const dt = 1 / 60;
 
 /// What the CPU is thinking when a move is an emergency (it may repeat then: see CpuBrain._noRepeats).
-const emergencies = {'dodge missile', 'flee grenade', 'punch robot', 'jump dart'};
+const emergencies = {'dodge missile', 'flee grenade', 'punch drone', 'jump dart'};
 /// The move [f] started this frame (it was [was], in the air if [wasAir]), as CpuBrain names them, or null.
 String? moveOf(Fighter f, FighterState was, bool wasAir) {
   final dir = f.input.left ? 'L' : (f.input.right ? 'R' : '-');

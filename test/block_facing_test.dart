@@ -14,7 +14,7 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// Blocking faces what's coming (a dart from behind, a robot), for humans and the CPU; the CPU throws darts point-blank.
+// Blocking faces what's coming (a dart from behind, a quadcopter), for humans and the CPU; the CPU throws darts point-blank.
 
 const dt = 1 / 60;
 const floor = 1230.0;
@@ -87,25 +87,25 @@ void main() {
     const tries = 20;
     for (var seed = 0; seed < tries; seed++) {
       final level = CpuLevel.forOpponent(3);
-      final m = start(arena([Piece(Pieces.robot, {'x': 600.0, 'height': 0.0})], p1: 600, p2: 1100), GameMode.survival,
+      final m = start(arena([Piece(Pieces.quadcopter, {'x': 600.0, 'height': 0.0})], p1: 600, p2: 1100), GameMode.survival,
           cpu: CpuBrain(level, random: Random(seed)));
       run(m, 0.25, each: () => m.p1.input.down = true); // the player gets in...
       m.p1.input.down = false;
       final s = m.stations.stateOf(m.p1)!;
-      final r = s.robot!
-        ..x = m.p2.position.x + 250 // ...and the robot is just on the CPU's other side, facing it
+      final r = s.drone!
+        ..x = m.p2.position.x + 250 // ...and the quadcopter is just on the CPU's other side, facing it
         ..facingRight = false;
       expect(m.p2.facingRight, isFalse, reason: 'it faces the player, on its left');
       var blocks = 0;
       m.onBlock = (_) => blocks++;
       m.p1.input.attackPressed = true; // one dart from the right
       run(m, dt);
-      expect(m.darts.where((d) => d.robot == r), isNotEmpty);
+      expect(m.darts.where((d) => d.drone == r), isNotEmpty);
       run(m, 1.5);
       if (blocks > 0 && m.p2.koCause == null) blocked++;
     }
     // ignore: avoid_print
-    print('blocked $blocked of $tries robot darts from behind');
+    print('blocked $blocked of $tries quadcopter darts from behind');
     expect(blocked, greaterThanOrEqualTo(14));
   });
 

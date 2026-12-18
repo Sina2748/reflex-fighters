@@ -538,7 +538,7 @@ class TestLab {
           shows: () => match.hazards.fanMode.index),
       LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
       LabLine('Put P1 in a station', // (Task 8.5: try the stations without climbing to them; one of this arena's, in order)
-          values: const ['missile', 'robot', 'launcher'],
+          values: const ['missile', 'quadcopter', 'launcher'],
           run: (i) => match.stations.labEnter(match.p1, StationKind.values[i])),
       LabLine('Light all gasoline now', run: (_) => match.labLightAllGas()),
       LabLine('Arena',

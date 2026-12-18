@@ -509,7 +509,7 @@ class MatchController {
     // Stations: S / Down held in front of one gets you in (and never throws your item away there); inside, the keys drive it.
     stations.controls(dt, [p1, p2]);
     stations.update(dt);
-    darts.addAll(stations.shotDarts); // (a robot's darts fly like any dart)
+    darts.addAll(stations.shotDarts); // (a drone's darts fly like any dart)
     stations.shotDarts.clear();
     _syncOwnMines(); // (lifts and ferries may have carried some)
     p1.step(dt, p2);
@@ -642,7 +642,7 @@ class MatchController {
   static bool _blastCanHurt(Bomb b, Fighter f) =>
       f.state != FighterState.defeated && f.inStation == null && !(b.fromStation && f == b.thrower);
 
-  /// [b] bursts: walls and blocks, stations (3 strikes) and robots it reaches
+  /// [b] bursts: walls and blocks, stations (3 strikes) and drones it reaches
   /// take it, and everyone it catches is knocked out (blocking doesn't help).
   void _burst(Bomb b) {
     final floorY = p1.floorY;
@@ -650,8 +650,8 @@ class MatchController {
       if (b.reaches(part.rect(floorY))) hazards.hit(part, blast: true); // a blast breaks a paper or brick wall or block it reaches
     }
     final caught = [p1, p2].where((f) => _blastCanHurt(b, f) && b.catches(f)).toList(); // (before the booths: one breaking doesn't throw its user into the blast)
-    for (final r in stations.robots) {
-      if (b.reaches(r.hitBox) && !(b.fromStation && r.sender == b.thrower)) stations.breakRobot(stations.robotsStation(r)!);
+    for (final r in stations.drones) {
+      if (b.reaches(r.hitBox) && !(b.fromStation && r.sender == b.thrower)) stations.breakDrone(stations.dronesStation(r)!);
     }
     for (final s in stations.all) {
       if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes); // (a launcher's own booth too)
@@ -721,8 +721,8 @@ class MatchController {
     if (!mines.remove(m)) return;
     _syncOwnMines();
     final caught = [p1, p2].where((f) => f.state != FighterState.defeated && f.inStation == null && m.reaches(f.body)).toList();
-    for (final r in stations.robots) {
-      if (m.reaches(r.hitBox)) stations.breakRobot(stations.robotsStation(r)!);
+    for (final r in stations.drones) {
+      if (m.reaches(r.hitBox)) stations.breakDrone(stations.dronesStation(r)!);
     }
     for (final f in caught) {
       f.takeHit(cause: KoCause.mine);
@@ -738,10 +738,10 @@ class MatchController {
     for (final dart in darts) {
       dart.update(dt);
       if (!dart.dangerous) continue;
-      final robot = stations.robotTouching(dart.box, except: dart.thrower);
-      if (robot != null) {
-        dart.done = true; // a robot breaks from one dart
-        stations.breakRobot(stations.robotsStation(robot)!);
+      final drone = stations.droneTouching(dart.box, except: dart.thrower);
+      if (drone != null) {
+        dart.done = true; // a drone breaks from one dart
+        stations.breakDrone(stations.dronesStation(drone)!);
         continue;
       }
       final target = dart.thrower == p1 ? p2 : p1;
@@ -767,13 +767,13 @@ class MatchController {
         onHit?.call(target);
       }
     }
-    darts.removeWhere((d) => d.done || (d.robot is Robot && (d.robot! as Robot).gone)); // (a robot's darts go when its station's time is up)
+    darts.removeWhere((d) => d.done || (d.drone is Drone && (d.drone! as Drone).gone)); // (a drone's darts go when its station's time is up)
   }
 
-  static const double threatRange = 500; // a blocking fighter turns to face a dart, robot or missile coming at it this close
+  static const double threatRange = 500; // a blocking fighter turns to face a dart, drone or missile coming at it this close
 
   /// The x of the nearest thing coming at [f] (see Fighter.incomingThreatX):
-  /// a dart flying towards it at its height, the other fighter's robot, or a
+  /// a dart flying towards it at its height, the other fighter's drone, or a
   /// missile heading its way; within [threatRange]. Null: none.
   double? _incomingThreatX(Fighter f) {
     final body = f.body;
@@ -788,7 +788,7 @@ class MatchController {
       if (d.box.bottom < body.top || d.box.top > body.bottom) continue; // (flying over or under)
       consider(d.x);
     }
-    for (final r in stations.robots) {
+    for (final r in stations.drones) {
       if (r.sender != f) consider(r.x);
     }
     for (final m in stations.missiles) {
@@ -798,7 +798,7 @@ class MatchController {
     return best;
   }
 
-  /// Missiles from missile stations explode on touching a robot or the
+  /// Missiles from missile stations explode on touching a drone or the
   /// other fighter (a shield doesn't help); walls, ledges, booths and the
   /// world's edges are in Stations.update. See [_missileBlasts].
   void _missileHits() {
@@ -806,7 +806,7 @@ class MatchController {
       final m = s.missile;
       if (m == null) continue;
       final other = m.sender == p1 ? p2 : p1;
-      final touches = stations.robotTouching(m.box) != null || (other.state != FighterState.defeated && m.box.overlaps(other.body));
+      final touches = stations.droneTouching(m.box) != null || (other.state != FighterState.defeated && m.box.overlaps(other.body));
       if (touches) stations.explodeMissile(s);
     }
   }
@@ -816,7 +816,7 @@ class MatchController {
   /// inside the station that fired it, nor anyone inside a booth (the booth
   /// takes it: Stations.blastStrikes strikes, its own booth too). Paper and
   /// brick walls and floor blocks take Stations.missileBlastHits hits (they
-  /// break); robots break; mines go off.
+  /// break); drones break; mines go off.
   void _missileBlasts() {
     if (stations.blasts.isEmpty) return;
     final floorY = p1.floorY;
@@ -828,8 +828,8 @@ class MatchController {
         }
       }
       final caught = [p1, p2].where((f) => f != b.sender && f.state != FighterState.defeated && f.inStation == null && b.reaches(f.body)).toList();
-      for (final r in stations.robots) {
-        if (b.reaches(r.hitBox)) stations.breakRobot(stations.robotsStation(r)!);
+      for (final r in stations.drones) {
+        if (b.reaches(r.hitBox)) stations.breakDrone(stations.dronesStation(r)!);
       }
       for (final s in stations.all) {
         if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
@@ -863,8 +863,8 @@ class MatchController {
     for (final s in stations.all) {
       if (!s.broken && box.overlaps(s.station.rect(holder.floorY))) stations.sawTouch(s, dt); // a booth: a strike every 0.25 s
     }
-    final robot = stations.robotTouching(box, except: holder);
-    if (robot != null) stations.breakRobot(stations.robotsStation(robot)!);
+    final drone = stations.droneTouching(box, except: holder);
+    if (drone != null) stations.breakDrone(stations.dronesStation(drone)!);
     if (other.state == FighterState.defeated || other.inStation != null || !box.overlaps(other.body)) return; // (inside: the booth takes it)
     other.takeHit(cause: KoCause.saw);
     hitStopLeft = hitStopTime;
@@ -898,7 +898,7 @@ class MatchController {
     if (!attacker.isAttackActive || attacker.attackResolved) return;
     final hitBox = attacker.attackBox; // (the stick: exactly the drawn stick, see Fighter.stickBox)
     final hitsDefender = hitBox.overlaps(defender.body);
-    // Walls, floor blocks, booths and robots right in front take a stick swing anywhere along its sweep (it comes through there).
+    // Walls, floor blocks, booths and drones right in front take a stick swing anywhere along its sweep (it comes through there).
     final box = attacker.isStickSwing ? attacker.stickSweep : hitBox;
     // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
     // A fan's wind blows over a paper wall: it reaches someone right behind it.
@@ -914,14 +914,14 @@ class MatchController {
       if (attacker.isFanSwing) _reportFan(attacker, 'stopped by wall', defender);
       return;
     }
-    // A robot (not its own) breaks from one punch or swing; someone inside a station is out of reach (the booth
+    // A drone (not its own) breaks from one punch or swing; someone inside a station is out of reach (the booth
     // takes it); a booth in the way of a punch that misses takes it too.
     final inside = stations.stateOf(defender);
     if (!attacker.isFanSwing) {
-      final robot = stations.robotTouching(box, except: attacker);
-      if (robot != null && (!hitsDefender || inside != null)) {
+      final drone = stations.droneTouching(box, except: attacker);
+      if (drone != null && (!hitsDefender || inside != null)) {
         attacker.attackResolved = true;
-        stations.breakRobot(stations.robotsStation(robot)!);
+        stations.breakDrone(stations.dronesStation(drone)!);
         return;
       }
       final booth = inside != null
@@ -1002,7 +1002,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    stations.endRound(); // missiles, robots and the launcher's grenades go
+    stations.endRound(); // missiles, drones and the launcher's grenades go
     bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down

@@ -160,7 +160,7 @@ class Piece {
         return [t.trunk.rect(floorY), for (final b in t.branches) Rect.fromLTWH(b.left, floorY - b.height, b.width, 20)]
             .reduce((a, b) => a.expandToInclude(b));
       case 'missile':
-      case 'robot':
+      case 'quadcopter':
       case 'launcher':
         return Pieces.stationOf(this).rect(floorY);
       case 'spring':
@@ -254,9 +254,11 @@ void _stationIcon(Canvas c, Rect b, StationKind kind) {
   switch (kind) {
     case StationKind.missile:
       c.drawPath(Path()..moveTo(m.dx + 7, m.dy)..lineTo(m.dx - 5, m.dy - 4)..lineTo(m.dx - 5, m.dy + 4)..close(), Paint()..color = const Color(0xFFD9483B));
-    case StationKind.robot:
-      c.drawRect(Rect.fromCenter(center: m, width: 9, height: 8), mark);
-      c.drawLine(m - const Offset(0, 4), m - const Offset(0, 8), mark..strokeWidth = 1.5);
+    case StationKind.quadcopter:
+      c.drawRect(Rect.fromCenter(center: m + const Offset(0, 1), width: 6, height: 4), mark);
+      c.drawLine(m + const Offset(-7, -1), m + const Offset(7, -1), mark..strokeWidth = 1.5);
+      c.drawLine(m + const Offset(-10, -4), m + const Offset(-4, -4), mark);
+      c.drawLine(m + const Offset(4, -4), m + const Offset(10, -4), mark);
     case StationKind.launcher:
       c.drawLine(m + const Offset(-6, 4), m + const Offset(6, -4), mark..strokeWidth = 2);
       c.drawCircle(m + const Offset(6, -5), 2.5, Paint()..color = const Color(0xFF2E7D32));
@@ -426,7 +428,7 @@ class Pieces {
       );
 
   static final missile = _station('missile', 'Missile station', StationKind.missile);
-  static final robot = _station('robot', 'Robot station', StationKind.robot);
+  static final quadcopter = _station('quadcopter', 'Quadcopter station', StationKind.quadcopter);
   static final launcher = _station('launcher', 'Launcher station', StationKind.launcher);
 
   /// The game's station for a station piece.
@@ -558,10 +560,14 @@ class Pieces {
   );
 
   /// Every kind, in the palette's order.
-  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, robot, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
+  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, quadcopter, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
 
-  /// The kind called [id], or null.
+  /// Old piece ids still loaded, as the kind that replaced them (Task 8.6: the robot station is a quadcopter station).
+  static const renamed = {'robot': 'quadcopter'};
+
+  /// The kind called [id] (or an old name for it, see [renamed]), or null.
   static PieceKind? byId(String id) {
+    id = renamed[id] ?? id;
     for (final k in all) {
       if (k.id == id) return k;
     }
@@ -592,7 +598,7 @@ class Pieces {
         for (final t in l.trees) Piece(tree, {'x': t.x, 'flip': t.flipped}),
         for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX, 'base': w.baseHeight}),
         for (final st in l.stations)
-          Piece(switch (st.kind) { StationKind.missile => missile, StationKind.robot => robot, StationKind.launcher => launcher },
+          Piece(switch (st.kind) { StationKind.missile => missile, StationKind.quadcopter => quadcopter, StationKind.launcher => launcher },
               {'x': st.x, 'height': st.height}),
         for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width, 'base': s.baseHeight}),
         for (final f in l.fans)

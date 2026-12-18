@@ -23,7 +23,7 @@ const Color _seaDeep = Color(0xFF1F5F8B), _seaMid = Color(0xFF2E78A8), _seaLight
 const Color _lavaDeep = Color(0xFFFF7A1A), _lavaMid = Color(0xFFFFB21A), _lavaLight = Color(0xFFFFD23F);
 const Color _barkLight = Color(0xFFC49A6C), _barkMid = Color(0xFFA67B4E), _barkDark = Color(0xFF7A5634);
 const Color _leafLight = Color(0xFF8CCB72), _leafMid = Color(0xFF5E9E50), _leafDark = Color(0xFF3F7A36);
-const Color _robotLight = Color(0xFFDDE5EA), _robotMid = Color(0xFFB7C4CC), _robotDark = Color(0xFF7D8C96);
+const Color _droneLight = Color(0xFFDDE5EA), _droneMid = Color(0xFFB7C4CC), _droneDark = Color(0xFF7D8C96);
 
 /// A pusher's colour (fans, springs): the arena's accent, never yellow (yellow means danger).
 Color pusherAccent(String themeId) => switch (themeId) {
@@ -512,7 +512,7 @@ void foldedBlastCircle(Canvas canvas, Offset at, double radius, double k) {
     ..strokeWidth = 2.5);
 }
 
-// --- Stations: the same shapes, in facets with creases; the robot a pale grey-blue folded body ---
+// --- Stations: the same shapes, in facets with creases; the quadcopter a pale grey-blue folded body ---
 
 void foldedBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {required bool counter, int strikes = 0, bool facingRight = true}) {
   _cached(canvas, ('booth', r, kind, trim, counter, strikes, facingRight), (c) {
@@ -577,33 +577,44 @@ void foldedMissile(Canvas canvas, double angle, double length, {double flame = 1
   canvas.restore();
 }
 
-/// The station's little robot (its feet's middle at 0,0, [w] x [h]): a pale grey-blue folded body.
-void foldedRobot(Canvas canvas, double w, double h, {required bool facingRight, double step = 0, double alpha = 1}) {
+/// The station's quadcopter (Task 8.6; the middle of its bottom at 0,0, [w] x [h]): a pale grey-blue folded body,
+/// arms in the arena's [trim], four spinning rotors ([spin], radians), leaning by [tilt] (radians, + clockwise).
+void foldedDrone(Canvas canvas, double w, double h,
+    {required bool facingRight, double tilt = 0, double spin = 0, double alpha = 1, Color trim = _droneDark}) {
   if (alpha < 1) canvas.saveLayer(null, _layer..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0.0, 1.0)));
-  final swing = sin(step) * 5;
-  final legs = _stroke
-    ..color = _robotDark
-    ..strokeWidth = 4
+  canvas.save();
+  canvas.translate(0, -h / 2);
+  canvas.rotate(tilt);
+  final arm = _stroke
+    ..color = trim
+    ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
-  canvas.drawLine(Offset(-7, -h * 0.28), Offset(-7 + swing, 0), legs);
-  canvas.drawLine(Offset(7, -h * 0.28), Offset(7 - swing, 0), legs);
-  final body = Rect.fromLTWH(-w / 2, -h * 0.72, w, h * 0.45), head = Rect.fromLTWH(-w * 0.35, -h, w * 0.7, h * 0.26);
-  for (final b in [body, head]) {
-    _path
-      ..reset()
-      ..addPolygon([b.topLeft, b.topRight, b.bottomLeft], true);
-    canvas.drawPath(_path, _fill..color = _robotLight);
-    _path2
-      ..reset()
-      ..addPolygon([b.topRight, b.bottomRight, b.bottomLeft], true);
-    canvas.drawPath(_path2, _fill..color = _robotMid);
-    canvas.drawPath(_path, _crease);
-  }
+  canvas.drawLine(Offset(-w * 0.4, -h * 0.15), Offset(w * 0.4, -h * 0.15), arm);
+  final b = Rect.fromCenter(center: Offset(0, h * 0.1), width: w * 0.42, height: h * 0.5);
+  _path
+    ..reset()
+    ..addPolygon([b.topLeft, b.topRight, b.bottomLeft], true);
+  canvas.drawPath(_path, _fill..color = _droneLight);
+  _path2
+    ..reset()
+    ..addPolygon([b.topRight, b.bottomRight, b.bottomLeft], true);
+  canvas.drawPath(_path2, _fill..color = _droneMid);
+  canvas.drawPath(_path, _crease);
   final dir = facingRight ? 1.0 : -1.0;
-  canvas.drawCircle(Offset(dir * 5, -h * 0.87), 3, _fill..color = dangerYellow); // its eye
-  canvas.drawLine(Offset(0, -h), Offset(0, -h - 8), _crease);
-  canvas.drawCircle(Offset(0, -h - 9), 2.5, _fill..color = _robotDark);
-  canvas.drawRect(Rect.fromLTWH(facingRight ? w / 2 - 2 : -w / 2 - 10, -h * 0.55, 12, 5), _fill..color = _robotDark); // its dart gun
+  canvas.drawCircle(Offset(dir * w * 0.1, h * 0.08), 2.2, _fill..color = dangerYellow); // its eye
+  canvas.drawRect(Rect.fromLTWH(facingRight ? w * 0.18 : -w * 0.18 - 8, h * 0.18, 8, 3), _fill..color = _droneDark); // its dart gun
+  // Four rotors (two at each end, one behind the other), their blades spinning.
+  for (final x in [-w * 0.4, w * 0.4]) {
+    canvas.drawLine(Offset(x, -h * 0.15), Offset(x, -h * 0.4), _crease);
+    for (final k in [0.0, pi / 2]) {
+      final reach = 8 * cos(spin + k + x).abs();
+      _path3
+        ..reset()
+        ..addPolygon([Offset(x - reach, -h * 0.4 - k), Offset(x, -h * 0.4 - k - 1.5), Offset(x + reach, -h * 0.4 - k), Offset(x, -h * 0.4 - k + 1.5)], true);
+      canvas.drawPath(_path3, _fill..color = _droneDark.withValues(alpha: 0.85));
+    }
+  }
+  canvas.restore();
   if (alpha < 1) canvas.restore();
 }
 

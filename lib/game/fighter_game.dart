@@ -105,6 +105,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
   static const double aimDotSize = 2.5; // ...this big...
   static const double aimCrossSize = 9; // ...ending in a cross this big where it first touches the ground
+  static const double droneRotorSpin = 40; // a quadcopter's rotors spin this fast (radians per second, as drawn)...
+  static const double droneShadowFade = 600; // ...and its shadow fades out by this high over the ground
   static const double missileAimLine = 150; // a station's missile: a faint dotted line this far ahead of it...
   static const double missileAimGap = 16; // ...a dot every this many pixels
   static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
@@ -194,7 +196,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
 
   // --- Stations (rules in stations.dart, drawings in station_art.dart) ---
-  static const double puffRadius = 24; // a missile popping or a robot breaking: a little puff this big
+  static const double puffRadius = 24; // a missile popping or a drone breaking: a little puff this big
   static const double rechargeFade = 0.45; // a recharging booth is drawn this faint
   static const double rechargeRingAbove = 48; // its countdown ring is this far above the booth's top
 
@@ -325,7 +327,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return switch (s.station.kind) {
       StationKind.missile => 'Steer with $keys',
       StationKind.launcher => 'Move the target with $keys, attack to throw',
-      StationKind.robot => null,
+      StationKind.quadcopter => 'Fly with $keys, attack to shoot',
     };
   }
 
@@ -347,7 +349,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         KoCause.sea => (arena.layout.seaUnder(f.position.x)?.lava ?? false) ? Sfx.sizzle : Sfx.splash,
         KoCause.pit || KoCause.spikes => Sfx.koPin,
         KoCause.saw => Sfx.koCut,
-        KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth => Sfx.koShred,
+        KoCause.punch || KoCause.stick || KoCause.dart || KoCause.drone || KoCause.booth => Sfx.koShred,
       };
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
@@ -604,10 +606,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
         _shake(blastShakeStrength, blastShakeTime);
       }
-      ..onRobotShoot = ((_) => _play(Sfx.dart))
-      ..onRobotBroken = (r) {
+      ..onDroneShoot = ((_) => _play(Sfx.dart))
+      ..onDroneBroken = (r) {
         _play(Sfx.wallBreak);
-        world.add(_Burst(Vector2(r.x, r.y - Robot.height / 2), radius: FighterGame.puffRadius));
+        world.add(_Burst(Vector2(r.x, r.y - Drone.height / 2), radius: FighterGame.puffRadius));
       }
       ..onLaunch = ((_) => _play(Sfx.launcher));
     world.add(_FloorItems(this));
@@ -653,7 +655,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _updateCamera(double dt) {
     final a = p1.body, b = p2.body;
     if (builderOpen) return _builderCamera();
-    final extras = match.stations.cameraTargets; // a missile, robot or launcher grenade out: framed too
+    final extras = match.stations.cameraTargets; // a missile, drone or launcher grenade out: framed too
     if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b, extras);
@@ -2825,7 +2827,7 @@ class _StationFronts extends PositionComponent with FightOnly {
   }
 }
 
-/// What the stations send out: missiles, robots, and the launcher's
+/// What the stations send out: missiles, drones, and the launcher's
 /// grenades with their dotted arcs and landing crosses (both players see
 /// them), plus a faint cross where the launcher's next grenade will go.
 class _StationShots extends PositionComponent with FightOnly {
@@ -2862,11 +2864,18 @@ class _StationShots extends PositionComponent with FightOnly {
         drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
         canvas.restore();
       }
-      final r = s.robot;
+      final r = s.drone;
       if (r != null) {
+        // A soft shadow on whatever is under it, fainter the higher it flies.
+        final ground = stations.surfaceUnder(r.x, r.y, game.floorY).dy, up = ground - r.y;
+        final k = (1 - up / FighterGame.droneShadowFade).clamp(0.0, 1.0);
+        if (k > 0) {
+          canvas.drawOval(Rect.fromCenter(center: Offset(r.x, ground), width: Drone.width * (0.6 + 0.4 * k), height: 6),
+              Paint()..color = const Color(0xFF000000).withValues(alpha: 0.22 * k));
+        }
         canvas.save();
         canvas.translate(r.x, r.y);
-        drawRobot(canvas, facingRight: r.facingRight, step: r.walking && !r.airborne ? r.age * 14 : 0);
+        drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
         canvas.restore();
       }
       final u = s.user;
@@ -3034,9 +3043,9 @@ class HazardGallery extends PositionComponent {
       for (final kind in StationKind.values)
         ('${kind.name} booth', (c) => drawBoothBack(c, const Rect.fromLTWH(-40, -60, 80, 120), kind, boothTrim(const Color(0xFF1F3A5F)), counter: true)),
       ('missile', (c) => drawMissile(c, 0, flame: 0.5 + 0.5 * sin(clock * 40))),
-      ('robot', (c) {
+      ('drone', (c) {
         c.translate(0, 40);
-        drawRobot(c, facingRight: true, step: clock * 14);
+        drawDrone(c, facingRight: true, spin: clock * FighterGame.droneRotorSpin);
       }),
     ];
     for (var i = 0; i < cells.length; i++) {
