@@ -317,6 +317,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
     sounds.play(s);
   }
 
+  /// The one-line hint over a booth for its first [Stations.hintTime] inside (Task 8.5), or null: in the words of
+  /// the keys of the [player] inside (1: W A S D, 2: the arrows), or the stick if [pad] (they have a controller).
+  static String? stationHint(StationState s, {required bool pad, required int player}) {
+    if (s.usedFor >= Stations.hintTime) return null;
+    final keys = pad ? 'the stick' : (player == 1 ? 'W A S D' : 'the arrows');
+    return switch (s.station.kind) {
+      StationKind.missile => 'Steer with $keys',
+      StationKind.launcher => 'Move the target with $keys, attack to throw',
+      StationKind.robot => null,
+    };
+  }
+
   /// Where [attacker]'s stick meets [defender] (feet space of the attacker: forward, up negative), for the impact star:
   /// the near edge of their body along the stick, at the stick's height (Task 8.4).
   static Offset stickContact(Fighter attacker, Fighter defender) {
@@ -2757,16 +2769,6 @@ class _StationBooths extends PositionComponent {
   static final _ready = UiText.paint(13, chargeGreen, title: true);
   static final _hint = UiText.paint(14, FighterGame.white);
 
-  /// The one-line hint over a booth for its first [Stations.hintTime] inside (Task 8.5), or null.
-  static String? stationHint(StationState s, {required bool pad}) {
-    if (s.usedFor >= Stations.hintTime) return null;
-    return switch (s.station.kind) {
-      StationKind.missile => pad ? 'Steer with the stick' : 'Steer with the arrows',
-      StationKind.launcher => pad ? 'Move the target with the stick, attack to throw' : 'Move the target, attack to throw',
-      StationKind.robot => null,
-    };
-  }
-
   @override
   void render(Canvas canvas) {
     if (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials)) return;
@@ -2793,7 +2795,9 @@ class _StationBooths extends PositionComponent {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
       }
-      final hint = s.inUse ? stationHint(s, pad: game.howToShowsPad) : null;
+      final u = s.user, player = u == game.p1 ? 1 : 2;
+      final human = u != null && !(player == 1 ? game.match.p1IsCpu : game.match.p2IsCpu); // (no hint over the CPU's booth)
+      final hint = human ? FighterGame.stationHint(s, pad: game.pads.padsFor(player, game.match.mode).isNotEmpty, player: player) : null;
       if (hint != null) _hint.render(canvas, hint, Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove - 24), anchor: Anchor.center);
     }
     // Holding S / Down in front of one: its bar fills up.
@@ -2875,6 +2879,18 @@ class _StationShots extends PositionComponent with FightOnly {
           canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
         }
         if (path.isNotEmpty) _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
+        // The target point itself, when it is up in the air over the surface it drops onto: a small ring, and dots down to it.
+        final point = Offset(s.targetX, s.targetY), spot = stations.launcherSpot(s);
+        if (spot.dy - point.dy > FighterGame.aimCrossSize * 2) {
+          final ring = Paint()
+            ..color = colour
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2;
+          canvas.drawCircle(point, FighterGame.aimCrossSize * 0.7, ring);
+          for (var y = point.dy + FighterGame.aimCrossSize * 2; y < spot.dy - FighterGame.aimCrossSize; y += FighterGame.missileAimGap) {
+            canvas.drawCircle(Offset(point.dx, y), FighterGame.aimDotSize * 0.6, dot);
+          }
+        }
       }
     }
     for (final b in stations.bombs) {

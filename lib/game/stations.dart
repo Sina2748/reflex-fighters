@@ -152,12 +152,20 @@ class StationState {
   /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
   bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
 
-  /// The launcher (Task 8.5): which way the booth faces (towards its target), where its target cross is on the floor
-  /// (x), how long the direction keys have been left alone (after [Stations.launcherFollowDelay] the target drifts
-  /// after the other fighter), the wait before it can throw again, and grenades thrown this use.
+  /// The launcher (Task 8.5): which way the booth faces (towards its target), its target point ([targetX],
+  /// [targetY], world; moved in 2D, the cross sits on the surface under it, see [Stations.launcherSpot]), how long the
+  /// direction keys have been left alone (after [Stations.launcherFollowDelay] the target drifts after the other
+  /// fighter), the wait before it can throw again, and grenades thrown this use.
   bool facingRight = true;
   double targetX = 0;
+  double targetY = 0;
   double targetIdle = 0;
+
+  /// The last throw worked out (see [Stations.launchFor]): for a grenade coming down at [aimFor], this flight time
+  /// ([aimMiss]: no arc gets there, this is the flat one).
+  Offset? aimFor;
+  double aimTime = 0;
+  bool aimMiss = false;
   double launchCooldown = 0;
   int shotsFired = 0;
 
@@ -193,11 +201,14 @@ class Stations {
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
   static const double missileRelaunch = 1; // after a missile explodes, the next can be launched (attack) this long later at the soonest
   static const double launcherEvery = 0.3; // the launcher throws one grenade per press of attack, at most this often
-  static const double launcherMinDistance = 150; // its target cross goes from this far from the booth (either side)...
-  static const double launcherMaxDistance = 900; // ...to this far (on flat ground)...
-  static const double launcherTargetSpeed = 900; // ...moved this fast (pixels per second) with the direction keys or stick...
+  static const double launcherBoothClear = 8; // its target reaches the whole arena, wall to wall, floor to top, except where the blast would come this close to its own booth...
+  static const double launcherAboveTop = 200; // ...(no ceiling: up to this far over the highest surface)...
+  static const double launcherTargetSpeed = 900; // ...moved this fast (pixels per second, any way: up and down too) with the direction keys or stick...
   static const double launcherFollowDelay = 0.5; // ...and left alone this long, it drifts after the other fighter...
   static const double launcherFollow = 250; // ...this fast (pixels per second; 0: it stays put)
+  static const double launcherAimSlack = 6; // an arc counts as getting there if it comes down this close to the spot...
+  static const double launcherDropOnto = 40; // ...falling at least this far onto it (a high target: the arc goes over it first)...
+  static const double launcherMinFlight = 0.35; // ...and in the air at least this long (seconds)
   static double missileAssist = 0.25; // a missile with no direction held curves towards the other fighter at this part of its turn rate (0: straight; a var so it can be tried off)
   static const double hintTime = 2; // the hint over the booth ("Steer with the arrows"...) shows this long after getting in
   static const double missileStartAbove = 14; // the missile starts this far above the booth's top
@@ -394,9 +405,13 @@ class Stations {
       ..targetIdle = 0
       ..launchCooldown = 0
       ..downFromEntering = true;
-    // The launcher's target cross starts on the other fighter (as near as it can reach).
-    s.targetX = clampTarget(s, them?.position.x ?? s.station.x + (f.facingRight ? 1 : -1) * (launcherMinDistance + launcherMaxDistance) / 2);
-    s.facingRight = s.targetX >= s.station.x;
+    // The launcher's target starts on the other fighter's feet (as near as it can reach).
+    _floorY = f.floorY;
+    final start = them != null ? Offset(them.position.x, them.position.y) : Offset(s.station.x + (f.facingRight ? 1 : -1) * 500, s.station.surfaceY(f.floorY));
+    _setTarget(s, clampTarget(s, start, floorY: f.floorY));
+    s
+      ..aimFor = null
+      ..facingRight = s.targetX >= s.station.x;
     final right = f.facingRight;
     f.enterStation(s.station);
     final st = s.station, floorY = f.floorY;
@@ -490,24 +505,28 @@ class Stations {
           final r = s.robot;
           if (r != null) _driveRobot(s, r, dt);
         case StationKind.launcher:
-          // Move the target cross (left / right, or the stick); left alone a moment, it drifts after the other fighter.
-          final move = stick != null ? (stick.dx.abs() > 0.2 ? stick.dx.clamp(-1.0, 1.0) : 0.0) : dir.toDouble();
-          if (move != 0) {
-            s
-              ..targetIdle = 0
-              ..targetX = clampTarget(s, s.targetX + move * launcherTargetSpeed * dt, from: s.targetX);
+          // Move the target (any way: the keys' 8, or the stick's); left alone a moment, it drifts after the other
+          // fighter's feet (onto ledges too).
+          final floorY = u.floorY;
+          var move = stick ?? Offset(dir.toDouble(), -upDown.toDouble());
+          if (stick != null && stick.distance < 0.2) move = Offset.zero;
+          if (move.distance > 1) move = move / move.distance; // (diagonals no faster)
+          final here = Offset(s.targetX, s.targetY);
+          if (move != Offset.zero) {
+            s.targetIdle = 0;
+            _setTarget(s, clampTarget(s, here + move * launcherTargetSpeed * dt, from: here, floorY: floorY));
           } else {
             s.targetIdle += dt;
             final them = opponentOf(u);
             if (them != null && launcherFollow > 0 && s.targetIdle >= launcherFollowDelay) {
-              final want = clampTarget(s, them.position.x);
-              final step = launcherFollow * dt;
-              s.targetX = (want - s.targetX).abs() <= step ? want : s.targetX + step * (want - s.targetX).sign;
+              final want = clampTarget(s, Offset(them.position.x, them.position.y), floorY: floorY);
+              final step = launcherFollow * dt, gap = want - here;
+              _setTarget(s, gap.distance <= step ? want : here + gap / gap.distance * step);
             }
           }
           s.facingRight = s.targetX >= s.station.x; // the booth turns to face its target
           if (s.launchCooldown > 0) s.launchCooldown = max(0, s.launchCooldown - dt);
-          if (input.attackPressed && s.launchCooldown <= 1e-9) {
+          if (input.attackPressed && s.launchCooldown <= 1e-9 && !launcherBlocked(s)) {
             final b = launchFor(s);
             s
               ..shotsFired += 1
@@ -523,40 +542,120 @@ class Stations {
     }
   }
 
-  /// Where the launcher [s] is aimed: its target cross (on the floor, see [StationState.targetX]).
-  double launcherTarget(StationState s) => s.targetX;
+  /// Where the launcher [s]'s grenade should come down (Task 8.5 follow-up): on the surface under its target point
+  /// (the floor, a ledge, a floor block, a branch, a wall's top, a lift), where the cross is drawn.
+  Offset launcherSpot(StationState s) => surfaceUnder(s.targetX, s.targetY, s.user?.floorY ?? _floorY);
 
-  /// [x] as a target for [s]: [launcherMinDistance] to [launcherMaxDistance] from the booth, on either side, inside
-  /// the world. Moved towards the booth from [from], it hops over the near zone to the other side.
-  double clampTarget(StationState s, double x, {double? from}) {
-    final c = s.station.x;
-    var side = (from ?? x) >= c ? 1.0 : -1.0;
-    var d = x - c;
-    if (d * side < launcherMinDistance) {
-      final pushedIn = from != null && (x - from) * side < 0; // moved towards the booth from that side
-      if (pushedIn) side = -side; // over to the other side
-      d = side * launcherMinDistance;
+  /// The floor line the stations were last used with (for a spot when nobody is inside).
+  double _floorY = 0;
+
+  /// The first surface at or below ([x], [y]): its top, at [x] (the floor if there is nothing else).
+  Offset surfaceUnder(double x, double y, double floorY) =>
+      Offset(x, layout.groundBelow(x, y, floorY, moving: hazards?.platformLedges ?? const [], gone: hazards?.goneLedges ?? const {}));
+
+  /// How high a launcher's target point can go: up to the ceiling, or (no ceiling) a little over the highest surface.
+  double get launcherTargetTop {
+    if (layout.ceiling.isFinite) return layout.ceiling - BombPickup.size;
+    var top = 0.0;
+    for (final l in layout.surfaces) {
+      top = max(top, l.height);
     }
-    d = d.clamp(-launcherMaxDistance, launcherMaxDistance);
-    var out = c + d;
-    if (out < layout.minX || out > layout.maxX) {
-      out = out.clamp(layout.minX, layout.maxX).toDouble();
-      if ((out - c).abs() < launcherMinDistance) out = (c - d.sign * launcherMinDistance).clamp(layout.minX, layout.maxX).toDouble(); // (no room that side)
+    for (final p in layout.platforms) {
+      top = max(top, max(p.fromHeight, p.toHeight));
     }
-    return out;
+    return top + launcherAboveTop;
   }
 
-  /// The launcher [s]'s next grenade, leaving the top of its booth on an arc
-  /// that comes down on the floor at its target (see [launcherTarget]),
-  /// unless something is in the way (a ledge, a wall). Longer throws fly a little longer.
+  /// Would a grenade coming down at [spot] reach [s]'s own booth (with [launcherBoothClear]'s margin)?
+  bool _nearOwnBooth(StationState s, Offset spot, double floorY) =>
+      Bomb.blastAt(spot - const Offset(0, BombPickup.size / 2), s.station.rect(floorY), margin: launcherBoothClear);
+
+  /// [p] as a target point for [s]: anywhere in the arena, from wall to wall and from the floor up to
+  /// [launcherTargetTop], except where its grenade's blast would reach its own booth. Moved towards the booth from
+  /// [from], it hops over that zone to the other side.
+  Offset clampTarget(StationState s, Offset p, {Offset? from, required double floorY}) {
+    var x = p.dx.clamp(layout.minX + 1, layout.maxX - 1).toDouble();
+    final y = p.dy.clamp(floorY - launcherTargetTop, floorY).toDouble();
+    if (!_nearOwnBooth(s, surfaceUnder(x, y, floorY), floorY)) return Offset(x, y);
+    final c = s.station.x;
+    var side = (from?.dx ?? x) >= c ? 1.0 : -1.0;
+    if (from != null && (x - from.dx) * side < 0) side = -side; // pushed in towards the booth: over to the other side
+    for (var tries = 0; tries < 2; tries++, side = -side) {
+      // Out to the nearest x that side where it is clear (in steps: what's under it may change on the way).
+      for (var d = 0.0; d <= layout.width; d += 4) {
+        final cx = c + side * d;
+        if (cx < layout.minX + 1 || cx > layout.maxX - 1) break;
+        if (!_nearOwnBooth(s, surfaceUnder(cx, y, floorY), floorY)) return Offset(cx, y);
+      }
+    }
+    return Offset(x, y); // (nowhere clear: leave it)
+  }
+
+  void _setTarget(StationState s, Offset p) {
+    s
+      ..targetX = p.dx
+      ..targetY = p.dy;
+  }
+
+  /// The launcher [s]'s next grenade, leaving the top of its booth on an arc that comes down on its target spot (see
+  /// [launcherSpot]), anywhere in the arena: far, near, high or low. It tries a flat arc first, then higher and
+  /// steeper ones (and lower ones), and takes the first that really gets there past walls, ledges and the ceiling.
+  /// If none does, the one that comes down nearest it without its blast reaching its own booth (the cross then shows
+  /// where it really lands; see [launcherBlocked] for when every arc would hit its own booth).
   Bomb launchFor(StationState s) {
     final u = s.user!;
     final st = s.station, floorY = u.floorY;
     final x0 = st.x, y0 = st.rect(floorY).top - BombPickup.size;
-    final dx = launcherTarget(s) - x0;
-    final t = (0.8 + dx.abs() / 2500).clamp(0.8, 1.5);
-    final dy = floorY - BombPickup.size / 2 - y0;
-    return Bomb.launched(u, x0, y0, dx / t, (dy - Bomb.gravity * t * t / 2) / t);
+    final spot = launcherSpot(s);
+    final goal = Offset(spot.dx, spot.dy - BombPickup.size / 2); // the grenade's middle, resting there
+    final dx = goal.dx - x0, dy = goal.dy + 0.5 - y0; // (+0.5: it crosses the surface on the frame it gets there)
+    Bomb throwIn(double t) => Bomb.launched(u, x0, y0, dx / t, (dy - Bomb.gravity * t * t / 2) / t);
+    bool gets(Bomb b) => (b.landingSpot - goal).distance <= launcherAimSlack;
+    double frames(double t) => (t / Bomb.flightStep).ceil() * Bomb.flightStep; // (whole frames: it gets there on a frame)
+    // The cached flight time for this spot, if it still gets there (lifts move, walls break).
+    if (s.aimFor != null && (s.aimFor! - goal).distance < 0.01) {
+      final b = throwIn(s.aimTime);
+      if (s.aimMiss || gets(b)) return b;
+    }
+    // Coming down onto it (not still rising): at least [launcherDropOnto] of fall onto the spot.
+    final va = sqrt(2 * Bomb.gravity * launcherDropOnto), disc = va * va - 2 * Bomb.gravity * dy;
+    final lowest = max(launcherMinFlight, disc >= 0 ? (va + sqrt(disc)) / Bomb.gravity : 0.0);
+    final flat = frames(max(lowest, (0.8 + dx.abs() / 2500).clamp(0.8, 1.6)));
+    final tries = [
+      flat,
+      for (var k = 1; k <= 14; k++) frames(flat + k * 0.1), // higher and steeper
+      for (var k = 1; flat - k * 0.1 >= lowest; k++) frames(flat - k * 0.1), // lower and flatter
+    ];
+    var best = flat, bestMiss = double.infinity;
+    for (final t in tries) {
+      final b = throwIn(t);
+      if (gets(b)) {
+        s
+          ..aimFor = goal
+          ..aimTime = t
+          ..aimMiss = false;
+        return b;
+      }
+      final land = b.landingSpot;
+      final miss = (land - goal).distance + (Bomb.blastAt(land, st.rect(floorY), margin: launcherBoothClear) ? 1e6 : 0); // (never its own booth, if it can help it)
+      if (miss < bestMiss) {
+        best = t;
+        bestMiss = miss;
+      }
+    }
+    s
+      ..aimFor = goal
+      ..aimTime = best
+      ..aimMiss = true; // (nothing gets there: the nearest, until the spot moves)
+    return throwIn(best);
+  }
+
+  /// Every arc to [s]'s target would come down where its blast reaches its own booth (a target under the booth's own
+  /// ledge, say): attack doesn't throw (the cross shows where it would land).
+  bool launcherBlocked(StationState s) {
+    final u = s.user;
+    if (u == null) return false;
+    return Bomb.blastAt(launchFor(s).landingSpot, s.station.rect(u.floorY), margin: launcherBoothClear);
   }
 
   /// Does [m] touch something solid: the world's edges, the floor, a wall or

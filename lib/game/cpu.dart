@@ -226,7 +226,6 @@ class CpuBrain {
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
   static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
-  static const double launcherSafeDistance = Bomb.blastRadius + Station.width / 2 + 30; // never throws its launcher's grenade closer than this (it would hit its own booth)
   static const double launcherDistanceSlack = 25; // throws once its distance is within this of what it wants
   static const double robotPunchRange = 40; // punches a robot this close past its fist's reach
   static const double robotSameHeight = 30; // its robot shoots when its feet are within this of the player's
@@ -648,14 +647,14 @@ class CpuBrain {
           _stationTapIn = null;
         }
       case StationKind.launcher:
-        // Move the target cross onto the player (give or take its aim error), then throw (Task 8.5).
-        final st = s.station;
-        final want = stations.clampTarget(s, opponent.position.x + _stationAim);
-        if ((want - st.x).abs() < launcherSafeDistance || opponent.state == FighterState.defeated) return; // too close: its own booth would take the blast
-        final off = want - s.targetX;
-        if (off.abs() > launcherDistanceSlack) {
-          input.right = off > 0;
-          input.left = off < 0;
+        // Move the target onto the player's feet (give or take its aim error; up onto ledges too), then throw.
+        if (opponent.state == FighterState.defeated) return;
+        final feet = Offset(opponent.position.x + _stationAim, opponent.position.y);
+        final want = stations.clampTarget(s, feet, floorY: me.floorY);
+        if ((want.dx - feet.dx).abs() > launcherDistanceSlack) return; // too close: its own booth would take the blast
+        final off = want - Offset(s.targetX, s.targetY);
+        if (off.distance > launcherDistanceSlack) {
+          input.stick = off / off.distance; // (any way, like a controller's stick)
           _stationTapIn = null;
         } else if (tap()) {
           input.attackPressed = true;

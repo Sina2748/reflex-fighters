@@ -11,6 +11,8 @@ import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
+import 'package:reflex_fighters/game/fighter_game.dart';
+import 'package:reflex_fighters/game/pickup.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
@@ -590,49 +592,189 @@ void main() {
       expect(Stations.launcherEvery, 0.3);
     });
 
-    test('the target cross starts on the other fighter, moves with the keys at 900 px/s, stays 150-900 px from the booth; the grenade lands on it', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1900);
+    test('the target starts on the other fighter\'s feet and moves any way with the keys at 900 px/s (up and down too); the cross sits on the surface under it', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 1200), Piece(Pieces.ledge, {'x': 1700.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
       final s = getIn(m);
-      expect(m.stations.launcherTarget(s), closeTo(1900, 1e-9)); // on them
+      expect((s.targetX, s.targetY), (1900, floor)); // on their feet
+      expect(m.stations.launcherSpot(s), const Offset(1900, floor));
       expect(s.facingRight, isTrue);
-      m.p1.input.right = true;
+      m.p1.input.up = true; // W: up
       run(m, 0.1);
-      expect(s.targetX, closeTo(1900 + Stations.launcherTargetSpeed * 0.1, 15));
-      run(m, 1);
-      expect(s.targetX, 1200 + Stations.launcherMaxDistance); // no further than 900 px
-      // Left all the way: it comes back to 150 px, hops over the booth's near zone and goes on out the other side.
+      expect(floor - s.targetY, closeTo(Stations.launcherTargetSpeed * 0.1, 15));
+      expect(m.stations.launcherSpot(s), Offset(s.targetX, floor)); // up in the air: it drops onto the floor under it
       m.p1.input
-        ..right = false
-        ..left = true;
-      final seen = <double>[];
-      run(m, 2.5, each: () => seen.add(s.targetX - 1200));
-      expect(seen.every((d) => d.abs() >= Stations.launcherMinDistance - 1e-9 && d.abs() <= Stations.launcherMaxDistance + 1e-9), isTrue);
-      expect(s.targetX, 1200 - Stations.launcherMaxDistance);
-      expect(s.facingRight, isFalse); // the booth faces its target
-      // Throw: it lands on the target.
+        ..up = false
+        ..left = true; // A: over the ledge (1580-1820), still under its top
+      run(m, 0.2);
+      expect(s.targetX, inInclusiveRange(1600, 1800));
+      expect(m.stations.launcherSpot(s).dy, floor); // (under the ledge: the floor)
       m.p1.input
         ..left = false
+        ..up = true;
+      run(m, 0.3); // up past the ledge's top: now it drops onto the ledge
+      expect(s.targetY, lessThan(floor - 300));
+      expect(m.stations.launcherSpot(s), Offset(s.targetX, floor - 300));
+      m.p1.input
+        ..up = false
         ..attackPressed = true;
+      Bomb? b;
+      m.stations.onLaunch = (x) => b = x;
       run(m, dt);
-      final b = m.stations.bombs.single;
-      expect(b.landingX, closeTo(s.targetX, 10));
-      expect((Stations.launcherMinDistance, Stations.launcherMaxDistance, Stations.launcherTargetSpeed), (150, 900, 900));
+      expect(b!.landingSpot.dx, closeTo(s.targetX, 10));
+      expect(b!.landingSpot.dy + BombPickup.size / 2, closeTo(floor - 300, 1)); // on the ledge
+      // A diagonal is no faster than straight.
+      final before = Offset(s.targetX, s.targetY);
+      m.p1.input
+        ..right = true
+        ..down = true;
+      run(m, 0.1);
+      expect((Offset(s.targetX, s.targetY) - before).distance, closeTo(Stations.launcherTargetSpeed * 0.1, 15));
+      expect(Stations.launcherTargetSpeed, 900);
     });
 
-    test('left alone for 0.5 s, the target drifts after the other fighter', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1900);
+    test('it reaches the whole arena: near, far, high above the booth and low, wall to wall; the grenade lands on the spot (within 10 px)', () {
+      final m = fight(
+          layoutOf([
+            station(Pieces.launcher, 1200),
+            Piece(Pieces.ledge, {'x': 400.0, 'height': 950.0, 'width': 240.0}), // far up, left
+            Piece(Pieces.ledge, {'x': 1250.0, 'height': 700.0, 'width': 240.0}), // right over the booth
+            Piece(Pieces.tree, {'x': 1750.0, 'flip': false}),
+            Piece(Pieces.floor, {'x': 2100.0, 'height': 150.0, 'material': 'cement'}), // a floor block
+          ]),
+          1200,
+          2300);
       final s = getIn(m);
+      final tree = m.p1.arena.trees.single;
+      final branch = tree.branches.first, l = m.p1.arena.minX, r = m.p1.arena.maxX;
+      final spots = <String, Offset>{
+        'far left, at the wall': Offset(l + 1, floor),
+        'far right, at the wall': Offset(r - 1, floor),
+        'near (just clear of its booth)': const Offset(1365, floor),
+        'high up, far left': const Offset(400, floor - 950),
+        'right over the booth': const Offset(1300, floor - 700),
+        'a floor block': const Offset(2100, floor - 150),
+        'a branch': Offset(branch.centreX, floor - branch.height),
+        'the top of a tree': Offset(tree.x, floor - tree.top.height),
+        'low, on the floor past the ledge over the booth': const Offset(1450, floor),
+      };
+      for (final MapEntry(key: what, value: spot) in spots.entries) {
+        final p = m.stations.clampTarget(s, spot - const Offset(0, 1), floorY: floor); // (just over it: it drops onto it)
+        expect(p, spot - const Offset(0, 1), reason: '$what: reachable');
+        s
+          ..targetX = p.dx
+          ..targetY = p.dy
+          ..launchCooldown = 0
+          ..targetIdle = -100; // (no drifting off after the other fighter)
+        expect(m.stations.launcherSpot(s), spot, reason: what);
+        final b = m.stations.launchFor(s); // (flown on its own, frame by frame as in the match: nobody gets knocked out)
+        var top = b.y;
+        for (var i = 0; i < 400 && !b.landed; i++) {
+          b.update(dt);
+          top = min(top, b.y);
+        }
+        expect(b.landed, isTrue, reason: what);
+        expect(b.x, closeTo(spot.dx, 10), reason: what);
+        expect(b.y + BombPickup.size / 2, closeTo(spot.dy, 10), reason: what);
+        if (what.contains('high') || what.contains('over the booth')) expect(top, lessThan(spot.dy - BombPickup.size), reason: '$what: it comes down onto it from above');
+        expect(Bomb.blastAt(b.centre, s.station.rect(floor)), isFalse, reason: '$what: its own booth untouched');
+      }
+    });
+
+    test('something in the way: the cross shows where it really lands (under a long low ledge, on the ledge)', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 600), Piece(Pieces.ledge, {'x': 1500.0, 'height': 60.0, 'width': 1200.0})]), 600, 2300);
+      final s = getIn(m);
+      s
+        ..targetX = 1500
+        ..targetY = floor - 10 // on the floor under the ledge's middle
+        ..targetIdle = -100;
+      expect(m.stations.launcherSpot(s), const Offset(1500, floor));
+      final b = m.stations.launchFor(s);
+      expect(b.landingSpot.dy + BombPickup.size / 2, closeTo(floor - 60, 1)); // it can only come down on the ledge...
+      expect(b.pathAhead.last, b.landingSpot); // ...and that's where the drawn arc and cross end
+    });
+
+    test('a target under the booth\'s own ledge (no arc gets there): it never throws onto its own booth', () {
+      final m = fight(
+          layoutOf([
+            Piece(Pieces.ledge, {'x': 1200.0, 'height': 600.0, 'width': 240.0}),
+            station(Pieces.launcher, 1200, height: 600),
+            Piece(Pieces.ledge, {'x': 1200.0, 'height': 300.0, 'width': 400.0}),
+          ]),
+          600,
+          2300);
+      final s = m.stations.all.single;
+      expect(m.stations.labEnter(m.p1, StationKind.launcher), isTrue);
+      for (final x in [1110.0, 1200.0, 1250.0, 1300.0]) {
+        s
+          ..targetX = x
+          ..targetY = floor - 310 // on the lower ledge, under the booth's own
+          ..targetIdle = -100
+          ..launchCooldown = 0;
+        expect(m.stations.launcherSpot(s).dy, floor - 300);
+        final land = m.stations.launchFor(s).landingSpot;
+        final hitsBooth = Bomb.blastAt(land, s.station.rect(floor));
+        expect(m.stations.launcherBlocked(s), hitsBooth);
+        final before = m.stations.bombs.length;
+        m.p1.input.attackPressed = true;
+        run(m, dt);
+        expect(m.stations.bombs.length, before + (hitsBooth ? 0 : 1), reason: 'x $x');
+        run(m, 2);
+        expect(s.strikes, 0, reason: 'x $x: its own booth hit');
+      }
+    });
+
+    test('the target never goes where its blast would reach its own booth: pushed in, it hops over to the other side', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1700);
+      final s = getIn(m);
+      final booth = s.station.rect(floor);
+      bool clear() => !Bomb.blastAt(m.stations.launcherSpot(s) - const Offset(0, BombPickup.size / 2), booth);
+      m.p1.input.left = true; // all the way from the right, past the booth, to the left wall
+      final xs = <double>[];
+      run(m, 3, each: () {
+        expect(clear(), isTrue, reason: 'target at ${s.targetX}');
+        xs.add(s.targetX);
+      });
+      expect(xs.any((x) => x > 1200) && xs.any((x) => x < 1200), isTrue); // over to the other side
+      expect(s.targetX, m.p1.arena.minX + 1); // the whole way to the wall
+      expect(s.facingRight, isFalse); // the booth faces its target
+      expect(Stations.launcherBoothClear, 8);
+    });
+
+    test('left alone for 0.5 s, the target drifts after the other fighter, onto ledges too', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 1200), Piece(Pieces.ledge, {'x': 1900.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
+      m.p2.position.y = floor - 300; // on the ledge
+      run(m, dt);
+      final s = getIn(m);
+      expect(m.stations.launcherSpot(s), const Offset(1900, floor - 300)); // starts on them, up there
+      m.p1.input.down = true;
+      run(m, dt);
+      m.p1.input.down = false; // (let go of the S / Down from getting in)
       m.p1.input.left = true;
       run(m, 0.3); // moved away from them
       m.p1.input.left = false;
-      final moved = s.targetX;
-      expect(moved, lessThan(1900 - 200));
+      final moved = Offset(s.targetX, s.targetY);
+      expect(moved.dx, lessThan(1900 - 200));
       run(m, Stations.launcherFollowDelay - 0.1);
-      expect(s.targetX, closeTo(moved, 1e-9)); // not yet
+      expect(Offset(s.targetX, s.targetY), moved); // not yet
       run(m, 0.5);
-      expect(s.targetX, greaterThan(moved + Stations.launcherFollow * 0.3)); // following, at its own pace
+      expect((Offset(s.targetX, s.targetY) - moved).distance, greaterThan(Stations.launcherFollow * 0.3)); // following, at its own pace
       run(m, 4);
-      expect(s.targetX, closeTo(m.p2.position.x, 1)); // on them again
+      expect(Offset(s.targetX, s.targetY), Offset(m.p2.position.x, m.p2.position.y)); // on them again
+      expect(m.stations.launcherSpot(s).dy, floor - 300);
+    });
+
+    test('the hint over the booth: the player\'s own keys (P1 W A S D, P2 the arrows, a controller the stick), for 2 s', () {
+      final m = fight(layoutOf([station(Pieces.launcher, 1200), station(Pieces.missile, 600)]), 1200, 2300);
+      final s = getIn(m);
+      expect(FighterGame.stationHint(s, pad: false, player: 1), 'Move the target with W A S D, attack to throw');
+      expect(FighterGame.stationHint(s, pad: false, player: 2), 'Move the target with the arrows, attack to throw');
+      expect(FighterGame.stationHint(s, pad: true, player: 1), 'Move the target with the stick, attack to throw');
+      final missile = m.stations.all.firstWhere((x) => x.station.kind == StationKind.missile);
+      expect(FighterGame.stationHint(missile, pad: false, player: 1), 'Steer with W A S D');
+      expect(FighterGame.stationHint(missile, pad: false, player: 2), 'Steer with the arrows');
+      expect(FighterGame.stationHint(missile, pad: true, player: 2), 'Steer with the stick');
+      run(m, Stations.hintTime);
+      expect(FighterGame.stationHint(s, pad: false, player: 1), isNull);
     });
 
     test('its grenades never hurt the fighter inside (nor after they pop out), but they do strike its booth; they hurt the other fighter', () {
@@ -642,15 +784,19 @@ void main() {
       run(m, 1);
       expect(s.strikes, Stations.blastStrikes);
       expect(m.p1.state, isNot(FighterState.defeated));
-      // Thrown at the shortest distance, 150 px: the blast reaches its own booth too.
+      // Thrown as close as the target goes: the blast just misses its own booth.
       final m2 = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
       final s2 = getIn(m2);
-      s2.targetX = m2.stations.clampTarget(s2, 1200 + Stations.launcherMinDistance); // the target as close as it goes
-      expect(s2.targetX, 1200 + Stations.launcherMinDistance);
+      final near = m2.stations.clampTarget(s2, const Offset(1200, floor), floorY: floor); // pushed out to the nearest clear spot
+      s2
+        ..targetX = near.dx
+        ..targetY = near.dy
+        ..targetIdle = -100;
+      expect((near.dx - 1200).abs(), closeTo(Station.width / 2 + Bomb.blastRadius + Stations.launcherBoothClear, 4));
       m2.p1.input.attackPressed = true;
       run(m2, 2);
-      expect(s2.strikes, Stations.blastStrikes);
-      // Enough of those break it: that's a KO ("booth").
+      expect(s2.strikes, 0);
+      // Enough strikes break it: that's a KO ("booth").
       m2.stations.strike(s2, Stations.strikesToBreak);
       expect(m2.p1.koCause, KoCause.booth);
       // A launcher's grenade does hurt the other fighter.
@@ -767,6 +913,20 @@ void main() {
       expect(got, isTrue);
       expect(landings, isNotEmpty, reason: 'it threw');
       expect(m.p1.koCause, KoCause.bomb);
+    });
+
+    test('in a launcher it moves the target up onto a player standing on a ledge and knocks them out there', () {
+      final l = layoutOf([station(Pieces.launcher, 1700), Piece(Pieces.ledge, {'x': 900.0, 'height': 450.0, 'width': 320.0})]);
+      final m = cpuMatch(l, 900, 1800);
+      m.p1.position.y = floor - 450; // up on the ledge, standing still
+      var got = false;
+      for (var t = 0.0; t < 15 && m.phase == MatchPhase.fighting; t += dt) {
+        m.update(dt);
+        got |= m.p2.inStation != null;
+      }
+      expect(got, isTrue);
+      expect(m.p1.koCause, KoCause.bomb);
+      expect(m.p1.heightAboveFloor, closeTo(450, 1)); // (knocked out up there)
     });
 
     test('it gets out of the way of a missile coming at it level (jumps over it; it can\'t block one)', () {
