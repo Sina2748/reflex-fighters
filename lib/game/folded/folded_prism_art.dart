@@ -100,7 +100,7 @@ class FoldedSwitchArt extends FighterArt {
   }
 
   @override
-  void impact({bool landed = false}) => folded.impact(landed: landed);
+  void impact({bool landed = false, Offset? at}) => folded.impact(landed: landed, at: at);
 
   /// Test Lab: play [effect] on this fighter in place, and rebuild it 2 s later (drawing only).
   void previewKo(KoEffect effect) => folded.previewKo(effect);
@@ -234,6 +234,7 @@ class FoldedPrismArt extends FighterArt {
   double? _rebuildT; // the rebuild's clock (null: not rebuilding)
   bool _rebuildDropping = false;
   double _freezeLeft = 0; // the hit-stop: the drawing waits this long
+  bool _freezeFresh = false; // the hit-stop starts this frame: pose once more first (the strike), then hold
   Offset _koFeet = Offset.zero; // where the feet were at the knockout (world)
   final List<Scrap> _scraps = [];
   final List<KoBit> _confetti = [], _bubbles = [];
@@ -342,8 +343,12 @@ class FoldedPrismArt extends FighterArt {
   bool get _full => particleCount + _othersParticles >= maxParticles;
 
   @override
-  void impact({bool landed = false}) {
-    if (landed) _freezeLeft = max(_freezeLeft, koHitStop); // the knockout's hit-stop (the winner's drawing too)
+  void impact({bool landed = false, Offset? at}) {
+    if (landed) {
+      _freezeLeft = max(_freezeLeft, koHitStop); // the knockout's hit-stop (the winner's drawing too)...
+      _freezeFresh = true; // ...after this frame's pose (see [update])
+    }
+    if (at != null) return _addStar(at / figureScale); // right where it touched (the stick meeting them)
     final p = spring.current, j = FoldedJoints(p), tip = j.fistTip(p);
     // Just past the fist; if the fist falls short of the attack box front, the star is at the box front.
     _addStar(Offset(max(tip.dx + _lunge + starAhead, _strikeFront), tip.dy + _lift(j)));
@@ -406,7 +411,17 @@ class FoldedPrismArt extends FighterArt {
   @override
   void update(double dt, Fighter f) {
     super.update(dt, f); // the shared clock, landing squash, knockout fade and stick crumple
-    if (_freezeLeft > 0) {
+    // Task 8.4: while the stick is out it is drawn exactly where it hits (Fighter.stickBox), level, from its first frame.
+    // (Through a knockout's hit-stop too: the round is over by then, but the stick stays where it hit.)
+    final out = _held == HeldItem.stick && f.isStickSwing && f.attackPhase == AttackPhase.active &&
+        (!_settling(f) || _freezeLeft > 0) && FoldedArt.freezePose == FreezePose.off;
+    if (out && (_freezeLeft <= 0 || _freezeFresh)) _stickOutFor = _stickOut ? _stickOutFor + dt : 0;
+    _stickOut = out;
+    // The frame a hit lands still poses (the arm snaps to the strike), then the drawing holds still: the hit-stop shows
+    // the blow, not the wind-up before it (Task 8.4: a knockout looked like a miss).
+    if (_freezeLeft > 0 && _freezeFresh) {
+      _freezeFresh = false;
+    } else if (_freezeLeft > 0) {
       _freezeLeft = max(0, _freezeLeft - dt); // the hit-stop: the drawing holds still
       return;
     }
@@ -877,7 +892,8 @@ class FoldedPrismArt extends FighterArt {
     _grip = g;
     if (g == null) return;
     if (item == HeldItem.stick) {
-      _itemTurn = _stickTurn(f, settling);
+      // (Settling once the round is over, it eases back to rest from where the swing left it, instead of snapping there.)
+      _itemTurn = settling && !changed ? lerpAngle(_itemTurn, _stickTurn(f, settling), min(1.0, dt * stickSettleRate)) : _stickTurn(f, settling);
       return;
     }
     final aim = spring.target, fore = g.front ? aim.faF : aim.faB;
@@ -933,7 +949,46 @@ class FoldedPrismArt extends FighterArt {
   HeldItem get held => _held;
 
   /// The held stick's far end (feet space), or null.
-  Offset? get stickEnd => _held == HeldItem.stick ? heldPointAndFist(const Offset(stickLength / 2, 0))?.$1 : null;
+  Offset? get stickEnd => _held != HeldItem.stick
+      ? null
+      : _stickOut
+          ? stickOutCentre + const Offset(stickLength / 2, 0)
+          : heldPointAndFist(const Offset(stickLength / 2, 0))?.$1;
+
+  // --- The stick while it is out (Task 8.4) ---
+  static const double stickSettleRate = 8; // after the round ends, the stick turns back to rest this fast (per second)
+  static const double swingSmearTime = 0.05; // the pale arc behind the stick lasts this long (3 frames)...
+  static const double swingSmearFrom = -100; // ...swept from this angle (degrees, up and back over the shoulder) down to level
+
+  bool _stickOut = false; // drawn locked at Fighter.stickBox this frame
+  double _stickOutFor = 0; // seconds it has been out
+
+  /// Is the stick out, drawn exactly at its hit zone?
+  bool get stickOut => _stickOut;
+
+  /// The stick's middle while it is out (feet space): level, its far end [Fighter.stickReach] past the body, at
+  /// [Fighter.stickHitHeight]: exactly Fighter.stickBox.
+  static Offset get stickOutCentre => Offset(
+      (Fighter.bodyWidth / 2 + Fighter.stickReach - Fighter.stickHitLength / 2) / fighterScale, -Fighter.stickHitHeight / fighterScale);
+
+  /// The stick out, with its swing smear just after it comes down (feet space, not stretched by a jump).
+  void _drawStickOut(Canvas canvas, Fighter f, double alpha) {
+    final c = stickOutCentre;
+    if (_stickOutFor < swingSmearTime) {
+      final grip = c + stickGrip.grip; // the swing comes round the hand
+      final outer = stickLength / 2 - stickGrip.grip.dx, inner = 12.0;
+      final from = swingSmearFrom * pi / 180;
+      final arc = Path()
+        ..addArc(Rect.fromCircle(center: grip, radius: outer), from, -from)
+        ..arcTo(Rect.fromCircle(center: grip, radius: inner), 0, from, false)
+        ..close();
+      canvas.drawPath(arc, _smear..color = body.palette.light.withValues(alpha: 0.4 * (1 - _stickOutFor / swingSmearTime) * alpha));
+    }
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    drawHeldItemShape(canvas, HeldItem.stick, f, alpha: alpha, clock: clock);
+    canvas.restore();
+  }
 
   /// The stick is carried over the shoulder, behind the body (not while it swings out in front).
   bool _stickBehind(Fighter f) =>
@@ -1063,12 +1118,13 @@ class FoldedPrismArt extends FighterArt {
     final frame = _itemFrame(j, p), alpha = 1 - defeat;
     if (f.holdsJetpack) _drawJetpack(canvas, f, j, p);
     final behind = _stickBehind(f);
-    if (frame != null && behind) _drawHeld(canvas, f, frame, alpha); // the stick over the shoulder, behind the body
+    final locked = _stickOut; // (the stick out is drawn on its own, exactly where it hits: see [_drawStickOut])
+    if (frame != null && behind && !locked) _drawHeld(canvas, f, frame, alpha); // the stick over the shoulder, behind the body
     var armShadowDone = false;
     for (var i = 0; i < _count; i++) {
       final pl = _placed[i]!;
       // The held item just before the fist that holds it, so the fist wraps over it.
-      if (frame != null && !behind && identical(pl.part, _grip!.front ? body.fistF : body.fistB)) _drawHeld(canvas, f, frame, alpha);
+      if (frame != null && !behind && !locked && identical(pl.part, _grip!.front ? body.fistF : body.fistB)) _drawHeld(canvas, f, frame, alpha);
       if (pl.frontArm && !armShadowDone) {
         armShadowDone = true;
         canvas.save();
@@ -1101,6 +1157,12 @@ class FoldedPrismArt extends FighterArt {
     }
     canvas.restore(); // (figure scale)
 
+    if (locked) {
+      canvas.save();
+      canvas.scale(1 / widen, 1 / stretchY); // (exactly the rules' stick: never stretched or squashed with a jump)
+      _drawStickOut(canvas, f, alpha);
+      canvas.restore();
+    }
     // A swinging fan opens wide in front, as big as its wind (feet space, its own size).
     if (_held == HeldItem.fan && f.isFanSwing && _fanOpen(f) > 0.15) {
       drawSwingingFan(canvas, grow: _fanOpen(f), alpha: alpha * 0.9, white: f.isFlashing);

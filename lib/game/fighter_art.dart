@@ -531,7 +531,8 @@ abstract class FighterArt {
 
   /// A punch (or swing) of this fighter's landed or was blocked ([landed]: it
   /// knocked the other fighter out). Only art styles with an impact star use it (see lib/game/folded/).
-  void impact({bool landed = false}) {}
+  /// [at]: where it touched (feet space: forward, up negative), for a star right there (the stick meeting the other fighter).
+  void impact({bool landed = false, Offset? at}) {}
 
   /// This fighter's shield stopped a hit. Only art styles that light their
   /// shield up use it (see lib/game/folded/).

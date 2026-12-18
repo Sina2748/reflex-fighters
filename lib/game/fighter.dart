@@ -88,6 +88,11 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;
   static const double stickRecoveryTime = 0.30;
+  // Task 8.4: the stick's hit zone is the drawn stick: while it is out it lies level, its far end [stickReach] past the
+  // body, its middle this high above the feet (where the folded art draws it), as long and thick as the drawing.
+  static const double stickHitHeight = 82;
+  static const double stickHitLength = stickLength * fighterScale; // 82.5
+  static const double stickHitThickness = stickThickness * fighterScale; // 10.5
   static const double stickBlockPush = 60 * fighterScale; // a blocked swing pushes the blocker back (no stun for the swinger)...
   static const double stickPushTime = 0.15; // ...sliding there over this long
 
@@ -548,6 +553,22 @@ class Fighter extends PositionComponent with HasVisibility {
   /// wind is a taller box over the whole body and [fanReach] past it: it
   /// also catches someone touching or overlapping you (even slipping a little
   /// behind you as the bodies push apart), or standing a step above or below.
+  /// The stick while it is out: exactly the drawn stick (level, from [stickHitLength] short of the tip to the tip at
+  /// [stickReach] past the body, [stickHitThickness] thick around [stickHitHeight]). Only this knocks a fighter out.
+  Rect get stickBox {
+    final front = facingRight ? position.x + size.x / 2 + stickReach : position.x - size.x / 2 - stickReach;
+    final y = position.y - stickHitHeight;
+    return Rect.fromLTRB(facingRight ? front - stickHitLength : front, y - stickHitThickness / 2,
+        facingRight ? front : front + stickHitLength, y + stickHitThickness / 2);
+  }
+
+  /// Everything the stick sweeps through to get there, from the body's front to the tip at the stick's height: what a
+  /// wall, floor block, booth or robot right in front takes the swing from (the swing comes through there).
+  Rect get stickSweep {
+    final box = stickBox, frontX = facingRight ? position.x + size.x / 2 : position.x - size.x / 2;
+    return facingRight ? Rect.fromLTRB(frontX, box.top, box.right, box.bottom) : Rect.fromLTRB(box.left, box.top, frontX, box.bottom);
+  }
+
   Rect get attackBox {
     if (_swingingFan) {
       final top = position.y - size.y - fanHeightMargin;
@@ -557,6 +578,7 @@ class Fighter extends PositionComponent with HasVisibility {
           ? Rect.fromLTWH(position.x - size.x / 2, top, w, h)
           : Rect.fromLTWH(position.x + size.x / 2 - w, top, w, h);
     }
+    if (_swingingStick) return stickBox;
     final top = position.y - size.y * 0.75;
     final h = size.y * 0.25;
     final reach = currentReach;

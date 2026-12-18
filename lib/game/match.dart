@@ -896,8 +896,10 @@ class MatchController {
       onFanSwing?.call(attacker, missing);
     }
     if (!attacker.isAttackActive || attacker.attackResolved) return;
-    final box = attacker.attackBox;
-    final hitsDefender = box.overlaps(defender.body);
+    final hitBox = attacker.attackBox; // (the stick: exactly the drawn stick, see Fighter.stickBox)
+    final hitsDefender = hitBox.overlaps(defender.body);
+    // Walls, floor blocks, booths and robots right in front take a stick swing anywhere along its sweep (it comes through there).
+    final box = attacker.isStickSwing ? attacker.stickSweep : hitBox;
     // A breakable wall in the way takes the hit instead (it never counts as hitting anyone).
     // A fan's wind blows over a paper wall: it reaches someone right behind it.
     final Solid? wall = hazards.wallTouching(box, attacker.floorY, fromX: attacker.position.x) ??
@@ -943,7 +945,7 @@ class MatchController {
     final defenderFacesAttacker = defender.facingRight == (attacker.position.x > defender.position.x);
     if (defender.isBlocking && defenderFacesAttacker) {
       // The shield is on the side of the defender's body facing the attacker.
-      final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, box.center.dy);
+      final contact = Offset(attacker.facingRight ? defender.body.left : defender.body.right, hitBox.center.dy);
       if (attacker.isFanSwing) _reportFan(attacker, 'blocked', defender);
       if (attacker.isStickSwing || attacker.isFanSwing) {
         defender.pushedBackBy(attacker); // a stick (or fan) is stronger: the blocker slides back, the swinger isn't stunned

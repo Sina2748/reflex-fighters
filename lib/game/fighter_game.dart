@@ -315,6 +315,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     sounds.play(s);
   }
 
+  /// Where [attacker]'s stick meets [defender] (feet space of the attacker: forward, up negative), for the impact star:
+  /// the near edge of their body along the stick, at the stick's height (Task 8.4).
+  static Offset stickContact(Fighter attacker, Fighter defender) {
+    final box = attacker.stickBox, body = defender.body;
+    final x = (attacker.facingRight ? body.left : body.right).clamp(box.left, box.right);
+    return Offset((x - attacker.position.x).abs() / fighterScale, (box.center.dy - attacker.position.y) / fighterScale);
+  }
+
   /// Not played in the title's demo: its wins belong to nobody (real matches keep them).
   static const demoQuiet = {Sfx.win, Sfx.roundWin};
 
@@ -446,7 +454,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     match = MatchController(p1, p2)
       ..onHit = (defender) {
         final attacker = defender == p1 ? p2 : p1;
-        if (attacker.state == FighterState.attacking) attacker.art.impact(landed: true); // (drawing only: the folded art's impact star and hit-stop)
+        if (attacker.state == FighterState.attacking) {
+          attacker.art.impact(landed: true, at: attacker.isStickSwing ? stickContact(attacker, defender) : null); // (drawing only: the impact star and hit-stop)
+        }
         _play(defender.koCause == KoCause.stick ? Sfx.stickHit : Sfx.punch);
         defender.flash();
         _shake(hitShakeStrength, hitShakeTime);
