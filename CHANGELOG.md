@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Fix: burning gasoline only burns feet (and sets off mines) on its own level. Someone standing on a ledge, floor block, wall top, branch or lift above floor fire is safe, and so is someone on the floor under fire on a ledge; gasoline on a lift moves with it.
 - Edge grip: fighters no longer drop off ledges, platforms, floor blocks, wall tops and the edge of the sea, lava or tacks the moment their middle passes the end. The feet hold 18 px past an edge; walking off leaves 0.1 s to still jump; and a fall onto a ledge lands up to 12 px past its end (a hop straight up from the very edge comes back down on it). Shoves, knock-backs, fans and springs still push you off as before.
 - Idle times are now 60 s everywhere: the menus, How to Play, the leaderboard, the pause box and the controls box go back to the title after 60 s with no key or controller press, and a match asks "Still there?" after 60 s (then 10 s to answer).
 - Play with a game controller: DualShock 4 / standard pads, menus too.

@@ -54,6 +54,7 @@ class GasTrail {
   static const double segmentLength = 40; // the trail is kept as stretches no longer than this (the fuse lights each one whole)
   static const double footHalfWidth = 10; // feet touch gasoline (or fire) this close to the body's middle
   static const double flameHeight = 40; // the fire reaches this high above its surface (for setting off a mine)
+  static const double levelSlack = 4; // feet (or a mine) count as on the gasoline's surface within this far of its height
 
   /// Who poured it (their own fire burns them too).
   final Fighter owner;
@@ -206,11 +207,13 @@ class GasTrail {
 
   void update(double dt) => age += dt;
 
-  /// Do [f]'s feet touch [s]? On the ground, on the same floor or ledge, and
-  /// the feet (the body's middle, give or take [footHalfWidth]) over it.
+  /// Do [f]'s feet touch [s]? On the ground, at the height of the surface it lies on (within [levelSlack]:
+  /// never a ledge, block, wall top, branch or lift above floor gasoline, nor the floor under a ledge's), and
+  /// the feet (the body's middle, give or take [footHalfWidth]) over it. (Task 8.3: by height, not by which
+  /// surface object the fighter reports standing on, so a wrong one can never put it in the fire.)
   bool touches(Fighter f, GasSegment s) =>
       !f.isAirborne &&
-      f.standingLedge == s.ledge &&
+      (f.position.y - surfaceY(s)).abs() <= levelSlack &&
       f.position.x + footHalfWidth > s.left &&
       f.position.x - footHalfWidth < s.right;
 
@@ -218,8 +221,10 @@ class GasTrail {
   bool burns(Fighter f) =>
       f.state != FighterState.defeated && segments.any((s) => isBurning(s) && touches(f, s));
 
-  /// Does its fire reach [r] (something lying on [ledge], null: the floor)?
-  bool fireReaches(Rect r, Ledge? ledge) => segments.any((s) => s.ledge == ledge && isBurning(s) && fireRect(s).overlaps(r));
+  /// Does its fire reach [r] (something lying on a surface, like a mine)? Only fire on that surface's level: [r]'s
+  /// bottom within [levelSlack] of the gasoline's surface (a mine on a ledge over floor fire is safe).
+  bool fireReaches(Rect r) =>
+      segments.any((s) => isBurning(s) && (r.bottom - surfaceY(s)).abs() <= levelSlack && fireRect(s).overlaps(r));
 
   /// Does [reaches] (a bomb blast) touch any of its unlit gasoline?
   bool gasReachedBy(bool Function(Rect r) reaches) => !isLit && segments.any((s) => reaches(rect(s)));

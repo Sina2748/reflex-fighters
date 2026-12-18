@@ -689,7 +689,7 @@ class MatchController {
     }
     if (burned.isNotEmpty) hitStopLeft = hitStopTime;
     for (final m in [...mines]) {
-      if (m.armed && trails.any((t) => t.fireReaches(m.rect, m.ledge))) _burstMine(m);
+      if (m.armed && trails.any((t) => t.fireReaches(m.rect))) _burstMine(m);
     }
   }
 
