@@ -262,7 +262,8 @@ void foldedPit(Canvas canvas, Pit pit, double floor) => _cached(canvas, ('pit', 
 
 final Path _waveLight = Path(), _waveMid = Path(), _waveDeep = Path();
 
-void foldedSea(Canvas canvas, Sea w, double surface, double bottom, double clock) {
+/// [back] / [front]: draw the lighter row behind / the front rows (a fighter floating in the sea goes between them).
+void foldedSea(Canvas canvas, Sea w, double surface, double bottom, double clock, {bool back = true, bool front = true}) {
   final (deep, mid, light) = w.lava ? (_lavaDeep, _lavaMid, _lavaLight) : (_seaDeep, _seaMid, _seaLight);
   const len = 48.0, h = 9.0;
   _waveLight.reset();
@@ -279,7 +280,8 @@ void foldedSea(Canvas canvas, Sea w, double surface, double bottom, double clock
     _waveMid.addPolygon([Offset(x, surface), peak, Offset(x + len * 0.5, bottom), Offset(x, bottom)], true);
     _waveDeep.addPolygon([peak, Offset(x + len, surface), Offset(x + len, bottom), Offset(x + len * 0.5, bottom)], true);
   }
-  canvas.drawPath(_waveLight, _fill..color = light);
+  if (back) canvas.drawPath(_waveLight, _fill..color = light);
+  if (!front) return;
   canvas.drawPath(_waveMid, _fill..color = mid);
   canvas.drawPath(_waveDeep, _fill..color = deep);
   if (w.lava) {

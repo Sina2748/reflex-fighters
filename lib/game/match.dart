@@ -56,6 +56,7 @@ class MatchController {
   static const double countdownTime = 2.0;
   static const double roundTime = 60.0; // seconds per round (both modes and the demo)
   static const double roundOverTime = 1.6;
+  static const double waterRoundOverTime = 2.4; // after a KO in the sea or lava, so the float (or the burn) can be seen (Task 8.11)
 
   /// The paper hand fan is parked for now: it never drops, and the Test Lab
   /// doesn't offer it. Its rules, drawing and tests stay, ready to switch back on.
@@ -1013,7 +1014,7 @@ class MatchController {
       if (winner == 2) p2Wins++;
     }
     phase = MatchPhase.roundOver;
-    phaseTimer = roundOverTime;
+    phaseTimer = p1.fellInSea || p2.fellInSea ? waterRoundOverTime : roundOverTime;
     if (winner == 0) {
       if (roundTimeLeft <= 0) onTimeUp?.call();
     } else if (mode == GameMode.survival) {

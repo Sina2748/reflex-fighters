@@ -367,7 +367,11 @@ abstract class CardDemo {
     for (final f in fighters) {
       f.step(dt, _opponent(f));
       f.update(dt); // (the hit flash and the art's own timers)
-      if (f.fellInSea) f.sunk = min(f.sunk + FighterGame.sinkSpeed * dt, f.size.y + 40);
+      if (f.floats) {
+        f.floatT += dt; // (in the sea: it floats, see SeaDemo)
+      } else if (f.fellInSea) {
+        f.sunk = min(f.sunk + FighterGame.sinkSpeed * dt, f.size.y + 40);
+      }
     }
   }
 
@@ -983,7 +987,7 @@ class SeaDemo extends CardDemo {
   @override
   Rect get view => const Rect.fromLTRB(380, 390, 900, 640);
   @override
-  double get length => 1.6;
+  double get length => 3.9; // (long enough to see Prism float on its back in the sea, and Ember burn away on the lava: Tasks 8.10-8.11)
   @override
   void setUp() {
     p = prism(600, arena: layout);
@@ -1006,11 +1010,19 @@ class SeaDemo extends CardDemo {
 
   @override
   void drawInFront(Canvas canvas) {
-    for (final w in [sea, lava]) {
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(w.left, CardDemo.floor - 40, w.right, shown.bottom + 20));
-      foldedSea(canvas, w, CardDemo.floor + Sea.surfaceDrop, shown.bottom + 20, clock);
-      canvas.restore();
+    // As in the game: the back row of waves, anyone floating, then the front rows.
+    for (final front in [false, true]) {
+      if (front) {
+        for (final f in fighters) {
+          if (f.floats) FighterGame.drawFloater(canvas, f, CardDemo.floor + Sea.surfaceDrop, clock);
+        }
+      }
+      for (final w in [sea, lava]) {
+        canvas.save();
+        canvas.clipRect(Rect.fromLTRB(w.left, CardDemo.floor - 40, w.right, shown.bottom + 20));
+        foldedSea(canvas, w, CardDemo.floor + Sea.surfaceDrop, shown.bottom + 20, clock, back: !front, front: front);
+        canvas.restore();
+      }
     }
   }
 }

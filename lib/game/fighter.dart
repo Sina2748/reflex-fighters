@@ -168,8 +168,20 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Seconds left of the little shake after a mine couldn't be set down (0: none).
   double mineRefusedLeft = 0;
 
-  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it).
+  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it). Lava only since
+  /// the sea float: in the sea it floats instead ([floats]).
   double sunk = 0;
+
+  /// Knocked out into the sea or lava: it floats on its back, bobbing, until the round ends (on lava it scorches and
+  /// burns away, see [inLava]). Drawing only: the game advances [floatT] and the sea draws it between its wave rows
+  /// (see [renderFloating]).
+  bool floats = false;
+
+  /// Seconds since it fell into the sea (see [floatPlacement]).
+  double floatT = 0;
+
+  /// The stretch of sea it fell into (it drifts out of the shallows into it).
+  Sea? floatSea;
 
   /// What knocked this fighter out this round (null: still standing).
   KoCause? koCause;
@@ -638,6 +650,9 @@ class Fighter extends PositionComponent with HasVisibility {
     koByAirAttack = false;
     mineRefusedLeft = 0;
     sunk = 0;
+    floats = false;
+    floatT = 0;
+    floatSea = null;
     koCause = null;
     inStation = null;
     input.clear();
@@ -1376,9 +1391,12 @@ class Fighter extends PositionComponent with HasVisibility {
       if (!_airborne) _trySpring(h, floorY - position.y); // (a spring up on a floor block, ledge, branch or wall)
       return;
     }
-    if (h.seaUnder(position.x, grip: edgeGrip) != null) { // (only once the middle is more than the grip past dry ground)
+    final sea = h.seaUnder(position.x, grip: edgeGrip);
+    if (sea != null) { // (only once the middle is more than the grip past dry ground)
       takeHit(cause: KoCause.sea);
       fellInSea = true;
+      floats = true; // (it floats on its back, in the sea and on lava: on lava it then scorches and burns away)
+      floatSea = sea;
       onSea?.call();
       return;
     }
@@ -1458,9 +1476,91 @@ class Fighter extends PositionComponent with HasVisibility {
     art.update(dt, this);
   }
 
+  // --- Floating in the sea after a knockout there (drawing only) ---
+  static const double floatSinkTime = 0.3; // under the surface this long...
+  static const double floatSinkDepth = 26; // ...this deep...
+  static const double floatRiseTime = 0.45; // ...then back up and over onto its back over this long...
+  static const double floatDepth = 2; // ...lying with its middle this far under the water line...
+  static const double floatBob = 3; // ...bobbing this much up and down...
+  static const double floatBobSpeed = 2.4; // ...(radians per second)...
+  static const double floatDrift = 4; // ...and drifting this far either way...
+  static const double floatDriftSpeed = 0.7; // ...(radians per second)
+  static const double floatEdgeKeep = 10; // lying, it keeps this far inside the stretch of water (out of the shallows)
+
+  static const double lavaFloatTime = 1.0; // on lava: it floats this long, scorching (Task 8.11)...
+  static const double burnTime = 0.45; // ...then burns away over this long: curling, ash, gone
+
+  /// Lying flat ([floatSinkTime] + [floatRiseTime] after falling in).
+  bool get floatingFlat => floats && floatT >= floatSinkTime + floatRiseTime;
+
+  /// Floating on lava (not the sea).
+  bool get inLava => floats && (floatSea?.lava ?? false);
+
+  /// On lava: how scorched it is (0 as it falls in, 1 when it starts to burn away).
+  double get scorch => inLava ? (floatT / (floatSinkTime + floatRiseTime + lavaFloatTime)).clamp(0.0, 1.0) : 0;
+
+  /// On lava: seconds since it started to burn away (below 0: not yet).
+  double get burnT => floatT - (floatSinkTime + floatRiseTime + lavaFloatTime);
+
+  /// On lava: how far it has burned away (0..1).
+  double get burned => inLava ? (burnT / burnTime).clamp(0.0, 1.0) : 0;
+
+  /// On lava and burned away: nothing of it is drawn any more (only its flakes, drifting up).
+  bool get burnedAway => inLava && burnT >= burnTime;
+
+  /// Floating: where the middle of its body is drawn (world) and how far it is turned (radians: a quarter turn, its
+  /// front up, on its back). It sinks a little, comes back up turning over, then bobs and drifts on the waves.
+  (Offset, double) get floatPlacement {
+    final standing = Offset(position.x, position.y - size.y / 2);
+    final surface = floorY + Sea.surfaceDrop;
+    final t = floatT;
+    final flat = facingRight ? -pi / 2 : pi / 2;
+    if (t < floatSinkTime) return (standing + Offset(0, floatSinkDepth * t / floatSinkTime), 0);
+    final w = floatSea;
+    final half = size.y / 2 + floatEdgeKeep;
+    final x = w == null || w.width <= 2 * half ? (w == null ? position.x : (w.left + w.right) / 2) : position.x.clamp(w.left + half, w.right - half).toDouble();
+    final lying = Offset(x + floatDrift * sin(t * floatDriftSpeed), surface + floatDepth + floatBob * sin(t * floatBobSpeed));
+    final k = ((t - floatSinkTime) / floatRiseTime).clamp(0.0, 1.0), e = k * k * (3 - 2 * k); // (eased)
+    final from = standing + const Offset(0, floatSinkDepth);
+    return (Offset.lerp(from, lying, e)!, flat * e);
+  }
+
+  /// Draw it floating (world coordinates): the sea draws it, between its back and front rows of waves. On lava the
+  /// paper scorches (darker towards brown-black, a glowing orange rim round it) and then burns away (it curls up,
+  /// blackens and fades; its flakes are drawn by the sea).
+  void renderFloating(Canvas canvas) {
+    if (burnedAway) return;
+    final (centre, angle) = floatPlacement;
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.rotate(angle);
+    final k = scorch, b = burned;
+    if (b > 0) canvas.scale(1 - 0.35 * b, 1 - 0.6 * b); // (curling up as it burns)
+    canvas.translate(-size.x / 2, -size.y / 2);
+    if (k > 0) {
+      // The glow: an orange copy of it, blurred, behind it (its edges glowing), brighter as it scorches.
+      final glow = Color.fromRGBO(255, 120, 30, (0.25 + 0.6 * k) * (1 - b));
+      canvas.saveLayer(null, Paint()
+        ..imageFilter = ImageFilter.blur(sigmaX: 2 + 3 * k, sigmaY: 2 + 3 * k)
+        ..colorFilter = ColorFilter.mode(glow, BlendMode.srcIn));
+      art.render(canvas, this);
+      canvas.restore();
+      // Itself, the colours darkened towards brown-black (black as it burns), fading out as it burns away.
+      final d = (0.75 * k + 0.25 * b).clamp(0.0, 1.0), keep = 1 - d;
+      canvas.saveLayer(null, Paint()
+        ..colorFilter = ColorFilter.matrix([keep, 0, 0, 0, 45 * d, 0, keep, 0, 0, 22 * d, 0, 0, keep, 0, 10 * d, 0, 0, 0, 1 - b, 0]));
+      art.render(canvas, this);
+      canvas.restore();
+    } else {
+      art.render(canvas, this);
+    }
+    canvas.restore();
+  }
+
   @override
   void render(Canvas canvas) {
-    // (Drawing only: sinking into the sea, and the little shake of a refused mine.)
+    if (floats) return; // (floating in the sea: the sea draws it, see [renderFloating])
+    // (Drawing only: sinking into lava, and the little shake of a refused mine.)
     final shake = mineRefusedLeft > 0 ? sin(mineRefusedLeft * mineShakeSpeed) * mineShake : 0.0;
     if (sunk == 0 && shake == 0) return art.render(canvas, this);
     canvas.save();

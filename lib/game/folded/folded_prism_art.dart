@@ -452,7 +452,7 @@ class FoldedPrismArt extends FighterArt {
     final (FoldedPose to, Springiness s) = freeze != FreezePose.off
         ? _frozen(freeze, dt, f)
         : _koEffect == KoEffect.soggy && _rebuildT == null
-            ? (soggyPose, hurtSpring) // soaked: the head and arms hang
+            ? (f.floats && f.floatT >= Fighter.floatSinkTime ? floatPose : soggyPose, hurtSpring) // soaked: the head and arms hang (in the sea: floating, limbs spread)
             : settling
             ? _settlePose(f, inAir)
             : _poseFor(f, forward, inAir);

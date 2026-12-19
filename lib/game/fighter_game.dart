@@ -193,6 +193,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double waveBobSpeed = 2.2; // ...this fast (radians per second)
   static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
   static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
+  /// A fighter floating in the sea, with its ripples (How to Play's sea card draws it too).
+  static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) => _SeaWater.drawFloater(canvas, f, surface, clock);
+
+  static const Color lavaRippleColour = Color(0xFFFFB066); // ...(on lava, orange)
+  static const int scorchFlames = 4; // on lava: this many little flames along it...
+  static const double scorchFlameHeight = 22; // ...this tall at most...
+  static const double smokeTime = 1.1; // ...smoke wisps rising for this long each...
+  static const Color smokeGrey = Color(0xFF6E6A66);
+  static const int burnFlakes = 16; // ...and as it burns away, this many flakes and embers...
+  static const double flakeLife = 0.9; // ...drifting up and fading over this long
+  static const Color ashDark = Color(0xFF2B2622);
+  static const double floatRippleTime = 1.6; // a fighter floating in the sea: each ripple ring spreads out over this long...
+  static const int floatRipples = 2; // ...this many at once...
+  static const Color floatRippleColour = Color(0xFFDCEFF7); // ...pale on the water
+  static const double floatBubbleEvery = 2.3; // ...and a little bubble comes up this often (seconds)
   static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
 
   // --- Stations (rules in stations.dart, drawings in station_art.dart) ---
@@ -733,7 +748,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
         dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
     for (final f in [p1, p2]) {
-      if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
+      if (f.floats) {
+        f.floatT += frozen ? 0 : gameDt; // in the sea: it floats (drawn by the sea, see _SeaWater)
+      } else if (f.fellInSea) {
+        f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the lava, out of sight
+      }
     }
     _clock += dt;
     _updateShake(frozen ? 0 : gameDt);
@@ -2637,24 +2656,128 @@ class _SeaWater extends PositionComponent {
   void render(Canvas canvas) {
     final layout = game.arena.layout;
     if (layout.sea.isEmpty || (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials))) return;
-    final floor = game.floorY, bottom = game.arena.height;
-    for (final w in layout.sea) {
-      final lava = w.lava; // (each stretch is water or lava)
-      final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
-      final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
-      final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
-      // No floor band here: the arena's background down to the water.
-      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
-      final surface = floor + Sea.surfaceDrop;
-      if (ArtStyle.folded) {
-        foldedSea(canvas, w, surface, bottom, _clock); // flat folded wave facets, slowly moving
-      } else {
-        _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
-        _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
-        if (lava) _bubbles(canvas, w, surface);
+    final floor = game.floorY, bottom = game.arena.height, surface = floor + Sea.surfaceDrop;
+    // The water in two layers (Task 8.10): the back row of waves, then anyone floating in the sea, then the front rows
+    // in front of them, so they lie in the water.
+    for (final front in [false, true]) {
+      if (front) {
+        for (final f in [game.p1, game.p2]) {
+          if (f.floats) drawFloater(canvas, f, surface, _clock);
+        }
       }
+      for (final w in layout.sea) {
+        final lava = w.lava; // (each stretch is water or lava)
+        final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
+        final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
+        final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
+        // No floor band here: the arena's background down to the water.
+        if (!front) {
+          canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
+        }
+        canvas.save();
+        canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
+        if (ArtStyle.folded) {
+          foldedSea(canvas, w, surface, bottom, _clock, back: !front, front: front); // flat folded wave facets, slowly moving
+        } else if (!front) {
+          _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
+        } else {
+          _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
+          if (lava) _bubbles(canvas, w, surface);
+        }
+        canvas.restore();
+      }
+    }
+  }
+
+  /// A fighter floating in the sea after a knockout (Task 8.10): ripple rings spreading round it on the water, the
+  /// fighter itself (soaked: the art's darker tint) lying on its back, a soft wet sheen along it, and now and then a
+  /// little bubble. Between the sea's back and front waves.
+  static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) {
+    final (centre, angle) = f.floatPlacement;
+    final flat = f.floatingFlat ? 1.0 : ((f.floatT - Fighter.floatSinkTime) / Fighter.floatRiseTime).clamp(0.0, 1.0);
+    if (flat > 0) {
+      // Ripples: rings growing out over the surface and fading, one after another.
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2;
+      for (var i = 0; i < FighterGame.floatRipples; i++) {
+        final k = ((clock / FighterGame.floatRippleTime) + i / FighterGame.floatRipples) % 1;
+        final r = f.size.y * (0.45 + 0.5 * k);
+        canvas.drawOval(Rect.fromCenter(center: Offset(centre.dx, surface + 2), width: 2 * r, height: r * 0.18),
+            ring..color = (f.inLava ? FighterGame.lavaRippleColour : FighterGame.floatRippleColour).withValues(alpha: 0.55 * (1 - k) * flat));
+      }
+    }
+    f.renderFloating(canvas);
+    if (f.inLava) return _drawScorch(canvas, f, centre, clock);
+    if (flat <= 0) return;
+    // A soft wet sheen along its top side, and a little bubble now and then.
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.rotate(angle);
+    final side = f.size.x / 2 - 8; // (its front, turned up)
+    canvas.drawLine(Offset(f.facingRight ? side : -side, -f.size.y * 0.3), Offset(f.facingRight ? side : -side, f.size.y * 0.25),
+        Paint()
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18 * flat)
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+    canvas.restore();
+    final b = (clock / FighterGame.floatBubbleEvery) % 1; // 0 -> 1: up and gone
+    if (b < 0.35) {
+      final k = b / 0.35;
+      canvas.drawCircle(Offset(centre.dx + f.size.y * 0.25, surface - 4 - 14 * k), 2.5 + 2 * k,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = FighterGame.floatRippleColour.withValues(alpha: (1 - k) * flat));
+    }
+  }
+
+  /// On lava (Task 8.11): small flames and smoke wisps rising off the scorching paper, then, as it burns away, dark
+  /// flakes and orange embers drifting up and fading.
+  static void _drawScorch(Canvas canvas, Fighter f, Offset centre, double clock) {
+    final k = f.scorch, b = f.burned, len = f.size.y;
+    if (!f.burnedAway && k > 0.15) {
+      // Flames along it (its length lies flat), growing as it scorches, dying down as it burns away.
+      final folded = ArtStyle.folded;
+      if (folded) beginFlames();
+      final flamePaint = Paint()..color = flameOrange;
+      for (var i = 0; i < FighterGame.scorchFlames; i++) {
+        final x = centre.dx + (i / (FighterGame.scorchFlames - 1) - 0.5) * len * 0.8;
+        final flicker = 0.7 + 0.3 * sin(clock * FighterGame.flameFlickerSpeed + i * 1.7);
+        final h = FighterGame.scorchFlameHeight * ((k - 0.15) / 0.85) * (1 - b) * flicker;
+        if (h < 1) continue;
+        final y = centre.dy - 14;
+        if (folded) {
+          addFlame(x, y, h);
+        } else {
+          canvas.drawPath(_Flames._tongue(x, y, 6, h), flamePaint);
+        }
+      }
+      if (folded) flushFlames(canvas);
+      // Smoke: grey wisps rising and fading, one after another.
+      for (var i = 0; i < 3; i++) {
+        final t = (clock / FighterGame.smokeTime + i / 3) % 1;
+        canvas.drawCircle(Offset(centre.dx + (i - 1) * len * 0.25 + 8 * sin(clock * 2 + i), centre.dy - 20 - 50 * t), 5 + 8 * t,
+            Paint()..color = FighterGame.smokeGrey.withValues(alpha: 0.35 * (1 - t) * k * (1 - b)));
+      }
+    }
+    final since = f.burnT;
+    if (since < 0 || since > FighterGame.flakeLife) return;
+    // Burning away: flakes of ash and embers from all along it, drifting up and fading.
+    final t = since / FighterGame.flakeLife;
+    for (var i = 0; i < FighterGame.burnFlakes; i++) {
+      final x0 = centre.dx + (i / (FighterGame.burnFlakes - 1) - 0.5) * len * 0.9;
+      final rise = (30 + 25 * ((i * 7) % 5) / 4) * since, drift = 10 * sin(since * 3 + i * 1.3);
+      final p = Offset(x0 + drift, centre.dy - 6 - rise);
+      final fade = (1 - t).clamp(0.0, 1.0);
+      if (i % 3 == 0) {
+        canvas.drawCircle(p, 2, Paint()..color = flameOrange.withValues(alpha: fade)); // an ember
+        continue;
+      }
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(i * 0.8 + since * 4);
+      canvas.drawRect(const Rect.fromLTWH(-3, -2, 6, 4), Paint()..color = FighterGame.ashDark.withValues(alpha: fade)); // a flake of ash
       canvas.restore();
     }
   }
