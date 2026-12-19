@@ -153,6 +153,12 @@ class CpuBrain {
   static const double standJitter = 0.1; // how close it stops varies by up to this part, each decision
   static const double routeTie = 40; // two take-off spots within this many px of each other: it picks either
   static const double repeatHopRoom = 300; // a hop to the side instead of a repeat: only where nothing dangerous is this close that way
+  static const double underReach = 800; // the player on another level this close across: it keeps climbing even when not keen (Task 8.8)
+  static const double stuckTime = 1.5; // travelling somewhere, its distance there by route hasn't shrunk for this long: it changes plan (Task 8.8)...
+  static const double stuckRethink = 2.5; // ...going another way, or else waiting a little way off, this long...
+  static const double stuckBackOff = 200; // ...(this far to the side of where it was going)
+  static const int stuckJumps = 3; // never the same jump from the same spot more than this many times in a row...
+  static const double stuckSpot = 40; // ...(the same spot: within this much)
   static const double takeoffWaitMax = 0.2; // at a take-off spot it waits a random moment up to this before jumping (never in step with the other)
   static const double threatRange = 160 * fighterScale; // the player's attack counts as "in reach" this close (120)
   static const double blockHoldTime = 0.4; // how long it holds the shield up
@@ -288,6 +294,21 @@ class CpuBrain {
   /// It has stood on a lift or ferry since it was made (the checks: the ride really happened).
   bool rodeOnce = false;
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
+  // The stuck detector (Task 8.8): where it is travelling to, the best progress there so far (moves left by route, then
+  // the distance to the next spot), how long since that last got better, how long it is still going another way, and
+  // the same jump from the same spot in a row.
+  Ledge? _stuckTo;
+  bool _stuckToSet = false;
+  int _bestLeft = 1 << 30; // the fewest moves left (by route) so far...
+  double _bestDist = double.infinity; // ...and, with that many left, the closest it has been to where it walks to...
+  double? _distGoal; // ...(that spot)
+  double _noProgress = 0;
+  double _stuckLeft = 0;
+  bool _stuckRides = true;
+  double? _jumpSpotX;
+  Object? _jumpFor;
+  int _jumpsHere = 0;
+  double? _backOffFrom; // stuck: the spot a little way off where it waits (see [_checkStuck])
   List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
   List<GasTrail> _trails = const []; // gasoline on the ground
   final _gasNoticed = <GasTrail, bool>{}; // for each trail: did it notice it? (decided once)
@@ -342,6 +363,9 @@ class CpuBrain {
     _airGoal = null;
     _rideMove = null;
     _stepOffGoal = null;
+    _forgetStuck();
+    _stuckToSet = false;
+    _stuckLeft = 0;
     _mineHeld = 0;
     _minesLeftSeen = 0;
     _sinceSwap = double.infinity;
@@ -1161,6 +1185,19 @@ class CpuBrain {
       if (!me.isAirborne && !input.attack) _jumpBarrierOnTheWay(me, aim);
       return;
     }
+    if (!_stuckToSet || _stuckTo != target) {
+      _stuckTo = target; // (somewhere new to go: start afresh)
+      _stuckToSet = true;
+      _forgetStuck();
+      _stuckLeft = 0;
+    }
+    if (_stuckLeft > 0) {
+      _stuckLeft = max(0, _stuckLeft - _dt);
+      if (_stuckLeft == 0) {
+        _forgetStuck(); // (tried another way, or waited: now afresh)
+        _backOffFrom = null;
+      }
+    }
     if (me.isAirborne) {
       final aim = _airGoal ?? targetX;
       input.left = aim < x - airSteerSlack;
@@ -1186,10 +1223,19 @@ class CpuBrain {
       for (final s in me.arena.springs)
         if (hazards == null || !hazards.springsOn || hazards.wallBetween(x, s.centreX) != null) s, // off, or walled off
     };
+    // Which way to head: towards the target, unless the way there starts by walking off this ledge and then goes on
+    // up somewhere else: then towards that (Task 8.8: off a low ledge's far end, not back the way it came).
+    var towards = targetX;
+    if (onlyMove == null && mine != to && !graph.isFloor(mine)) {
+      final r = graph.route(mine, to, towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: hazards != null);
+      final next = r != null && r.length >= 2 && r.first.walkOffLeft != null ? r[1].to : null;
+      if (next != null) towards = next.centreX;
+    }
+    // Stuck (see [_checkStuck]): for a while, the way there with rides switched (on if they were off, off if on).
+    final rides = hazards != null && (_stuckLeft > 0 ? !_stuckRides : true);
     final move = onlyMove != null && mine != to && graph.levelAt(onlyMove!.to, targetX) != mine
         ? onlyMove
-        : graph.nextMove(mine, to,
-            towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: hazards != null);
+        : graph.nextMove(mine, to, towardsX: towards, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: rides);
     if (move != null && move.isRide) {
       // A lift or ferry: wait where it stops, jump on while it waits there, and ride (see [_rideOn]).
       final p = move.platform!, stop = p.ledgeAt(move.boardAtEnd);
@@ -1226,6 +1272,7 @@ class CpuBrain {
         goal = goal.clamp(mine.left + keep, mine.right - keep);
       }
       goal = goal.clamp(me.arena.minX, me.arena.maxX);
+      if (_checkStuck(me, graph, mine, to, towards, goal, rides, move)) return;
       if ((x - goal).abs() <= ledgeSpotSize) {
         // At the take-off spot: a moment's random wait first (so two CPUs never jump in step), then up.
         // (Not when moved by the arena checks' simulations, which call this without [think].)
@@ -1236,6 +1283,7 @@ class CpuBrain {
           return;
         }
         _takeoffWait = null;
+        if (!_mayJump(me, step, x)) return; // (the same jump from here 3 times already: stuck, see [_checkStuck])
         input.jumpPressed = true; // up, and steer onto the ledge while in the air
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
         input.left = _airGoal! < x;
@@ -1262,11 +1310,100 @@ class CpuBrain {
       // Down: walk off that end of its ledge.
       goal = move.walkOffLeft! ? mine!.left - ledgeJumpGap : mine!.right + ledgeJumpGap;
     }
+    if (!(move != null && move.isJump) && _checkStuck(me, graph, mine, to, towards, goal, rides, move)) return;
     _goalX = goal;
     input.left = goal < x - airSteerSlack;
     input.right = goal > x + airSteerSlack;
     _jumpBarrierOnTheWay(me, goal);
     _punchWallOnTheWay(me, goal);
+  }
+
+  /// The stuck detector's memory, cleared (somewhere new to go, or a new round).
+  void _forgetStuck() {
+    _bestLeft = 1 << 30;
+    _bestDist = double.infinity;
+    _distGoal = null;
+    _noProgress = 0;
+    _jumpSpotX = null;
+    _jumpFor = null;
+    _jumpsHere = 0;
+  }
+
+  /// May it jump at [what] (a ledge, a barrier) from [x]? Not a [stuckJumps]+1th time in a row from the same spot:
+  /// that counts as stuck at once (Task 8.8).
+  bool _mayJump(Fighter me, Object what, double x) {
+    if (!me.canAct || me.isAirborne) return true; // (the press won't make a jump yet: not counted)
+    final same = _jumpFor == what && _jumpSpotX != null && (x - _jumpSpotX!).abs() <= stuckSpot;
+    if (same && _jumpsHere >= stuckJumps) {
+      _noProgress = stuckTime; // (stuck: [_checkStuck] changes plan on the next frame)
+      return false;
+    }
+    _jumpsHere = same ? _jumpsHere + 1 : 1;
+    _jumpFor = what;
+    _jumpSpotX = same ? _jumpSpotX : x;
+    return true;
+  }
+
+  /// The stuck detector (Task 8.8): on the ground, how far it still is from [to] by route (the moves left, then the
+  /// distance to where it was walking). When that hasn't got better for [stuckTime] (or the same jump failed
+  /// [stuckJumps] times), it goes another way for [stuckRethink] (rides switched); if that way starts the same, it
+  /// waits a little way off instead ([stuckBackOff] to the side, no jumping) and lets the player come to it. Returns
+  /// true if it took over this frame.
+  bool _checkStuck(Fighter me, LedgeGraph graph, Ledge? mine, Ledge? to, double towards, double goal, bool rides, LevelMove? move) {
+    if (_dt <= 0) return false; // (moved by the arena checks' simulations: no clock, no detector)
+    final x = me.position.x;
+    final waitingForRide = move != null && move.isRide && (x - goal).abs() <= ledgeSpotSize + 2;
+    final left = mine == to ? 0 : (graph.route(mine, to, towardsX: towards, rides: rides)?.length ?? 99);
+    final dist = (x - goal).abs();
+    if (left < _bestLeft) {
+      _bestLeft = left; // a level nearer: progress, and a new spot to jump from
+      _bestDist = dist;
+      _distGoal = goal;
+      _noProgress = 0;
+      _jumpsHere = 0;
+      _jumpFor = null;
+    } else {
+      if (left > _bestLeft) {
+        _bestLeft = left; // (knocked or walked back down a level: measured afresh from here, the clock running on)
+        _distGoal = null;
+      }
+      if (left == _bestLeft && (_distGoal == null || (goal - _distGoal!).abs() > stuckSpot)) {
+        _distGoal = goal; // (walking somewhere else on this level now: measured from here)
+        _bestDist = dist;
+        if (left == 0) _noProgress = 0; // (on the target's level, a target that moves (a player running off) is a fresh chase)
+      }
+      if (left == _bestLeft && dist < _bestDist - 5) {
+        _bestDist = dist; // closer than it has been: progress
+        _noProgress = 0;
+      } else if (!waitingForRide && _stuckLeft <= 0) {
+        _noProgress += _dt; // (waiting where a lift or ferry stops, or off to the side after getting stuck, isn't getting stuck)
+      }
+    }
+    if (_noProgress >= stuckTime) {
+      _stuckRides = rides; // (next: the other way, rides switched)
+      _stuckLeft = stuckRethink;
+      _noProgress = 0;
+      _jumpsHere = 0;
+      _jumpFor = null;
+      final from = goal; // (where it was going: it waits to the side of it, away from it)
+      var side = x + (x <= from ? -stuckBackOff : stuckBackOff);
+      if (mine != null) side = side.clamp(mine.left + ledgeEdgeKeep + 20, mine.right - ledgeEdgeKeep - 20);
+      if (mine != null && graph.isFloor(mine)) side = side.clamp(mine.left + LedgeGraph.islandEdgeKeep, mine.right - LedgeGraph.islandEdgeKeep);
+      _backOffFrom = side.clamp(me.arena.minX, me.arena.maxX).toDouble();
+      _thoughtNow = 'stuck: another way';
+    }
+    if (_stuckLeft <= 0 || _backOffFrom == null) return false;
+    // Going another way: if it starts with the same move as the way that failed, wait a little way off instead.
+    final other = graph.nextMove(mine, to, towardsX: towards, rides: !_stuckRides && me.hazards != null);
+    final failed = graph.nextMove(mine, to, towardsX: towards, rides: _stuckRides && me.hazards != null);
+    if (other != null && failed != null && (other.to != failed.to || other.isRide != failed.isRide)) return false;
+    final spot = _backOffFrom!;
+    me.input
+      ..left = spot < x - ledgeSpotSize
+      ..right = spot > x + ledgeSpotSize
+      ..jumpPressed = false;
+    _thoughtNow = 'stuck: wait off to the side';
+    return true;
   }
 
   /// Jumping onto a floor block from beside it: go straight up until the feet
@@ -1651,10 +1788,15 @@ class CpuBrain {
     if (me.isAirborne || !me.canAct) return;
     final x = me.position.x, half = me.size.x / 2;
     for (final b in [...me.arena.barriers, for (final t in me.arena.trees) t.base]) {
+      if (me.heightAboveFloor >= b.topHeight - 0.5) continue; // (up on a ledge over it: nothing to jump, Task 8.8)
       final gap = goalX > x
           ? (b.left >= x && b.left < goalX ? b.left - (x + half) : null)
           : (b.right <= x && b.right > goalX ? (x - half) - b.right : null);
-      if (gap != null && gap <= barrierJumpDistance) me.input.jumpPressed = true;
+      if (gap != null && gap <= barrierJumpDistance) {
+        if (!_mayJump(me, b, x)) return; // (the same jump from here 3 times already: stuck)
+        me.input.jumpPressed = true;
+        _airGoal = goalX; // (in the air: on over it to where it was walking, not back towards the target, Task 8.8)
+      }
     }
   }
 
@@ -1729,7 +1871,8 @@ class CpuBrain {
     if (_holdingFire || me.isAirborne || opponent.isAirborne || me.holdsItem && !me.holdsStick) return false;
     if (opponent.state == FighterState.defeated || distance > jumpAttackRange) return false;
     final above = (_levelOf(opponent)?.height ?? 0) - (_levelOf(me)?.height ?? 0);
-    if (keen && above > 0 && above <= jumpAttackAbove && !canPunchAcross(me, opponent)) return true;
+    // (Only a jump that really gets its fist up to them: no higher than [jumpAttackAbove], nor than a jump's peak, Task 8.8.)
+    if (keen && above > 0 && above <= min(jumpAttackAbove, LedgeGraph.jumpPeak) && !canPunchAcross(me, opponent)) return true;
     return above.abs() < 1 && _playerBlocking >= shoveBlockTime && _random.nextDouble() < level.jumpAttackChance;
   }
 
@@ -1905,13 +2048,18 @@ class CpuBrain {
     final keen = _random.nextDouble() < level.aggression ||
         (me.holdsFan && distance <= attackRangeFor(me) && _troubleBehind(me, opponent)); // a fan and a pit behind them: go
     final inReach = distance <= attackRangeFor(me) && canPunchAcross(me, opponent);
-    if (!keen) {
+    // (Not keen: it waits. But not standing about under a player up on another level, nor stopping half way up a climb
+    // to them: it climbs on, Task 8.8.)
+    final otherLevel = _levelOf(me) != _levelOf(opponent);
+    final climbOn = otherLevel && itemX == null && distance < underReach;
+    if (!keen && !climbOn) {
       _plan = _Plan.wait;
     } else if (!inReach && itemX != null) {
       _plan = _Plan.fetchItem; // an item is closer to it than to the player: go and get it
     } else if (!inReach) {
       _plan = _Plan.approach;
-      if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;
+      // (A dash to close in only on its own level: on the way up it would carry it off a ledge, Task 8.8.)
+      if (distance > dashDistance && _levelOf(me) == _levelOf(opponent) && _random.nextDouble() < dashChance) input.dashPressed = true;
     } else if (_holdingFire) {
       _plan = _Plan.wait; // in reach, but too early in the round to attack
     } else {

@@ -495,8 +495,19 @@ class LedgeGraph {
       if (!canWalkOff(from, left: left)) left = !left;
       if (canWalkOff(from, left: left)) return LevelMove.walkOff(left: left, to: landingAfterWalkOff(from, left: left));
     }
-    return route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides)?.firstOrNull;
+    final best = route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: rides);
+    if (best != null && best.any((m) => m.isRide)) {
+      // A ride is slow (walk to where it stops, wait for it, ride it): a way without one that is at most
+      // [rideExtraMoves] moves longer is quicker (Task 8.8: the CPU walked across Paper Volcano to its lift instead of
+      // jumping up the ledges right there).
+      final noRide = route(from, to, towardsX: towardsX, skipSprings: skipSprings, updrafts: updrafts, rides: false);
+      if (noRide != null && noRide.length <= best.length + rideExtraMoves) return noRide.firstOrNull;
+    }
+    return best?.firstOrNull;
   }
+
+  /// A route with a lift or ferry ride counts as this many moves longer when choosing the next move (see [nextMove]).
+  static const int rideExtraMoves = 2;
 
   /// The shortest chain of moves from [from] to [to] (each null for the
   /// floor), found breadth-first: [] if already there, null if there is no

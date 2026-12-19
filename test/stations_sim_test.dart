@@ -19,15 +19,30 @@ Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', widt
     ]);
 
 void main() {
-  test('20 matches on an arena with one of each station: rounds of 4-12 s, under 10% time-outs, no station over 40% of KOs, booth breaks under 25%', () {
-    final run = PlaytestRun(stationsArena(), matches: 20);
-    while (!run.done) {
-      run.step(6000);
+  test('20 matches on an arena with one of each station, three times over (3 seeds): rounds of 4-12 s, under 10% time-outs, no station over 40% of KOs, booth breaks under 25%', () {
+    // (Three runs of 20 pooled: one run's average round swings by 2-3 s with any change to the CPU, Task 8.8.)
+    final s = ArenaPlaytest();
+    for (final dice in [7, 11, 13]) {
+      final run = PlaytestRun(stationsArena(), matches: 20, dice: dice);
+      while (!run.done) {
+        run.step(6000);
+      }
+      final r = run.stats;
+      s
+        ..matches += r.matches
+        ..rounds += r.rounds
+        ..timeOuts += r.timeOuts
+        ..airKos += r.airKos
+        ..leftWins += r.leftWins
+        ..rightWins += r.rightWins
+        ..fightTime += r.fightTime;
+      for (final e in r.endings.entries) {
+        s.endings[e.key] = (s.endings[e.key] ?? 0) + e.value;
+      }
     }
-    final s = run.stats;
     // ignore: avoid_print
     print('stations quick check: ${s.summary}');
-    expect(s.matches, 20);
+    expect(s.matches, 60);
     // (4 s, not the arenas' 5: since the CPU dodges station missiles by jumping over them (the follow-up
     // to 6.4), a CPU flying a missile at another CPU ends rounds quickly; about 4.8 s here.)
     expect(s.averageRound, inInclusiveRange(4, 12));

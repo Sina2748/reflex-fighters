@@ -1116,6 +1116,10 @@ void main() {
       final l = layoutOf([station(Pieces.launcher, 1700), Piece(Pieces.ledge, {'x': 900.0, 'height': 450.0, 'width': 320.0})]);
       final m = cpuMatch(l, 900, 1800);
       m.p1.position.y = floor - 450; // up on the ledge, standing still
+      run(m, dt);
+      // (In it from the start: since Task 8.8 a CPU under a player up on a ledge climbs up to them rather than waiting
+      // about, so whether it walks into the booth first is up to the dice.)
+      expect(m.stations.labEnter(m.p2, StationKind.launcher), isTrue);
       var got = false;
       for (var t = 0.0; t < 15 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
