@@ -92,6 +92,10 @@ Bomb throwIn(MatchController m, Fighter f, double hold) {
 }
 
 void main() {
+  // (Grenades land exactly where they are aimed here, as before Task 9.0: the spread has its own tests, grenade_zone_test.dart.)
+  setUp(() => Bomb.grenadeSpreadOn = false);
+  tearDown(() => Bomb.grenadeSpreadOn = true);
+
   group('spawning', () {
     test("the round's first bomb appears after 4 to 7 s", () {
       for (var seed = 0; seed < 20; seed++) {
@@ -204,7 +208,7 @@ void main() {
         ..block = false
         ..attack = false; // let go
       run(m, dt);
-      expect((m.p1.state, m.p1.holdsBomb, m.p1.isWindingUp, thrower), (FighterState.throwing, false, false, m.p1));
+      expect((m.p1.state, m.p1.bombsLeft, m.p1.isWindingUp, thrower), (FighterState.throwing, Fighter.grenadesPerPickup - 1, false, m.p1)); // (the next of the pickup still in hand)
       run(m, dt);
       expect(m.bomb, isNotNull);
     });
@@ -611,6 +615,9 @@ void main() {
     test('trapped against the edge, it jumps just before the grenade lands', () {
       final human = make(400), cpu = make(Fighter.maxX, facingRight: false);
       final bomb = Bomb.droppedAt(human, Fighter.maxX - 60, floor - 600); // coming down right by it
+      bomb
+        ..zoneNear = bomb.landingSpot // (its zone: just that spot, the spread being off here)
+        ..zoneFar = bomb.landingSpot;
       final brain = CpuBrain(keen, random: Random(1));
       brain.think(dt, cpu, human, bomb: bomb);
       expect(cpu.input.jumpPressed, isFalse); // too early: it would come back down before the blast

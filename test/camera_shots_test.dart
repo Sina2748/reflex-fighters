@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arena_pieces.dart';
 import 'package:reflex_fighters/game/arenas.dart';
@@ -70,6 +71,10 @@ StationState getIn(MatchController m, FollowCamera cam) {
 bool shows(FollowCamera cam, Rect r) => cam.visible.inflate(1).contains(r.topLeft) && cam.visible.inflate(1).contains(r.bottomRight);
 
 void main() {
+  // (Grenades land exactly where they are aimed here, as before Task 9.0: the spread has its own tests, grenade_zone_test.dart.)
+  setUpAll(() => Bomb.grenadeSpreadOn = false);
+  tearDownAll(() => Bomb.grenadeSpreadOn = true);
+
   test('with no station shot out, the camera frames exactly as before (just the two fighters)', () {
     final a = Rect.fromLTWH(300, 1100, 60, 120), b = Rect.fromLTWH(900, 1100, 60, 120);
     expect(FollowCamera.frame(a, b, const []), FollowCamera.frame(a, b));
@@ -155,7 +160,7 @@ void main() {
     }
   });
 
-  test('a launcher grenade in flight is framed with the spot it lands on (its cross)', () {
+  test('a launcher grenade in flight is framed with its landing zone (Task 9.0: the zone, not the real spot)', () {
     final (m, cam) = setUp(arenaWith([Piece(Pieces.launcher, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     frame(m, cam); // (S / Down let go)
@@ -169,12 +174,13 @@ void main() {
     frame(m, cam);
     final b = m.stations.bombs.single;
     expect(b.landingX, greaterThan(1100));
-    expect(m.stations.cameraTargets.length, 2); // the grenade and its landing spot
+    expect(m.stations.cameraTargets.length, 3); // the grenade and the two ends of its zone
     for (var t = 0.0; t < 0.6 && !b.landed; t += dt) {
       frame(m, cam);
     }
-    final spot = Rect.fromCircle(center: b.landingSpot, radius: 10);
-    expect(shows(cam, spot) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
+    for (final end in [b.zoneNear!, b.zoneFar!]) {
+      expect(shows(cam, Rect.fromCircle(center: end, radius: 10)) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
+    }
     expect(s.user, m.p1);
   });
 }

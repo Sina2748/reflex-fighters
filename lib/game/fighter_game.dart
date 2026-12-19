@@ -193,6 +193,80 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double waveBobSpeed = 2.2; // ...this fast (radians per second)
   static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
   static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
+  // --- Grenade landing zones (Task 9.0): never the exact spot ---
+  static const double zoneHeight = 16; // the zone is drawn lying flat on the surface, this tall...
+  static const double zoneFill = 0.16; // ...filled this see-through (more as a grenade comes down)...
+  static const int zoneDashes = 28; // ...with a dashed outline of this many dashes
+  static const double zoneLevelSlack = 20; // the two ends landing this close in height count as one surface
+  static const double arcBandAlpha = 0.4; // the shortest, middle and longest arcs, this faint...
+  static const Color arcPaper = Color(0x66EDE3CC); // ...(folded style: pale paper dots)
+  static final Paint _zoneFill = Paint(), _zoneLine = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round;
+
+  /// A grenade's landing zone from [a] to [b] (the grenade's middle where it would come down at each end): a soft,
+  /// see-through ellipse lying flat on the surface with a dashed outline, in [colour]; stronger by [strength] (0..1:
+  /// it is coming down). Ends on different surfaces: one at each.
+  static void drawZone(Canvas canvas, Offset a, Offset b, Color colour, {double strength = 0}) {
+    const down = Offset(0, BombPickup.size / 2); // (the ground under the grenade's middle)
+    final ga = a + down, gb = b + down;
+    if ((ga.dy - gb.dy).abs() <= zoneLevelSlack) {
+      _zoneEllipse(canvas, Rect.fromLTRB(min(ga.dx, gb.dx) - 6, (ga.dy + gb.dy) / 2 - zoneHeight / 2, max(ga.dx, gb.dx) + 6, (ga.dy + gb.dy) / 2 + zoneHeight / 2), colour, strength);
+      return;
+    }
+    final half = max(30.0, (ga.dx - gb.dx).abs() / 2);
+    for (final g in [ga, gb]) {
+      _zoneEllipse(canvas, Rect.fromCenter(center: g, width: half, height: zoneHeight), colour, strength);
+    }
+  }
+
+  static void _zoneEllipse(Canvas canvas, Rect r, Color colour, double strength) {
+    canvas.drawOval(r, _zoneFill..color = colour.withValues(alpha: zoneFill + 0.2 * strength));
+    _zoneLine.color = colour.withValues(alpha: 0.6 + 0.4 * strength);
+    final c = r.center, rx = r.width / 2, ry = r.height / 2;
+    for (var i = 0; i < zoneDashes; i += 2) {
+      final t0 = 2 * pi * i / zoneDashes, t1 = 2 * pi * (i + 1) / zoneDashes;
+      canvas.drawLine(c + Offset(cos(t0) * rx, sin(t0) * ry), c + Offset(cos(t1) * rx, sin(t1) * ry), _zoneLine);
+    }
+  }
+
+  // --- The thrown grenade's area (folded look): the space between its shortest and longest arcs ---
+  static const Color grenadeZoneColour = Color(0xFFC9A227); // dark yellow...
+  static const double grenadeZoneAlpha = 0.35; // ...this see-through...
+  static const double grenadeZoneLanding = 0.25; // ...and this much stronger in its last half second in the air
+  static final Paint _areaFill = Paint();
+  static final Path _area = Path();
+
+  /// The area a thrown grenade could fly through and land in: the shortest arc [short], then the longest [long] back
+  /// (both from the hand), filled [grenadeZoneColour], no outline; stronger by [strength] (0..1). With [aheadX], only
+  /// the part still ahead of the grenade there (going right if [right]). One Path and Paint, reused every frame.
+  static void drawGrenadeArea(Canvas canvas, List<Offset> short, List<Offset> long, {double strength = 0, double? aheadX, bool right = true}) {
+    if (short.isEmpty || long.isEmpty) return;
+    _area
+      ..reset()
+      ..moveTo(short.first.dx, short.first.dy);
+    for (var i = 1; i < short.length; i++) {
+      _area.lineTo(short[i].dx, short[i].dy);
+    }
+    for (var i = long.length - 1; i >= 0; i--) {
+      _area.lineTo(long[i].dx, long[i].dy);
+    }
+    _area.close();
+    _areaFill.color = grenadeZoneColour.withValues(alpha: grenadeZoneAlpha + grenadeZoneLanding * strength);
+    if (aheadX == null) {
+      canvas.drawPath(_area, _areaFill);
+      return;
+    }
+    canvas.save();
+    canvas.clipRect(right ? Rect.fromLTRB(aheadX, -1e5, 1e5, 1e5) : Rect.fromLTRB(-1e5, -1e5, aheadX, 1e5));
+    canvas.drawPath(_area, _areaFill);
+    canvas.restore();
+  }
+
+  /// The colour a fighter's grenade zone is drawn in: the danger yellow (folded style), or the thrower's own.
+  Color zoneColour(Fighter thrower) => ArtStyle.folded ? dangerYellow : (thrower == p1 ? blue : orange);
+
   /// A fighter floating in the sea, with its ripples (How to Play's sea card draws it too).
   static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) => _SeaWater.drawFloater(canvas, f, surface, clock);
 
@@ -1291,8 +1365,7 @@ class _LabHitboxes extends PositionComponent {
         canvas.drawRect(t.isBurning(s) ? t.fireRect(s) : t.rect(s), outline(attackColour, alpha: t.isBurning(s) ? 1 : 0.35));
       }
     }
-    final bomb = match.bomb;
-    if (bomb != null) {
+    for (final bomb in match.bombs) {
       canvas.drawCircle(bomb.centre, Bomb.blastRadius, outline(attackColour));
       canvas.drawRect(Rect.fromCenter(center: bomb.centre, width: BombPickup.size, height: BombPickup.size), outline(itemColour));
     }
@@ -1684,8 +1757,12 @@ class _ThrownBomb extends PositionComponent with FightOnly {
 
   @override
   void render(Canvas canvas) {
-    final bomb = game.match.bomb;
-    if (bomb == null) return;
+    for (final bomb in game.match.bombs) {
+      _draw(canvas, bomb);
+    }
+  }
+
+  void _draw(Canvas canvas, Bomb bomb) {
     // Leaving the hand: slide from the hand onto the real arc during the throw.
     var at = bomb.centre;
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
@@ -1701,22 +1778,15 @@ class _ThrownBomb extends PositionComponent with FightOnly {
       canvas.restore();
       return;
     }
-    final left = bomb.timeToLand;
-    if (left <= FighterGame.dangerCircleTime && !bomb.landsInSea) {
-      final k = 1 - left / FighterGame.dangerCircleTime; // 0 -> 1: stronger as it comes down
-      final spot = bomb.landingSpot;
-      if (ArtStyle.folded) {
-        foldedBlastCircle(canvas, spot, Bomb.blastRadius, k); // (the same circle: the blast's real reach)
-      } else {
-      canvas.drawCircle(spot, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
-      canvas.drawCircle(
-          spot,
-          Bomb.blastRadius,
-          Paint()
-            ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2);
-      }
+    // Its landing zone stays up until it lands (Task 9.0: never where it will really come down), stronger in its last
+    // half second in the air.
+    final near = bomb.zoneNear, far = bomb.zoneFar, short = bomb.zoneShortPath, long = bomb.zoneLongPath;
+    final k = (1 - bomb.timeToLand / FighterGame.dangerCircleTime).clamp(0.0, 1.0);
+    if (ArtStyle.folded && short != null && long != null) {
+      // (Folded look: the area between its shortest and longest arcs, only the part still ahead of it.)
+      FighterGame.drawGrenadeArea(canvas, short, long, strength: k, aheadX: at.dx, right: bomb.goingRight);
+    } else if (near != null && far != null) {
+      FighterGame.drawZone(canvas, near, far, game.zoneColour(bomb.thrower), strength: k);
     }
     canvas.save();
     canvas.translate(at.dx, at.dy);
@@ -1735,33 +1805,26 @@ class _AimArcs extends PositionComponent with FightOnly {
   @override
   final FighterGame game;
 
+  static final Paint _dot = Paint();
+
   @override
   void render(Canvas canvas) {
     if (!game.p1.isVisible) return;
     for (final f in [game.p1, game.p2]) {
       if (!f.isWindingUp) continue;
+      // Task 9.0: the shortest, middle and longest arcs it could fly, faint, and the zone it could land in; never one spot.
       final aim = Bomb.preview(f, f.throwHold);
-      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85);
-      final dot = Paint()..color = colour;
-      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
       if (ArtStyle.folded) {
-        // Small paper dots, and the landing cross in danger yellow with ink.
-        for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-          foldedDot(canvas, aim.path[i], FighterGame.aimDotSize + 0.5);
-        }
-        foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
+        FighterGame.drawGrenadeArea(canvas, aim.shortPath, aim.longPath); // (folded look: one filled area, the only marker)
         continue;
       }
-      for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-        canvas.drawCircle(aim.path[i], FighterGame.aimDotSize, dot);
+      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85 * FighterGame.arcBandAlpha);
+      for (final path in [aim.shortPath, aim.path, aim.longPath]) {
+        for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+          canvas.drawCircle(path[i], FighterGame.aimDotSize * 0.8, _dot..color = ArtStyle.folded ? FighterGame.arcPaper : colour);
+        }
       }
-      const c = FighterGame.aimCrossSize;
-      final line = Paint()
-        ..color = colour
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
-      canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
+      FighterGame.drawZone(canvas, aim.shortLanding, aim.longLanding, game.zoneColour(f));
     }
   }
 }
@@ -2960,17 +3023,6 @@ class _StationShots extends PositionComponent with FightOnly {
 
   Color _colour(Fighter f) => f == game.p1 ? FighterGame.blue : FighterGame.orange;
 
-  void _cross(Canvas canvas, Offset at, Color colour) {
-    if (ArtStyle.folded) return foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
-    const c = FighterGame.aimCrossSize;
-    final line = Paint()
-      ..color = colour
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
-    canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
-  }
-
   @override
   void render(Canvas canvas) {
     final stations = game.match.stations;
@@ -3003,14 +3055,18 @@ class _StationShots extends PositionComponent with FightOnly {
       }
       final u = s.user;
       if (u != null && s.station.kind == StationKind.launcher) {
-        // Where the next one goes (both players see it): its dotted arc and the target cross (moved with the direction keys).
+        // Where the next one goes (both players see it, Task 9.0): a faint dotted arc to its target, the zone round the
+        // target it will come down somewhere in, and a small dot in the middle (what the keys steer).
         final path = stations.launchFor(s).pathAhead;
         final colour = _colour(u).withValues(alpha: 0.45);
-        final dot = Paint()..color = colour;
+        final dot = Paint()..color = colour.withValues(alpha: 0.45 * FighterGame.arcBandAlpha * 2);
         for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
           canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
         }
-        if (path.isNotEmpty) _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
+        final (zoneNear, zoneFar) = stations.launcherZone(s);
+        const up = Offset(0, -BombPickup.size / 2); // (drawZone takes where the grenade's middle would be)
+        FighterGame.drawZone(canvas, zoneNear + up, zoneFar + up, game.zoneColour(u));
+        canvas.drawCircle(stations.launcherSpot(s), FighterGame.aimDotSize * 1.4, Paint()..color = colour.withValues(alpha: 0.9));
         // The target point itself, when it is up in the air over the surface it drops onto: a small ring, and dots down to it.
         final point = Offset(s.targetX, s.targetY), spot = stations.launcherSpot(s);
         if (spot.dy - point.dy > FighterGame.aimCrossSize * 2) {
@@ -3026,7 +3082,6 @@ class _StationShots extends PositionComponent with FightOnly {
       }
     }
     for (final b in stations.bombs) {
-      final colour = _colour(b.thrower).withValues(alpha: 0.85);
       if (b.inSea) {
         canvas.save();
         canvas.translate(b.x, b.y + Sea.surfaceDrop + b.sunk * 20);
@@ -3037,18 +3092,10 @@ class _StationShots extends PositionComponent with FightOnly {
         canvas.restore();
         continue;
       }
-      final path = b.pathAhead;
-      final dot = Paint()..color = colour;
-      for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-        canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
-      }
-      if (!b.landsInSea) {
-        _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
-        final left = b.timeToLand;
-        if (left <= FighterGame.dangerCircleTime) {
-          final k = 1 - left / FighterGame.dangerCircleTime;
-          canvas.drawCircle(path.last, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
-        }
+      // In the air: its zone until it lands (Task 9.0: never its path or where it will really come down).
+      final near = b.zoneNear, far = b.zoneFar;
+      if (near != null && far != null) {
+        FighterGame.drawZone(canvas, near, far, game.zoneColour(b.thrower), strength: (1 - b.timeToLand / FighterGame.dangerCircleTime).clamp(0.0, 1.0));
       }
       canvas.save();
       canvas.translate(b.x, b.y);

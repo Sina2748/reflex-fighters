@@ -767,6 +767,10 @@ abstract class FighterArt {
     canvas.translate(tip.dx + bombInHand.dx, tip.dy + bombInHand.dy);
     drawPaperBomb(canvas, white: f.isFlashing);
     canvas.restore();
+    final pip = Paint()..color = dartPaper; // a dot for each grenade left, like the darts
+    for (var i = 0; i < f.bombsLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
   }
 
   /// A dart held in the front hand, pointing forward, with a dot above

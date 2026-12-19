@@ -44,6 +44,7 @@ class MatchController {
     p2.incomingThreatX = () => _incomingThreatX(p2);
     stations
       ..hazards = hazards
+      ..random = _rng // (a launcher's grenades scatter round its target with the match's dice, Task 9.0)
       ..onBoothKo = (f, _) {
         if (f.state == FighterState.defeated) return;
         f.takeHit(cause: KoCause.booth); // the booth broke with them inside
@@ -258,8 +259,15 @@ class MatchController {
   /// The paper water bomb that now and then lands on the floor (its own timer).
   final BombPickup bombPickup;
 
-  /// The thrown bomb, flying or lying on the floor until it bursts (null if none).
-  Bomb? bomb;
+  /// The thrown grenades (a pickup holds [Fighter.grenadesPerPickup]), flying or in the sea until they burst or sink.
+  final List<Bomb> bombs = [];
+
+  /// The last grenade thrown, if any still out. Setting it replaces them all (null: none).
+  Bomb? get bomb => bombs.isEmpty ? null : bombs.last;
+  set bomb(Bomb? b) {
+    bombs.clear();
+    if (b != null) bombs.add(b);
+  }
 
   /// The bundle of paper darts that now and then lands on the floor (its own timer).
   final DartPickup dartPickup;
@@ -489,7 +497,7 @@ class MatchController {
             items: itemsFor(p2),
             itemKinds: itemKindsFor(p2),
             ledgeItems: itemsOnLedges,
-            bomb: bomb,
+            bombs: bombs,
             darts: darts,
             mines: mines,
             trails: trails,
@@ -500,7 +508,7 @@ class MatchController {
             items: itemsFor(p1),
             itemKinds: itemKindsFor(p1),
             ledgeItems: itemsOnLedges,
-            bomb: bomb,
+            bombs: bombs,
             darts: darts,
             mines: mines,
             trails: trails,
@@ -540,7 +548,14 @@ class MatchController {
       // Thrown things start moving next frame.
       if (f.threwBomb) {
         f.threwBomb = false;
-        bomb = Bomb.thrownBy(f, hold: f.lastThrowHold); // as far as attack was held
+        // As far as attack was held, give or take its spread (Task 9.0: somewhere in the zone everyone saw, picked
+        // now with the match's own dice); the zone goes with it, never the real landing.
+        final aim = Bomb.preview(f, f.lastThrowHold);
+        bombs.add(Bomb.thrownBy(f, hold: f.lastThrowHold, random: _rng)
+          ..zoneNear = aim.shortLanding
+          ..zoneFar = aim.longLanding
+          ..zoneShortPath = aim.shortPath
+          ..zoneLongPath = aim.longPath);
         onThrow?.call(f);
       }
       if (f.threwDart) {
@@ -602,10 +617,11 @@ class MatchController {
           d.y -= l.dy;
         }
       }
-      final b = bomb;
-      if (b != null && b.landed && b.onLedge == l) {
-        b.x += l.dx;
-        b.y -= l.dy;
+      for (final b in bombs) {
+        if (b.landed && b.onLedge == l) {
+          b.x += l.dx;
+          b.y -= l.dy;
+        }
       }
       for (final m in mines) {
         if (m.ledge == l) m.x += l.dx;
@@ -619,12 +635,11 @@ class MatchController {
   /// Move the thrown bomb; when it bursts, everyone it touches is knocked out
   /// (blocking doesn't help, and the thrower can be caught too).
   void _updateBomb(double dt) {
-    final b = bomb;
-    if (b != null) {
+    for (final b in [...bombs]) {
       if (!b.update(dt)) {
-        if (b.sunkAway) bomb = null; // it fizzled in the sea and sank
+        if (b.sunkAway) bombs.remove(b); // it fizzled in the sea and sank
       } else {
-        bomb = null;
+        bombs.remove(b);
         _burst(b);
       }
     }

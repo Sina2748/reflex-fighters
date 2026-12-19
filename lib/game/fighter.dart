@@ -148,6 +148,10 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
   static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
 
+  // --- The paper grenades (see bomb.dart) ---
+  static const int grenadesPerPickup = 3; // grenades in one pickup, each its own hold-and-release throw
+  static const double grenadeReload = 0.4; // after a throw, this long before the next one can be wound up
+
   final Color color;
   final FighterArt art;
 
@@ -205,8 +209,19 @@ class Fighter extends PositionComponent with HasVisibility {
   int stickUses = 0;
   bool _swingingStick = false; // the current attack is a stick swing
 
+  /// Grenades left from the pickup (0 = none). The hand holds one until all are thrown.
+  int bombsLeft = 0;
+
   /// Holding a paper grenade (hold attack to wind up, let go to throw).
-  bool holdsBomb = false;
+  bool get holdsBomb => bombsLeft > 0;
+
+  /// (For tests and the Test Lab: true gives a full pickup, false empties the hand of grenades.)
+  set holdsBomb(bool v) => bombsLeft = v ? grenadesPerPickup : 0;
+
+  double _bombReloadLeft = 0; // seconds till the next grenade can be wound up
+
+  /// The next grenade can't be wound up yet (just threw one: [grenadeReload]).
+  bool get grenadeReloading => holdsBomb && _bombReloadLeft > 1e-9;
 
   /// Set when a throw starts; the match takes the grenade from here and sets it flying.
   bool threwBomb = false;
@@ -472,6 +487,7 @@ class Fighter extends PositionComponent with HasVisibility {
   void _stepInStation(double dt) {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    if (_bombReloadLeft > 0) _bombReloadLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
     if (state != FighterState.defeated) state = FighterState.idle;
@@ -618,7 +634,8 @@ class Fighter extends PositionComponent with HasVisibility {
     _endCoyote();
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0;
+    _bombReloadLeft = 0;
     threwBomb = false;
     lastThrowHold = 0;
     _windup = null;
@@ -671,7 +688,10 @@ class Fighter extends PositionComponent with HasVisibility {
   void pickUpStick() => stickUses = stickUsesPerPickup;
 
   /// Picked up a paper bomb from the floor.
-  void pickUpBomb() => holdsBomb = true;
+  void pickUpBomb() {
+    bombsLeft = grenadesPerPickup;
+    _bombReloadLeft = 0;
+  }
 
   /// Picked up a bundle of darts from the floor.
   void pickUpDarts() => dartsLeft = dartsPerBundle;
@@ -738,7 +758,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _windup = null; // (a throw being wound up is cancelled)
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0; // (all the grenades left go)
     dartsLeft = 0;
     fanUses = 0;
     _swingingFan = false;
@@ -757,7 +777,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _windup = null;
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0; // (all the grenades left go)
     dartsLeft = 0;
     fanUses = 0;
     _swingingFan = false;
@@ -789,7 +809,7 @@ class Fighter extends PositionComponent with HasVisibility {
     if (first) onKo?.call(koCause!);
     attackPhase = null;
     _loseStick(); // the stick is knocked away
-    holdsBomb = false; // a grenade not yet thrown just disappears (no burst), even mid wind-up
+    bombsLeft = 0; // grenades not yet thrown just disappear (no burst), even mid wind-up
     _windup = null;
     dartsLeft = 0; // so do darts not yet thrown
     fanUses = 0; // the fan, the jetpack and a mine in hand are lost too
@@ -872,6 +892,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _ride();
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    if (_bombReloadLeft > 0) _bombReloadLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
     if (mineRefusedLeft > 0) mineRefusedLeft = max(0, mineRefusedLeft - dt);
@@ -934,6 +955,12 @@ class Fighter extends PositionComponent with HasVisibility {
     position.x = position.x.clamp(arena.minX, arena.maxX);
     _pushApart(opponent, startX, dt);
     _stayOutOfBarriers(startX, dt);
+    // Just landed near a ledge's end and carried on past its grip by this frame's step sideways: nothing under it now,
+    // so it drops at once (not standing on nothing for a frame; no coyote time: it didn't walk off).
+    if (!_airborne && _coyoteLeft <= 0 && position.y < floorY - 0.001 && standingLedge == null) {
+      _airborne = true;
+      _verticalSpeed = 0;
+    }
 
     // Always face the opponent, unless mid-attack or mid-dash, or walking
     // into a breakable wall (then face it, to punch it down). While blocking,
@@ -1175,6 +1202,7 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     if (holdsGasCan || holdsJetpack || holdsSaw) return false; // (a chainsaw runs while attack is held, see [_stepSaw])
     if (holdsDarts && _dartCooldownLeft > 0) return false;
+    if (grenadeReloading) return false;
     airAttackUsed = true;
     if (holdsBomb) {
       _windup = 0; // wind the throw up in the air; letting go throws from wherever it is then
@@ -1221,7 +1249,8 @@ class Fighter extends PositionComponent with HasVisibility {
   /// straight away (the match sets it flying), and the thrower is busy for [throwTime].
   void _startThrow(double hold) {
     _windup = null;
-    holdsBomb = false;
+    bombsLeft--;
+    _bombReloadLeft = grenadeReload;
     threwBomb = true;
     lastThrowHold = hold;
     state = FighterState.throwing;
@@ -1261,7 +1290,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// punch / swing the stick or fan.
   void _attack() {
     if (holdsBomb) {
-      _windup = 0; // start winding the throw up: it goes when attack is let go
+      if (!grenadeReloading) _windup = 0; // start winding the throw up: it goes when attack is let go (not while reloading)
       return;
     }
     if (holdsDarts) {

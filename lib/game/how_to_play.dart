@@ -77,7 +77,7 @@ class HowToPlay {
     ],
     [
       HowToCard('Stick', ['Longer reach, ${Fighter.stickUsesPerPickup} swings.'], StickDemo.new),
-      HowToCard('Grenade', ["Hold to aim. Can't be blocked."], GrenadeDemo.new),
+      HowToCard('Grenade', ["${Fighter.grenadesPerPickup} throws. Hold to aim. Can't be blocked."], GrenadeDemo.new),
       HowToCard('Darts', ['${Fighter.dartsPerBundle} throws, blockable.'], DartsDemo.new),
       HowToCard('Jetpack', ['Hold attack to fly.'], JetpackDemo.new),
     ],
@@ -630,7 +630,10 @@ class GrenadeDemo extends CardDemo {
     if (during(0.2, 0.2 + hold)) p.input.attack = true; // hold to aim...
     if (p.threwBomb) {
       p.threwBomb = false; // ...let go: it flies
-      bomb = Bomb.thrownBy(p, hold: p.lastThrowHold);
+      final arc = Bomb.preview(p, p.lastThrowHold);
+      bomb = Bomb.thrownBy(p, hold: p.lastThrowHold)
+        ..zoneShortPath = arc.shortPath
+        ..zoneLongPath = arc.longPath;
     }
     final b = bomb;
     if (b != null && b.update(dt)) {
@@ -645,17 +648,20 @@ class GrenadeDemo extends CardDemo {
   @override
   void drawInFront(Canvas canvas) {
     if (p.isWindingUp) {
+      // As in the game (folded look): the area between the shortest and longest arcs it could fly.
       final arc = Bomb.preview(p, p.throwHold);
-      for (var i = 4; i < arc.path.length; i += FighterGame.aimDotGap.toInt()) {
-        foldedDot(canvas, arc.path[i], FighterGame.aimDotSize);
-      }
-      foldedLandingCross(canvas, arc.landing, FighterGame.aimCrossSize);
+      FighterGame.drawGrenadeArea(canvas, arc.shortPath, arc.longPath);
     }
     final b = bomb;
     if (b != null) {
       var at = b.centre;
       final leaving = (b.age / Fighter.throwTime).clamp(0.0, 1.0);
       if (leaving < 1) at = Offset.lerp(FighterArt.heldBombPosition(b.thrower), at, leaving)!;
+      final short = b.zoneShortPath, long = b.zoneLongPath;
+      if (short != null && long != null) {
+        FighterGame.drawGrenadeArea(canvas, short, long,
+            strength: (1 - b.timeToLand / FighterGame.dangerCircleTime).clamp(0.0, 1.0), aheadX: at.dx, right: b.goingRight);
+      }
       canvas.save();
       canvas.translate(at.dx, at.dy);
       canvas.rotate(FighterGame.bombSpin * b.age * (b.goingRight ? 1 : -1));

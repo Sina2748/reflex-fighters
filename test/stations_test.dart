@@ -90,6 +90,10 @@ void punch(MatchController m, Fighter f, int times) {
 }
 
 void main() {
+  // (Grenades land exactly where they are aimed here, as before Task 9.0: the spread has its own tests, grenade_zone_test.dart.)
+  setUp(() => Bomb.grenadeSpreadOn = false);
+  tearDown(() => Bomb.grenadeSpreadOn = true);
+
   group('getting in and out', () {
     test('hold S / Down 0.2 s in front of a station: in; let go sooner: still out', () {
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2100);
@@ -885,7 +889,8 @@ void main() {
         final before = m.stations.bombs.length;
         m.p1.input.attackPressed = true;
         run(m, dt);
-        expect(m.stations.bombs.length, before + (hitsBooth ? 0 : 1), reason: 'x $x');
+        // (Task 9.0: when the target's own arc would hit the booth it may still throw, at the nearest safe spot in its zone.)
+        expect(m.stations.bombs.length, hitsBooth ? inInclusiveRange(before, before + 1) : before + 1, reason: 'x $x');
         run(m, 2);
         expect(s.strikes, 0, reason: 'x $x: its own booth hit');
       }

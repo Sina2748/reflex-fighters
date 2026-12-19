@@ -67,6 +67,10 @@ MatchController jumpPunch(MatchController m, int frames) {
 }
 
 void main() {
+  // (Grenades land exactly where they are aimed here, as before Task 9.0: the spread has its own tests, grenade_zone_test.dart.)
+  setUp(() => Bomb.grenadeSpreadOn = false);
+  tearDown(() => Bomb.grenadeSpreadOn = true);
+
   group('air attack', () {
     test('a jump-in punch hits a standing fighter (with the right timing), straight forward', () {
       final hitFrames = <int>[];

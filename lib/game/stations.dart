@@ -223,6 +223,8 @@ class Stations {
   static const double launcherTargetSpeed = 900; // ...moved this fast (pixels per second, any way: up and down too) with the direction keys or stick...
   static const double launcherFollowDelay = 0.5; // ...and left alone this long, it drifts after the other fighter...
   static const double launcherFollow = 250; // ...this fast (pixels per second; 0: it stays put)
+  static const double launcherSpread = 80; // a launcher's grenade comes down somewhere up to this far either side of its target (Task 9.0)...
+  static const int launcherSpreadTries = 5; // ...(a spot whose blast would reach its own booth: up to this many more picks)
   static const double launcherAimSlack = 6; // an arc counts as getting there if it comes down this close to the spot...
   static const double launcherDropOnto = 40; // ...falling at least this far onto it (a high target: the arc goes over it first)...
   static const double launcherMinFlight = 0.35; // ...and in the air at least this long (seconds)
@@ -236,6 +238,9 @@ class Stations {
 
   /// The arena they are in.
   ArenaLayout layout = ArenaLayout.empty;
+
+  /// The dice for where a launcher's grenades come down (the match's, so a test can repeat it).
+  Random random = Random();
 
   /// The arena's walls, floor blocks and platforms right now (the match sets this).
   Hazards? hazards;
@@ -347,7 +352,7 @@ class Stations {
         for (final b in bombs)
           if (!b.landed) ...[
             Rect.fromCircle(center: Offset(b.x, b.y), radius: BombPickup.size / 2),
-            Rect.fromCircle(center: b.landingSpot, radius: BombPickup.size / 2),
+            for (final z in [?b.zoneNear, ?b.zoneFar]) Rect.fromCircle(center: z, radius: BombPickup.size / 2), // (its zone, not where it will really land)
           ],
       ];
 
@@ -537,8 +542,8 @@ class Stations {
           }
           s.facingRight = s.targetX >= s.station.x; // the booth turns to face its target
           if (s.launchCooldown > 0) s.launchCooldown = max(0, s.launchCooldown - dt);
-          if (input.attackPressed && s.launchCooldown <= 1e-9 && !launcherBlocked(s)) {
-            final b = launchFor(s);
+          final b = input.attackPressed && s.launchCooldown <= 1e-9 ? launchScattered(s) : null;
+          if (b != null) {
             s
               ..shotsFired += 1
               ..launchCooldown = launcherEvery;
@@ -613,18 +618,19 @@ class Stations {
   /// steeper ones (and lower ones), and takes the first that really gets there past walls, ledges and the ceiling.
   /// If none does, the one that comes down nearest it without its blast reaching its own booth (the cross then shows
   /// where it really lands; see [launcherBlocked] for when every arc would hit its own booth).
-  Bomb launchFor(StationState s) {
+  Bomb launchFor(StationState s, {Offset? at}) {
     final u = s.user!;
     final st = s.station, floorY = u.floorY;
     final x0 = st.x, y0 = st.rect(floorY).top - BombPickup.size;
-    final spot = launcherSpot(s);
+    final spot = at ?? launcherSpot(s);
+    final cached = at == null; // (only the target's own arc is remembered: the scattered ones are one-offs)
     final goal = Offset(spot.dx, spot.dy - BombPickup.size / 2); // the grenade's middle, resting there
     final dx = goal.dx - x0, dy = goal.dy + 0.5 - y0; // (+0.5: it crosses the surface on the frame it gets there)
     Bomb throwIn(double t) => Bomb.launched(u, x0, y0, dx / t, (dy - Bomb.gravity * t * t / 2) / t);
     bool gets(Bomb b) => (b.landingSpot - goal).distance <= launcherAimSlack;
     double frames(double t) => (t / Bomb.flightStep).ceil() * Bomb.flightStep; // (whole frames: it gets there on a frame)
     // The cached flight time for this spot, if it still gets there (lifts move, walls break).
-    if (s.aimFor != null && (s.aimFor! - goal).distance < 0.01) {
+    if (cached && s.aimFor != null && (s.aimFor! - goal).distance < 0.01) {
       final b = throwIn(s.aimTime);
       if (s.aimMiss || gets(b)) return b;
     }
@@ -641,10 +647,12 @@ class Stations {
     for (final t in tries) {
       final b = throwIn(t);
       if (gets(b)) {
-        s
-          ..aimFor = goal
-          ..aimTime = t
-          ..aimMiss = false;
+        if (cached) {
+          s
+            ..aimFor = goal
+            ..aimTime = t
+            ..aimMiss = false;
+        }
         return b;
       }
       final land = b.landingSpot;
@@ -654,11 +662,56 @@ class Stations {
         bestMiss = miss;
       }
     }
-    s
-      ..aimFor = goal
-      ..aimTime = best
-      ..aimMiss = true; // (nothing gets there: the nearest, until the spot moves)
+    if (cached) {
+      s
+        ..aimFor = goal
+        ..aimTime = best
+        ..aimMiss = true; // (nothing gets there: the nearest, until the spot moves)
+    }
     return throwIn(best);
+  }
+
+  /// The launcher [s]'s target zone (Task 9.0): the surface under its target point [launcherSpread] either side.
+  (Offset, Offset) launcherZone(StationState s) {
+    final floorY = s.user?.floorY ?? _floorY;
+    Offset at(double x) => surfaceUnder(x.clamp(layout.minX + 1, layout.maxX - 1).toDouble(), s.targetY, floorY);
+    return (at(s.targetX - launcherSpread), at(s.targetX + launcherSpread));
+  }
+
+  /// The launcher [s]'s next grenade (Task 9.0), coming down at a spot picked at random within [launcherSpread] of
+  /// its target (sideways), on the surface under it, carrying the zone. A spot whose arc would come down near its own
+  /// booth is picked again (up to [launcherSpreadTries] times), then the nearest safe spot to the target is used; null
+  /// if there is none (nothing thrown: it never blows up its own booth).
+  Bomb? launchScattered(StationState s) {
+    final u = s.user!, floorY = u.floorY;
+    final booth = s.station.rect(floorY);
+    bool safe(Bomb b) => !Bomb.blastAt(b.landingSpot, booth, margin: launcherBoothClear);
+    // (Each pick also has to really come down there: one whose arc is blocked is picked again, so the zone tells the truth.)
+    bool gets(Bomb b, Offset spot) => (b.landingSpot - (spot - const Offset(0, BombPickup.size / 2))).distance <= launcherAimSlack + 4;
+    Offset at(double x) => surfaceUnder(x.clamp(layout.minX + 1, layout.maxX - 1).toDouble(), s.targetY, floorY);
+    final (near, far) = launcherZone(s);
+    Bomb withZone(Bomb b) => b
+      ..zoneNear = near
+      ..zoneFar = far;
+    if (Bomb.grenadeSpreadOn) {
+      for (var i = 0; i <= launcherSpreadTries; i++) {
+        final spot = at(s.targetX + (2 * random.nextDouble() - 1) * launcherSpread);
+        final b = launchFor(s, at: spot);
+        if (safe(b) && gets(b, spot)) return withZone(b);
+      }
+    }
+    // The target itself, then out from it either way, in steps: one that gets there, or else any safe one.
+    Bomb? fallback;
+    for (var d = 0.0; d <= launcherSpread + 1e-9; d += 10) {
+      for (final x in d == 0 ? [s.targetX] : [s.targetX - d, s.targetX + d]) {
+        final spot = at(x);
+        final b = x == s.targetX ? launchFor(s) : launchFor(s, at: spot);
+        if (!safe(b)) continue;
+        if (gets(b, spot)) return withZone(b);
+        fallback ??= b;
+      }
+    }
+    return fallback == null ? null : withZone(fallback);
   }
 
   /// Every arc to [s]'s target would come down where its blast reaches its own booth (a target under the booth's own

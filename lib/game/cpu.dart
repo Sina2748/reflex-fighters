@@ -323,7 +323,8 @@ class CpuBrain {
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
   double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
-  double _bombHeld = 0; // seconds it has been holding a grenade
+  double _bombHeld = 0; // seconds it has been holding a grenade (this one of the pickup)
+  int _bombsLeftSeen = 0;
   double _sawSeenFor = 0;
   double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
   /// What it is doing right now, in a few words (the Test Lab's "CPU thoughts"), e.g. "dodge missile", "block dart", "chase".
@@ -442,6 +443,7 @@ class CpuBrain {
       Map<double, ItemKind> itemKinds = const {},
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
+      List<Bomb> bombs = const [],
       List<Dart> darts = const [],
       List<Mine> mines = const [],
       List<GasTrail> trails = const [],
@@ -460,6 +462,8 @@ class CpuBrain {
     _minesLeftSeen = me.minesLeft;
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
+    if (me.bombsLeft < _bombsLeftSeen) _bombHeld = 0; // one thrown: the next one has its own time
+    _bombsLeftSeen = me.bombsLeft;
     _bombHeld = me.holdsBomb ? _bombHeld + dt : 0;
     _sawHeld = me.holdsSaw ? _sawHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
@@ -474,7 +478,7 @@ class CpuBrain {
     if (_dodgeMissiles(dt, me, stations)) {
       // (top priority, every frame: a missile's path; nothing else this frame)
     } else {
-      _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
+      _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bombs: [?bomb, ...bombs], darts: darts);
     }
     thought = _thoughtNow ??
         (me.input.block
@@ -801,7 +805,7 @@ class CpuBrain {
   }
 
   void _think(double dt, Fighter me, Fighter opponent,
-      {required List<double> items, required Map<double, Ledge> ledgeItems, Bomb? bomb, required List<Dart> darts}) {
+      {required List<double> items, required Map<double, Ledge> ledgeItems, List<Bomb> bombs = const [], required List<Dart> darts}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
@@ -819,11 +823,16 @@ class CpuBrain {
 
     // 0. A grenade in the air coming down near it (its own too): get away from where it will land (nothing else matters).
     // (A launcher's grenades too, but not its own launcher's: they can't hurt it.)
-    for (final b in [?bomb, ...?_stations?.bombs]) {
-      if (b.landed || b.landsInSea || (b.fromStation && b.thrower == me)) continue;
-      final spot = b.landingSpot; // (one coming down in the sea just fizzles)
-      if (Bomb.blastAt(spot, me.body, margin: dangerMargin)) {
-        _flee(me, spot.dx, awayIfLevel: !b.goingRight, catchesMe: Bomb.blastAt(spot, me.body), landingIn: b.timeToLand);
+    // (Task 9.0: it doesn't know where one will really come down, only its zone, as the player sees it: the whole zone
+    // and the blast round it is dangerous; it gets out by the nearer end.)
+    for (final b in [...bombs, ...?_stations?.bombs]) {
+      final near = b.zoneNear, far = b.zoneFar;
+      if (b.landed || near == null || far == null || (b.fromStation && b.thrower == me)) continue;
+      if (_zoneInSea(me, near, far)) continue; // (the whole zone over the sea: it would just fizzle)
+      // (The zone and the blast round it; for a thrown one a margin too, so it doesn't stop right at the edge. Not for a
+      // launcher's: they come every 0.3 s, it would never stop running.)
+      if (Bomb.zoneCatches(near, far, me.body, margin: b.fromStation ? 0 : dangerMargin)) {
+        _flee(me, _zoneMiddle(me, near, far), awayIfLevel: !b.goingRight, catchesMe: Bomb.zoneCatches(near, far, me.body), landingIn: b.timeToLand);
         _thoughtNow = 'flee grenade';
         return;
       }
@@ -847,11 +856,12 @@ class CpuBrain {
     // walk), so it steps towards them and lets it pass over; once it is at full
     // distance, it just gets out of the way.
     if (opponent.isWindingUp) {
-      final aim = Bomb.preview(opponent, opponent.throwHold);
-      if (!aim.inSea && Bomb.blastAt(aim.landing, me.body, margin: dangerMargin)) {
+      final aim = Bomb.preview(opponent, opponent.throwHold); // (its zone, as on screen: Task 9.0)
+      final near = aim.shortLanding, far = aim.longLanding;
+      if (!_zoneInSea(me, near, far) && Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) { // (while they aim: the zone, its blast and a margin)
         final growing = opponent.throwHold < Bomb.fullHoldTime;
         final towardsThem = me.position.x + (opponent.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
-        _flee(me, growing ? towardsThem : aim.landing.dx,
+        _flee(me, growing ? towardsThem : _zoneMiddle(me, near, far),
             awayIfLevel: !opponent.facingRight, catchesMe: false, landingIn: double.infinity);
         return;
       }
@@ -1387,8 +1397,10 @@ class CpuBrain {
       _jumpFor = null;
       final from = goal; // (where it was going: it waits to the side of it, away from it)
       var side = x + (x <= from ? -stuckBackOff : stuckBackOff);
-      if (mine != null) side = side.clamp(mine.left + ledgeEdgeKeep + 20, mine.right - ledgeEdgeKeep - 20);
-      if (mine != null && graph.isFloor(mine)) side = side.clamp(mine.left + LedgeGraph.islandEdgeKeep, mine.right - LedgeGraph.islandEdgeKeep);
+      // (Kept on its surface; one too narrow for the keep: its middle.)
+      double keepOn(double v, double lo, double hi) => lo <= hi ? v.clamp(lo, hi) : (lo + hi) / 2;
+      if (mine != null) side = keepOn(side, mine.left + ledgeEdgeKeep + 20, mine.right - ledgeEdgeKeep - 20);
+      if (mine != null && graph.isFloor(mine)) side = keepOn(side, mine.left + LedgeGraph.islandEdgeKeep, mine.right - LedgeGraph.islandEdgeKeep);
       _backOffFrom = side.clamp(me.arena.minX, me.arena.maxX).toDouble();
       _thoughtNow = 'stuck: another way';
     }
@@ -1745,7 +1757,7 @@ class CpuBrain {
     double? best;
     var bestMiss = double.infinity;
     for (var hold = 0.0; hold <= Bomb.fullHoldTime + 1e-9; hold += Bomb.flightStep) {
-      final aim = Bomb.preview(me, hold);
+      final aim = Bomb.preview(me, hold, zone: false); // (it aims the middle of the zone)
       if (aim.inSea || Bomb.blastAt(aim.landing, me.body, margin: selfBlastMargin)) continue;
       if (!anyLevel && (aim.landing.dy + BombPickup.size / 2 - feetY).abs() > 40) continue; // comes down on another level
       final miss = (aim.landing.dx - target).abs();
@@ -1755,6 +1767,21 @@ class CpuBrain {
       }
     }
     return best != null && (anyLevel || bestMiss <= level.aimError + Bomb.blastRadius) ? best : null;
+  }
+
+  /// A grenade's zone from [near] to [far] lies wholly over the sea (or lava): it would just fizzle.
+  static bool _zoneInSea(Fighter me, Offset near, Offset far) {
+    final sea = me.arena.seaUnder;
+    final ground = me.floorY - BombPickup.size / 2 - 0.5; // (down on the floor, not on a ledge over the water)
+    return near.dy >= ground && far.dy >= ground && sea(near.dx) != null && sea(far.dx) != null && sea((near.dx + far.dx) / 2) != null;
+  }
+
+  /// Where to flee from, for a grenade's zone from [near] to [far]: its middle, so it runs out by the nearer end (or,
+  /// outside it, straight away from it).
+  static double _zoneMiddle(Fighter me, Offset near, Offset far) {
+    final lo = min(near.dx, far.dx), hi = max(near.dx, far.dx), x = me.position.x;
+    if (x < lo || x > hi) return x < lo ? lo : hi; // (beside it: away from its nearer end)
+    return (lo + hi) / 2;
   }
 
   /// A grenade only goes to a player on the same height or lower (lobbed up at a ledge it would just fall back).
