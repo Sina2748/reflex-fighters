@@ -23,7 +23,8 @@ import 'stations.dart' show Stations;
 import 'station_art.dart';
 import 'ui_text.dart';
 
-// Task 8.1: How to Play as three pages of cards (1 MOVES, 2 ITEMS, 3 ARENA). Each card has a small looping
+// Task 8.1: How to Play as pages of cards (Task 8.9: six pages of at most 4, two each of MOVES, ITEMS and ARENA,
+// in a 2 x 2 grid: 6-7 demos running at once stuttered in the browser). Each card has a small looping
 // demo at the top, drawn with the real game drawings: real Fighter objects (in the current art style) pressing
 // scripted buttons, with the real items and hazards (grenades, darts, mines, gasoline, springs, fans, walls...).
 // The demos are cosmetic only: they live here, outside the match and the world, play no sounds and touch
@@ -40,30 +41,37 @@ class HowToCard {
   final List<Move> buttons;
 }
 
-/// The three pages and everything on them.
+/// The six pages and everything on them.
 class HowToPlay {
-  static const pageNames = ['MOVES', 'ITEMS', 'ARENA'];
+  static const pageNames = ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA'];
+  static const int maxCards = 4; // never more cards on a page (Task 8.9: more demos at once stuttered in the browser)
+  static const int movesHintPage = 1, hintLinePage = 5; // the pages with the pause / controls line and the rules line
 
   // --- Layout (the 1280 x 720 screen) ---
-  static const double titleY = 58; // "HOW TO PLAY"...
-  static const double pageTitleY = 112; // ..."MOVES  1/3" under it
-  static const double gridTop = 140, gridBottom = 598; // the cards fill this band...
+  static const double titleY = 44; // "HOW TO PLAY"...
+  static const double titleSize = 46;
+  static const double pageTitleY = 88; // ..."MOVES  1/6" under it
+  static const double gridTop = 112, gridBottom = 614; // the cards fill this band (2 x 2)...
   static const double gridLeft = 84, gridRight = FighterGame.arenaWidth - 84; // ...between the page arrows
   static const double gap = 18; // between cards
-  static const double bottomLineY = 624; // the page's own line under the grid
-  static const double dotsY = 662; // the page dots
+  static const double bottomLineY = 638; // the page's own line under the grid
+  static const double dotsY = 672; // the page dots
+  static const double demoStep = 1 / 120; // the demos move in steps this long (a slow frame never makes a fighter skip a move)...
+  static const double demoCatchUp = 0.25; // ...catching up at most this much in one frame (a longer stall: they just play on later)
   static const double arrowInset = 34; // the "<" ">" this far in from the screen's edges
   static const double startStagger = 0.27; // each card's demo starts this much later than the one before
 
   static const String hintLine = 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.';
 
-  /// Every card, page by page.
+  /// Every card, page by page (the same cards and order as before, at most [maxCards] a page).
   static final List<List<HowToCard>> pages = [
     [
       HowToCard('Punch', ['One clean hit wins.'], PunchDemo.new, buttons: [Move.attack]),
       HowToCard('Block', ['Stops punches and darts.'], BlockDemo.new, buttons: [Move.block]),
       HowToCard('Jump', ['Jump up through ledges.'], JumpDemo.new, buttons: [Move.jump]),
       HowToCard('Dash: shove!', ['Works through a shield.'], DashDemo.new, buttons: [Move.dash]),
+    ],
+    [
       HowToCard('Grab / throw away', ['Walk over items to grab.'], GrabDemo.new, buttons: [Move.throwAway]),
       HowToCard('In the air too', ['Attack, block, grab in the air.'], AirDemo.new, buttons: [Move.jump, Move.attack]),
     ],
@@ -72,6 +80,8 @@ class HowToPlay {
       HowToCard('Grenade', ["Hold to aim. Can't be blocked."], GrenadeDemo.new),
       HowToCard('Darts', ['${Fighter.dartsPerBundle} throws, blockable.'], DartsDemo.new),
       HowToCard('Jetpack', ['Hold attack to fly.'], JetpackDemo.new),
+    ],
+    [
       HowToCard('Mines', ['Drop them. They walk in: boom.'], MinesDemo.new),
       HowToCard('Gas can', ['Pour a trail. It catches fire.'], GasDemo.new),
       HowToCard('Chainsaw', ["Can't be blocked: run!"], SawDemo.new),
@@ -81,6 +91,8 @@ class HowToPlay {
       HowToCard('Fan', ['Wind pushes you.'], FanDemo.new),
       HowToCard('Spikes', ['Touch = KO.'], SpikesDemo.new),
       HowToCard('Sea / lava', ['Fall in = KO.'], SeaDemo.new),
+    ],
+    [
       HowToCard('Walls', ['Paper 1 hit, brick 3, cement never.'], WallsDemo.new),
       HowToCard('Lifts and ferries', ['Ride them across.'], LiftsDemo.new),
       HowToCard('Stations', ['Hold Down to get in, ${Stations.useTime.round()} s.', 'Missile, quadcopter: fly them.', 'Launcher: move the target, throw.', 'Break a booth: KO inside.'], StationDemo.new),
@@ -93,37 +105,49 @@ class HowToPlay {
   /// The demos running now (tests).
   bool get running => demos.isNotEmpty;
 
-  /// Every frame while How to Play shows [page]: a new page starts its demos afresh (staggered).
+  double _owed = 0; // frame time not yet stepped through (less than one [demoStep])
+
+  /// Every frame while How to Play shows [page]: a new page starts its demos afresh (staggered; the old page's are
+  /// thrown away). The demos then move on in fixed [demoStep] steps (Task 8.9): a slow frame is several small
+  /// steps, never one big one that would carry a fighter through a move.
   void update(double dt, int page) {
     if (page != _page) {
       _page = page;
+      _owed = 0;
       demos = [
         for (var i = 0; i < pages[page].length; i++) pages[page][i].demo()..start(delay: i * startStagger),
       ];
     }
-    for (final d in demos) {
-      d.update(dt);
+    _owed += min(dt, demoCatchUp);
+    while (_owed >= demoStep - 1e-9) {
+      _owed -= demoStep;
+      for (final d in demos) {
+        d.update(demoStep);
+      }
     }
   }
 
   /// The screen is gone: drop the demos (nothing of them is left anywhere).
   void close() {
     _page = null;
+    _owed = 0;
     demos = const [];
   }
 
-  /// Where each of [count] cards goes: 6 as 3 x 2, 7 as 4 over 3 (the short row centred).
+  /// Where each of [count] cards (at most [maxCards]) goes: a 2 x 2 grid, always the same card size; 3 as 2 over 1
+  /// (centred), 2 side by side in the middle of the band.
   static List<Rect> cardRects(int count) {
-    final perRow = count <= 6 ? 3 : 4;
+    const perRow = 2;
     final rows = (count / perRow).ceil();
-    final w = (gridRight - gridLeft - gap * (perRow - 1)) / perRow;
-    final h = (gridBottom - gridTop - gap * (rows - 1)) / rows;
+    const w = (gridRight - gridLeft - gap) / perRow;
+    const h = (gridBottom - gridTop - gap) / 2;
+    final top = (gridTop + gridBottom) / 2 - (rows * h + (rows - 1) * gap) / 2; // (one row: in the middle)
     return [
       for (var i = 0; i < count; i++)
         () {
           final row = i ~/ perRow, inRow = min(perRow, count - row * perRow), col = i % perRow;
           final left = (gridLeft + gridRight) / 2 - (inRow * w + (inRow - 1) * gap) / 2 + col * (w + gap);
-          return Rect.fromLTWH(left, gridTop + row * (h + gap), w, h);
+          return Rect.fromLTWH(left, top + row * (h + gap), w, h);
         }(),
     ];
   }
@@ -167,7 +191,7 @@ class HowToPlay {
 
   void render(Canvas canvas, int page, {required bool pad}) {
     const cx = FighterGame.arenaWidth / 2;
-    _text(canvas, 'HOW TO PLAY', cx, titleY, 52, FighterGame.white);
+    _text(canvas, 'HOW TO PLAY', cx, titleY, titleSize, FighterGame.white);
     _text(canvas, '${pageNames[page]}  ${page + 1}/${pages.length}', cx, pageTitleY, 26, FighterGame.grey);
     final cards = pages[page];
     final rects = cardRects(cards.length);
@@ -193,8 +217,8 @@ class HowToPlay {
         y += lineGap;
       }
     }
-    if (page == 0) KeyChips.draw(canvas, movesHint(pad: pad), cx, bottomLineY, 17);
-    if (page == 2) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
+    if (page == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad), cx, bottomLineY, 17);
+    if (page == hintLinePage) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
     // The page dots and the arrows at the edges.
     for (var i = 0; i < pages.length; i++) {
       final x = cx + (i - (pages.length - 1) / 2) * 26;
@@ -210,7 +234,7 @@ class HowToPlay {
     ..strokeWidth = 2;
 
   static void _text(Canvas canvas, String text, double x, double y, double size, Color colour, {bool bold = false}) =>
-      UiText.paint(size, colour, title: bold || size >= 52).render(canvas, text, Vector2(x, y), anchor: Anchor.center);
+      UiText.paint(size, colour, title: bold || size >= titleSize).render(canvas, text, Vector2(x, y), anchor: Anchor.center);
 }
 
 // =====================================================================================================

@@ -48,15 +48,63 @@ KeyDownEvent keyDown(LogicalKeyboardKey key) =>
 KeyUpEvent keyUp(LogicalKeyboardKey key) => KeyUpEvent(physicalKey: PhysicalKeyboardKey.keyA, logicalKey: key, timeStamp: Duration.zero);
 
 void main() {
-  test('three pages in order: MOVES (6 cards), ITEMS (7), ARENA (7), with their names', () {
-    expect(HowToPlay.pageNames, ['MOVES', 'ITEMS', 'ARENA']);
+  test('six pages in order, never more than 4 cards on one: MOVES 1-2, ITEMS 3-4, ARENA 5-6, with their names', () {
+    expect(HowToPlay.pageNames, ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA']);
     expect(ScreenFlow.howToPages, HowToPlay.pages.length);
+    expect(HowToPlay.pages.length, 6);
     String names(int page) => HowToPlay.pages[page].map((c) => c.name).join(', ');
-    expect(names(0), 'Punch, Block, Jump, Dash: shove!, Grab / throw away, In the air too');
-    expect(names(1), 'Stick, Grenade, Darts, Jetpack, Mines, Gas can, Chainsaw');
-    expect(names(2), 'Spring, Fan, Spikes, Sea / lava, Walls, Lifts and ferries, Stations');
-    expect(HowToPlay.pages[1][0].lines.single, contains('${Fighter.stickUsesPerPickup} swings'));
-    expect(HowToPlay.pages[1][2].lines.single, contains('${Fighter.dartsPerBundle} throws'));
+    expect(names(0), 'Punch, Block, Jump, Dash: shove!');
+    expect(names(1), 'Grab / throw away, In the air too');
+    expect(names(2), 'Stick, Grenade, Darts, Jetpack');
+    expect(names(3), 'Mines, Gas can, Chainsaw');
+    expect(names(4), 'Spring, Fan, Spikes, Sea / lava');
+    expect(names(5), 'Walls, Lifts and ferries, Stations');
+    expect(HowToPlay.pages.every((p) => p.length <= HowToPlay.maxCards), isTrue);
+    expect(HowToPlay.maxCards, 4);
+    expect((HowToPlay.movesHintPage, HowToPlay.hintLinePage), (1, 5)); // (the pause / controls line, the rules line)
+    expect(HowToPlay.pages[2][0].lines.single, contains('${Fighter.stickUsesPerPickup} swings'));
+    expect(HowToPlay.pages[2][2].lines.single, contains('${Fighter.dartsPerBundle} throws'));
+  });
+
+  test('the cards are a 2 x 2 grid of one size (2 cards side by side in the middle, 3 as 2 over 1), about twice the old 7-a-page ones', () {
+    final four = HowToPlay.cardRects(4), three = HowToPlay.cardRects(3), two = HowToPlay.cardRects(2);
+    expect(four.map((r) => r.size).toSet().length, 1);
+    expect([three, two].every((rs) => rs.every((r) => r.size == four.first.size)), isTrue);
+    expect((four[0].top, four[1].top), (HowToPlay.gridTop, HowToPlay.gridTop)); // two rows of two
+    expect(four[2].top, greaterThan(four[0].bottom));
+    expect(three[2].center.dx, closeTo(FighterGame.arenaWidth / 2, 1e-9)); // the third in the middle
+    expect(two[0].center.dy, closeTo((HowToPlay.gridTop + HowToPlay.gridBottom) / 2, 1e-9)); // one row, in the middle
+    const oldArea = 264.0 * 220; // (a card when 7 shared a page)
+    expect(four.first.width * four.first.height / oldArea, greaterThan(1.9));
+  });
+
+  test('the demos step in small fixed steps: one slow 0.2 s frame plays out exactly like 12 normal ones (no move skipped), and every demo loops back to its start', () {
+    for (var page = 0; page < HowToPlay.pages.length; page++) {
+      final smooth = HowToPlay(), slow = HowToPlay();
+      smooth.update(0, page);
+      slow.update(0, page);
+      for (var frame = 0; frame < 60; frame++) {
+        if (frame % 12 == 11) slow.update(0.2, page); // (12 frames' worth at once)
+        for (var i = 0; i < 12 && frame % 12 == 0; i++) {
+          smooth.update(1 / 60, page);
+        }
+      }
+      // 5 slow frames of 0.2 s and 60 smooth frames of 1/60 s: the same second, step for step.
+      for (var d = 0; d < smooth.demos.length; d++) {
+        final a = smooth.demos[d], b = slow.demos[d];
+        expect(b.t, closeTo(a.t, 1e-6), reason: 'page $page card $d');
+        expect(b.loops, a.loops);
+        for (var f = 0; f < a.fighters.length; f++) {
+          expect((b.fighters[f].position - a.fighters[f].position).length, lessThan(1e-6), reason: 'page $page card $d fighter $f');
+          expect(b.fighters[f].state, a.fighters[f].state, reason: 'page $page card $d fighter $f');
+        }
+      }
+    }
+    expect(HowToPlay.demoStep, 1 / 120);
+    // A long stall (the tab in the background): at most demoCatchUp is caught up, in steps.
+    final h = HowToPlay()..update(0, 0);
+    h.update(5, 0);
+    expect(h.demos.first.clock, closeTo(HowToPlay.demoCatchUp, HowToPlay.demoStep));
   });
 
   test('every card fits inside 1280 x 720, between the title and the bottom line, with no overlap', () {
@@ -199,11 +247,12 @@ void main() {
       expect(game.flow.howToPage, 0);
       game.flow.handleKey(FlowKey.right);
       expect(game.flow.howToPage, 1);
-      game.flow.handleKey(FlowKey.right);
-      game.flow.handleKey(FlowKey.right);
+      for (var i = 0; i < 5; i++) {
+        game.flow.handleKey(FlowKey.right);
+      }
       expect(game.flow.howToPage, 0); // round again
       game.flow.handleKey(FlowKey.left);
-      expect(game.flow.howToPage, 2);
+      expect(game.flow.howToPage, 5);
       game.flow.handleKey(FlowKey.back);
       expect(game.flow.screen, Screen.mainMenu);
       run(game, 0.5);
@@ -218,9 +267,10 @@ void main() {
     testWithGame<FighterGame>('Enter turns to the next page, and on the last one goes back to the menu', newGame, (game) async {
       await game.ready();
       openHowToPlay(game);
-      game.flow.handleKey(FlowKey.choose);
-      game.flow.handleKey(FlowKey.choose);
-      expect(game.flow.howToPage, 2);
+      for (var i = 0; i < 5; i++) {
+        game.flow.handleKey(FlowKey.choose);
+      }
+      expect(game.flow.howToPage, 5);
       game.flow.handleKey(FlowKey.choose);
       expect(game.flow.screen, Screen.mainMenu);
     });
@@ -235,10 +285,10 @@ void main() {
       run(game, 0.15);
       expect(game.flow.howToPage, 2);
       run(game, 0.12);
-      expect(game.flow.howToPage, 0);
+      expect(game.flow.howToPage, 3);
       game.onKeyEvent(keyUp(LogicalKeyboardKey.arrowRight), {});
       run(game, 1);
-      expect(game.flow.howToPage, 0);
+      expect(game.flow.howToPage, 3);
 
       // The controller: D-pad right, held.
       final buttons = List<bool>.filled(18, false);
@@ -247,9 +297,9 @@ void main() {
       buttons[PadButton.dpadRight] = true;
       plugged[0] = PadSnapshot(index: 0, buttons: [...buttons]);
       game.update(dt);
-      expect(game.flow.howToPage, 1);
+      expect(game.flow.howToPage, 4);
       run(game, 0.45);
-      expect(game.flow.howToPage, 2);
+      expect(game.flow.howToPage, 5);
     });
 
     testWithGame<FighterGame>('the labels switch live when a controller connects or disconnects', newGame, (game) async {
@@ -290,7 +340,7 @@ void main() {
       game.sounds.unlock();
       final worldBefore = game.world.children.length;
       played.clear();
-      for (var page = 0; page < 3; page++) {
+      for (var page = 0; page < HowToPlay.pages.length; page++) {
         run(game, 4); // (every demo loops at least once)
         expect(game.howTo.running, isTrue);
         expect(game.howTo.demos.length, HowToPlay.pages[page].length);
