@@ -138,6 +138,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper mines (see pickup.dart and items.dart) ---
   static const int minesPerPack = 3; // mines in a pack picked up from the floor (one set down per attack press)
+  static const double mineWidth = 40 * fighterScale; // a mine lying flat is this wide (Mine.width)
   static const double mineSpacing = 120; // never set one down this close to one of your own (they'd stack in one spot)
   static const double mineRefusedTime = 0.3; // a mine that can't go down here (sea, too close to your own): a little shake this long...
   static const double mineShake = 4; // ...this far each way...
@@ -271,9 +272,36 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Can a mine be set down right here? Not over the sea (it would only
   /// sink), and not within [mineSpacing] of one of your own.
   bool get canSetMineHere {
-    if (hazards?.seaUnder(position.x) != null) return false;
-    final here = Offset(position.x, position.y);
+    final x = mineSpotX; // (where it would really go, not the feet: they can be past a ledge's end)
+    if (hazards?.seaUnder(x) != null) return false;
+    final here = Offset(x, position.y);
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
+  }
+
+  /// Where a mine set down now would lie (its middle): at the feet, but kept wholly on the surface stood on. The feet
+  /// hold [edgeGrip] past a ledge's end (or a wall's or block's top, a lift's or ferry's ends where it is now), so
+  /// there it goes at the very end; on the floor, wholly on the dry ground (not over the sea or lava) and off a pit.
+  double get mineSpotX {
+    const half = mineWidth / 2;
+    double keep(double x, double lo, double hi) => lo <= hi ? x.clamp(lo, hi).toDouble() : (lo + hi) / 2;
+    var x = position.x;
+    final ledge = standingLedge;
+    if (ledge != null) return keep(x, ledge.left + half, ledge.right - half);
+    final h = hazards;
+    if (h == null || h.seaOn) {
+      for (final (a, b) in arena.solidFloor) {
+        if (x >= a - edgeGrip && x <= b + edgeGrip) {
+          x = keep(x, a + half, b - half);
+          break;
+        }
+      }
+    }
+    if (h == null || h.pitsOn) {
+      for (final p in arena.pits) {
+        if (x > p.left - half && x < p.right + half) x = x < p.centreX ? p.left - half : p.right + half;
+      }
+    }
+    return x;
   }
 
   /// Seconds of chainsaw fuel left (0 = no chainsaw).

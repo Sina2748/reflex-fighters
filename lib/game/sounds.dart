@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
-import 'env.dart' show isProd;
 import 'leaderboard.dart' show ScoreStore;
 import 'music.dart';
 import 'sound_backend.dart';
@@ -68,7 +67,8 @@ class Sounds {
   })  : _exists = exists ?? _inAssets,
         _clock = clock ?? _stopwatchClock(),
         _random = random ?? Random(),
-        _log = log ?? (isProd ? null : debugPrint) {
+        _log = log ?? debugPrint,
+        logSkips = log != null {
     // The real engine only when a test hasn't handed in its own player (then no pools, and its own loops).
     final engine = _engine = player == null ? (backend ?? createSoundBackend)() : null;
     _player = player ?? engine!.play;
@@ -95,8 +95,12 @@ class Sounds {
   final double Function() _clock;
   final Random _random;
 
-  /// Where a skipped sound is told, one line each (QA and dev only: nothing on prod).
-  final void Function(String line)? _log;
+  /// Where a skipped sound is told, one line each (the console, unless a test hands in its own).
+  final void Function(String line) _log;
+
+  /// Tell each skipped sound (and why) in [_log]? Off by default (on when a test hands in its own log); the Test Lab's
+  /// "Log skipped sounds" turns it on for debugging (QA only, not saved).
+  bool logSkips;
 
   /// The files found for each sound (with their extension), after [preload].
   final Map<Sfx, List<String>> _found = {};
@@ -200,7 +204,9 @@ class Sounds {
 
   bool get _canPlay => unlocked && !muted;
 
-  void _skipped(Sfx s, String why) => _log?.call('[sound] skipped ${s.name}: $why');
+  void _skipped(Sfx s, String why) {
+    if (logSkips) _log('[sound] skipped ${s.name}: $why');
+  }
 
   /// How long [file] plays, in seconds (from sound_list.dart; [defaultSoundLength] if it isn't listed).
   static double lengthOf(String file) => soundLengths[file] ?? defaultSoundLength;

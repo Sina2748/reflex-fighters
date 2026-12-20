@@ -167,6 +167,9 @@ class TestLab {
   /// "CPU thoughts": what each CPU is doing right now (see CpuBrain.thought), in the corner.
   bool showCpuThoughts = false;
 
+  /// "Log fan swings": each fan swing told in the console (what it did), for debugging. Off by default, not saved.
+  bool logFanSwings = false;
+
   /// The highlighted line.
   int selected = 0;
 
@@ -512,6 +515,8 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
+      LabLine.toggle('Log skipped sounds', isOn: () => sounds?.logSkips ?? false, turn: (on) => sounds?.logSkips = on), // (the console; not saved)
+      LabLine.toggle('Log fan swings', isOn: () => logFanSwings, turn: (on) => logFanSwings = on), // (the console; not saved)
       LabLine('Art style', // (fighters, items and hazards together)
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,

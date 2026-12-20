@@ -583,7 +583,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _shake(blockShakeStrength, blockShakeTime);
       }
       ..onFanSwing = (swinger, what) {
-        if (!isProd) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // QA/dev only
+        if (!isProd && lab.logFanSwings) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // (Test Lab "Log fan swings")
       }
       ..onMineFizzle = (mine) {
         _play(Sfx.fizzle);
@@ -2483,8 +2483,15 @@ class _BinnedItem extends PositionComponent {
   _BinnedItem(Fighter f, this.kind)
       : _floorY = f.position.y,
         _startY = f.position.y - f.size.y * 0.6,
-        super(position: Vector2(f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12), f.position.y - f.size.y * 0.6),
-            priority: 4);
+        super(position: Vector2(_landingX(f), f.position.y - f.size.y * 0.6), priority: 4);
+
+  /// In front of the hand, but kept on the ledge stood on (near its end, or with the feet past it: not over nothing).
+  static double _landingX(Fighter f) {
+    final x = f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12);
+    final ledge = f.standingLedge;
+    if (ledge == null || ledge.right - ledge.left < 2 * ballRadius) return x;
+    return x.clamp(ledge.left + ballRadius, ledge.right - ballRadius).toDouble();
+  }
   final ItemKind kind;
   final double _floorY; // the feet: the ball lands here...
   final double _startY; // ...falling from the hand

@@ -269,6 +269,18 @@ void main() {
     ]);
   });
 
+  test('skipped sounds are not told by default (nothing in the console); logSkips turns it on', () async {
+    final quiet = Sounds(player: (_, _) async {}, loader: (_) async {}, exists: (_) async => false);
+    expect(quiet.logSkips, isFalse);
+    final lines = <String>[];
+    final sounds = Sounds(player: (_, _) async {}, loader: (_) async {}, exists: (_) async => false, log: lines.add)..logSkips = false;
+    sounds.play(Sfx.dash); // (not unlocked: skipped, but not told)
+    expect(lines, isEmpty);
+    sounds.logSkips = true; // (what the Test Lab's "Log skipped sounds" does, see test_lab_test.dart)
+    sounds.play(Sfx.dash);
+    expect(lines, ['[sound] skipped dash: not unlocked']);
+  });
+
   test('pooled sounds (punch, block, land, dart, swing) play through a pool; one that fails falls back to plain play', () async {
     final r = Rig(files: allMp3(), pools: true)..sounds.unlock();
     await r.sounds.preload();
