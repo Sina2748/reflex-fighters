@@ -85,6 +85,8 @@ class FollowCamera {
   }
 
   /// Move [c] so a view of zoom [z] centred there stays inside the world.
+  Offset clampedFor(Offset c, double z) => _clamped(c, z);
+
   Offset _clamped(Offset c, double z) {
     final halfW = viewWidth / z / 2, halfH = viewHeight / z / 2;
     return Offset(
@@ -93,10 +95,29 @@ class FollowCamera {
     );
   }
 
-  /// Where the camera actually looks with a screen shake of [offset] on
-  /// top: moved back in if the shake would show past the world's edges
-  /// (fully zoomed out the view fits the world exactly, so there it can't shake at all).
-  Offset shaken(Offset offset) => _clamped(centre + offset, zoom);
+  /// Where the camera actually looks with a shake of [offset] (world pixels) and a tilt of [tilt] (radians) on top
+  /// of the view at [at] (default: [centre]) and [z] (default: [zoom]), and how far it zooms (Task 9.1). Nothing past
+  /// the world's edges ever shows: where there's no room to shake (fully zoomed out the view fits the world exactly)
+  /// it zooms in by just enough for a shake of up to [reach] each way tilted up to [tiltReach] (pass the shake's size
+  /// now, not this frame's offset, so the zoom moves smoothly), then the shaken view is kept inside.
+  (Offset, double) shakenView(Offset offset, {double tilt = 0, double reach = 0, double tiltReach = 0, Offset? at, double? z}) {
+    final c0 = at ?? centre;
+    var zz = z ?? zoom;
+    // A tilted view's box is wider and taller: (w cos + h sin, w sin + h cos).
+    final cs = cos(tiltReach.abs()), sn = sin(tiltReach.abs());
+    final boxW = viewWidth * cs + viewHeight * sn, boxH = viewWidth * sn + viewHeight * cs;
+    // (Only where the world is bigger than the view: a narrower or shorter world already shows space beside it.)
+    final fitsX = viewWidth / zz < worldWidth - 1e-6, fitsY = viewHeight / zz < worldHeight - 1e-6;
+    final roomX = min(c0.dx, worldWidth - c0.dx) - reach, roomY = min(c0.dy, worldHeight - c0.dy) - reach;
+    if (fitsX || (viewWidth / zz - worldWidth).abs() < 1e-6) zz = max(zz, roomX > 1 ? boxW / (2 * roomX) : zz);
+    if (fitsY || (viewHeight / zz - worldHeight).abs() < 1e-6) zz = max(zz, roomY > 1 ? boxH / (2 * roomY) : zz);
+    final halfW = boxW / zz / 2, halfH = boxH / zz / 2;
+    final p = c0 + offset;
+    return (
+      Offset(halfW * 2 >= worldWidth ? c0.dx : p.dx.clamp(halfW, worldWidth - halfW), halfH * 2 >= worldHeight ? c0.dy : p.dy.clamp(halfH, worldHeight - halfH)),
+      zz,
+    );
+  }
 
   /// Where world point [p] is on the screen.
   Offset toScreen(Offset p) => (p - visible.topLeft) * zoom;

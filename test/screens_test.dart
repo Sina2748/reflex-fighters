@@ -152,12 +152,12 @@ void main() {
       expect(flow.menuChoice, MenuItem.twoPlayer);
     });
 
-    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and wraps round', () {
+    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and wraps round', () {
       final flow = setup()..handleKey(FlowKey.choose);
       expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW']);
+          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW', 'SCREEN SHAKE: FULL']);
       press(flow, [FlowKey.up]);
-      expect(flow.menuChoice, MenuItem.music);
+      expect(flow.menuChoice, MenuItem.shake);
       press(flow, [FlowKey.down, FlowKey.down]);
       expect(flow.menuChoice, MenuItem.survival);
     });
@@ -183,7 +183,7 @@ void main() {
         }
       }
       final flow = setup()..handleKey(FlowKey.choose);
-      press(flow, [FlowKey.up, FlowKey.up, FlowKey.choose]);
+      press(flow, [FlowKey.up, FlowKey.up, FlowKey.up, FlowKey.choose]);
       expect(flow.menuLabel(MenuItem.sound), 'SOUND: OFF');
       expect(flow.screen, Screen.mainMenu);
       press(flow, [FlowKey.down, FlowKey.choose]); // MUSIC: the next level, in place

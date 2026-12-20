@@ -437,6 +437,14 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Called when this fighter lands on the floor, a ledge or a lift after a jump or fall of more than [landSoundDrop].
   void Function()? onLand;
 
+  /// How far the last landing that called [onLand] fell (from the highest point since leaving the ground).
+  double lastFallDrop = 0;
+
+  /// Called once in a dash when it runs into a barrier or a wall (Task 9.1: the camera bumps).
+  void Function()? onDashIntoWall;
+
+  bool _dashBumped = false; // this dash already ran into something
+
   /// Called once when this fighter is knocked out, with what did it.
   void Function(KoCause cause)? onKo;
 
@@ -1080,7 +1088,10 @@ class Fighter extends PositionComponent with HasVisibility {
       _airborne = false;
       _endCoyote();
       _takeOff = null;
-      if (ground - _airTop > landSoundDrop) onLand?.call();
+      if (ground - _airTop > landSoundDrop) {
+        lastFallDrop = ground - _airTop;
+        onLand?.call();
+      }
       _airTop = double.infinity;
       airAttackUsed = false; // a new jump gets its air attack again
       if (isAirAttack) {
@@ -1497,10 +1508,15 @@ class Fighter extends PositionComponent with HasVisibility {
   /// One that comes down on top of it slides off to the nearer side (over a
   /// few frames, see [_towards]).
   void _stayOutOfBarriers(double startX, double dt) {
+    if (state != FighterState.dashing) _dashBumped = false;
     for (final b in solidBarriers) {
       if (!body.overlaps(b.rect(floorY))) continue;
       final half = size.x / 2;
       final cameFromASide = startX + half <= b.left || startX - half >= b.right;
+      if (cameFromASide && state == FighterState.dashing && !_dashBumped) {
+        _dashBumped = true;
+        onDashIntoWall?.call();
+      }
       final goLeft = cameFromASide ? startX < b.centreX : position.x < b.centreX;
       position.x = _towards(goLeft ? b.left - half : b.right + half, startX, dt);
     }

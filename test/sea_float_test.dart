@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/camera_fx.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/fighter.dart';
@@ -43,6 +44,9 @@ void dropIn(FighterGame game, Fighter f, double x) {
 }
 
 void main() {
+  // (These time the floating and burning in game seconds; the KO slow motion, Task 9.1, is checked on its own.)
+  setUp(() => CameraFx.slowMotionOn = false);
+  tearDown(() => CameraFx.slowMotionOn = true);
   testWithGame<FighterGame>('a sea KO: SPLASH, a little under, then lying on its back at the water line within 1 s, bobbing a few px and drifting', newGame, (game) async {
     await game.ready();
     final ship = Arenas.byId('ship');
@@ -136,7 +140,7 @@ void main() {
     expect(FighterGame.flakeLife, lessThan(MatchController.waterRoundOverTime - (gone - Fighter.burnTime) + 0.3));
   });
 
-  testWithGame<FighterGame>('the next round starts 2.4 s after a sea or lava KO, 1.6 s after any other', newGame, (game) async {
+  testWithGame<FighterGame>('the next round starts 2.4 s after a sea or lava KO, 1.6 s after any other (plus the KO slow motion real time)', newGame, (game) async {
     await game.ready();
     double pause(Arena a, void Function() ko) {
       fightOn(game, a);
@@ -154,12 +158,13 @@ void main() {
     final ship = Arenas.byId('ship'), volcano = Arenas.byId('volcano');
     final sea = ship.layout.sea.firstWhere((w) => !w.lava && w.width > 400);
     final lava = volcano.layout.sea.firstWhere((w) => w.lava && w.width > 300);
-    expect(pause(ship, () => dropIn(game, game.p2, (sea.left + sea.right) / 2)), closeTo(MatchController.waterRoundOverTime, 0.1));
-    expect(pause(volcano, () => dropIn(game, game.p2, (lava.left + lava.right) / 2)), closeTo(MatchController.waterRoundOverTime, 0.1));
+    CameraFx.slowMotionOn = true; // (with the KO slow motion: it adds its own real time, CameraFx.slowExtra)
+    expect(pause(ship, () => dropIn(game, game.p2, (sea.left + sea.right) / 2)), closeTo(MatchController.waterRoundOverTime + CameraFx.slowExtra, 0.1));
+    expect(pause(volcano, () => dropIn(game, game.p2, (lava.left + lava.right) / 2)), closeTo(MatchController.waterRoundOverTime + CameraFx.slowExtra, 0.1));
     expect(pause(ship, () {
       game.p2.takeHit(cause: KoCause.punch);
       game.update(dt);
-    }), closeTo(MatchController.roundOverTime, 0.15));
+    }), closeTo(MatchController.roundOverTime + CameraFx.slowExtra, 0.15));
     expect((MatchController.roundOverTime, MatchController.waterRoundOverTime), (1.6, 2.4));
   });
 

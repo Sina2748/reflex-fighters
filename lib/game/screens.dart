@@ -15,7 +15,7 @@ enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls
 enum FlowKey { up, down, left, right, choose, back, controls, other }
 
 /// The main menu's choices, top to bottom.
-enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound, music }
+enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound, music, shake }
 
 /// The pause box's choices.
 enum PauseItem { resume, restart, mainMenu }
@@ -32,11 +32,15 @@ class ScreenFlow {
       required this.changeSound,
       String Function()? musicLabel,
       void Function(int step)? changeMusic,
+      String Function()? shakeLabel,
+      void Function(int step)? changeShake,
       this.onSound,
       Leaderboard? leaderboard,
       DateTime Function()? clock})
       : musicLabel = musicLabel ?? (() => 'OFF'),
         changeMusic = changeMusic ?? ((_) {}),
+        shakeLabel = shakeLabel ?? (() => 'FULL'),
+        changeShake = changeShake ?? ((_) {}),
         leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
         clock = clock ?? DateTime.now;
 
@@ -60,6 +64,12 @@ class ScreenFlow {
 
   /// Step the MUSIC setting: 1 the next one, -1 back.
   final void Function(int step) changeMusic;
+
+  /// The SCREEN SHAKE setting now (for the menu's "SCREEN SHAKE: OFF|LOW|FULL", Task 9.1).
+  final String Function() shakeLabel;
+
+  /// Step the SCREEN SHAKE setting: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
+  final void Function(int step) changeShake;
 
   /// Plays a menu sound (move, choose, back, pause; a new leaderboard entry).
   final void Function(Sfx sound)? onSound;
@@ -142,6 +152,7 @@ class ScreenFlow {
         MenuItem.leaderboard => 'LEADERBOARD',
         MenuItem.sound => 'SOUND: ${soundLabel()}',
         MenuItem.music => 'MUSIC: ${musicLabel()}',
+        MenuItem.shake => 'SCREEN SHAKE: ${shakeLabel()}',
       };
 
   static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
@@ -263,6 +274,9 @@ class ScreenFlow {
             _sound(Sfx.uiMove);
           case FlowKey.left || FlowKey.right when menuChoice == MenuItem.music:
             changeMusic(key == FlowKey.left ? -1 : 1);
+            _sound(Sfx.uiMove);
+          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.shake:
+            changeShake(key == FlowKey.left ? -1 : 1);
             _sound(Sfx.uiMove);
           case FlowKey.back:
             _toTitle();
@@ -433,6 +447,8 @@ class ScreenFlow {
         changeSound(1); // the next level, in place (OFF -> LOW -> MEDIUM -> HIGH -> OFF)
       case MenuItem.music:
         changeMusic(1); // the same, for the music
+      case MenuItem.shake:
+        changeShake(1); // the same, for the screen shake
     }
   }
 

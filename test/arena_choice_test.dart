@@ -83,11 +83,11 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 }
 
 void main() {
-  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and Left/Right do nothing (except on the SOUND and MUSIC lines)', () {
+  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and Left/Right do nothing (except on the settings lines)', () {
     final m = rotating(), flow = flowFor(m);
     press(flow, [FlowKey.choose]); // the main menu
-    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music]);
-    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF']);
+    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music, MenuItem.shake]);
+    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF', 'SCREEN SHAKE: FULL']);
     press(flow, [FlowKey.left, FlowKey.right, FlowKey.right]);
     expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.twoPlayer, null));
   });
@@ -142,7 +142,9 @@ void main() {
       }
       expect(m.arenaLine, '');
       nextRound(m);
-      expect(m.arenaLine, m.arena!.name);
+      expect(m.arenaLine, ''); // (round 2 is a match point: not under "MATCH POINT"...)
+      m.skipMatchPoint();
+      expect(m.arenaLine, m.arena!.name); // (...but from the countdown on)
       expect(m.arenaLine, isNot(name));
     });
 

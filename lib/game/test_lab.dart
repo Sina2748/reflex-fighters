@@ -76,7 +76,15 @@ enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, cl
 /// On prod ([enabled] false) it does nothing at all and ignores every key.
 class TestLab {
   TestLab(this.match,
-      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, this.store, this.openBuilder, this.sounds, bool? enabled})
+      {this.flow,
+      this.componentCount,
+      bool Function(Arena arena)? setArena,
+      this.store,
+      this.openBuilder,
+      this.sounds,
+      this.cameraFx,
+      this.trauma,
+      bool? enabled})
       : enabled = enabled ?? !isProd,
         _setArena = setArena ?? match.setArena {
     lines = _buildLines();
@@ -88,6 +96,15 @@ class TestLab {
   static const double fpsWindow = 1.0; // the FPS counter averages over this many seconds
 
   final MatchController match;
+
+  /// Task 9.1, "Camera FX": play one of [cameraFxNames]' effects now (the game's camera; tests may leave it out).
+  final void Function(int which)? cameraFx;
+
+  /// The camera's trauma now (0..1), shown next to the FPS.
+  final double Function()? trauma;
+
+  /// What "Camera FX" can play, in its order.
+  static const cameraFxNames = ['punch', 'block', 'blast', 'launcher blast', 'missile blast', 'booth breaks', 'KO slow-mo', 'match point'];
 
   /// The screens (menus, pause...), so a jump shows the right one. Tests may leave it out.
   final ScreenFlow? flow;
@@ -338,7 +355,7 @@ class TestLab {
   List<String> get statusLabels => [
         if (slowMotion) 'SLOW MOTION ON',
         if (showHitboxes) 'HITBOXES ON',
-        if (showFps) 'FPS ${fps.round()}',
+        if (showFps) trauma == null ? 'FPS ${fps.round()}' : 'FPS ${fps.round()}  TRAUMA ${trauma!().toStringAsFixed(2)}',
         if (showDemoStats) demoStatsText,
         if (showCpuThoughts) cpuThoughtsText,
       ];
@@ -515,6 +532,8 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
+      if (cameraFx != null)
+        LabLine('Camera FX', values: cameraFxNames, run: (i) => cameraFx!(i)), // (Task 9.1: to tune the camera by eye)
       LabLine.toggle('Log skipped sounds', isOn: () => sounds?.logSkips ?? false, turn: (on) => sounds?.logSkips = on), // (the console; not saved)
       LabLine.toggle('Log fan swings', isOn: () => logFanSwings, turn: (on) => logFanSwings = on), // (the console; not saved)
       LabLine('Art style', // (fighters, items and hazards together)

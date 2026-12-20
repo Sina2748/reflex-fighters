@@ -1,0 +1,116 @@
+import 'camera_fx.dart' show ShakeLevel;
+import 'gamepad_stub.dart' if (dart.library.js_interop) 'gamepad_web.dart' show pageHasFocus, playRumble, stopRumble;
+
+// Task 9.1: controller rumble on big moments, only on the pad of the fighter it happens to. All the rules live here in
+// plain Dart; gamepad_web.dart talks to the browser (vibrationActuator.playEffect('dual-rumble')), gamepad_stub.dart
+// does nothing outside a browser. A pad or browser without it does nothing, and nothing here ever throws.
+
+/// Plays a rumble on the pad in browser slot [pad]: [strong] and [weak] motors 0..1 for [ms] milliseconds.
+typedef RumblePlayer = void Function(int pad, double strong, double weak, int ms);
+
+/// Stops any rumble on the pad in slot [pad].
+typedef RumbleStopper = void Function(int pad);
+
+/// One kind of rumble: how hard each motor goes and for how long.
+class RumbleKind {
+  const RumbleKind(this.strong, this.weak, this.seconds);
+  final double strong, weak, seconds;
+}
+
+class Rumble {
+  Rumble({RumblePlayer? player, RumbleStopper? stopper, bool Function()? hasFocus})
+      : _player = player ?? playRumble,
+        _stopper = stopper ?? stopRumble,
+        _hasFocus = hasFocus ?? pageHasFocus;
+
+  // --- Tuning numbers ---
+  static const hit = RumbleKind(0.9, 0.6, 0.15); // getting hit
+  static const landed = RumbleKind(0.0, 0.45, 0.08); // landing a hit
+  static const block = RumbleKind(0.0, 0.35, 0.06); // blocking one
+  static const blast = RumbleKind(1.0, 0.8, 0.3); // caught in a blast (one near: weaker with distance)
+  static const ko = RumbleKind(1.0, 1.0, 0.4); // knocked out
+  static const booth = RumbleKind(1.0, 0.8, 0.4); // the booth breaks with you inside
+  static const saw = RumbleKind(0.0, 0.18, 0.15); // a chainsaw running in your hands: a low buzz, renewed every [sawEvery]
+  static const double sawEvery = 0.1;
+  static const double blastReach = 500; // a blast this far away rumbles nothing (less on the way)
+
+  final RumblePlayer _player;
+  final RumbleStopper _stopper;
+  final bool Function() _hasFocus;
+
+  /// The SCREEN SHAKE setting: OFF no rumble, LOW half strength.
+  ShakeLevel level = ShakeLevel.full;
+
+  /// Rumbling is allowed now (a round being fought by people; not paused, a menu, the round's end or the demo).
+  /// Turning it off stops every pad at once.
+  bool get allowed => _allowed;
+  set allowed(bool on) {
+    if (_allowed && !on) stopAll();
+    _allowed = on;
+  }
+
+  bool _allowed = false;
+  final Map<int, double> _until = {}; // each pad's rumble: when it ends (on [_clock])
+  final Map<int, double> _strength = {}; // ...and how strong it is (a weaker one doesn't cut a stronger one short)
+  double _clock = 0;
+  double _sawLeft = 0;
+
+  /// Move the clock on [dt] (real time). The page lost focus: everything stops.
+  void update(double dt) {
+    _clock += dt;
+    _sawLeft -= dt;
+    _until.removeWhere((_, end) => end <= _clock);
+    _strength.removeWhere((pad, _) => !_until.containsKey(pad));
+    if (_until.isNotEmpty && !_focused) stopAll();
+  }
+
+  bool get _focused {
+    try {
+      return _hasFocus();
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// [kind] on each of [pads] (the fighter's pads; none for a keyboard player), at [share] of its strength.
+  void play(List<int> pads, RumbleKind kind, {double share = 1}) {
+    if (!_allowed || pads.isEmpty || level == ShakeLevel.off || !_focused) return;
+    final k = share.clamp(0.0, 1.0) * level.factor;
+    final strong = kind.strong * k, weak = kind.weak * k;
+    if (strong <= 0 && weak <= 0) return;
+    final power = strong + weak;
+    for (final pad in pads) {
+      if ((_until[pad] ?? 0) > _clock && (_strength[pad] ?? 0) > power) continue; // a stronger one is still going
+      _until[pad] = _clock + kind.seconds;
+      _strength[pad] = power;
+      try {
+        _player(pad, strong, weak, (kind.seconds * 1000).round());
+      } catch (_) {}
+    }
+  }
+
+  /// A blast [distance] away from a fighter on [pads] ([caught]: it caught them, the full [blast]).
+  void blastNear(List<int> pads, double distance, {bool caught = false}) =>
+      play(pads, blast, share: caught ? 1 : (1 - distance / blastReach).clamp(0.0, 1.0) * 0.6);
+
+  /// Call every frame a chainsaw runs in the hands of the fighter on [pads]: the buzz, renewed now and then.
+  void sawRunning(List<int> pads) {
+    if (_sawLeft > 0) return;
+    _sawLeft = sawEvery;
+    play(pads, saw);
+  }
+
+  /// Every pad still rumbling stops.
+  void stopAll() {
+    for (final pad in [..._until.keys]) {
+      try {
+        _stopper(pad);
+      } catch (_) {}
+    }
+    _until.clear();
+    _strength.clear();
+  }
+
+  /// The pads rumbling now (the tests).
+  Iterable<int> get rumbling => _until.keys;
+}

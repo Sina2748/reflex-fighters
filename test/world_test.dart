@@ -265,18 +265,37 @@ void main() {
       expect((c.centre, c.zoom), (target, targetZoom));
     });
 
-    test('a screen shake never shows past the world edges (fully zoomed out it cannot shake at all)', () {
+    test('a screen shake (and its tilt) never shows past the world edges; fully zoomed out it zooms in just enough to shake (Task 9.1)', () {
       final c = cam();
       final r = Random(5);
+      // The tilted view's corners are all inside the world.
+      bool shownInWorld(Offset at, double z, double tilt) {
+        final hw = FollowCamera.viewWidth / z / 2, hh = FollowCamera.viewHeight / z / 2;
+        for (final (x, y) in [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]) {
+          final p = at + Offset(x * cos(tilt) - y * sin(tilt), x * sin(tilt) + y * cos(tilt));
+          if (p.dx < -1e-6 || p.dy < -1e-6 || p.dx > world.width + 1e-6 || p.dy > c.worldHeight + 1e-6) return false;
+        }
+        return true;
+      }
+
       for (var i = 0; i < 500; i++) {
         final ax = world.minX + r.nextDouble() * (world.maxX - world.minX);
-        c.snap(body(ax, floor), body(ax + 200 * r.nextDouble(), floor));
-        final shake = Offset((r.nextDouble() * 2 - 1) * 12, (r.nextDouble() * 2 - 1) * 12);
-        final seen = Rect.fromCenter(center: c.shaken(shake), width: c.visible.width, height: c.visible.height);
-        expect(inWorld(seen), isTrue, reason: 'shake showed $seen');
+        c.snap(body(ax, floor), body(ax + 1600 * r.nextDouble(), floor));
+        final reach = 60 * r.nextDouble(), tiltReach = 0.02 * r.nextDouble();
+        final shake = Offset((r.nextDouble() * 2 - 1) * reach, (r.nextDouble() * 2 - 1) * reach);
+        final tilt = (r.nextDouble() * 2 - 1) * tiltReach;
+        final (at, z) = c.shakenView(shake, tilt: tilt, reach: reach, tiltReach: tiltReach);
+        expect(z, greaterThanOrEqualTo(c.zoom));
+        expect(shownInWorld(at, z, tilt), isTrue, reason: 'shake $shake showed outside');
       }
       c.snap(body(world.minX, floor), body(world.maxX, floor)); // zoomed right out
-      expect(c.shaken(const Offset(12, -12)), c.centre);
+      expect(c.zoom, closeTo(c.lowestZoom, 1e-9));
+      final (at, z) = c.shakenView(const Offset(12, -12), reach: 30);
+      expect(at, isNot(c.centre)); // it shakes now...
+      expect((at - c.centre).dx, closeTo(12, 1e-6));
+      expect(z, greaterThan(c.zoom)); // ...by zooming in a little
+      expect(z, lessThan(c.zoom * 1.1));
+      expect(c.shakenView(Offset.zero), (c.centre, c.zoom)); // no shake: exactly the normal view
     });
 
     group('off-screen item arrows', () {

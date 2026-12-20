@@ -281,6 +281,7 @@ void main() {
     game.flow.handleKey(FlowKey.down);
     expect(played.last, 'ui_move.mp3');
     game.flow.handleKey(FlowKey.up);
+    game.flow.handleKey(FlowKey.up); // (the SCREEN SHAKE line)
     game.flow.handleKey(FlowKey.up); // (the MUSIC line)
     game.flow.handleKey(FlowKey.up); // the SOUND line
     expect(game.flow.menuLabel(MenuItem.sound), 'SOUND: HIGH');

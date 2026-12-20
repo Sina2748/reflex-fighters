@@ -95,6 +95,7 @@ enum Sfx {
   roundWin(['round_win'], 0.7, StandIn.silent(), mustPlay: true),
   win(['round_win'], 0.8, StandIn(ShippedSound.win, _loud), mustPlay: true), // (the match won: round_win.mp3 too, louder)
   timeUp(['time_up'], 0.7, StandIn.silent()),
+  tick(['ui_move'], 0.25, StandIn.silent()), // (Task 9.1: each of a round's last 5 seconds; the menu's click, quietly)
 
   // --- Menus ---
   uiMove(['ui_move'], 0.35, StandIn.silent(), minGap: 0.03),

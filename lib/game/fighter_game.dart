@@ -40,6 +40,8 @@ import 'sounds.dart';
 import 'station_art.dart';
 import 'stations.dart';
 import 'test_lab.dart';
+import 'camera_fx.dart';
+import 'rumble.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
@@ -51,8 +53,9 @@ import 'folded/folded_arena_art.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads})
+  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads, Rumble? rumble})
       : sounds = sounds ?? Sounds(),
+        rumble = rumble ?? Rumble(),
         pads = gamepads ?? Gamepads(),
         _arena = arena ?? Arena.desk,
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
@@ -85,13 +88,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
 
   // --- Hit feedback tuning ("game feel") ---
-  static const double hitShakeStrength = 8; // pixels
-  static const double hitShakeTime = 0.2; // seconds
-  static const double blockShakeStrength = 3;
-  static const double blockShakeTime = 0.1;
   static const double sparkTime = 0.12;
-  static const double blastShakeStrength = 12; // a bomb catching someone shakes harder than a punch
-  static const double blastShakeTime = 0.3;
 
   // --- The stick lying on the floor ---
   static const double stickBobHeight = 5; // pixels it floats up and down
@@ -352,12 +349,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
-  // Screen shake: how hard, how long it lasts in total, and how long is left.
-  final _random = Random();
-  double _shakeStrength = 0;
-  double _shakeTime = 0;
-  double _shakeLeft = 0;
-  Vector2 _shakeOffset = Vector2.zero(); // added on top of where the camera follows
+  /// Task 9.1: the camera's shake, kick, zoom punches, slow motion, flash and dark edge (see camera_fx.dart).
+  final fx = CameraFx();
+
+  /// Task 9.1: controller rumble on big moments (see rumble.dart).
+  final Rumble rumble;
+
+  ScoreStore? _store; // where SCREEN SHAKE is kept (rf_shake)
+  MatchPhase _phaseSeen = MatchPhase.title; // (a round's deciding knockout: fighting -> roundOver)
+  int _tickSeen = 0; // the last whole second of the final seconds that ticked
+  bool _timerYellow = false, _bannerYellow = false; // (their text paints change only when these do)
 
   /// The arena being played (see arenas.dart and [setArena]).
   Arena _arena;
@@ -429,7 +430,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   /// Not played in the title's demo: its wins belong to nobody (real matches keep them).
-  static const demoQuiet = {Sfx.win, Sfx.roundWin};
+  static const demoQuiet = {Sfx.win, Sfx.roundWin, Sfx.tick};
 
   /// The knockout sound for [f] knocked out by [cause] (Task 7.7), played over the hit's own sound.
   Sfx _koSound(Fighter f, KoCause cause) => switch (cause) {
@@ -527,14 +528,28 @@ class FighterGame extends FlameGame with KeyboardEvents {
     p1.onShove = p2.onShove = (shoved) {
       _play(Sfx.shove); // a body bump (the dash sound already played)
       shoved.flash();
+      final shover = shoved == p1 ? p2 : p1;
+      fx.event(CameraEvent.shove);
+      fx.kick(Offset(shoved.position.x - shover.position.x, 0), CameraFx.punchKick);
       (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
     };
-    p1.onSpring = p2.onSpring = () => _play(Sfx.spring);
+    p1.onSpring = p2.onSpring = () {
+      _play(Sfx.spring);
+      fx.event(CameraEvent.spring);
+    };
+    p1.onDashIntoWall = p2.onDashIntoWall = () => fx.event(CameraEvent.dashIntoWall);
     p1.onJump = p2.onJump = () => _play(Sfx.jump);
     for (final f in [p1, p2]) {
       f.onSwing = () => _play(Sfx.swing);
-      f.onLand = () => _play(Sfx.land);
-      f.onKo = (cause) => _play(_koSound(f, cause)); // (layered on the hit's own sound)
+      f.onLand = () {
+        _play(Sfx.land);
+        if (f.lastFallDrop > CameraFx.highFall) fx.event(CameraEvent.highLanding);
+      };
+      f.onKo = (cause) {
+        _play(_koSound(f, cause)); // (layered on the hit's own sound)
+        // (No zoom punch: every knockout ends the round, and the slow motion's gentler zoom does it, see [_updateFx].)
+        rumble.play(_padsOf(f), Rumble.ko);
+      };
       f.onStickBreak = f.onFanBreak = () {
         _play(Sfx.stickBreak);
         f.art.crumpleStick(); // (a used-up fan crumples the same way)
@@ -556,6 +571,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     world.addAll([p1, p2]);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
+    camera.viewport.add(_CameraFxOverlay(this)); // Task 9.1: the white flash and the dark screen edge, over the world, under the text
     match = MatchController(p1, p2)
       ..onHit = (defender) {
         final attacker = defender == p1 ? p2 : p1;
@@ -564,7 +580,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
         }
         _play(defender.koCause == KoCause.stick ? Sfx.stickHit : Sfx.punch);
         defender.flash();
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        if (defender.state == FighterState.defeated) fx.event(CameraEvent.koHit);
+        fx.kick(Offset(defender.position.x - attacker.position.x, 0), CameraFx.punchKick);
+        rumble.play(_padsOf(defender), Rumble.hit);
+        rumble.play(_padsOf(attacker), Rumble.landed);
       }
       ..onBlock = (contact) {
         for (final f in [p1, p2]) {
@@ -573,14 +593,19 @@ class FighterGame extends FlameGame with KeyboardEvents {
         }
         _play(Sfx.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
-        _shake(blockShakeStrength, blockShakeTime);
+        fx.event(CameraEvent.block);
+        for (final f in [p1, p2]) {
+          if (f.isBlocking) rumble.play(_padsOf(f), Rumble.block);
+        }
       }
       ..onPickup = ((_) => _play(Sfx.pickup))
       ..onThrow = ((_) => _play(Sfx.grenadeThrow))
       ..onDartThrow = ((_) => _play(Sfx.dart))
       ..onFanHit = (blown) {
         _play(Sfx.wind); // a gust
-        _shake(blockShakeStrength, blockShakeTime);
+        fx.event(CameraEvent.shove);
+        final from = blown == p1 ? p2 : p1;
+        fx.kick(Offset(blown.position.x - from.position.x, 0), CameraFx.punchKick);
       }
       ..onFanSwing = (swinger, what) {
         if (!isProd && lab.logFanSwings) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // (Test Lab "Log fan swings")
@@ -595,7 +620,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+        _blastFx(Offset(mine.x, mine.surfaceY - Mine.height), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught);
       }
       ..onBurst = (bomb, caught) {
         _play(Sfx.blast);
@@ -603,15 +628,19 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        // A strong shake if it caught someone, a small one if it missed.
-        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+        // A strong shake if it caught someone, a smaller one if it missed; a launcher's its own.
+        _blastFx(Offset(bomb.x, bomb.y), bomb.fromStation ? CameraEvent.launcherBlast : (caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast), caught);
       }
-      ..onIgnite = ((_) => _play(Sfx.ignite))
+      ..onIgnite = ((_) {
+        _play(Sfx.ignite);
+        fx.event(CameraEvent.fireCatches);
+      })
       ..onBurn = (burned) {
         _play(Sfx.punch);
         burned.flash();
         world.add(_Whoosh(Vector2(burned.position.x, burned.position.y - 10)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.fireCatches);
+        fx.event(CameraEvent.koHit);
       }
       ..onFight = (() => _play(Sfx.fight))
       ..onCountdownStart = (() => _play(Sfx.ready))
@@ -629,15 +658,20 @@ class FighterGame extends FlameGame with KeyboardEvents {
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     sounds.useStore(store); // the SOUND setting is remembered (rf_sound)
+    _store = store;
+    _readShakeSetting(); // ...and SCREEN SHAKE (rf_shake)
     flow = ScreenFlow(match,
         soundLabel: () => sounds.level.label,
         changeSound: sounds.stepLevel,
         musicLabel: () => sounds.music.level.label,
         changeMusic: sounds.music.stepLevel,
+        shakeLabel: () => fx.level.label,
+        changeShake: stepShake,
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
-    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds);
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds,
+        cameraFx: _labCameraFx, trauma: () => fx.trauma);
     arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
@@ -653,25 +687,33 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Flames(this));
     world.add(_Wind(this));
     world.add(_SeaWater(this));
-    match.hazards.onWallHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
-    match.hazards.onBlockHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
+    void wallHit(bool broke) {
+      _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
+      fx.event(broke ? CameraEvent.wallBreak : CameraEvent.wallHit);
+      if (match.hazards.sawing) _sawCutAt = _clock; // (a chainsaw cutting a wall: the light rumble, see [_updateFx])
+    }
+
+    match.hazards.onWallHit = (_, broke) => wallHit(broke);
+    match.hazards.onBlockHit = (_, broke) => wallHit(broke);
     for (final f in [p1, p2]) {
       f.onSpikes = () {
         _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, f.position.y - f.size.y / 2)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
       };
       f.onPit = () {
         _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
       };
       f.onSea = () {
         _play(Sfx.punch);
         world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.seaUnder(f.position.x)?.lava ?? false));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.splash);
       };
       f.onMineRefused = () => _play(Sfx.nope);
     }
@@ -686,7 +728,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onStrike = (s, broke) {
         if (broke) {
           _play(Sfx.wallBreak);
-          _shake(blockShakeStrength, blockShakeTime);
+          fx.event(CameraEvent.boothBreak, at: s.station.rect(floorY).center, viewCentre: followCamera.centre);
+          final inside = s.user;
+          if (inside != null) rumble.play(_padsOf(inside), Rumble.booth);
         } else {
           _play(Sfx.wallHit);
         }
@@ -694,7 +738,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onMissileBlast = (m) {
         _play(Sfx.blast);
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
-        _shake(blastShakeStrength, blastShakeTime);
+        final at = Offset(m.x, m.y);
+        _blastFx(at, CameraEvent.missileBlast, [for (final f in [p1, p2]) if ((f.body.center - at).distance <= Missile.blastRadius) f]);
       }
       ..onDroneShoot = ((_) => _play(Sfx.dart))
       ..onDroneBroken = (r) {
@@ -752,33 +797,155 @@ class FighterGame extends FlameGame with KeyboardEvents {
     } else {
       followCamera.follow(dt, a, b, extras);
     }
-    final at = followCamera.shaken(Offset(_shakeOffset.x, _shakeOffset.y)); // never past the world's edges
+    // Task 9.1: the effects on top of the followed view (see camera_fx.dart).
+    var c = followCamera.centre, z = followCamera.zoom;
+    if (match.phase == MatchPhase.countdown && match.matchPointLeft > 0) {
+      // "MATCH POINT": in on one fighter, across to the other, back out (they stand still meanwhile).
+      final progress = 1 - match.matchPointLeft / CameraFx.matchPointTime;
+      (c, z) = CameraFx.matchPointView(progress, c, z, a.center, b.center);
+    } else {
+      final spot = fx.slowSpot;
+      if (spot != null) {
+        // Towards the knockout, but not so far that the other fighter (or a shot) leaves the view: less if it would.
+        var pull = CameraFx.slowPull * fx.slowWeight;
+        for (var i = 0; i < 5; i++) {
+          if (CameraFx.zoomKeeping(followCamera.clampedFor(Offset.lerp(c, spot, pull)!, z), [a, b, ...extras], 0) >= z - 1e-9) break;
+          pull /= 2;
+        }
+        c = Offset.lerp(c, spot, pull)!;
+      }
+      final closer = fx.punchNow + CameraFx.slowZoom * fx.slowWeight + (_finalSeconds && !match.demo ? CameraFx.creepFor(match.roundTimeLeft) : 0);
+      if (closer > 0 || spot != null) {
+        // Closer, but never hiding a fighter or a shot: checked from where the view really ends up (kept inside the
+        // world at that zoom), twice, as moving it back in can bring a fighter nearer the edge.
+        final keep = [a, b, ...extras], base = z;
+        for (var i = 0; i < 2; i++) {
+          z = min(base * (1 + closer), CameraFx.zoomKeeping(followCamera.clampedFor(c, z), keep, base));
+        }
+        c = followCamera.clampedFor(c, z);
+        if (CameraFx.zoomKeeping(c, keep, base) < z) z = CameraFx.zoomKeeping(c, keep, base);
+      }
+    }
+    // The shake and the kick (screen pixels: world pixels at this zoom), and the tilt; never past the world's edges.
+    final tiltReach = fx.level == ShakeLevel.full ? fx.trauma * fx.trauma * CameraFx.maxTilt : 0.0;
+    final (at, zz) = followCamera.shakenView((fx.shakeOffset + fx.kickOffset) / z,
+        tilt: fx.tilt, reach: (fx.shakeSize + fx.kickOffset.distance) / z, tiltReach: tiltReach, at: c, z: z);
     camera.viewfinder
-      ..zoom = followCamera.zoom
+      ..zoom = zz
+      ..angle = fx.tilt
       ..position = Vector2(at.dx, at.dy);
   }
 
   /// Every component in the world and on the screen (Test Lab's "Demo stats" and the soak test).
   int get componentCount => world.descendants().length + camera.viewport.descendants().length;
 
-  /// Start a screen shake, unless a stronger one is already running.
-  void _shake(double strength, double time) {
-    if (_shakeLeft > 0 && _shakeStrength > strength) return;
-    _shakeStrength = strength;
-    _shakeTime = _shakeLeft = time;
+  /// The pads of the controllers playing [f] (none for a keyboard player, a CPU or in the demo), for the rumble.
+  List<int> _padsOf(Fighter f) {
+    if (match.demo || (f == p1 ? match.p1IsCpu : match.p2IsCpu)) return const [];
+    return [for (final p in pads.padsFor(f == p1 ? 1 : 2, match.mode)) p.index];
   }
 
-  void _updateShake(double dt) {
-    if (_shakeLeft <= 0) return;
-    _shakeLeft -= dt;
-    if (_shakeLeft <= 0) {
-      _shakeOffset = Vector2.zero(); // back to normal
-      return;
+  /// A blast at [at] ([e]: what kind) that caught [caught]: the shake (less far from the view), a kick away from
+  /// it, and if it caught someone or went off near a fighter a zoom punch, the flash and the dark edge; the rumble on
+  /// each fighter's pads (full if caught, weaker further away).
+  void _blastFx(Offset at, CameraEvent e, List<Fighter> caught) {
+    final view = followCamera.centre;
+    fx.event(e, at: at, viewCentre: view);
+    fx.kick(view - at, CameraFx.blastKick * (1 - (at - view).distance / CameraFx.blastReach).clamp(0.0, 1.0));
+    final near = caught.isNotEmpty || [p1, p2].any((f) => (f.body.center - at).distance <= CameraFx.nearBlast);
+    if (near) {
+      fx.punch(CameraFx.blastPunch);
+      fx.flash();
     }
-    // Jump to a random offset each frame, getting gentler as the shake ends.
-    final s = _shakeStrength * (_shakeLeft / _shakeTime);
-    _shakeOffset = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
+    for (final f in [p1, p2]) {
+      rumble.blastNear(_padsOf(f), (f.body.center - at).distance, caught: caught.contains(f));
+    }
   }
+
+  double _sawCutAt = -1; // when a chainsaw last cut a wall or a block (the clock)
+
+  /// Every frame: the camera effects move on ([dt] game time, [realDt] real), a chainsaw cutting keeps its rumble,
+  /// a round's deciding knockout starts the slow motion and the flash, the final seconds tick, and the rumble is only
+  /// allowed while people fight a round.
+  void _updateFx(double dt, double realDt, {required bool frozen}) {
+    fx
+      ..demo = match.demo
+      ..update(frozen ? 0 : dt, realDt: realDt);
+    final fighting = match.phase == MatchPhase.fighting;
+    final playing = flow.screen == Screen.playing && !frozen && !match.demo;
+    for (final f in [p1, p2]) {
+      if (fighting && f.sawCutting && (_clock - _sawCutAt < 0.15 || match.hazards.sawing)) fx.holdTrauma(CameraFx.sawRumble);
+      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f));
+    }
+    // A round's deciding knockout (not a time-out): slow motion towards it, the flash and the dark edge.
+    if (_phaseSeen == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
+      final down = [p1, p2].where((f) => f.state == FighterState.defeated).toList();
+      if (down.isNotEmpty) {
+        fx.slowMotion(down.map((f) => f.body.center).reduce((a, b) => (a + b) / 2));
+        fx.flash();
+      }
+    }
+    _phaseSeen = match.phase;
+    // The final seconds: a quiet tick at each of the last [CameraFx.ticks].
+    final whole = match.roundTimeLeft.ceil();
+    if (fighting && whole <= CameraFx.ticks && whole >= 1 && whole != _tickSeen && match.roundTimeLeft < whole) _play(Sfx.tick);
+    _tickSeen = fighting ? whole : 0;
+    // Rumble: only while people fight a round; a pause, a menu, the demo or the round's end stops it (one already
+    // going at the round's deciding knockout runs out, the round's end screen starts none).
+    rumble
+      ..allowed = playing && fighting
+      ..update(realDt);
+    if (!playing || !(fighting || match.phase == MatchPhase.roundOver)) rumble.stopAll();
+  }
+
+  /// The SCREEN SHAKE setting: [level] for the camera and the rumble, remembered in the browser (rf_shake).
+  set shakeLevel(ShakeLevel level) {
+    fx.level = rumble.level = level;
+    if (level == ShakeLevel.off) {
+      fx.clear(); // (nothing left shaking)
+      rumble.stopAll();
+    }
+    _store?.write(shakeSettingKey, level.name);
+  }
+
+  ShakeLevel get shakeLevel => fx.level;
+
+  /// Step SCREEN SHAKE: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
+  void stepShake(int step) => shakeLevel = ShakeLevel.values[(fx.level.index + step) % ShakeLevel.values.length];
+
+  void _readShakeSetting() {
+    final saved = _store?.read(shakeSettingKey);
+    fx.level = rumble.level = ShakeLevel.values.where((l) => l.name == saved).firstOrNull ?? ShakeLevel.full;
+  }
+
+  /// Test Lab "Camera FX": play [TestLab.cameraFxNames]' effect [which] now, between or on the fighters.
+  void _labCameraFx(int which) {
+    switch (TestLab.cameraFxNames[which]) {
+      case 'punch':
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
+        fx.kick(Offset(p2.position.x - p1.position.x, 0), CameraFx.punchKick);
+        fx.punch(CameraFx.koPunch);
+      case 'block':
+        fx.event(CameraEvent.block);
+      case 'blast':
+        _blastFx(p2.body.center, CameraEvent.blast, [p2]);
+      case 'launcher blast':
+        _blastFx(p2.body.center, CameraEvent.launcherBlast, [p2]);
+      case 'missile blast':
+        _blastFx(p2.body.center, CameraEvent.missileBlast, [p2]);
+      case 'booth breaks':
+        fx.event(CameraEvent.boothBreak);
+      case 'KO slow-mo':
+        fx.slowMotion(p2.body.center);
+        fx.flash();
+      case 'match point':
+        match.labMatchPointIntro();
+    }
+  }
+
+  /// The final seconds are on: the creep-in (not in the demo), the faint dark edge, the timer's pulse.
+  bool get _finalSeconds => match.phase == MatchPhase.fighting && match.roundTimeLeft < CameraFx.finalTime;
 
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
@@ -797,7 +964,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void update(double dt) {
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
-    final gameDt = isProd ? dt : lab.gameTime(dt);
+    // (Task 9.1: a round's deciding knockout runs in slow motion for a moment, see CameraFx.timeScale.)
+    final gameDt = (isProd ? dt : lab.gameTime(dt)) * fx.timeScale;
     if (!isProd) lab.update(gameDt);
     _readPads(dt);
     _repeatHeldKeys(dt);
@@ -809,7 +977,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
       sounds.stopLoops(); // a new screen: no loop carries over
-      if (_soundScreen == Screen.title) sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+      if (_soundScreen == Screen.title) {
+        sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+        _readShakeSetting(); // (...and SCREEN SHAKE back to FULL)
+      }
     }
     if (flow.screen == Screen.howToPlay) {
       howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
@@ -830,7 +1001,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       }
     }
     _clock += dt;
-    _updateShake(frozen ? 0 : gameDt);
+    _updateFx(gameDt, dt, frozen: frozen);
     _showFlatSkyAndFloor(!ArtStyle.folded); // (the folded style draws its own: _FoldedBackdrop, _FoldedFloor)
 
     final screen = flow.screen;
@@ -848,11 +1019,24 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // The winner screen and the initials have their own big text; the demo shows the match's.
     _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
     _banner.position.y = demo ? demoBannerY : bannerY;
+    final matchPoint = _banner.text == 'MATCH POINT'; // (Task 9.1: in danger yellow)
+    if (matchPoint != _bannerYellow) {
+      _bannerYellow = matchPoint;
+      _banner.textRenderer = UiText.paint(56, matchPoint ? dangerYellow : const Color(0xFFFFFFFF), title: true, fullSize: true);
+    }
     _arenaLabel.text = _banner.text.isEmpty ? '' : match.arenaLine; // the arena's name, small, under "ROUND n" / "FIGHT!"
     _arenaLabel.position.y = _banner.position.y + arenaLabelGap;
     // Only the match itself shows the timer and the corner labels.
     final inPlay = !flow.onMenus && !onWinner && !onEntry;
     _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
+    // The final seconds (Task 9.1): the timer grows at each second and is danger yellow for the first half of it.
+    final finalSecs = inPlay && _finalSeconds;
+    _timer.scale.setAll(finalSecs ? CameraFx.timerScaleFor(match.roundTimeLeft) : 1);
+    final yellow = finalSecs && CameraFx.timerYellowFor(match.roundTimeLeft);
+    if (yellow != _timerYellow) {
+      _timerYellow = yellow;
+      _timer.textRenderer = UiText.paint(44, yellow ? dangerYellow : const Color(0xFFFFFFFF));
+    }
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
@@ -900,8 +1084,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// go at once, so nothing from the demo shows on the menu.
   void _clearEffects() {
     world.removeAll(world.children.where(_isEffect).toList());
-    _shakeLeft = 0;
-    _shakeOffset = Vector2.zero();
+    fx.clear();
+    rumble.stopAll();
   }
 
   // --- The arena builder (Test Lab, QA and dev only; see arena_builder.dart and arena_builder_ui.dart) ---
@@ -1040,6 +1224,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
     if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+    if (pads.anyPress && flow.screen == Screen.playing) match.skipMatchPoint(); // (any button skips the "MATCH POINT" intro)
     var used = false;
     final screen = flow.screen;
     for (final key in pads.flowKeys(inFight: flow.fightersListen)) {
@@ -1114,6 +1299,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (used && !lab.open && flow.fightersListen) _applyHeldKeys(event, keysPressed); // catch up with keys let go meanwhile
       if (used || lab.open) return KeyEventResult.handled;
     }
+    if (event is KeyDownEvent && flow.screen == Screen.playing) match.skipMatchPoint(); // (any key skips the "MATCH POINT" intro)
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
@@ -3277,3 +3463,24 @@ class _FoldedFloor extends PositionComponent {
   }
 }
 
+
+/// Task 9.1: the white flash and the dark screen edge (a big blast near a fighter, a round's deciding knockout; a faint
+/// edge through a round's final seconds). One Paint each, the edge's gradient made once: nothing new each frame.
+class _CameraFxOverlay extends PositionComponent {
+  _CameraFxOverlay(this.game) : super(priority: -1); // (over the world, under the on-screen text)
+  final FighterGame game;
+
+  static const _screen = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+  static final Paint _flash = Paint();
+  static final Paint _edge = Paint()
+    ..shader = ui.Gradient.radial(_screen.center, _screen.longestSide * 0.6, const [Color(0x00000000), Color(0x00000000), Color(0xFF000000)], const [0, 0.55, 1]);
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.fightOnScreen) return;
+    final edge = max(game.fx.vignetteNow, game._finalSeconds ? CameraFx.finalVignette : 0.0);
+    if (edge > 0) canvas.drawRect(_screen, _edge..color = Color.fromRGBO(0, 0, 0, edge.clamp(0.0, 1.0)));
+    final white = game.fx.flashAlpha;
+    if (white > 0) canvas.drawRect(_screen, _flash..color = Color.fromRGBO(255, 255, 255, white));
+  }
+}

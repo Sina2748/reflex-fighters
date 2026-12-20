@@ -6,6 +6,7 @@ import 'package:flame/components.dart' show Vector2;
 import 'arena.dart';
 import 'arenas.dart';
 import 'bomb.dart';
+import 'camera_fx.dart' show CameraFx;
 import 'cpu.dart';
 import 'dart.dart';
 import 'fighter.dart';
@@ -185,7 +186,7 @@ class MatchController {
   /// Paper Temple" in Survival (its place in the run), just the name otherwise.
   String get arenaLine {
     final a = arena;
-    if (a == null || phase != MatchPhase.countdown || countdownTime - phaseTimer >= arenaNameTime) return '';
+    if (a == null || phase != MatchPhase.countdown || matchPointLeft > 0 || countdownTime - phaseTimer >= arenaNameTime) return '';
     return mode == GameMode.survival && !demo && arenasRotate && pinnedArena == null ? 'Arena $survivalPlace: ${a.name}' : a.name;
   }
 
@@ -362,6 +363,28 @@ class MatchController {
   MatchPhase phase = MatchPhase.title;
   double phaseTimer = countdownTime;
   double roundTimeLeft = roundTime;
+
+  /// Task 9.1: 2 PLAYERS, a round that can end the match: the "MATCH POINT" intro's time left, before the countdown
+  /// (the fighters stand still; any key skips it, see [skipMatchPoint]). 0 otherwise.
+  double matchPointLeft = 0;
+
+  /// The coming round can end the match: 2 PLAYERS (not the demo) and a fighter one round from winning.
+  bool get isMatchPoint => mode == GameMode.twoPlayer && !demo && (p1Wins == roundsToWin - 1 || p2Wins == roundsToWin - 1);
+
+  /// Test Lab "Camera FX": the "MATCH POINT" intro now, then the countdown again (the fighters stay where they are).
+  void labMatchPointIntro() {
+    if (phase != MatchPhase.countdown && phase != MatchPhase.fighting) return;
+    phase = MatchPhase.countdown;
+    phaseTimer = countdownTime;
+    matchPointLeft = CameraFx.matchPointTime;
+  }
+
+  /// Skip the "MATCH POINT" intro (a key or button pressed during it): the countdown starts now.
+  void skipMatchPoint() {
+    if (matchPointLeft <= 0 || phase != MatchPhase.countdown) return;
+    matchPointLeft = 0;
+    onCountdownStart?.call();
+  }
   int p1Wins = 0;
   int p2Wins = 0;
   int round = 1;
@@ -429,6 +452,7 @@ class MatchController {
       case MatchPhase.title:
         return ''; // the game draws its own title screen
       case MatchPhase.countdown:
+        if (matchPointLeft > 0) return 'MATCH POINT';
         if (phaseTimer <= countdownTime / 2) return 'FIGHT!';
         return survival ? 'OPPONENT ${run.opponent}' : 'ROUND $round';
       case MatchPhase.fighting:
@@ -453,6 +477,11 @@ class MatchController {
       case MatchPhase.title:
         break; // waits for start()
       case MatchPhase.countdown:
+        if (matchPointLeft > 0) {
+          matchPointLeft -= dt; // the intro first: the countdown waits
+          if (matchPointLeft <= 0) skipMatchPoint();
+          return;
+        }
         final wasRoundText = phaseTimer > countdownTime / 2;
         phaseTimer -= dt;
         if (wasRoundText && phaseTimer <= countdownTime / 2) onFight?.call(); // "ROUND n" -> "FIGHT!"
@@ -1126,7 +1155,8 @@ class MatchController {
     roundTimeLeft = roundTime;
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
-    onCountdownStart?.call();
+    matchPointLeft = isMatchPoint ? CameraFx.matchPointTime : 0; // (the countdown's "ready" sound after the intro)
+    if (matchPointLeft <= 0) onCountdownStart?.call();
   }
 
   /// Call on any key press. On the winner screen it restarts the 8 second
