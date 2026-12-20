@@ -81,7 +81,7 @@ class Sounds {
 
   // --- Tuning numbers ---
   static const int poolSize = 3; // players kept ready for each file of a pooled sound
-  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.runOver, Sfx.record}; // the music is lowered under these
+  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.record}; // the music is lowered under these
   static const int maxVoices = 16; // at most this many sounds at once (a loop counts as one)
   static const double previewLoopTime = 2; // the Test Lab sound board plays a loop this long
   static const String storeKey = soundSettingKey; // the SOUND setting in browser storage

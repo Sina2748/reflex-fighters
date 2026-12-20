@@ -615,13 +615,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
       }
       ..onFight = (() => _play(Sfx.fight))
       ..onCountdownStart = (() => _play(Sfx.ready))
-      ..onRoundWon = ((_) => _play(Sfx.roundWin))
-      ..onOpponentBeaten = (() => _play(Sfx.streak))
+      ..onRoundWon = ((_) {
+        if (!match.matchDecided) _play(Sfx.roundWin); // (the round that takes the match: only the match-win sound, round_win.mp3 once)
+      })
       ..onTimeUp = (() => _play(Sfx.timeUp))
       ..onMineSet = ((_) => _play(Sfx.mineSet))
       ..onPour = ((_) => _play(Sfx.pour))
       ..onMatchWon = () {
-        // A Survival run ending is silent for now: Sfx.runOver (and run_over.mp3) stay in the list, to come back later.
+        // (A Survival run ends silently.)
         if (match.mode != GameMode.survival) _play(Sfx.win);
       };
     final store = createBrowserStore();

@@ -196,7 +196,7 @@ void main() {
 
   test('a one-shot counts as playing only for its own length (0.3 s if it is not known)', () async {
     expect(Sounds.lengthOf('dash.mp3'), closeTo(0.24, 0.01));
-    expect(Sounds.lengthOf('win.mp3'), closeTo(2.54, 0.01));
+    expect(Sounds.lengthOf('round_win.mp3'), closeTo(1.54, 0.01));
     expect(Sounds.lengthOf('not_measured.mp3'), 0.3);
     final r = Rig(files: allMp3())..sounds.unlock();
     await r.sounds.preload();
@@ -206,7 +206,7 @@ void main() {
     expect(r.sounds.playingNow, 2);
     r.now += 0.25; // the dash is over, the win tune is not
     expect(r.sounds.playingNow, 1);
-    r.now += 2.3;
+    r.now += 1.3;
     expect(r.sounds.playingNow, 0);
   });
 
@@ -215,11 +215,11 @@ void main() {
     expect(soundLengths.keys.toSet(), files.toSet());
   });
 
-  test('punch, block, the KO sounds, FIGHT!, win, round won, run over and record are never skipped for the voice limit', () async {
+  test('punch, block, the KO sounds, FIGHT!, win, round won and record are never skipped for the voice limit', () async {
     final must = Sfx.values.where((s) => s.mustPlay).toSet();
     expect(must, {
       Sfx.punch, Sfx.block, Sfx.koShred, Sfx.koBlast, Sfx.koBurn, Sfx.splash, Sfx.sizzle, Sfx.koPin, Sfx.koCut, //
-      Sfx.fight, Sfx.win, Sfx.roundWin, Sfx.runOver, Sfx.record,
+      Sfx.fight, Sfx.win, Sfx.roundWin, Sfx.record,
     });
     final r = Rig(files: allMp3())..sounds.unlock();
     await r.sounds.preload();
@@ -280,7 +280,7 @@ void main() {
       ..play(Sfx.block)
       ..play(Sfx.win);
     expect(r.pooled.single.$1, startsWith('block_'));
-    expect(r.played.single.$1, 'win.mp3');
+    expect(r.played.single.$1, 'round_win.mp3'); // (the match won plays round_win.mp3)
 
     final broken = Rig(files: allMp3(), pools: true, brokenPools: true)..sounds.unlock();
     await broken.sounds.preload(); // never throws
@@ -303,7 +303,7 @@ void main() {
   });
 
   test('the SOUND level multiplies every volume: LOW 0.35, MEDIUM 0.65, HIGH 1; OFF plays nothing', () async {
-    final r = Rig(files: {'win.mp3'})..sounds.unlock();
+    final r = Rig(files: {'round_win.mp3'})..sounds.unlock();
     await r.sounds.preload();
     final heard = <double>[];
     for (final level in [SoundLevel.high, SoundLevel.medium, SoundLevel.low, SoundLevel.off]) {

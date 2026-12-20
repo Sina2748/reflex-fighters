@@ -200,7 +200,7 @@ void main() {
     expect(game.flow.demoRunning, isTrue);
     expect(rounds, greaterThan(2));
     expect(played, contains('fight.mp3')); // (the demo's other sounds play)
-    expect(played.where((f) => f == 'win.mp3' || f == 'round_win.mp3'), isEmpty);
+    expect(played.where((f) => f == 'round_win.mp3'), isEmpty);
   });
 
   testWithGame<FighterGame>('the demo plays the loops too (a fire burning), and leaving it for the menu stops them', newGame, (game) async {
@@ -258,6 +258,19 @@ void main() {
     game.p2.takeHit();
     run(game, 0.5);
     expect(played, contains('round_win.mp3'));
+  });
+
+  testWithGame<FighterGame>('the round that takes the match plays round_win.mp3 once (the match-win sound), not twice back to back', newGame, (game) async {
+    await ready(game);
+    await fight(game);
+    game.match.p1Wins = MatchController.roundsToWin - 1; // (P1 one round from the match)
+    played.clear();
+    game.p2.takeHit();
+    while (game.match.phase != MatchPhase.matchOver) {
+      game.update(dt);
+    }
+    run(game, 0.5);
+    expect(played.where((f) => f == 'round_win.mp3').length, 1);
   });
 
   testWithGame<FighterGame>('menus click: move, choose, back; the SOUND line steps the level; "Sound off" shows in a match while muted', newGame, (game) async {
@@ -392,7 +405,7 @@ void main() {
     game.sounds.play(Sfx.win);
     game.update(dt);
     expect(music.volumeOf(MusicTrack.fight), closeTo(full * Music.duckFactor, 1e-9));
-    run(game, Sounds.lengthOf('win.mp3') - 2 * dt); // still playing
+    run(game, Sounds.lengthOf('round_win.mp3') - 2 * dt); // still playing
     expect(music.volumeOf(MusicTrack.fight), closeTo(full * Music.duckFactor, 1e-9));
     run(game, 2 * dt + Music.duckBackTime / 2); // half way back
     expect(music.volumeOf(MusicTrack.fight), allOf(greaterThan(full * Music.duckFactor), lessThan(full)));

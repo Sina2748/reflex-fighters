@@ -396,9 +396,6 @@ class MatchController {
   /// 2 PLAYERS: called when player [winner] (1 or 2) takes a round.
   void Function(int winner)? onRoundWon;
 
-  /// Survival: called when the player beats an opponent (the run goes on).
-  void Function()? onOpponentBeaten;
-
   /// Called when the round's time runs out (a draw).
   void Function()? onTimeUp;
 
@@ -1032,12 +1029,13 @@ class MatchController {
     phaseTimer = p1.fellInSea || p2.fellInSea ? waterRoundOverTime : roundOverTime;
     if (winner == 0) {
       if (roundTimeLeft <= 0) onTimeUp?.call();
-    } else if (mode == GameMode.survival) {
-      if (winner == 1) onOpponentBeaten?.call();
-    } else {
-      onRoundWon?.call(winner);
+    } else if (mode != GameMode.survival) {
+      onRoundWon?.call(winner); // (Survival: beating an opponent is silent)
     }
   }
+
+  /// 2 PLAYERS: a fighter has won enough rounds to take the match (the round just won decided it).
+  bool get matchDecided => p1Wins >= roundsToWin || p2Wins >= roundsToWin;
 
   void _nextRoundOrEnd() {
     if (mode == GameMode.survival) {
