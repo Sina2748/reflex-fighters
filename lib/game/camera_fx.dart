@@ -5,14 +5,16 @@ import 'follow_camera.dart';
 
 // Task 9.1: a more dramatic camera. Everything that moves the view on top of the follow camera lives here, with
 // all its numbers: the shake ("trauma"), the kick in the direction of a force, zoom punches, the KO slow motion,
-// the final 10 seconds' creep-in, and the white flash and dark screen edge.
+// the final 10 seconds' creep-in, and the white flash and dark screen edge. Task 10.3: blasts (grenade, mine,
+// launcher, missile, a booth breaking, gas catching fire) shake much harder and longer than punches.
 // Only rules and numbers (no drawing, no game objects), so the tests can drive it with plain values.
 
 /// Where the SCREEN SHAKE setting is kept in the browser's storage.
 const String shakeSettingKey = 'rf_shake';
 
-/// The SCREEN SHAKE setting (saved as [shakeSettingKey]): FULL, LOW (half trauma, no tilt, no zoom punches) or OFF (no shake,
-/// kick, zoom punch, white flash or controller rumble; the KO slow motion stays).
+/// The SCREEN SHAKE setting (saved as [shakeSettingKey]): FULL, LOW (half trauma, no tilt, no zoom punches, no blast hit
+/// stop) or OFF (no shake, kick, zoom punch, white flash, controller rumble or blast hit stop; the KO slow motion and
+/// the blasts' shockwave ring stay).
 enum ShakeLevel {
   off,
   low,
@@ -46,11 +48,13 @@ enum CameraEvent {
 
 class CameraFx {
   // --- Shake (trauma) ---
-  static const double traumaDrain = 1.5; // trauma drains this much a second
-  static const double maxShake = 28; // the shake at trauma 1, in screen pixels (world pixels at zoom 1)...
-  static const double maxTilt = 1.2 * pi / 180; // ...and its tilt (1.2 degrees)
+  static const double traumaDrain = 1.5; // trauma drains this much a second...
+  static const double blastDrain = 1.0; // ...a blast's more slowly (its own pool, [blastTrauma]): a big boom shakes ~1 s
+  static const double maxShake = 40; // the shake at trauma 1, in screen pixels (world pixels at zoom 1)...
+  static const double maxTilt = 2.5 * pi / 180; // ...and its tilt (2.5 degrees)
   static const double shakeHz = 18; // how fast the shake moves (smooth waves, not a new random spot each frame)
-  static const double blastReach = 900; // a blast this far from the middle of the view shakes nothing (less on the way)
+  static const double blastReach = 1600; // a blast this far from the middle of the view shakes nothing (less on the way)...
+  static const double onScreenShare = 0.5; // ...but one on screen shakes at least this much of its full amount
   static const double demoShare = 0.6; // the title's demo: this much of everything
   static const double sawRumble = 0.12; // a chainsaw cutting keeps the trauma at least this high
 
@@ -62,27 +66,37 @@ class CameraFx {
         CameraEvent.shove => 0.2,
         CameraEvent.dashIntoWall => 0.15,
         CameraEvent.wallHit => 0.15,
-        CameraEvent.wallBreak => 0.3,
-        CameraEvent.blast => 0.6,
-        CameraEvent.blastMiss => 0.35,
-        CameraEvent.launcherBlast => 0.55,
-        CameraEvent.missileBlast => 0.7,
-        CameraEvent.boothBreak => 0.6,
+        CameraEvent.wallBreak => 0.45,
+        CameraEvent.blast => 0.9,
+        CameraEvent.blastMiss => 0.6,
+        CameraEvent.launcherBlast => 0.85,
+        CameraEvent.missileBlast => 1.0,
+        CameraEvent.boothBreak => 0.9,
         CameraEvent.highLanding => 0.15,
         CameraEvent.spring => 0.1,
-        CameraEvent.fireCatches => 0.25,
+        CameraEvent.fireCatches => 0.4,
         CameraEvent.splash => 0.2,
       };
 
   static const double highFall = 300; // a landing from higher than this shakes
 
+  /// The explosions: their trauma goes in the slower-draining pool ([blastTrauma]).
+  static bool isBlast(CameraEvent e) => switch (e) {
+        CameraEvent.blast || CameraEvent.blastMiss || CameraEvent.launcherBlast || CameraEvent.missileBlast || CameraEvent.boothBreak || CameraEvent.fireCatches => true,
+        _ => false,
+      };
+
+  // --- Hit stop on blasts (FULL only, not the demo; a knockout's own hit stop, MatchController.hitStopTime, stays) ---
+  static const double blastCatchStop = 0.07; // a blast that catches a fighter freezes the game this long...
+  static const double blastStop = 0.04; // ...any other on-screen blast this long
+
   // --- Kick (the force's direction) ---
   static const double punchKick = 14; // a hit or shove pushes the view this far (screen pixels)...
-  static const double blastKick = 24; // ...a blast this far, away from its centre...
+  static const double blastKick = 50; // ...a blast this far, away from its centre...
   static const double kickBack = 0.25; // ...and it springs back over this long
 
   // --- Zoom punches ---
-  static const double blastPunch = 0.04; // a big blast: 4% closer...
+  static const double blastPunch = 0.08; // a big blast: 8% closer...
   static const double koPunch = 0.06; // ...a knockout hit 6%...
   static const double punchIn = 0.06; // ...in over this long...
   static const double punchOut = 0.35; // ...and back over this long
@@ -104,12 +118,16 @@ class CameraFx {
   static bool slowMotionOn = true;
 
   // --- Flash and dark edge ---
-  static const double flashPeak = 0.25; // the white flash at its brightest (opacity)...
+  static const double flashPeak = 0.35; // the white flash at its brightest (opacity): a blast that caught someone...
+  static const double blastFlash = 0.2; // ...any other on-screen blast...
+  static const double koFlash = 0.25; // ...a round's deciding knockout...
   static const double flashTime = 0.08; // ...gone after this long
-  static const double vignettePeak = 0.5; // the dark screen edge at its darkest...
+  static const double vignettePeak = 0.6; // the dark screen edge at its darkest...
   static const double vignetteIn = 0.04; // ...in this fast...
   static const double vignetteOut = 0.4; // ...out over this long
-  static const double nearBlast = 300; // a blast this close to a fighter flashes even if it caught nobody
+  // --- The shockwave ring (every blast; drawn whatever SCREEN SHAKE says: it isn't motion) ---
+  static const double ringScale = 2.5; // it grows to this many times the blast's radius...
+  static const double ringTime = 0.25; // ...in this long, fading out
 
   // --- The final 10 seconds ---
   static const double finalTime = 10; // from here on...
@@ -124,14 +142,20 @@ class CameraFx {
   /// The title's demo is playing (it gets [demoShare] of everything).
   bool demo = false;
 
-  /// 0..1: how shaken the view is now; events add to it and it drains at [traumaDrain].
+  /// 0..1: how shaken the view is now by punches, landings...; events add to it and it drains at [traumaDrain].
   double trauma = 0;
+
+  /// 0..1: the blasts' shake ([isBlast]); it drains more slowly, at [blastDrain]. The view shakes by [shake].
+  double blastTrauma = 0;
+
+  /// Both together (at most 1): what the shake and the tilt follow.
+  double get shake => min(1, trauma + blastTrauma);
 
   double _time = 0; // the shake's own clock (smooth waves)
   final double _phase; // where in its waves the shake starts (different each game)
   Offset _kick = Offset.zero; // screen pixels, springing back
   double _punchPeak = 0, _punchAge = double.infinity;
-  double _flashAge = double.infinity, _vignetteAge = double.infinity;
+  double _flashAge = double.infinity, _vignetteAge = double.infinity, _flashPeak = flashPeak;
   double _slowAge = double.infinity; // real seconds since the slow motion started
   Offset? _slowSpot;
 
@@ -140,15 +164,31 @@ class CameraFx {
   double get _share => level.factor * (demo ? demoShare : 1);
 
   /// [e] happened: its trauma ([traumaFor]). At [at] (a blast's centre) with the view's middle at [viewCentre]:
-  /// less the further it is, nothing from [blastReach] away.
-  void event(CameraEvent e, {Offset? at, Offset? viewCentre}) => addTrauma(traumaFor(e), at: at, viewCentre: viewCentre);
+  /// less the further it is, nothing from [blastReach] away; [onScreen]: at least [onScreenShare] of it.
+  void event(CameraEvent e, {Offset? at, Offset? viewCentre, bool onScreen = false}) =>
+      addTrauma(traumaFor(e), at: at, viewCentre: viewCentre, onScreen: onScreen, blast: isBlast(e));
+
+  /// How much of a blast at [at] reaches a view centred at [viewCentre]: less the further it is ([blastReach]), but at
+  /// least [onScreenShare] if it is [onScreen].
+  static double distanceShare(Offset at, Offset viewCentre, {bool onScreen = false}) {
+    final k = (1 - (at - viewCentre).distance / blastReach).clamp(0.0, 1.0);
+    return onScreen ? max(onScreenShare, k) : k;
+  }
 
   /// Add [amount] of trauma (times the setting and the demo's share; less far from the view, see [event]); capped at 1.
-  void addTrauma(double amount, {Offset? at, Offset? viewCentre}) {
+  /// [blast]: to the slower pool, [blastTrauma].
+  void addTrauma(double amount, {Offset? at, Offset? viewCentre, bool onScreen = false, bool blast = false}) {
     var a = amount * _share;
-    if (at != null && viewCentre != null) a *= (1 - (at - viewCentre).distance / blastReach).clamp(0.0, 1.0);
-    trauma = min(1, trauma + a);
+    if (at != null && viewCentre != null) a *= distanceShare(at, viewCentre, onScreen: onScreen);
+    if (blast) {
+      blastTrauma = min(1, blastTrauma + a);
+    } else {
+      trauma = min(1, trauma + a);
+    }
   }
+
+  /// The hit stop for a blast ([caught]: it caught a fighter; else one on screen): FULL only, never in the demo.
+  double blastHitStop({required bool caught}) => level != ShakeLevel.full || demo ? 0 : (caught ? blastCatchStop : blastStop);
 
   /// Keep the trauma at least [floor] (a running chainsaw cutting: a constant light rumble).
   void holdTrauma(double floor) => trauma = max(trauma, floor * _share);
@@ -168,10 +208,13 @@ class CameraFx {
     _punchAge = 0;
   }
 
-  /// The white flash and the dark screen edge (a big blast near a fighter, a round's deciding knockout). The flash
+  /// The white flash (at [peak]) and the dark screen edge (a blast on screen, a round's deciding knockout). The flash
   /// only with SCREEN SHAKE on; the edge always.
-  void flash() {
-    if (level != ShakeLevel.off) _flashAge = 0;
+  void flash({double peak = koFlash}) {
+    if (level != ShakeLevel.off) {
+      _flashPeak = flashAlpha > 0 ? max(peak, _flashPeak) : peak; // (two at once: the brighter)
+      _flashAge = 0;
+    }
     _vignetteAge = 0;
   }
 
@@ -184,7 +227,7 @@ class CameraFx {
 
   /// Stop everything at once (the demo stopped, a menu): no shake, kick, punch, flash or slow motion left.
   void clear() {
-    trauma = 0;
+    trauma = blastTrauma = 0;
     _kick = Offset.zero;
     _punchAge = _flashAge = _vignetteAge = _slowAge = double.infinity;
     _slowSpot = null;
@@ -197,6 +240,7 @@ class CameraFx {
     if (dt <= 0) return;
     _time += dt;
     trauma = max(0, trauma - traumaDrain * dt);
+    blastTrauma = max(0, blastTrauma - blastDrain * dt);
     _kick *= exp(-3 * dt / kickBack); // (95% of the way back after [kickBack])
     _punchAge += dt;
     _flashAge += dt;
@@ -226,8 +270,8 @@ class CameraFx {
 
   Offset? get slowSpot => slowWeight > 0 ? _slowSpot : null;
 
-  /// The shake's size now: trauma squared times [maxShake] (screen pixels).
-  double get shakeSize => trauma * trauma * maxShake;
+  /// The shake's size now: [shake] squared times [maxShake] (screen pixels).
+  double get shakeSize => shake * shake * maxShake;
 
   /// The shake's offset now (screen pixels): smooth waves at about [shakeHz], [shakeSize] at most each way.
   Offset get shakeOffset {
@@ -239,8 +283,9 @@ class CameraFx {
 
   /// The tilt now (radians): FULL only.
   double get tilt {
-    if (level != ShakeLevel.full || trauma <= 0) return 0;
-    return trauma * trauma * maxTilt * sin(_time * shakeHz * 2 * pi * 0.8 + _phase * 2);
+    final k = shake;
+    if (level != ShakeLevel.full || k <= 0) return 0;
+    return k * k * maxTilt * sin(_time * shakeHz * 2 * pi * 0.8 + _phase * 2);
   }
 
   /// The kick now (screen pixels).
@@ -254,7 +299,7 @@ class CameraFx {
   }
 
   /// The white flash's opacity now.
-  double get flashAlpha => _flashAge < flashTime ? flashPeak * (1 - _flashAge / flashTime) : 0;
+  double get flashAlpha => _flashAge < flashTime ? _flashPeak * (1 - _flashAge / flashTime) : 0;
 
   /// The dark edge's strength now (0..1, times [vignettePeak] when drawn), from a flash.
   double get vignetteNow {

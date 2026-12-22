@@ -653,7 +653,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        _blastFx(Offset(mine.x, mine.surfaceY - Mine.height), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught);
+        _blastFx(Offset(mine.x, mine.surfaceY - Mine.height), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught, radius: Mine.blastRadius);
       }
       ..onBurst = (bomb, caught) {
         _play(Sfx.blast);
@@ -662,7 +662,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
           f.flash();
         }
         // A strong shake if it caught someone, a smaller one if it missed; a launcher's its own.
-        _blastFx(Offset(bomb.x, bomb.y), bomb.fromStation ? CameraEvent.launcherBlast : (caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast), caught);
+        _blastFx(Offset(bomb.x, bomb.y), bomb.fromStation ? CameraEvent.launcherBlast : (caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast), caught,
+            radius: Bomb.blastRadius);
       }
       ..onIgnite = ((_) {
         _play(Sfx.ignite);
@@ -761,7 +762,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onStrike = (s, broke) {
         if (broke) {
           _play(Sfx.wallBreak);
-          fx.event(CameraEvent.boothBreak, at: s.station.rect(floorY).center, viewCentre: followCamera.centre);
+          final box = s.station.rect(floorY);
+          _blastFx(box.center, CameraEvent.boothBreak, const [], radius: max(box.width, box.height) / 2); // (one inside: its own KO, see onBoothKo)
           final inside = s.user;
           if (inside != null) rumble.play(_padsOf(inside), Rumble.booth);
         } else {
@@ -772,7 +774,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _play(Sfx.blast);
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
         final at = Offset(m.x, m.y);
-        _blastFx(at, CameraEvent.missileBlast, [for (final f in fighters) if ((f.body.center - at).distance <= Missile.blastRadius) f]);
+        _blastFx(at, CameraEvent.missileBlast, [for (final f in fighters) if ((f.body.center - at).distance <= Missile.blastRadius) f], radius: Missile.blastRadius);
       }
       ..onDroneShoot = ((_) => _play(Sfx.dart))
       ..onDroneBroken = (r) {
@@ -859,7 +861,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       }
     }
     // The shake and the kick (screen pixels: world pixels at this zoom), and the tilt; never past the world's edges.
-    final tiltReach = fx.level == ShakeLevel.full ? fx.trauma * fx.trauma * CameraFx.maxTilt : 0.0;
+    final tiltReach = fx.level == ShakeLevel.full ? fx.shake * fx.shake * CameraFx.maxTilt : 0.0;
     final (at, zz) = followCamera.shakenView((fx.shakeOffset + fx.kickOffset) / z,
         tilt: fx.tilt, reach: (fx.shakeSize + fx.kickOffset.distance) / z, tiltReach: tiltReach, at: c, z: z);
     camera.viewfinder
@@ -895,19 +897,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return switch (_sourceOf(player)?.kind) { SourceKind.keysA => player1Keys, SourceKind.keysB => player2Keys, _ => null };
   }
 
-  /// A blast at [at] ([e]: what kind) that caught [caught]: the shake (less far from the view), a kick away from
-  /// it, and if it caught someone or went off near a fighter a zoom punch, the flash and the dark edge; the rumble on
-  /// each fighter's pads (full if caught, weaker further away).
-  void _blastFx(Offset at, CameraEvent e, List<Fighter> caught) {
-    final view = followCamera.centre;
-    fx.event(e, at: at, viewCentre: view);
-    fx.kick(view - at, CameraFx.blastKick * (1 - (at - view).distance / CameraFx.blastReach).clamp(0.0, 1.0));
-    final near = caught.isNotEmpty || fighters.any((f) => (f.body.center - at).distance <= CameraFx.nearBlast);
-    if (near) {
+  /// [at] is inside what the camera shows now.
+  bool _onScreen(Offset at) => followCamera.visible.contains(at);
+
+  /// A blast at [at] ([e]: what kind, [radius]: its blast circle) that caught [caught] (Task 10.3): the shockwave
+  /// ring; the shake (less far from the view, at least half its full amount on screen) and a kick away from it; on
+  /// screen a zoom punch, the flash and the dark edge, and a short hit stop; the rumble on the pads of every fighter on
+  /// screen (full if caught, weaker further away).
+  void _blastFx(Offset at, CameraEvent e, List<Fighter> caught, {required double radius}) {
+    world.add(_Shockwave(Vector2(at.dx, at.dy), radius * CameraFx.ringScale));
+    final view = followCamera.centre, onScreen = _onScreen(at);
+    fx.event(e, at: at, viewCentre: view, onScreen: onScreen);
+    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen));
+    if (onScreen || caught.isNotEmpty) {
       fx.punch(CameraFx.blastPunch);
-      fx.flash();
+      fx.flash(peak: caught.isNotEmpty ? CameraFx.flashPeak : CameraFx.blastFlash);
+      final stop = fx.blastHitStop(caught: caught.isNotEmpty);
+      if (stop > 0 && match.phase == MatchPhase.fighting) match.hitStopLeft = max(match.hitStopLeft, stop);
     }
     for (final f in fighters) {
+      if (!caught.contains(f) && !_onScreen(f.body.center)) continue;
       rumble.blastNear(_padsOf(f), (f.body.center - at).distance, caught: caught.contains(f));
     }
   }
@@ -932,7 +941,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       final down = fighters.where((f) => f.state == FighterState.defeated).toList();
       if (down.isNotEmpty) {
         fx.slowMotion(down.map((f) => f.body.center).reduce((a, b) => (a + b) / 2));
-        fx.flash();
+        fx.flash(peak: CameraFx.koFlash);
       }
     }
     _phaseSeen = match.phase;
@@ -978,14 +987,22 @@ class FighterGame extends FlameGame with KeyboardEvents {
         fx.punch(CameraFx.koPunch);
       case 'block':
         fx.event(CameraEvent.block);
-      case 'blast':
-        _blastFx(p2.body.center, CameraEvent.blast, [p2]);
+      case 'grenade blast':
+        _blastFx(p2.body.center, CameraEvent.blast, [p2], radius: Bomb.blastRadius);
+      case 'grenade miss':
+        _blastFx(Offset((p1.position.x + p2.position.x) / 2, p2.body.center.dy), CameraEvent.blastMiss, const [], radius: Bomb.blastRadius);
+      case 'mine blast':
+        _blastFx(p2.body.center, CameraEvent.blast, [p2], radius: Mine.blastRadius);
       case 'launcher blast':
-        _blastFx(p2.body.center, CameraEvent.launcherBlast, [p2]);
+        _blastFx(p2.body.center, CameraEvent.launcherBlast, [p2], radius: Bomb.blastRadius);
       case 'missile blast':
-        _blastFx(p2.body.center, CameraEvent.missileBlast, [p2]);
+        _blastFx(p2.body.center, CameraEvent.missileBlast, [p2], radius: Missile.blastRadius);
       case 'booth breaks':
-        fx.event(CameraEvent.boothBreak);
+        _blastFx(p2.body.center, CameraEvent.boothBreak, const [], radius: Bomb.blastRadius);
+      case 'fire catches':
+        fx.event(CameraEvent.fireCatches);
+      case 'wall breaks':
+        fx.event(CameraEvent.wallBreak);
       case 'KO slow-mo':
         fx.slowMotion(p2.body.center);
         fx.flash();
@@ -2708,6 +2725,35 @@ class _Pop extends PositionComponent {
 
 /// A bomb bursting: a splash ring grows to the blast radius and fades, and
 /// paper scraps fly out and fall.
+/// Task 10.3: a blast's shockwave: a thin, crisp paper-white ring that races out from the blast to [reach] in
+/// CameraFx.ringTime, fading as it goes. (One Paint for them all; nothing made each frame.)
+class _Shockwave extends PositionComponent {
+  _Shockwave(Vector2 position, this.reach) : super(position: position, priority: 11);
+
+  static final Paint _paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..isAntiAlias = true;
+  final double reach;
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= CameraFx.ringTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final k = (_age / CameraFx.ringTime).clamp(0.0, 1.0);
+    if (k >= 1) return;
+    final grow = 1 - (1 - k) * (1 - k) * (1 - k); // very fast, then slowing
+    _paint
+      ..color = bombPaper.withValues(alpha: 0.8 * (1 - k))
+      ..strokeWidth = 5 * (1 - k) + 1.5;
+    canvas.drawCircle(Offset.zero, reach * grow, _paint);
+  }
+}
+
 class _Burst extends PositionComponent {
   _Burst(Vector2 position, {this.radius = Bomb.blastRadius}) : super(position: position, priority: 10) {
     final r = Random();

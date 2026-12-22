@@ -27,12 +27,13 @@ class Rumble {
   static const hit = RumbleKind(0.9, 0.6, 0.15); // getting hit
   static const landed = RumbleKind(0.0, 0.45, 0.08); // landing a hit
   static const block = RumbleKind(0.0, 0.35, 0.06); // blocking one
-  static const blast = RumbleKind(1.0, 0.8, 0.3); // caught in a blast (one near: weaker with distance)
+  static const blast = RumbleKind(1.0, 0.8, 0.4); // caught in a blast (one on screen: weaker with distance)
   static const ko = RumbleKind(1.0, 1.0, 0.4); // knocked out
   static const booth = RumbleKind(1.0, 0.8, 0.4); // the booth breaks with you inside
   static const saw = RumbleKind(0.0, 0.18, 0.15); // a chainsaw running in your hands: a low buzz, renewed every [sawEvery]
   static const double sawEvery = 0.1;
-  static const double blastReach = 500; // a blast this far away rumbles nothing (less on the way)
+  static const double blastReach = 1600; // a blast rumbles less the further it is from a fighter, down to...
+  static const double blastMinShare = 0.2; // ...this much for any fighter on screen (the game asks only for those)
 
   final RumblePlayer _player;
   final RumbleStopper _stopper;
@@ -89,9 +90,10 @@ class Rumble {
     }
   }
 
-  /// A blast [distance] away from a fighter on [pads] ([caught]: it caught them, the full [blast]).
+  /// A blast [distance] away from a fighter on [pads] ([caught]: it caught them, the full [blast]; otherwise weaker
+  /// with distance, never under [blastMinShare]).
   void blastNear(List<int> pads, double distance, {bool caught = false}) =>
-      play(pads, blast, share: caught ? 1 : (1 - distance / blastReach).clamp(0.0, 1.0) * 0.6);
+      play(pads, blast, share: caught ? 1 : (1 - distance / blastReach).clamp(blastMinShare, 1.0) * 0.8);
 
   /// Call every frame a chainsaw runs in the hands of the fighter on [pads]: the buzz, renewed now and then.
   void sawRunning(List<int> pads) {

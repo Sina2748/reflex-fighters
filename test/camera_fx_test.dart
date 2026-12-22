@@ -18,7 +18,9 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/rumble.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
+import 'package:reflex_fighters/game/items.dart';
 import 'package:reflex_fighters/game/stations.dart';
+import 'package:reflex_fighters/game/test_lab.dart';
 
 // Task 9.1: the dramatic camera: trauma shake, kick, zoom punches, KO slow motion, flash and dark edge, the final 10
 // seconds, the match point intro, SCREEN SHAKE, and controller rumble.
@@ -79,21 +81,31 @@ Rect shown(FighterGame game) {
 
 void main() {
   group('trauma', () {
-    test('events add up and cap at 1; it drains at 1.5 a second back to 0; the shake is trauma squared times 28 px', () {
+    test('events add up and cap at 1; punches drain at 1.5 a second, blasts (their own pool) at 1.0; the shake is both squared times 40 px', () {
       final fx = CameraFx(random: Random(1));
       fx.event(CameraEvent.hit);
       expect(fx.trauma, closeTo(0.35, 1e-9));
+      expect(fx.blastTrauma, 0);
       expect(fx.shakeSize, closeTo(0.35 * 0.35 * CameraFx.maxShake, 1e-9));
-      fx.event(CameraEvent.blast);
-      expect(fx.trauma, closeTo(0.95, 1e-9));
-      fx.event(CameraEvent.missileBlast);
+      fx.event(CameraEvent.hit);
+      fx.event(CameraEvent.hit);
       expect(fx.trauma, 1); // capped
+      fx.event(CameraEvent.blastMiss);
+      expect(fx.blastTrauma, closeTo(0.6, 1e-9));
+      expect(fx.shake, 1); // (both together: at most 1)
+      fx.event(CameraEvent.missileBlast);
+      expect(fx.blastTrauma, 1); // capped
       expect(fx.shakeSize, CameraFx.maxShake);
       fx.update(0.2);
       expect(fx.trauma, closeTo(1 - 0.3, 1e-9));
-      fx.update(1);
-      expect((fx.trauma, fx.shakeSize, fx.shakeOffset, fx.tilt), (0, 0, Offset.zero, 0));
-      expect((CameraFx.traumaDrain, CameraFx.maxShake), (1.5, 28));
+      expect(fx.blastTrauma, closeTo(1 - 0.2, 1e-9));
+      fx.update(0.6);
+      expect(fx.trauma, 0);
+      expect(fx.blastTrauma, closeTo(0.2, 1e-9)); // (the boom still rumbling on...)
+      fx.update(0.21);
+      expect((fx.shake, fx.shakeSize, fx.shakeOffset, fx.tilt), (0, 0, Offset.zero, 0)); // (...gone after 1 s)
+      expect((CameraFx.traumaDrain, CameraFx.blastDrain, CameraFx.maxShake), (1.5, 1.0, 40));
+      expect(CameraFx.maxTilt, closeTo(2.5 * pi / 180, 1e-12));
     });
 
     test('the shake moves smoothly (no jump from one frame to the next), up to its size each way, with a small tilt', () {
@@ -116,19 +128,26 @@ void main() {
       expect(tilt, greaterThan(0));
     });
 
-    test('each listed event has its trauma; a far blast shakes less, none from 900 px; the demo gets 60%', () {
+    test('each listed event has its trauma; a far blast shakes less, none from 1600 px, but one on screen at least half; the demo gets 60%', () {
       expect({for (final e in CameraEvent.values) e: CameraFx.traumaFor(e)}, {
         CameraEvent.hit: 0.35, CameraEvent.koHit: 0.25, CameraEvent.block: 0.12, CameraEvent.shove: 0.2, //
-        CameraEvent.dashIntoWall: 0.15, CameraEvent.wallHit: 0.15, CameraEvent.wallBreak: 0.3, CameraEvent.blast: 0.6,
-        CameraEvent.blastMiss: 0.35, CameraEvent.launcherBlast: 0.55, CameraEvent.missileBlast: 0.7, CameraEvent.boothBreak: 0.6,
-        CameraEvent.highLanding: 0.15, CameraEvent.spring: 0.1, CameraEvent.fireCatches: 0.25, CameraEvent.splash: 0.2,
+        CameraEvent.dashIntoWall: 0.15, CameraEvent.wallHit: 0.15, CameraEvent.wallBreak: 0.45, CameraEvent.blast: 0.9,
+        CameraEvent.blastMiss: 0.6, CameraEvent.launcherBlast: 0.85, CameraEvent.missileBlast: 1.0, CameraEvent.boothBreak: 0.9,
+        CameraEvent.highLanding: 0.15, CameraEvent.spring: 0.1, CameraEvent.fireCatches: 0.4, CameraEvent.splash: 0.2,
       });
+      expect([for (final e in CameraEvent.values) if (CameraFx.isBlast(e)) e],
+          [CameraEvent.blast, CameraEvent.blastMiss, CameraEvent.launcherBlast, CameraEvent.missileBlast, CameraEvent.boothBreak, CameraEvent.fireCatches]);
       final near = CameraFx()..event(CameraEvent.blast, at: const Offset(100, 0), viewCentre: Offset.zero);
-      final mid = CameraFx()..event(CameraEvent.blast, at: const Offset(450, 0), viewCentre: Offset.zero);
-      final far = CameraFx()..event(CameraEvent.blast, at: const Offset(900, 0), viewCentre: Offset.zero);
-      expect(near.trauma, greaterThan(mid.trauma));
-      expect(mid.trauma, closeTo(0.3, 1e-9));
-      expect(far.trauma, 0);
+      final mid = CameraFx()..event(CameraEvent.blast, at: const Offset(1200, 0), viewCentre: Offset.zero);
+      final far = CameraFx()..event(CameraEvent.blast, at: const Offset(1600, 0), viewCentre: Offset.zero);
+      expect(near.blastTrauma, greaterThan(mid.blastTrauma));
+      expect(mid.blastTrauma, closeTo(0.9 * 0.25, 1e-9));
+      expect(far.blastTrauma, 0);
+      // On screen (however far from the middle of the view): at least half its full amount.
+      final onScreen = CameraFx()..event(CameraEvent.blast, at: const Offset(1200, 0), viewCentre: Offset.zero, onScreen: true);
+      expect(onScreen.blastTrauma, closeTo(0.9 * 0.5, 1e-9));
+      final close = CameraFx()..event(CameraEvent.blast, at: const Offset(100, 0), viewCentre: Offset.zero, onScreen: true);
+      expect(close.blastTrauma, closeTo(near.blastTrauma, 1e-9)); // (closer than that: the usual amount)
       final demo = CameraFx()
         ..demo = true
         ..event(CameraEvent.hit);
@@ -152,13 +171,18 @@ void main() {
           ..flash()
           ..update(0.01);
       }
-      expect((off.trauma, off.shakeOffset, off.kickOffset, off.tilt, off.punchNow, off.flashAlpha), (0, Offset.zero, Offset.zero, 0, 0, 0));
+      expect((off.shake, off.shakeOffset, off.kickOffset, off.tilt, off.punchNow, off.flashAlpha), (0, Offset.zero, Offset.zero, 0, 0, 0));
+      expect((off.blastHitStop(caught: true), off.blastHitStop(caught: false), low.blastHitStop(caught: true)), (0, 0, 0)); // (no blast hit stop)
+      expect((CameraFx().blastHitStop(caught: true), CameraFx().blastHitStop(caught: false)), (0.07, 0.04));
+      expect((CameraFx()..demo = true).blastHitStop(caught: true), 0); // (nor in the demo)
       expect(off.vignetteNow, greaterThan(0)); // (the dark edge can stay)
       expect((low.tilt, low.punchNow), (0, 0));
       expect(low.kickOffset.distance, greaterThan(0));
       final half = CameraFx()..level = ShakeLevel.low;
       half.event(CameraEvent.hit);
       expect(half.trauma, closeTo(0.35 / 2, 1e-9));
+      half.event(CameraEvent.blast);
+      expect(half.blastTrauma, closeTo(0.9 / 2, 1e-9));
       expect(ShakeLevel.values.map((l) => l.label), ['OFF', 'LOW', 'FULL']);
     });
 
@@ -190,22 +214,100 @@ void main() {
   group('in the game', () {
     testWithGame<FighterGame>('a punch, a blast, a booth breaking add their trauma; a chainsaw cutting keeps it at 0.12', newGame, (game) async {
       await fight(game);
-      game.fx.trauma = 0;
+      game.fx.clear();
       game.p2.takeHit(); // (as a landed punch knocks out)
       game.match.onHit!(game.p2);
       expect(game.fx.trauma, closeTo(0.35 + 0.25, 1e-9));
-      game.fx.trauma = 0;
+      game.fx.clear();
       final c = game.followCamera.centre;
       game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = c.dx..y = c.dy, [game.p2]);
-      expect(game.fx.trauma, closeTo(0.6, 1e-9));
-      game.fx.trauma = 0;
+      expect(game.fx.blastTrauma, closeTo(0.9, 1e-9));
+      game.fx.clear();
       final booth = StationState(Station(kind: StationKind.missile, x: c.dx), const []);
       game.match.stations.onStrike!(booth, true);
-      final d = (booth.station.rect(game.floorY).center - c).distance; // (it shakes less the further from the view's middle)
-      expect(game.fx.trauma, closeTo(0.6 * (1 - d / CameraFx.blastReach), 1e-9));
-      game.fx.trauma = 0;
+      final at = booth.station.rect(game.floorY).center; // (it shakes less the further from the view's middle; on screen, at least half)
+      expect(game.fx.blastTrauma, closeTo(0.9 * CameraFx.distanceShare(at, c, onScreen: game.followCamera.visible.contains(at)), 1e-9));
+      game.fx.clear();
       game.fx.holdTrauma(CameraFx.sawRumble);
       expect(game.fx.trauma, CameraFx.sawRumble);
+    });
+
+    testWithGame<FighterGame>('Task 10.3: a blast on screen far from the fighters still shakes at least half its full amount; off screen it fades', newGame, (game) async {
+      await fight(game);
+      game.p1.position.x = game.arena.layout.minX;
+      game.p2.position.x = game.arena.layout.minX + 200; // (both at the left end)
+      run(game, 3);
+      game.fx.clear();
+      final v = game.followCamera.visible, c = game.followCamera.centre;
+      final corner = Offset(v.right - 10, v.top + 10); // (on screen, far from the fighters and the view's middle)
+      expect(CameraFx.distanceShare(corner, c), lessThan(0.5));
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = corner.dx..y = corner.dy, const []);
+      expect(game.fx.blastTrauma, closeTo(CameraFx.traumaFor(CameraEvent.blastMiss) * 0.5, 1e-9));
+      game.fx.clear();
+      final off = Offset(v.right + 400, c.dy); // (off screen)
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = off.dx..y = off.dy, const []);
+      expect(game.fx.blastTrauma, closeTo(CameraFx.traumaFor(CameraEvent.blastMiss) * CameraFx.distanceShare(off, c), 1e-9));
+      expect(game.fx.blastTrauma, lessThan(CameraFx.traumaFor(CameraEvent.blastMiss) * 0.5));
+      expect(game.fx.flashAlpha, 0); // (off screen: no flash, no hit stop)
+    });
+
+    testWithGame<FighterGame>('Task 10.3: blast hit stop: 0.07 s when it catches a fighter, 0.04 s for any other on screen; none in the demo', newGame, (game) async {
+      await fight(game);
+      final c = game.followCamera.centre;
+      game.match.hitStopLeft = 0;
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = c.dx..y = c.dy - 300, const []); // (on screen, caught nobody)
+      expect(game.match.hitStopLeft, CameraFx.blastStop);
+      expect(game.fx.flashAlpha, closeTo(CameraFx.blastFlash, 1e-9)); // (a flash on every blast on screen)
+      game.match.hitStopLeft = 0;
+      game.match.onMineBurst!(Mine.placedBy(game.p2), [game.p2]); // (under p2)
+      expect(game.match.hitStopLeft, CameraFx.blastCatchStop);
+      expect(game.fx.flashAlpha, closeTo(CameraFx.flashPeak, 1e-9));
+      final frozenX = game.p1.position.x;
+      game.p1.input.left = true;
+      game.update(dt);
+      expect(game.p1.position.x, frozenX); // (frozen)
+      game.p1.input.left = false;
+      // The demo: no hit stop from blasts.
+      game.match.hitStopLeft = 0;
+      game.fx.demo = true;
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = c.dx..y = c.dy, [game.p2]);
+      expect(game.match.hitStopLeft, 0);
+      game.fx.demo = false;
+    });
+
+    testWithGame<FighterGame>('Task 10.3: SCREEN SHAKE OFF: a blast gives no shake, kick, zoom, flash, rumble or hit stop (the shockwave ring stays); LOW: half, no hit stop', newGame, (game) async {
+      await fight(game);
+      game.shakeLevel = ShakeLevel.off;
+      rumbles.clear();
+      game.match.hitStopLeft = 0;
+      final rings = game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave').length;
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = game.p2.body.center.dx..y = game.p2.body.center.dy, [game.p2]);
+      expect((game.fx.shake, game.fx.shakeOffset, game.fx.kickOffset, game.fx.punchNow, game.fx.flashAlpha, game.match.hitStopLeft), (0, Offset.zero, Offset.zero, 0, 0, 0));
+      expect(rumbles, isEmpty);
+      game.update(dt);
+      expect(game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave').length, rings + 1);
+      game.shakeLevel = ShakeLevel.low;
+      game.fx.clear();
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = game.p2.body.center.dx..y = game.p2.body.center.dy, const []);
+      expect(game.fx.blastTrauma, greaterThan(0));
+      expect(game.fx.blastTrauma, lessThanOrEqualTo(CameraFx.traumaFor(CameraEvent.blastMiss) / 2 + 1e-9));
+      expect((game.fx.punchNow, game.match.hitStopLeft), (0, 0));
+      game.shakeLevel = ShakeLevel.full;
+    });
+
+    testWithGame<FighterGame>('Task 10.3: every blast type makes a shockwave ring, rumbles every on-screen fighter for 0.4 s, and can be replayed from the Test Lab', newGame, (game) async {
+      await fight(game);
+      expect(TestLab.cameraFxNames,
+          ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'launcher blast', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo']);
+      rumbles.clear();
+      final c = game.followCamera.centre;
+      game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = c.dx..y = c.dy - 300, const []); // (caught nobody, on screen)
+      expect({for (final r in rumbles) r.$1}, {0, 1}); // (both players' pads)
+      expect(rumbles.every((r) => r.$4 == 400), isTrue);
+      game.update(dt);
+      expect(game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave'), isNotEmpty);
+      run(game, CameraFx.ringTime + 0.1);
+      expect(game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave'), isEmpty); // (gone after 0.25 s)
     });
 
     testWithGame<FighterGame>('fully zoomed out, a blast still moves the view (it zooms in just enough), never past the world', newGame, (game) async {
@@ -302,7 +404,9 @@ void main() {
       game.fx.clear();
       game.shakeLevel = ShakeLevel.off;
       game.p2.takeHit();
-      game.update(dt);
+      for (var i = 0; i < 10 && game.match.phase != MatchPhase.roundOver; i++) {
+        game.update(dt); // (past the blast's hit stop)
+      }
       game.update(dt); // (the edge fades in from 0)
       expect(game.fx.flashAlpha, 0);
       expect(game.fx.vignetteNow, greaterThan(0));
@@ -388,16 +492,17 @@ void main() {
       r.blastNear([2], 250);
       expect(got.last.$1, 2);
       expect(got.last.$2, lessThan(Rumble.blast.strong));
-      r.blastNear([4], Rumble.blastReach + 10); // (too far: nothing)
-      expect(got.any((g) => g.$1 == 4), isFalse);
+      r.blastNear([4], Rumble.blastReach + 10); // (far, but on screen, as the game asks: still a little)
+      expect(got.last.$1, 4);
+      expect(got.last.$2, closeTo(Rumble.blast.strong * Rumble.blastMinShare * 0.8, 1e-9));
       focus = false;
       r.update(dt); // (stopping throws inside: it's caught)
       expect(r.rumbling, isEmpty);
       r.play([3], Rumble.ko);
-      expect(got.length, 2); // nothing while the page isn't focused
+      expect(got.length, 3); // nothing while the page isn't focused (the KO, the near blast, the far one)
       final keyboard = Rumble(player: (pad, s, w, ms) => got.add((pad, s)))..allowed = true;
       keyboard.play(const [], Rumble.ko); // (a keyboard player has no pads)
-      expect(got.length, 2);
+      expect(got.length, 3);
     });
   });
 
