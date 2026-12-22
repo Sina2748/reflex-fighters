@@ -5,7 +5,7 @@ import 'follow_camera.dart';
 
 // Task 9.1: a more dramatic camera. Everything that moves the view on top of the follow camera lives here, with
 // all its numbers: the shake ("trauma"), the kick in the direction of a force, zoom punches, the KO slow motion,
-// the final 10 seconds' creep-in, the match point intro's camera move, and the white flash and dark screen edge.
+// the final 10 seconds' creep-in, and the white flash and dark screen edge.
 // Only rules and numbers (no drawing, no game objects), so the tests can drive it with plain values.
 
 /// Where the SCREEN SHAKE setting is kept in the browser's storage.
@@ -117,10 +117,6 @@ class CameraFx {
   static const double finalVignette = 0.22; // ...with a faint dark edge...
   static const int ticks = 5; // ...and a tick at each of the last 5 seconds
   static const double timerPulse = 0.25; // the timer grows by this much at each second, easing back over it
-
-  // --- The match point intro ---
-  static const double matchPointTime = 1.2; // seconds: in on one fighter, across to the other, back out
-  static const double matchPointZoom = 1.4; // how close it goes in (times the normal view's zoom)
 
   /// The SCREEN SHAKE setting.
   ShakeLevel level = ShakeLevel.full;
@@ -279,37 +275,6 @@ class CameraFx {
 
   /// The timer is in its yellow half of the second (the first half of each of the final seconds).
   static bool timerYellowFor(double timeLeft) => timeLeft < finalTime && timeLeft > 0 && timeLeft.ceil() - timeLeft < 0.5;
-
-  /// The match point intro's view at [progress] (0..1) from the normal view ([centre], [zoom]): in on [first],
-  /// across to [second], back out to the normal view.
-  static (Offset, double) matchPointView(double progress, Offset centre, double zoom, Offset first, Offset second) {
-    final close = zoom * matchPointZoom;
-    if (progress < 0.35) {
-      final k = _ease(progress / 0.35);
-      return (Offset.lerp(centre, first, k)!, zoom + (close - zoom) * k);
-    }
-    if (progress < 0.65) return (Offset.lerp(first, second, _ease((progress - 0.35) / 0.3))!, close);
-    final k = _ease(((progress - 0.65) / 0.35).clamp(0.0, 1.0));
-    return (Offset.lerp(second, centre, k)!, close + (zoom - close) * k);
-  }
-
-  /// Task 10.1: the match point intro over three or four fighters at [points]: in on the first, across to each next one
-  /// in turn, then back out to the normal view. (Two fighters: [matchPointView].)
-  static (Offset, double) matchPointTour(double progress, Offset centre, double zoom, List<Offset> points) {
-    if (points.length <= 2) return matchPointView(progress, centre, zoom, points.first, points.last);
-    final close = zoom * matchPointZoom;
-    if (progress < 0.25) {
-      final k = _ease(progress / 0.25);
-      return (Offset.lerp(centre, points.first, k)!, zoom + (close - zoom) * k);
-    }
-    if (progress < 0.75) {
-      final legs = points.length - 1, t = (progress - 0.25) / 0.5 * legs;
-      final leg = min(legs - 1, t.floor());
-      return (Offset.lerp(points[leg], points[leg + 1], _ease((t - leg).clamp(0.0, 1.0)))!, close);
-    }
-    final k = _ease(((progress - 0.75) / 0.25).clamp(0.0, 1.0));
-    return (Offset.lerp(points.last, centre, k)!, close + (zoom - close) * k);
-  }
 
   /// The closest the view (centred at [centre]) may zoom while every box in [keep] stays [keepInView] (screen
   /// pixels) inside it; never less than [floor] (the normal view's zoom: the effects only ever add to it).

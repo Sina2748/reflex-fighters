@@ -197,9 +197,7 @@ void main() {
       expect(m.banner, 'ROUND 1');
       winRound(m);
       expect(m.phase, MatchPhase.countdown); // one round is not enough
-      expect(m.banner, 'MATCH POINT'); // (one round from the match: the intro first, Task 9.1)
-      m.skipMatchPoint();
-      expect(m.banner, 'ROUND 2');
+      expect(m.banner, 'ROUND 2'); // (one round from the match: no intro, the same start as any round)
       winRound(m);
       expect(m.phase, MatchPhase.matchOver);
       expect(m.score, '2 - 0');

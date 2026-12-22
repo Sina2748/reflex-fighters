@@ -22,7 +22,6 @@ void run(MatchController m, double seconds) {
 }
 
 void skipCountdown(MatchController m) {
-  m.skipMatchPoint(); // (a match point round: its intro skipped, as a key press does)
   run(m, MatchController.countdownTime + dt);
 }
 

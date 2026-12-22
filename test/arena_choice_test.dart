@@ -142,9 +142,7 @@ void main() {
       }
       expect(m.arenaLine, '');
       nextRound(m);
-      expect(m.arenaLine, ''); // (round 2 is a match point: not under "MATCH POINT"...)
-      m.skipMatchPoint();
-      expect(m.arenaLine, m.arena!.name); // (...but from the countdown on)
+      expect(m.arenaLine, m.arena!.name); // (round 2, a match point, starts like any round: its name shows)
       expect(m.arenaLine, isNot(name));
     });
 

@@ -104,7 +104,7 @@ class TestLab {
   final double Function()? trauma;
 
   /// What "Camera FX" can play, in its order.
-  static const cameraFxNames = ['punch', 'block', 'blast', 'launcher blast', 'missile blast', 'booth breaks', 'KO slow-mo', 'match point'];
+  static const cameraFxNames = ['punch', 'block', 'blast', 'launcher blast', 'missile blast', 'booth breaks', 'KO slow-mo'];
 
   /// The screens (menus, pause...), so a jump shows the right one. Tests may leave it out.
   final ScreenFlow? flow;

@@ -52,7 +52,6 @@ MatchController party(int count) {
 /// Past the round's end and the next countdown.
 void nextRound(MatchController m) {
   run(m, MatchController.waterRoundOverTime + MatchController.hitStopTime + 2 * dt);
-  m.skipMatchPoint();
   run(m, MatchController.countdownTime + dt);
 }
 
@@ -138,12 +137,14 @@ void main() {
       expect((m.phase, m.lastRoundWinner, m.banner), (MatchPhase.roundOver, 0, 'NO WINNER'));
     });
 
-    test('the match point intro comes when any fighter is one round from winning', () {
+    test('a fighter one round from winning: the next round starts the normal way (no intro)', () {
       final m = party(3);
       m.wins[2] = 1;
       nextRoundFromFight(m); // (Moss wins that round: 2 of 3)
       expect(m.wins[2], 2);
-      expect(m.matchPointLeft, greaterThan(0));
+      expect((m.phase, m.banner), (MatchPhase.countdown, 'ROUND ${m.round}'));
+      run(m, MatchController.countdownTime + dt);
+      expect(m.phase, MatchPhase.fighting);
     });
 
     test('a punch is checked against every enemy its box touches that frame (party chaos); a dash shoves everyone it runs into', () {

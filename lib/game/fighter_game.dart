@@ -389,7 +389,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   ScoreStore? _store; // where SCREEN SHAKE is kept (rf_shake)
   MatchPhase _phaseSeen = MatchPhase.title; // (a round's deciding knockout: fighting -> roundOver)
   int _tickSeen = 0; // the last whole second of the final seconds that ticked
-  bool _timerYellow = false, _bannerYellow = false; // (their text paints change only when these do)
+  bool _timerYellow = false; // (its text paint changes only when this does)
 
   /// The arena being played (see arenas.dart and [setArena]).
   Arena _arena;
@@ -829,18 +829,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!fightersShown || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b, extras);
+      fx.clear(); // (and nothing left over from the last round's knockout: no slow-motion pull, zoom punch or shake)
     } else {
       followCamera.follow(dt, a, b, extras);
     }
     // Task 9.1: the effects on top of the followed view (see camera_fx.dart).
     var c = followCamera.centre, z = followCamera.zoom;
-    if (match.phase == MatchPhase.countdown && match.matchPointLeft > 0) {
-      // "MATCH POINT": in on one fighter, across to the other, back out (they stand still meanwhile).
-      final progress = 1 - match.matchPointLeft / CameraFx.matchPointTime;
-      (c, z) = framed.length > 2
-          ? CameraFx.matchPointTour(progress, c, z, [for (final f in framed) f.body.center]) // (4 PLAYERS: each in turn)
-          : CameraFx.matchPointView(progress, c, z, a.center, b.center);
-    } else {
+    {
       final spot = fx.slowSpot;
       if (spot != null) {
         // Towards the knockout, but not so far that the other fighter (or a shot) leaves the view: less if it would.
@@ -994,8 +989,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
       case 'KO slow-mo':
         fx.slowMotion(p2.body.center);
         fx.flash();
-      case 'match point':
-        match.labMatchPointIntro();
     }
   }
 
@@ -1092,11 +1085,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // The winner screen and the initials have their own big text; the demo shows the match's.
     _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
     _banner.position.y = demo ? demoBannerY : bannerY;
-    final matchPoint = _banner.text == 'MATCH POINT'; // (Task 9.1: in danger yellow)
-    if (matchPoint != _bannerYellow) {
-      _bannerYellow = matchPoint;
-      _banner.textRenderer = UiText.paint(56, matchPoint ? dangerYellow : const Color(0xFFFFFFFF), title: true, fullSize: true);
-    }
     _arenaLabel.text = _banner.text.isEmpty ? '' : match.arenaLine; // the arena's name, small, under "ROUND n" / "FIGHT!"
     _arenaLabel.position.y = _banner.position.y + arenaLabelGap;
     // Only the match itself shows the timer and the corner labels.
@@ -1317,7 +1305,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
     if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
-    if (pads.anyPress && flow.screen == Screen.playing) match.skipMatchPoint(); // (any button skips the "MATCH POINT" intro)
     if (flow.screen == Screen.join) {
       // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
       // leaves (or with nobody in, goes back to the menu).
@@ -1422,7 +1409,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (k == LogicalKeyboardKey.escape) flow.handleKey(FlowKey.back);
       return KeyEventResult.handled;
     }
-    if (event is KeyDownEvent && flow.screen == Screen.playing) match.skipMatchPoint(); // (any key skips the "MATCH POINT" intro)
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {

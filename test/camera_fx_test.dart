@@ -264,7 +264,6 @@ void main() {
       expect((game.match.lastRoundWinner, game.match.p1Wins, game.match.p2Wins), (1, 1, 0)); // unchanged
       // A time-out: no slow motion.
       run(game, MatchController.roundOverTime + 0.1);
-      game.match.skipMatchPoint();
       run(game, MatchController.countdownTime + 0.1);
       game.match.roundTimeLeft = 0.01;
       game.update(dt);
@@ -402,7 +401,7 @@ void main() {
     });
   });
 
-  group('the match point intro', () {
+  group('every round starts the normal way (no match point intro)', () {
     MatchController match() => MatchController(
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(600, 1230)),
         Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: false, startPosition: Vector2(1600, 1230)),
@@ -413,46 +412,66 @@ void main() {
       }
     }
 
-    test('only when the coming round can end the match (2 PLAYERS); fighters stand still through it; then the normal countdown', () {
+    test('a round that can end the match (2 PLAYERS) starts like any other: ROUND 2, FIGHT!, the fighters move', () {
       final m = match()..start(GameMode.twoPlayer);
-      expect(m.matchPointLeft, 0); // round 1: no intro
+      var readies = 0;
+      m.onCountdownStart = () => readies++;
       expect(m.banner, 'ROUND 1');
       step(m, MatchController.countdownTime + dt);
       m.p2.takeHit();
       step(m, MatchController.roundOverTime + MatchController.hitStopTime + 2 * dt);
-      expect((m.phase, m.p1Wins), (MatchPhase.countdown, 1));
-      expect(m.matchPointLeft, greaterThan(CameraFx.matchPointTime - 0.1));
-      expect(m.banner, 'MATCH POINT');
+      expect((m.phase, m.p1Wins, m.banner, readies), (MatchPhase.countdown, 1, 'ROUND 2', 1)); // (one round from the match)
+      step(m, MatchController.countdownTime / 2 + dt);
+      expect(m.banner, 'FIGHT!');
+      step(m, MatchController.countdownTime / 2);
+      expect(m.phase, MatchPhase.fighting); // (the same countdown: no longer pause first)
       final x = m.p1.position.x;
       m.p1.input.right = true;
-      step(m, CameraFx.matchPointTime - 0.1);
-      expect((m.phase, m.p1.position.x, m.banner), (MatchPhase.countdown, x, 'MATCH POINT')); // frozen
-      step(m, 0.15);
-      expect(m.banner, startsWith('ROUND'));
-      step(m, MatchController.countdownTime + dt);
-      expect(m.phase, MatchPhase.fighting);
+      step(m, 0.2);
+      expect(m.p1.position.x, greaterThan(x));
     });
+  });
 
-    /// Past the countdown, P1 wins the round, on to the next round's start.
-    void winRound(MatchController m) {
-      m.skipMatchPoint();
-      step(m, MatchController.countdownTime + dt);
-      m.p2.takeHit();
-      step(m, max(MatchController.roundOverTime, MatchController.waterRoundOverTime) + MatchController.hitStopTime + 2 * dt);
+  group('the camera at the start of every round', () {
+    /// The normal framing of [fighters]: a fresh camera snapped to them, as the game does when a round starts.
+    (Offset, double) normal(FighterGame game, List<Fighter> fighters) {
+      final cam = FollowCamera(worldWidth: game.arena.width, worldHeight: game.arena.height);
+      final a = fighters.first.body, b = fighters.skip(1).map((f) => f.body).reduce((x, y) => x.expandToInclude(y));
+      cam.snap(a, b);
+      return (cam.centre, cam.zoom);
     }
 
-    test('a key skips it; Survival and the demo never have it', () {
-      final m = match()..start(GameMode.twoPlayer);
-      winRound(m);
-      expect(m.matchPointLeft, greaterThan(0));
-      m.skipMatchPoint();
-      expect((m.matchPointLeft, m.banner), (0, 'ROUND 2'));
-      final s = match()..start(GameMode.survival);
-      winRound(s);
-      expect((s.phase, s.matchPointLeft), (MatchPhase.countdown, 0));
-      final d = match()..startDemo();
-      winRound(d);
-      expect(d.matchPointLeft, 0);
+    /// Run until a new round starts; returns on its first frame.
+    void toNextRound(FighterGame game) {
+      final before = game.match.roundsStarted;
+      for (var t = 0.0; t < 10 && game.match.roundsStarted == before; t += dt) {
+        tick(game);
+      }
+      expect(game.match.roundsStarted, before + 1);
+    }
+
+    testWithGame<FighterGame>('its first frame is the normal framing of the fighters: no glide from the last round, the KO slow motion or a zoom punch', newGame, (game) async {
+      await fight(game);
+      game.fx.level = ShakeLevel.full;
+      for (final loser in [game.p2, game.p1]) { // round 2 (a match point), then round 3
+        // Fighters at one side, then a KO there: the slow motion pulls in on it and the punch zooms in.
+        loser.position.x = game.arena.layout.minX + 100;
+        run(game, 0.5);
+        loser.takeHit();
+        tick(game);
+        expect(game.fx.slowing, isTrue);
+        game.fx.punch(CameraFx.koPunch);
+        toNextRound(game);
+        expect(game.match.phase, MatchPhase.countdown);
+        expect(game.match.banner, startsWith('ROUND'));
+        final (c, z) = normal(game, [game.p1, game.p2]);
+        final v = game.camera.viewfinder;
+        expect(v.position.x, closeTo(c.dx, 0.5), reason: 'round ${game.match.round}');
+        expect(v.position.y, closeTo(c.dy, 0.5), reason: 'round ${game.match.round}');
+        expect(v.zoom, closeTo(z, 1e-6), reason: 'round ${game.match.round}');
+        expect((game.fx.slowing, game.fx.trauma, game.fx.punchNow), (false, 0.0, 0.0));
+        run(game, MatchController.countdownTime + 0.1);
+      }
     });
   });
 }
