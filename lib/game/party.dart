@@ -1,7 +1,7 @@
 // Task 10.1: 4 PLAYERS. The JOIN screen's rules: four slots (Prism, Ember, Moss, Violet, in that order); each
-// controller and each keyboard key set can take one; joined players press attack again to be READY; with at least
-// two joined and all of them ready, a 3 s countdown starts the match. Only rules here (the game reads the keys and
-// controllers and draws it), so the tests can drive it.
+// controller and each keyboard key set can take one; with at least two joined, START from any joined player starts a
+// 3 s countdown, then the match with exactly those who joined. A join or a leave cancels the countdown. Only rules
+// here (the game reads the keys and controllers and draws it), so the tests can drive it.
 
 /// Where one player's buttons come from.
 enum SourceKind { keysA, keysB, pad }
@@ -34,10 +34,9 @@ class InputSource {
   String toString() => switch (kind) { SourceKind.keysA => 'keys A', SourceKind.keysB => 'keys B', SourceKind.pad => 'pad $pad' };
 }
 
-/// One of the four slots: who joined it (null: free) and whether they are ready.
+/// One of the four slots: who joined it (null: free).
 class JoinSlot {
   InputSource? source;
-  bool ready = false;
 
   bool get joined => source != null;
 }
@@ -46,7 +45,7 @@ class PartyJoin {
   // --- Tuning numbers ---
   static const int slotCount = 4;
   static const int minPlayers = 2;
-  static const double countdownTime = 3; // "FIGHT IN 3..." once at least two have joined and all are ready
+  static const double countdownTime = 3; // "FIGHT IN 3..." after START (at least two joined)
 
   final List<JoinSlot> slots = List.generate(slotCount, (_) => JoinSlot());
 
@@ -58,8 +57,8 @@ class PartyJoin {
 
   bool get empty => joinedCount == 0;
 
-  /// Everyone who joined is ready (and at least [minPlayers] did).
-  bool get allReady => joinedCount >= minPlayers && slots.every((s) => !s.joined || s.ready);
+  /// Enough have joined to start (at least [minPlayers]).
+  bool get canStart => joinedCount >= minPlayers;
 
   /// The slot [source] has (null: none).
   int? slotOf(InputSource source) {
@@ -72,22 +71,14 @@ class PartyJoin {
   /// The joined slots' numbers (0 = Prism...), in order.
   List<int> get joinedSlots => [for (var i = 0; i < slots.length; i++) if (slots[i].joined) i];
 
-  /// [source] pressed attack (or a controller's jump): it takes the next free slot, or if it already has one it is
-  /// READY. Returns the slot, or null if every slot is taken.
+  /// [source] pressed attack (or a controller's jump): it takes the next free slot (if it has one already, nothing
+  /// changes). Returns its slot, or null if every slot is taken.
   int? press(InputSource source) {
     final mine = slotOf(source);
-    if (mine != null) {
-      if (!slots[mine].ready) {
-        slots[mine].ready = true;
-        _checkCountdown();
-      }
-      return mine;
-    }
+    if (mine != null) return mine;
     for (var i = 0; i < slots.length; i++) {
       if (!slots[i].joined) {
-        slots[i]
-          ..source = source
-          ..ready = false;
+        slots[i].source = source;
         countdownLeft = null; // a new join cancels the countdown
         return i;
       }
@@ -95,31 +86,28 @@ class PartyJoin {
     return null;
   }
 
+  /// [source] pressed START (Enter, or a controller's Options / Menu / +): if it has joined and at least two have,
+  /// the countdown starts. Returns true if it did (or was already running).
+  bool start(InputSource source) {
+    if (slotOf(source) == null || !canStart) return false;
+    countdownLeft ??= countdownTime;
+    return true;
+  }
+
   /// [source] pressed block or back: it leaves its slot (which is free again). Returns false if it had none.
   bool leave(InputSource source) {
     final mine = slotOf(source);
     if (mine == null) return false;
-    slots[mine]
-      ..source = null
-      ..ready = false;
+    slots[mine].source = null;
     countdownLeft = null; // a leave cancels the countdown
-    _checkCountdown();
     return true;
-  }
-
-  void _checkCountdown() {
-    if (allReady) {
-      countdownLeft ??= countdownTime;
-    } else {
-      countdownLeft = null;
-    }
   }
 
   /// Every frame on the join screen. Returns true on the frame the countdown runs out: start the match.
   bool update(double dt) {
     final left = countdownLeft;
     if (left == null) return false;
-    if (!allReady) {
+    if (!canStart) {
       countdownLeft = null;
       return false;
     }
@@ -135,20 +123,13 @@ class PartyJoin {
     return left == null ? '' : 'FIGHT IN ${left.ceil()}...';
   }
 
-  /// After a match: the same players stay, none of them ready.
-  void clearReady() {
-    for (final s in slots) {
-      s.ready = false;
-    }
-    countdownLeft = null;
-  }
+  /// After a match: the same players stay; START again for a rematch.
+  void clearCountdown() => countdownLeft = null;
 
   /// Everyone leaves (back to the menu).
   void reset() {
     for (final s in slots) {
-      s
-        ..source = null
-        ..ready = false;
+      s.source = null;
     }
     countdownLeft = null;
   }

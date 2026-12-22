@@ -66,38 +66,37 @@ void main() {
       expect(j.press(const InputSource.pad(0)), 3);
       expect(j.joinedCount, 4);
       expect(j.press(const InputSource.pad(5)), isNull); // full
-      expect(j.press(a), 1); // (already in: that just makes it ready)
-      expect((j.joinedCount, j.slots[1].ready), (4, true));
+      expect(j.press(a), 1); // (already in: nothing changes)
+      expect(j.joinedCount, 4);
     });
 
-    test('leaving frees the slot (the next join takes the first free one); the countdown needs 2+ joined, all ready, and a join or leave cancels it', () {
+    test('START: needs 2+ joined and comes only from a joined player; a join or leave cancels the countdown; leaving frees the slot', () {
       final j = PartyJoin();
       j.press(a);
-      j.press(a); // ready, but alone
+      expect((j.canStart, j.start(a)), (false, false)); // alone: START does nothing
       expect(j.countdownLeft, isNull);
       j.press(b);
-      expect(j.countdownLeft, isNull); // B isn't ready
-      j.press(b);
+      expect(j.start(const InputSource.pad(0)), isFalse); // a controller that hasn't joined
+      expect(j.countdownLeft, isNull);
+      expect(j.start(b), isTrue); // any joined player
       expect(j.countdownLeft, PartyJoin.countdownTime);
       expect(j.update(1), isFalse);
       expect(j.countdownText, 'FIGHT IN 2...');
       j.press(const InputSource.pad(0)); // a new join cancels
       expect(j.countdownLeft, isNull);
-      j.press(const InputSource.pad(0));
+      j.start(a);
       expect(j.countdownLeft, PartyJoin.countdownTime);
-      expect(j.leave(b), isTrue); // a leave cancels (and with A and the pad ready, it starts again)
-      expect(j.slots[1].joined, isFalse);
-      expect(j.countdownLeft, PartyJoin.countdownTime);
+      expect(j.leave(b), isTrue); // a leave cancels
+      expect((j.slots[1].joined, j.countdownLeft), (false, null));
       expect(j.press(const InputSource.pad(3)), 1); // the freed slot
-      expect(j.countdownLeft, isNull);
-      j.press(const InputSource.pad(3));
+      j.start(const InputSource.pad(3));
       for (var i = 0; i < 29; i++) {
         expect(j.update(0.1), isFalse); // (2.9 s)
       }
       expect(j.update(0.1), isTrue); // go
       expect(j.joinedSlots, [0, 1, 2]);
-      j.clearReady();
-      expect((j.joinedCount, j.slots.any((s) => s.ready)), (3, false));
+      j.clearCountdown(); // (after the match: the same three, START again for a rematch)
+      expect((j.joinedCount, j.countdownLeft), (3, null));
     });
   });
 
@@ -274,9 +273,9 @@ void main() {
       for (var i = 0; i < 4; i++) {
         tap(g, i, PadButton.square); // join
       }
-      for (var i = 0; i < 4; i++) {
-        tap(g, i, PadButton.cross); // ready (jump works too)
-      }
+      expect(g.flow.party.countdownLeft, isNull); // (no READY step: nothing starts until START)
+      tap(g, 2, PadButton.options); // START (Options / Menu / +), from any joined controller
+      expect(g.flow.screen, Screen.join); // (not the pause box)
       expect(g.flow.party.countdownLeft, isNotNull);
       tick(g, PartyJoin.countdownTime + 0.1);
       expect((g.flow.screen, g.match.mode, g.match.fighters.length), (Screen.playing, GameMode.party, 4));
@@ -301,11 +300,9 @@ void main() {
       expect([for (final s in g.flow.party.slots) s.source], [const InputSource.pad(0), b, a, null]);
       key(g, LogicalKeyboardKey.keyG, PhysicalKeyboardKey.keyG); // set A's block: leaves
       expect(g.flow.party.slots[2].joined, isFalse);
-      key(g, LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF);
-      for (final k in [(LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF), (LogicalKeyboardKey.comma, PhysicalKeyboardKey.comma)]) {
-        key(g, k.$1, k.$2);
-      }
-      tap(g, 0, PadButton.square);
+      key(g, LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF); // back in: Moss again
+      key(g, LogicalKeyboardKey.enter, PhysicalKeyboardKey.enter); // START (a key set has joined)
+      expect(g.flow.party.countdownLeft, isNotNull);
       tick(g, PartyJoin.countdownTime + 0.1);
       expect(g.match.mode, GameMode.party);
       expect([for (final f in g.match.fighters) g.match.playerOf(f)], [1, 2, 3]);
@@ -322,6 +319,26 @@ void main() {
       tick(g, 0.5);
       key(g, LogicalKeyboardKey.escape, PhysicalKeyboardKey.escape);
       expect(g.flow.screen, Screen.mainMenu);
+    });
+
+    testWithGame<FighterGame>('START: 2 joined starts a 2-fighter match; 1 joined does nothing; Enter with only a controller joined does nothing; Options never pauses on JOIN', newGame, (g) async {
+      await g.ready();
+      plugIn(2);
+      tick(g, 0.2);
+      toJoin(g);
+      tap(g, 0, PadButton.square); // one joined
+      tap(g, 0, PadButton.options);
+      expect((g.flow.screen, g.flow.party.countdownLeft), (Screen.join, null)); // alone: nothing (and no pause)
+      tap(g, 1, PadButton.options); // a controller that hasn't joined: nothing
+      expect(g.flow.party.countdownLeft, isNull);
+      tap(g, 1, PadButton.cross); // the second joins (jump)
+      key(g, LogicalKeyboardKey.enter, PhysicalKeyboardKey.enter); // Enter: no key set has joined
+      expect(g.flow.party.countdownLeft, isNull);
+      tap(g, 1, PadButton.options);
+      expect(g.flow.party.countdownLeft, isNotNull);
+      tick(g, PartyJoin.countdownTime + 0.1);
+      expect((g.flow.screen, g.match.mode), (Screen.playing, GameMode.party));
+      expect([for (final f in g.match.fighters) g.match.playerOf(f)], [1, 2]);
     });
 
     testWithGame<FighterGame>('2 PLAYERS still has just Prism and Ember', newGame, (g) async {

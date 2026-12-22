@@ -9,6 +9,7 @@ import 'package:reflex_fighters/game/how_to_play.dart';
 import 'package:reflex_fighters/game/key_chips.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
+import 'package:reflex_fighters/game/ui_text.dart';
 
 // Task 8.1: How to Play as three pages of animated cards.
 
@@ -228,6 +229,10 @@ void main() {
     expect([for (final b in ['Cross', 'Circle', 'Square', 'Triangle', 'R1', 'L1', 'Options', 'Share']) KeyChips.label(b, PadStyle.nintendo)],
         ['B', 'A', 'Y', 'X', 'R', 'L', '+', '-']);
     expect(KeyChips.label('Cross', PadStyle.playStation), 'Cross'); // (drawn as the symbol)
+    expect(KeyChips.label('Options', PadStyle.playStation), 'OPTIONS'); // (the word printed on the DS4)
+    // The Xbox Menu chip has room for its drawn ☰ before the word.
+    final menuRoom = UiText.paint(16, FighterGame.white).getLineMetrics('Menu').width + 2 * KeyChips.padX;
+    expect(KeyChips.width([([const KeyPart('Menu')], FighterGame.white)], 16), greaterThan(menuRoom + 10));
     expect(KeyChips.xboxColours.keys, ['A', 'B', 'X', 'Y']);
   });
 

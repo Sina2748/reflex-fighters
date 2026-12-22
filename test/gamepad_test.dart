@@ -415,7 +415,8 @@ void main() {
       game.update(dt);
       expect(game.flow.idle, lessThan(0.1));
       run(game, 2); // ...but just holding it doesn't keep resetting the timer
-      expect(game.flow.idle, greaterThan(1.9));
+      // (Over 1 s, not 1.9: a knockout in those 2 s plays in slow motion (Task 9.1), and the idle timer runs on game time.)
+      expect(game.flow.idle, greaterThan(1));
     });
 
     testWithGame<FighterGame>('a controller press keeps the pause box and the Tab box from timing out (60 s), like a key', newGame, (game) async {

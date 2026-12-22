@@ -1319,12 +1319,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
     if (pads.anyPress && flow.screen == Screen.playing) match.skipMatchPoint(); // (any button skips the "MATCH POINT" intro)
     if (flow.screen == Screen.join) {
-      // JOIN (Task 10.1): attack or jump joins (or readies), block leaves, back with nobody in goes to the menu.
+      // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
+      // leaves (or with nobody in, goes back to the menu).
       for (final f in pads.frames) {
         final src = InputSource.pad(f.index), p = f.pressed;
         if (p.contains(PadAction.attack) || p.contains(PadAction.jump)) flow.joinPress(src);
         if (p.contains(PadAction.block)) flow.joinLeave(src);
-        if (p.contains(PadAction.back)) flow.joinLeave(src, back: true);
+        if (p.contains(PadAction.pause)) {
+          flow.joinStart(src); // (Options also means "back" elsewhere: not here)
+        } else if (p.contains(PadAction.back)) {
+          flow.joinLeave(src, back: true);
+        }
       }
       return;
     }
@@ -1403,8 +1408,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (used || lab.open) return KeyEventResult.handled;
     }
     if (event is KeyDownEvent && flow.screen == Screen.join) {
-      // JOIN (Task 10.1): set A's attack (F) or set B's (, or 1) joins or readies; their block (G, . or 2) leaves.
+      // JOIN (Task 10.1): set A's attack (F) or set B's (, or 1) joins; their block (G, . or 2) leaves; Enter is START
+      // (if a key set has joined).
       final k = event.logicalKey;
+      if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+        if (!flow.joinStart(const InputSource.keysA())) flow.joinStart(const InputSource.keysB());
+      }
       if (player1Keys.attack.contains(k)) flow.joinPress(const InputSource.keysA());
       if (player2Keys.attack.contains(k)) flow.joinPress(const InputSource.keysB());
       if (player1Keys.block.contains(k)) flow.joinLeave(const InputSource.keysA());
@@ -1559,11 +1568,30 @@ class _Screens extends PositionComponent {
     final party = game.flow.party;
     const cx = FighterGame.arenaWidth / 2;
     _write(canvas, '4 PLAYERS', cx, 70, 56);
-    _write(canvas, 'Press attack to join  2-4 players', cx, 118, 26, colour: FighterGame.grey);
+    if (party.canStart) {
+      // "Press START to fight", then the chips of everything that joined: Enter (if a key set joined) and each
+      // distinct controller type's own start button (OPTIONS / Menu / +).
+      final keys = party.slots.any((s) => s.source != null && !s.source!.isPad);
+      final starts = {
+        for (final sl in party.slots)
+          if (sl.source != null && sl.source!.isPad) KeyChips.label('Options', game.pads.styleOf(sl.source!.pad)),
+      };
+      final parts = <KeyPart>[
+        const KeyPart.text('Press START to fight'),
+        if (keys) const KeyPart('Enter'),
+        for (final b in starts) KeyPart(b),
+      ];
+      final before = KeyChips.style;
+      KeyChips.style = PadStyle.playStation; // (the labels above are already each pad's own)
+      KeyChips.draw(canvas, [(parts, FighterGame.white)], cx, 118, 30);
+      KeyChips.style = before;
+    } else {
+      _write(canvas, 'Press attack to join  2-4 players', cx, 118, 26, colour: FighterGame.grey);
+    }
     for (var i = 0; i < party.slots.length; i++) {
       final slot = party.slots[i], r = roster[i], x = joinCardX(i);
       final card = RRect.fromRectAndRadius(Rect.fromLTRB(x - joinCardWidth / 2, joinCardTop, x + joinCardWidth / 2, joinCardBottom), const Radius.circular(14));
-      canvas.drawRRect(card, _cardFill..color = slot.ready ? r.colour.withValues(alpha: 0.22) : const Color(0x33000000));
+      canvas.drawRRect(card, _cardFill..color = slot.joined ? r.colour.withValues(alpha: 0.16) : const Color(0x33000000));
       canvas.drawRRect(card, _cardEdge..color = slot.joined ? r.colour : r.colour.withValues(alpha: 0.3));
       _write(canvas, r.name, x, joinCardTop + 36, 34, colour: slot.joined ? r.colour : r.colour.withValues(alpha: 0.45));
       final f = game.joinFighters[i];
@@ -1591,8 +1619,18 @@ class _Screens extends PositionComponent {
           _write(canvas, a ? 'Keys A' : 'Keys B', x, joinFeetY + 82, 18, colour: FighterGame.grey);
         }
       }
-      final status = !slot.joined ? 'Press attack to join' : (slot.ready ? 'READY!' : 'Attack: ready   Block: leave');
-      _write(canvas, status, x, joinCardBottom - 16, slot.ready ? 26 : 17, colour: slot.ready ? r.colour : FighterGame.grey);
+      if (src != null) {
+        // "Start: [its start button]  Block: leave", in this player's own button names.
+        final before = KeyChips.style;
+        if (src.isPad) KeyChips.style = game.pads.styleOf(src.pad);
+        KeyChips.draw(canvas, [
+          ([const KeyPart.text('Start:'), KeyPart(src.isPad ? 'Options' : 'Enter')], FighterGame.grey),
+          ([const KeyPart.text('Block: leave')], FighterGame.grey),
+        ], x, joinCardBottom - 22, 17);
+        KeyChips.style = before;
+      } else {
+        _write(canvas, 'Press attack to join', x, joinCardBottom - 16, 17, colour: FighterGame.grey);
+      }
     }
     final countdown = party.countdownText;
     if (countdown.isNotEmpty) {

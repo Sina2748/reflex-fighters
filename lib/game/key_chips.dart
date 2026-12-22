@@ -41,7 +41,7 @@ abstract final class KeyChips {
 
   /// What [button] (a PlayStation name) is called on a [padStyle] pad (default: [style]).
   static String label(String button, [PadStyle? padStyle]) => switch (padStyle ?? style) {
-        PadStyle.playStation => button,
+        PadStyle.playStation => button == 'Options' ? 'OPTIONS' : button, // (the word printed on the pad)
         PadStyle.xbox => _xbox[button] ?? button,
         PadStyle.nintendo => _nintendo[button] ?? button,
       };
@@ -73,9 +73,14 @@ abstract final class KeyChips {
   static double chipHeight(double size) => _chipHeight(size);
 
   static double _chipHeight(double size) => size + 9;
+  /// An Xbox Menu chip: a ☰ drawn before the word (the font has no ☰), [size] wide.
+  static bool _isMenu(KeyPart p) => p.chip && _shown(p) == 'Menu';
+  static double _menuIcon(double size) => size * 0.75;
+  static double _menuGap(double size) => max(4, size * 0.25);
+
   static double _partWidth(KeyPart p, double size) {
     if (isFace(p)) return _chipHeight(size);
-    final w = UiText.paint(size, const Color(0xFFFFFFFF)).getLineMetrics(_shown(p)).width;
+    final w = UiText.paint(size, const Color(0xFFFFFFFF)).getLineMetrics(_shown(p)).width + (_isMenu(p) ? _menuIcon(size) + _menuGap(size) : 0);
     return p.chip ? max(_chipHeight(size), w + 2 * padX) : w; // a one-letter chip is square, so they all look even
   }
 
@@ -119,7 +124,19 @@ abstract final class KeyChips {
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = 1.5);
         }
-        text.render(canvas, _shown(p), Vector2(left + w / 2, y), anchor: Anchor.center);
+        if (_isMenu(p)) {
+          // ☰ then "Menu"
+          final iw = _menuIcon(size), ix = left + padX, line = Paint()
+            ..color = colour
+            ..strokeWidth = max(1.5, size / 9)
+            ..strokeCap = StrokeCap.round;
+          for (final dy in [-1.0, 0.0, 1.0]) {
+            canvas.drawLine(Offset(ix, y + dy * size * 0.22), Offset(ix + iw, y + dy * size * 0.22), line);
+          }
+          text.render(canvas, _shown(p), Vector2(ix + iw + _menuGap(size), y), anchor: Anchor.centerLeft);
+        } else {
+          text.render(canvas, _shown(p), Vector2(left + w / 2, y), anchor: Anchor.center);
+        }
         left += w;
       }
     }

@@ -187,13 +187,23 @@ class ScreenFlow {
   /// A 4 PLAYERS match is being played (or its results shown).
   bool get inParty => match.mode == GameMode.party && !onMenus;
 
-  /// JOIN screen: [source] pressed attack (or a controller's jump): it joins the next free slot, or is READY.
+  /// JOIN screen: [source] pressed attack (or a controller's jump): it joins the next free slot.
   void joinPress(InputSource source) {
     if (screen != Screen.join || ignoringKeys) return;
     idle = 0;
-    final before = party.slotOf(source);
-    if (party.press(source) == null) return;
-    _sound(before == null ? Sfx.uiChoose : Sfx.uiMove);
+    if (party.slotOf(source) != null || party.press(source) == null) return;
+    _sound(Sfx.uiChoose);
+  }
+
+  /// JOIN screen: [source] pressed START (Enter, or a controller's Options / Menu / +): with at least two joined and
+  /// [source] one of them, the countdown starts. Returns true if it started (or was running).
+  bool joinStart(InputSource source) {
+    if (screen != Screen.join || ignoringKeys) return false;
+    idle = 0;
+    final was = party.countdownLeft != null;
+    if (!party.start(source)) return false;
+    if (!was) _sound(Sfx.uiChoose);
+    return true;
   }
 
   /// JOIN screen: [source] pressed block: it leaves its slot. With nobody joined, a controller's back goes to the menu.
@@ -210,7 +220,7 @@ class ScreenFlow {
 
   void _toJoin({bool keepPlayers = false}) {
     if (match.phase != MatchPhase.title) match.leave();
-    keepPlayers ? party.clearReady() : party.reset();
+    keepPlayers ? party.clearCountdown() : party.reset();
     screen = Screen.join;
     idle = 0;
   }
