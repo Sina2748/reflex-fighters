@@ -232,7 +232,14 @@ class CpuBrain {
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
   static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
-  static const double launcherDistanceSlack = 25; // throws once its distance is within this of what it wants
+  static const double strikeCallRange = 60; // calls its air strike once the bullseye is this close to where it wants it (Task 10.4)...
+  static const double strikeLead = 0.6; // ...leading a moving target by where it will be this many seconds on...
+  static const double strikeLeadMax = 300; // ...but never more than this far ahead...
+  static const double strikeVelocityEase = 0.15; // ...(each enemy's speed, smoothed this much a frame)
+  static const double strikeNoticeMin = 0.4, strikeNoticeMax = 0.9; // a marked air strike is noticed this long after the call (random in between)...
+  static const double strikeMisjudgeChance = 0.3; // ...and misjudged this often (decided once per strike, like noticing a mine): only the bullseye's spread counts, no blast, no cover
+  static const double strikeCoverStep = 30; // looking for somewhere a marked air strike can't reach: every this many pixels...
+  static const double strikeCoverReach = 900; // ...up to this far either way on its own level
   static const double dronePunchRange = 40; // punches a drone this close past its fist's reach (and low enough to reach)
   static const double droneKeepAway = 250; // flies its quadcopter this far to the side of the player...
   static const double droneAimHeight = 0.87; // ...its darts at this part of the player's height (the head: over the fist's reach)...
@@ -337,7 +344,9 @@ class CpuBrain {
   double _stationGoalFor = 0; // seconds it has been on its way to it
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
   bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
-  double? _stationTapIn; // inside a drone or launcher station: seconds until its next press of attack (its reaction time)
+  double? _stationTapIn; // inside a drone or air strike station: seconds until its next press of attack (its reaction time)
+  final _enemyMotion = <Fighter, (double, double)>{}; // inside an air strike station: each enemy's last x and smoothed speed (to lead them)
+  final _strikeNotice = <AirStrike, (double, bool)>{}; // each marked air strike: when it notices it (seconds after the call) and whether it misjudges it
   final _missileSeenFor = <Missile, double>{}; // missiles threatening it, and for how long (it reacts after its reaction time)
   _Dodge _dodgeMove = _Dodge.stay; // its way out of a missile's path right now...
   double _dodgeLeft = 0; // ...kept up this much longer
@@ -635,8 +644,7 @@ class CpuBrain {
   /// Inside a station: steer the missile at the player with up / down (give
   /// or take its aim error) to explode near them, drive the drone at them and
   /// tap attack once level with them (at its reaction time), or turn the
-  /// launcher towards them, set its distance and throw (never so close that
-  /// it would hit its own booth).
+  /// air strike's bullseye onto them (leading a moving one a little) and call it (never where it would reach its own booth).
   void _driveStation(Fighter me, Fighter opponent, StationState s, Stations stations, double dt) {
     final input = me.input
       ..left = false
@@ -701,20 +709,114 @@ class CpuBrain {
         } else {
           _stationTapIn = null;
         }
-      case StationKind.launcher:
-        // Move the target onto the player's feet (give or take its aim error; up onto ledges too), then throw.
-        if (opponent.state == FighterState.defeated) return;
-        final feet = Offset(opponent.position.x + _stationAim, opponent.position.y);
-        final want = stations.clampTarget(s, feet, floorY: me.floorY);
-        if ((want.dx - feet.dx).abs() > launcherDistanceSlack) return; // too close: its own booth would take the blast
-        final off = want - Offset(s.targetX, s.targetY);
-        if (off.distance > launcherDistanceSlack) {
-          input.stick = off / off.distance; // (any way, like a controller's stick)
-          _stationTapIn = null;
-        } else if (tap()) {
+      case StationKind.airStrike:
+        // Pick who to strike (one who can't easily get away first, see [_strikeAim]), move the bullseye there (give or
+        // take its aim error; up onto ledges too), then call it (at its reaction time).
+        final want = _strikeAim(me, s, stations, dt);
+        if (want == null) return; // nobody it can reach (too close to its own booth): wait for them to move
+        final off = want - Offset(s.targetX, s.targetY), d = off.distance;
+        if (d > strikeCallRange / 2) input.stick = off / d; // (any way, like a controller's stick; on a moving target it keeps following)
+        if (d > 2 * strikeCallRange) {
+          _stationTapIn = null; // (well off: its reaction time starts again once it's back on)
+        } else if (d <= strikeCallRange && tap()) {
           input.attackPressed = true;
         }
     }
+  }
+
+  /// Task 10.4: where to put the air strike's bullseye (null: nowhere it can reach right now). It prefers an enemy who
+  /// can't easily get away: one inside a booth (its blasts break it: a KO), one stunned, pouring gasoline or aiming a
+  /// grenade, or one on a ledge with nothing over it to hide under; otherwise the nearest, led by where they will be
+  /// [strikeLead] seconds on. Each give or take its aim error, and never where a strike would reach its own booth.
+  Offset? _strikeAim(Fighter me, StationState s, Stations stations, double dt) {
+    final enemies = [for (final e in _enemies) if (!e.isOut && e.state != FighterState.defeated) e];
+    for (final e in enemies) {
+      final (last, vx) = _enemyMotion[e] ?? (e.position.x, 0.0);
+      final now = dt > 0 ? (e.position.x - last) / dt : 0.0;
+      _enemyMotion[e] = (e.position.x, vx + (now - vx) * strikeVelocityEase);
+    }
+    final floorY = me.floorY;
+    Offset feet(Fighter e) => Offset(e.position.x, e.position.y);
+    final candidates = <Offset>[
+      for (final e in enemies)
+        if (e.inStation case final st?) Offset(st.x, st.surfaceY(floorY)), // (in a booth: the booth)
+      for (final e in enemies)
+        if (e.inStation == null && (e.state == FighterState.stunned || e.isPouring || e.isWindingUp)) feet(e),
+      for (final e in enemies)
+        if (e.inStation == null && !e.isAirborne && e.standingLedge != null && stations.strikeCouldReach(e.position.x, e.body, floorY, body: true)) feet(e),
+      for (final e in enemies)
+        if (e.inStation == null)
+          Offset(e.position.x + ((_enemyMotion[e]?.$2 ?? 0) * strikeLead).clamp(-strikeLeadMax, strikeLeadMax).toDouble(), e.position.y),
+    ];
+    for (final c in candidates) {
+      final aim = c + Offset(_stationAim, 0);
+      final want = stations.clampTarget(s, aim, floorY: floorY);
+      if ((want.dx - aim.dx).abs() <= strikeCallRange) return want;
+    }
+    return null;
+  }
+
+  /// Task 10.4: a marked air strike (its warning, or its missiles falling) could catch [me] where it stands (its
+  /// zone: [Stations.airStrikeSpread] either side of the bullseye, a blast round each landing, and [dangerMargin]): it
+  /// walks to the nearest spot on its own level the strike can't reach (out of the zone, or under a ledge that takes
+  /// the missiles), or, with none, runs away from the bullseye. Never stands still inside it. True if it is dodging.
+  /// Like a person, it notices someone else's strike only [strikeNoticeMin]-[strikeNoticeMax] s after the call, and
+  /// misjudges one in [strikeMisjudgeChance]: then only the bullseye's spread counts (it runs the short way out of
+  /// that, even if the blasts still reach; it doesn't think of cover). Its own it knows at once.
+  bool _dodgeAirStrike(Fighter me) {
+    final stations = _stations;
+    if (stations == null) return false;
+    final all = {...stations.airStrikes, for (final m in stations.strikeMissiles) m.strike};
+    _strikeNotice.removeWhere((a, _) => !all.contains(a));
+    for (final a in all) {
+      _strikeNotice.putIfAbsent(
+          a,
+          () => identical(a.caller, me)
+              ? (0.0, false) // (its own: it knows at once, and where)
+              : (strikeNoticeMin + (strikeNoticeMax - strikeNoticeMin) * _random.nextDouble(), _random.nextDouble() < strikeMisjudgeChance));
+    }
+    final strikes = [for (final a in all) if (a.age >= _strikeNotice[a]!.$1) a];
+    if (strikes.isEmpty || me.isAirborne) return false;
+    final floorY = me.floorY;
+    bool safeAt(double x) {
+      final body = me.body.shift(Offset(x - me.position.x, 0));
+      return !strikes.any((a) => _strikeNotice[a]!.$2
+          ? (x - a.target.dx).abs() <= Stations.airStrikeSpread // (misjudged: just the spread)
+          : stations.strikeCouldReach(a.target.dx, body, floorY, margin: dangerMargin, body: true));
+    }
+
+    if (safeAt(me.position.x)) return false;
+    final ledge = me.standingLedge;
+    final lo = ledge == null ? me.arena.minX + edgeMargin : ledge.left + ledgeEdgeKeep;
+    final hi = ledge == null ? me.arena.maxX - edgeMargin : ledge.right - ledgeEdgeKeep;
+    double? goal;
+    for (var d = strikeCoverStep; d <= strikeCoverReach && goal == null; d += strikeCoverStep) {
+      for (final x in [me.position.x - d, me.position.x + d]) {
+        if (x < lo || x > hi || me.hazards?.wallBetween(me.position.x, x, feetHeight: me.heightAboveFloor) != null) continue;
+        if (me.arena.seaUnder(x) != null && ledge == null) continue;
+        if (safeAt(x)) {
+          goal = x;
+          break;
+        }
+      }
+    }
+    _plan = _Plan.wait; // decide afresh once it's over
+    _blockIn = null;
+    _blockLeft = 0;
+    final strike = strikes.first;
+    if (goal == null) {
+      _flee(me, strike.target.dx, awayIfLevel: me.position.x >= strike.target.dx, catchesMe: true, landingIn: strike.warningLeft);
+      _thoughtNow = 'flee air strike';
+      return true;
+    }
+    final input = me.input..block = false;
+    input
+      ..right = goal > me.position.x
+      ..left = goal < me.position.x;
+    _goalX = goal;
+    _jumpBarrierOnTheWay(me, goal);
+    _thoughtNow = 'cover from air strike';
+    return true;
   }
 
   /// A ready station it could walk to now: on its own level, under
@@ -775,6 +877,7 @@ class CpuBrain {
     _stationGoal = s;
     _stationGoalFor = 0;
     _stationAim = (2 * _random.nextDouble() - 1) * level.aimError;
+    _enemyMotion.clear();
   }
 
   /// The nearest ready station it has a way to get to (on any level), or null.
@@ -827,21 +930,22 @@ class CpuBrain {
     _holdGoal = null;
 
     // 0. A grenade in the air coming down near it (its own too): get away from where it will land (nothing else matters).
-    // (A launcher's grenades too, but not its own launcher's: they can't hurt it.)
     // (Task 9.0: it doesn't know where one will really come down, only its zone, as the player sees it: the whole zone
     // and the blast round it is dangerous; it gets out by the nearer end.)
-    for (final b in [...bombs, ...?_stations?.bombs]) {
+    for (final b in bombs) {
       final near = b.zoneNear, far = b.zoneFar;
-      if (b.landed || near == null || far == null || (b.fromStation && b.thrower == me)) continue;
+      if (b.landed || near == null || far == null) continue;
       if (_zoneInSea(me, near, far)) continue; // (the whole zone over the sea: it would just fizzle)
-      // (The zone and the blast round it; for a thrown one a margin too, so it doesn't stop right at the edge. Not for a
-      // launcher's: they come every 0.3 s, it would never stop running.)
-      if (Bomb.zoneCatches(near, far, me.body, margin: b.fromStation ? 0 : dangerMargin)) {
+      // (The zone and the blast round it, and a margin too, so it doesn't stop right at the edge.)
+      if (Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) {
         _flee(me, _zoneMiddle(me, near, far), awayIfLevel: !b.goingRight, catchesMe: Bomb.zoneCatches(near, far, me.body), landingIn: b.timeToLand);
         _thoughtNow = 'flee grenade';
         return;
       }
     }
+    // ...and an air strike marked (or falling) anywhere its missiles could reach it (Task 10.4): to the nearest spot on
+    // its level they can't (out of the zone, or under a ledge that covers it); none: away from the bullseye.
+    if (_dodgeAirStrike(me)) return;
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
     // reaction time; never blocking it). One whose blade points away can be punched from behind.
     // (Any enemy's chainsaw: the first one close enough, or else the one it goes for, as with a single opponent.)

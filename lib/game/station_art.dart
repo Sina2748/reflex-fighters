@@ -17,7 +17,7 @@ const Color missileFlame = Color(0xFFFF8A3D);
 const Color dronePaper = Color(0xFFCFD8DC); // a pale grey-blue folded drone...
 const Color droneFolds = Color(0xFF7D8C96); // ...with darker folds
 const Color droneEye = Color(0xFF29B6F6);
-const Color catapultWood = Color(0xFFB08458);
+const Color strikeRed = Color(0xFFD9483B); // the air strike booth's bullseye and flag
 const Color chargeGreen = Color(0xFF7BD389);
 const Color crackInk = Color(0xFF3A3328);
 
@@ -43,11 +43,33 @@ void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {require
   canvas.drawLine(Offset(r.center.dx, r.top), Offset(r.center.dx, r.top + roofH), Paint()
     ..color = stickLines
     ..strokeWidth = 1.2);
+  if (kind == StationKind.airStrike) drawStrikeFlag(canvas, r);
   if (counter) drawBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
 }
 
+/// Task 10.4: the air strike booth's top: a small red pennant on a pole at its roof's peak, so it reads as different.
+void drawStrikeFlag(Canvas canvas, Rect r) {
+  final base = Offset(r.center.dx, r.top + 1);
+  canvas.drawLine(base, base - const Offset(0, 22), Paint()
+    ..color = stickLines
+    ..strokeWidth = 1.6);
+  final flag = Path()
+    ..moveTo(base.dx, base.dy - 22)
+    ..lineTo(base.dx + 15, base.dy - 18)
+    ..lineTo(base.dx, base.dy - 13)
+    ..close();
+  canvas.drawPath(flag, Paint()..color = strikeRed);
+  canvas.drawPath(
+      Path()
+        ..moveTo(base.dx, base.dy - 22)
+        ..lineTo(base.dx + 15, base.dy - 18)
+        ..lineTo(base.dx + 5, base.dy - 17)
+        ..close(),
+      Paint()..color = const Color(0x33FFFFFF)); // (a fold catching the light)
+}
+
 /// The front of a booth: the counter (the lower half) with its sign, and a crack for every strike.
-/// ([facingRight]: the way the sign points; a launcher's shows the way it throws.)
+/// ([facingRight]: the way the sign points.)
 void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, bool facingRight = true}) {
   if (ArtStyle.folded) return foldedBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
   final front = Rect.fromLTRB(r.left + 2, r.top + r.height * 0.5, r.right - 2, r.bottom);
@@ -70,7 +92,7 @@ void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, b
   drawCracks(canvas, r, strikes);
 }
 
-/// The sign on a booth: a missile, a drone or a catapult, about 30 px wide.
+/// The sign on a booth: a missile, a drone or a bullseye with a missile falling on it, about 30 px wide.
 void drawStationSign(Canvas canvas, Offset c, StationKind kind) {
   switch (kind) {
     case StationKind.missile:
@@ -85,14 +107,20 @@ void drawStationSign(Canvas canvas, Offset c, StationKind kind) {
       canvas.scale(0.8);
       drawDrone(canvas, facingRight: true, spin: 0.6);
       canvas.restore();
-    case StationKind.launcher:
-      final wood = Paint()
-        ..color = catapultWood
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(c + const Offset(-14, 10), c + const Offset(14, 10), wood);
-      canvas.drawLine(c + const Offset(-6, 10), c + const Offset(10, -10), wood);
-      canvas.drawCircle(c + const Offset(12, -12), 4.5, Paint()..color = const Color(0xFF8BA36B));
+    case StationKind.airStrike:
+      final ring = Paint()
+        ..color = strikeRed
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2;
+      final eye = c + const Offset(0, 6);
+      canvas.drawCircle(eye, 10, ring);
+      canvas.drawCircle(eye, 5, ring);
+      canvas.drawCircle(eye, 1.8, Paint()..color = strikeRed);
+      canvas.save();
+      canvas.translate(c.dx + 9, c.dy - 10);
+      canvas.scale(0.45);
+      drawMissile(canvas, pi / 2 + 0.25, flame: 0); // (nose down, falling onto it)
+      canvas.restore();
   }
 }
 

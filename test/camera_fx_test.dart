@@ -132,11 +132,11 @@ void main() {
       expect({for (final e in CameraEvent.values) e: CameraFx.traumaFor(e)}, {
         CameraEvent.hit: 0.35, CameraEvent.koHit: 0.25, CameraEvent.block: 0.12, CameraEvent.shove: 0.2, //
         CameraEvent.dashIntoWall: 0.15, CameraEvent.wallHit: 0.15, CameraEvent.wallBreak: 0.45, CameraEvent.blast: 0.9,
-        CameraEvent.blastMiss: 0.6, CameraEvent.launcherBlast: 0.85, CameraEvent.missileBlast: 1.0, CameraEvent.boothBreak: 0.9,
+        CameraEvent.blastMiss: 0.6, CameraEvent.airStrikeBlast: 0.85, CameraEvent.missileBlast: 1.0, CameraEvent.boothBreak: 0.9,
         CameraEvent.highLanding: 0.15, CameraEvent.spring: 0.1, CameraEvent.fireCatches: 0.4, CameraEvent.splash: 0.2,
       });
       expect([for (final e in CameraEvent.values) if (CameraFx.isBlast(e)) e],
-          [CameraEvent.blast, CameraEvent.blastMiss, CameraEvent.launcherBlast, CameraEvent.missileBlast, CameraEvent.boothBreak, CameraEvent.fireCatches]);
+          [CameraEvent.blast, CameraEvent.blastMiss, CameraEvent.airStrikeBlast, CameraEvent.missileBlast, CameraEvent.boothBreak, CameraEvent.fireCatches]);
       final near = CameraFx()..event(CameraEvent.blast, at: const Offset(100, 0), viewCentre: Offset.zero);
       final mid = CameraFx()..event(CameraEvent.blast, at: const Offset(1200, 0), viewCentre: Offset.zero);
       final far = CameraFx()..event(CameraEvent.blast, at: const Offset(1600, 0), viewCentre: Offset.zero);
@@ -298,7 +298,7 @@ void main() {
     testWithGame<FighterGame>('Task 10.3: every blast type makes a shockwave ring, rumbles every on-screen fighter for 0.4 s, and can be replayed from the Test Lab', newGame, (game) async {
       await fight(game);
       expect(TestLab.cameraFxNames,
-          ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'launcher blast', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo']);
+          ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'air strike', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo']);
       rumbles.clear();
       final c = game.followCamera.centre;
       game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = c.dx..y = c.dy - 300, const []); // (caught nobody, on screen)

@@ -49,7 +49,7 @@ class MatchController {
     }
     stations
       ..hazards = hazards
-      ..random = _rng // (a launcher's grenades scatter round its target with the match's dice, Task 9.0)
+      ..random = _rng // (an air strike's missiles scatter round its bullseye with the match's dice, Task 10.4)
       ..onBoothKo = (f, _) {
         if (f.state == FighterState.defeated) return;
         f.takeHit(cause: KoCause.booth); // the booth broke with them inside (nobody in particular did it)
@@ -422,6 +422,9 @@ class MatchController {
   /// Called when a bomb bursts, with the fighters it caught (maybe none).
   void Function(Bomb bomb, List<Fighter> caught)? onBurst;
 
+  /// Task 10.4: an air strike missile blew up at [blast] and knocked out [caught].
+  void Function(StrikeBlast blast, List<Fighter> caught)? onStrikeBlast;
+
   /// Called when a fighter throws a dart.
   void Function(Fighter thrower)? onDartThrow;
 
@@ -684,6 +687,7 @@ class MatchController {
     }
     _missileHits();
     _missileBlasts();
+    _strikeBlasts();
 
     if (roundOverIfDecided()) return;
 
@@ -767,20 +771,10 @@ class MatchController {
         _burst(b);
       }
     }
-    for (final sb in [...stations.bombs]) {
-      // (a launcher's grenades: the same, but they can't hurt the fighter who sent them, nor their booth)
-      if (!sb.update(dt)) {
-        if (sb.sunkAway) stations.bombs.remove(sb);
-        continue;
-      }
-      stations.bombs.remove(sb);
-      _burst(sb);
-    }
   }
 
-  /// Can [b] hurt [f]? Not someone inside a station (the booth takes it), nor the fighter who sent a launcher's grenade.
-  static bool _blastCanHurt(Bomb b, Fighter f) =>
-      !f.isOut && f.state != FighterState.defeated && f.inStation == null && !(b.fromStation && f == b.thrower);
+  /// Can a blast hurt [f]? Not someone inside a station (the booth takes it).
+  static bool _blastCanHurt(Fighter f) => !f.isOut && f.state != FighterState.defeated && f.inStation == null;
 
   /// [b] bursts: walls and blocks, stations (3 strikes) and drones it reaches
   /// take it, and everyone it catches is knocked out (blocking doesn't help).
@@ -789,12 +783,12 @@ class MatchController {
     for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
       if (b.reaches(part.rect(floorY))) hazards.hit(part, blast: true); // a blast breaks a paper or brick wall or block it reaches
     }
-    final caught = fighters.where((f) => _blastCanHurt(b, f) && b.catches(f)).toList(); // (before the booths: one breaking doesn't throw its user into the blast)
+    final caught = fighters.where((f) => _blastCanHurt(f) && b.catches(f)).toList(); // (before the booths: one breaking doesn't throw its user into the blast)
     for (final r in stations.drones) {
-      if (b.reaches(r.hitBox) && !(b.fromStation && r.sender == b.thrower)) stations.breakDrone(stations.dronesStation(r)!);
+      if (b.reaches(r.hitBox)) stations.breakDrone(stations.dronesStation(r)!);
     }
     for (final s in stations.all) {
-      if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes); // (a launcher's own booth too)
+      if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
     }
     for (final f in caught) {
       f.takeHit(cause: KoCause.bomb, by: b.thrower);
@@ -1005,6 +999,38 @@ class MatchController {
     stations.blasts.clear();
   }
 
+  /// Task 10.4: each air strike missile that blew up this frame: a grenade's blast (it can't be blocked). Paper and
+  /// brick walls and floor blocks take a blast hit, booths [Stations.blastStrikes], drones break, everyone it catches
+  /// is knocked out ("air strike"; the caller too), mines go off and gasoline catches fire.
+  void _strikeBlasts() {
+    if (stations.strikeBlasts.isEmpty) return;
+    final floorY = p1.floorY;
+    for (final b in [...stations.strikeBlasts]) {
+      for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
+        if (b.reaches(part.rect(floorY))) hazards.hit(part, blast: true);
+      }
+      final caught = fighters.where((f) => _blastCanHurt(f) && b.reaches(f.body)).toList(); // (before the booths: one breaking doesn't throw its user into the blast)
+      for (final r in stations.drones) {
+        if (b.reaches(r.hitBox)) stations.breakDrone(stations.dronesStation(r)!);
+      }
+      for (final s in stations.all) {
+        if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
+      }
+      for (final f in caught) {
+        f.takeHit(cause: KoCause.airStrike, by: identical(f, b.caller) ? null : b.caller);
+      }
+      if (caught.isNotEmpty) hitStopLeft = hitStopTime;
+      onStrikeBlast?.call(b, caught);
+      for (final m in [...mines]) {
+        if (b.reaches(m.rect)) _burstMine(m);
+      }
+      for (final t in trails) {
+        if (t.gasReachedBy(b.reaches)) _light(t);
+      }
+    }
+    stations.strikeBlasts.clear();
+  }
+
   /// A running chainsaw (past its start-up) cuts: a wall or floor block it
   /// touches takes a hit at once and another every Hazards.sawHitEvery, and
   /// any other fighter touching its zone is knocked out (in player order). Blocking doesn't help.
@@ -1160,7 +1186,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    stations.endRound(); // missiles, drones and the launcher's grenades go
+    stations.endRound(); // missiles, drones and an air strike still to land go
     bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down

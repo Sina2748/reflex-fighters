@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arena.dart';
-import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/controls.dart';
 import 'package:reflex_fighters/game/cpu.dart';
@@ -12,9 +11,9 @@ import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
-import 'package:reflex_fighters/game/stations.dart';
 
-// Task 9.0: grenades (thrown and launched) land somewhere inside a shown zone, never on an exact spot.
+// Task 9.0: thrown grenades land somewhere inside a shown zone, never on an exact spot. (The launcher that also
+// threw them is gone: Task 10.4 made it an air strike station, see stations_test.dart.)
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -41,7 +40,6 @@ void main() {
     for (var d = 0.0; d <= 1500; d += 10) {
       expect(Bomb.spreadFor(d), lessThanOrEqualTo(120));
     }
-    expect(Stations.launcherSpread, 80);
   });
 
   test('with a fixed seed, 200 thrown grenades all land inside their shown zone (flat ground: between the shortest and longest landing, 2 px slack), the same every time; let go anywhere in a 4 s hold (the aim sliding out and back)', () {
@@ -110,64 +108,6 @@ void main() {
     expect((b.zoneFar!.dx - aim.longLanding.dx).abs(), lessThan(40));
     final x = fly(b).dx;
     expect(x, inInclusiveRange(min(b.zoneNear!.dx, b.zoneFar!.dx) - 2, max(b.zoneNear!.dx, b.zoneFar!.dx) + 2));
-  });
-
-  test('launchers: on every arena with one, 200 grenades land within +-launcherSpread of the target (a few px slack), and none ever reaches its own booth', () {
-    final withLauncher = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.launcher)).toList();
-    expect(withLauncher.map((a) => a.id), containsAll(['treehouse', 'jadesteps', 'keep']));
-    for (final arena in withLauncher) {
-      Fighter mk(bool right) => Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: right, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
-      final m = MatchController(mk(true), mk(false), random: Random(4))
-        ..setArena(arena)
-        ..start(GameMode.twoPlayer);
-      for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
-        m.update(dt);
-      }
-      expect(m.stations.labEnter(m.p1, StationKind.launcher), isTrue);
-      final s = m.stations.stateOf(m.p1)!;
-      final booth = s.station.rect(arena.floorY);
-      final targets = Random(9);
-      var counted = 0, thrown = 0;
-      for (var i = 0; i < 200; i++) {
-        // A target somewhere on the floor or a surface (as the player could put it), clear of the booth.
-        final p = m.stations.clampTarget(s, Offset(arena.layout.minX + targets.nextDouble() * (arena.layout.maxX - arena.layout.minX), arena.floorY - targets.nextDouble() * 700),
-            floorY: arena.floorY);
-        s
-          ..targetX = p.dx
-          ..targetY = p.dy;
-        final b = m.stations.launchScattered(s);
-        if (b == null) continue; // (no safe spot at all: nothing thrown)
-        thrown++;
-        final land = b.landingSpot;
-        expect(Bomb.blastAt(land, booth, margin: Stations.launcherBoothClear), isFalse, reason: '${arena.id} grenade $i: its own booth');
-        expect(b.fromStation && b.thrower == m.p1, isTrue); // (it can't hurt its user)
-        m.stations.launchFor(s); // (does the target's own arc reach it? only then is its landing held to the zone)
-        if (s.aimMiss) continue;
-        counted++;
-        expect((land.dx - s.targetX).abs(), lessThanOrEqualTo(Stations.launcherSpread + 8), reason: '${arena.id} grenade $i');
-      }
-      expect(thrown, greaterThan(150), reason: arena.id);
-      expect(counted, greaterThan(50), reason: arena.id);
-    }
-  });
-
-  test('a launcher\'s grenades scatter round its target (each picks its own spot)', () {
-    final arena = Arenas.byId('keep');
-    Fighter mk(bool right) => Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: right, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
-    final m = MatchController(mk(true), mk(false), random: Random(2))
-      ..setArena(arena)
-      ..start(GameMode.twoPlayer);
-    for (var t = 0.0; t < MatchController.countdownTime + dt; t += dt) {
-      m.update(dt);
-    }
-    m.stations.labEnter(m.p1, StationKind.launcher);
-    final s = m.stations.stateOf(m.p1)!;
-    s
-      ..targetX = 1950
-      ..targetY = arena.floorY;
-    final xs = {for (var i = 0; i < 20; i++) m.stations.launchScattered(s)!.landingSpot.dx.round()};
-    expect(xs.length, greaterThan(10));
-    expect(xs.reduce(max) - xs.reduce(min), greaterThan(Stations.launcherSpread)); // (spread across the zone)
   });
 
   group('the CPU', () {

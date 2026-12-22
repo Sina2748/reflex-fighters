@@ -527,6 +527,7 @@ void foldedBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {requi
     final peak = Offset(r.center.dx, r.top);
     _facet(c, [Offset(r.left - 6, r.top + roofH), peak, Offset(r.center.dx, r.top + roofH)], Color.lerp(trim, const Color(0xFFFFFFFF), 0.2)!);
     _facet(c, [peak, Offset(r.right + 6, r.top + roofH), Offset(r.center.dx, r.top + roofH)], Color.lerp(trim, const Color(0xFF000000), 0.15)!);
+    if (kind == StationKind.airStrike) drawStrikeFlag(c, r);
     if (counter) _boothFront(c, r, kind, strikes: strikes, facingRight: facingRight);
   });
 }

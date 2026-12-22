@@ -14,7 +14,7 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// The camera frames a station's missile, quadcopter or launcher grenade too, while it is out.
+// The camera frames a station's missile, quadcopter or a called air strike's zone too, while it is out.
 
 const dt = 1 / 60;
 const floor = 1230.0;
@@ -160,27 +160,18 @@ void main() {
     }
   });
 
-  test('a launcher grenade in flight is framed with its landing zone (Task 9.0: the zone, not the real spot)', () {
-    final (m, cam) = setUp(arenaWith([Piece(Pieces.launcher, {'x': 300.0, 'height': 0.0})]));
-    final s = getIn(m, cam);
+  test('a called air strike is framed with its target zone through its warning and impact (Task 10.4)', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.airStrike, {'x': 300.0, 'height': 0.0})]));
+    getIn(m, cam);
     frame(m, cam); // (S / Down let go)
-    for (var t = 0.0; t < 1.5; t += dt) {
-      m.p1.input.right = true; // the target cross out to the longest throw: 900 px
-      frame(m, cam);
-    }
-    m.p1.input
-      ..right = false
-      ..attackPressed = true;
+    m.p1.input.attackPressed = true; // (the bullseye on the other fighter: called)
     frame(m, cam);
-    final b = m.stations.bombs.single;
-    expect(b.landingX, greaterThan(1100));
-    expect(m.stations.cameraTargets.length, 3); // the grenade and the two ends of its zone
-    for (var t = 0.0; t < 0.6 && !b.landed; t += dt) {
+    final a = m.stations.airStrikes.single;
+    final zone = m.stations.strikeZoneRect(a);
+    expect(m.stations.cameraTargets, [zone]);
+    for (var t = 0.0; t < Stations.airStrikeImpact + 0.5; t += dt) {
       frame(m, cam);
     }
-    for (final end in [b.zoneNear!, b.zoneFar!]) {
-      expect(shows(cam, Rect.fromCircle(center: end, radius: 10)) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
-    }
-    expect(s.user, m.p1);
+    expect(shows(cam, zone) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
   });
 }

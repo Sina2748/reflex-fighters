@@ -21,10 +21,10 @@ class PlayerInput {
   /// Throw away the held item (S for player 1, Down for player 2).
   bool throwAwayPressed = false;
 
-  /// S / Down is held (held 0.2 s in front of a station, it gets you in; inside the missile or launcher station it steers; see stations.dart).
+  /// S / Down is held (held 0.2 s in front of a station, it gets you in; inside the missile or air strike station it steers; see stations.dart).
   bool down = false;
 
-  /// W / Up (the jump key) is held (inside the missile or launcher station it steers).
+  /// W / Up (the jump key) is held (inside the missile or air strike station it steers).
   bool up = false;
 
   /// A controller's stick pushed past its dead zone, as a direction (x right, y down; null: not pushed, or keys).

@@ -98,7 +98,7 @@ void main() {
 
   test('the piece list: every kind has a palette name, an icon, defaults for its fields, and builds into a layout', () {
     expect([for (final k in Pieces.all) k.id],
-        ['ledge', 'barrier', 'wall', 'floor', 'tree', 'spikes', 'missile', 'quadcopter', 'launcher', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2', 'p3', 'p4']); // (P3 and P4: optional, Task 10.0)
+        ['ledge', 'barrier', 'wall', 'floor', 'tree', 'spikes', 'missile', 'quadcopter', 'airstrike', 'spring', 'fan', 'pit', 'sea', 'lava', 'liftV', 'liftH', 'p1', 'p2', 'p3', 'p4']); // (P3 and P4: optional, Task 10.0)
     for (final k in Pieces.all) {
       expect(k.label, isNotEmpty);
       for (final f in k.fields) {

@@ -77,7 +77,7 @@ enum Sfx {
   stationEnter(['station_enter'], 0.7, StandIn(ShippedSound.block, _loud)),
   stationExit(['station_exit'], 0.7, StandIn(ShippedSound.dash, _loud)),
   missile(['missile'], 0.8, StandIn(ShippedSound.dash, _quiet)),
-  launcher(['launcher'], 0.8, StandIn(ShippedSound.dash, _quiet)),
+  airStrike(['launcher'], 0.8, StandIn(ShippedSound.dash, _quiet)), // (Task 10.4: calling an air strike; the old launcher's thunk until a siren is made)
   readyDing(['ready_ding'], 0.4, StandIn.silent()),
 
   // --- Knockouts (layered on the hit, which still plays: so their stand-ins are silent, not a second hit) ---

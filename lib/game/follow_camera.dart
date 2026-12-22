@@ -13,7 +13,7 @@ class EdgeArrow {
 /// Where the camera looks and how far it zooms, so both fighters are always
 /// on screen: it frames the box around both bodies (with some room around
 /// them; and around [extras] too, like a third fighter: a station's missile,
-/// drone or launcher grenade while it is out), zooming out when they are far apart and in when they are close,
+/// drone, or a called air strike's target zone while it is out), zooming out when they are far apart and in when they are close,
 /// and never shows anything outside the world. It glides towards that view
 /// a bit each frame instead of jumping. Only rules here; the game moves the
 /// real camera.

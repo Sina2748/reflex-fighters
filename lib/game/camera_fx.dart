@@ -6,7 +6,7 @@ import 'follow_camera.dart';
 // Task 9.1: a more dramatic camera. Everything that moves the view on top of the follow camera lives here, with
 // all its numbers: the shake ("trauma"), the kick in the direction of a force, zoom punches, the KO slow motion,
 // the final 10 seconds' creep-in, and the white flash and dark screen edge. Task 10.3: blasts (grenade, mine,
-// launcher, missile, a booth breaking, gas catching fire) shake much harder and longer than punches.
+// air strike, missile, a booth breaking, gas catching fire) shake much harder and longer than punches.
 // Only rules and numbers (no drawing, no game objects), so the tests can drive it with plain values.
 
 /// Where the SCREEN SHAKE setting is kept in the browser's storage.
@@ -37,7 +37,7 @@ enum CameraEvent {
   wallBreak,
   blast, // a grenade or mine blast that caught someone (or [blastMiss])
   blastMiss,
-  launcherBlast,
+  airStrikeBlast,
   missileBlast,
   boothBreak,
   highLanding, // landing from a fall of more than [CameraFx.highFall]
@@ -69,7 +69,7 @@ class CameraFx {
         CameraEvent.wallBreak => 0.45,
         CameraEvent.blast => 0.9,
         CameraEvent.blastMiss => 0.6,
-        CameraEvent.launcherBlast => 0.85,
+        CameraEvent.airStrikeBlast => 0.85,
         CameraEvent.missileBlast => 1.0,
         CameraEvent.boothBreak => 0.9,
         CameraEvent.highLanding => 0.15,
@@ -82,7 +82,7 @@ class CameraFx {
 
   /// The explosions: their trauma goes in the slower-draining pool ([blastTrauma]).
   static bool isBlast(CameraEvent e) => switch (e) {
-        CameraEvent.blast || CameraEvent.blastMiss || CameraEvent.launcherBlast || CameraEvent.missileBlast || CameraEvent.boothBreak || CameraEvent.fireCatches => true,
+        CameraEvent.blast || CameraEvent.blastMiss || CameraEvent.airStrikeBlast || CameraEvent.missileBlast || CameraEvent.boothBreak || CameraEvent.fireCatches => true,
         _ => false,
       };
 

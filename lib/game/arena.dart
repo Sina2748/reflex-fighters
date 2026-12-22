@@ -190,8 +190,9 @@ enum StationKind {
   /// A small paper quadcopter, flown anywhere; it shoots darts (Task 8.6: it replaced the robot).
   quadcopter,
 
-  /// A paper catapult that throws grenades all over the arena.
-  launcher,
+  /// An air strike (Task 10.4: it replaced the grenade launcher): aim a bullseye anywhere, call it, and 3 s later
+  /// dumb missiles fall on it from the sky.
+  airStrike,
 }
 
 /// A station: a small folded-paper booth standing on the floor, a ledge, a

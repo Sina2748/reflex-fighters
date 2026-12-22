@@ -55,6 +55,7 @@ void main() {
       KoCause.bomb: KoEffect.blast,
       KoCause.mine: KoEffect.blast,
       KoCause.missile: KoEffect.blast,
+      KoCause.airStrike: KoEffect.blast,
       KoCause.fire: KoEffect.burn,
       KoCause.sea: KoEffect.soggy,
       KoCause.pit: KoEffect.shred, // (bursting up from the tacks)

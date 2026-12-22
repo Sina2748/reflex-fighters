@@ -245,7 +245,7 @@ const treeHouseJson = r'''
   "pieces": [
     {"kind":"floor","x":1050,"height":810,"material":"cement"},
     {"kind":"tree","x":2010,"flip":false},
-    {"kind":"launcher","x":1060,"height":810},
+    {"kind":"airstrike","x":1060,"height":810},
     {"kind":"spring","x":70,"width":60,"base":0},
     {"kind":"ledge","x":490,"height":260,"width":320},
     {"kind":"ledge","x":1550,"height":240,"width":320},
@@ -350,7 +350,7 @@ const harbourJson = r'''
 }
 ''';
 
-// Task 8.7: a quadcopter and a launcher station.
+// Task 8.7: a quadcopter and a launcher station (Task 10.4: now an air strike station).
 const jadeStepsJson = r'''
 {
   "id": "jadesteps",
@@ -369,7 +369,7 @@ const jadeStepsJson = r'''
     {"kind":"floor","x":1740,"height":150,"material":"cement"},
     {"kind":"tree","x":2200,"flip":false},
     {"kind":"quadcopter","x":580,"height":150},
-    {"kind":"launcher","x":1740,"height":150},
+    {"kind":"airstrike","x":1740,"height":150},
     {"kind":"pit","x":1200,"width":130},
     {"kind":"ledge","x":1750,"height":300,"width":200},
     {"kind":"ledge","x":550,"height":300,"width":200},
@@ -383,7 +383,9 @@ const jadeStepsJson = r'''
 }
 ''';
 
-// Task 8.7: a launcher and a missile station.
+// Task 8.7: a launcher and a missile station (Task 10.4: the launcher is now an air strike station, and the missile
+// station moved from x 1950 to 1300, as far from both starts; the lift's lowest stop went from 100 to 160 px to clear
+// its booth and the missiles it launches).
 const keepJson = r'''
 {
   "id": "keep",
@@ -399,12 +401,12 @@ const keepJson = r'''
     {"kind":"wall","x":150,"base":0,"material":"brick"},
     {"kind":"wall","x":700,"base":0,"material":"paper"},
     {"kind":"floor","x":1150,"height":150,"material":"cement"},
-    {"kind":"launcher","x":1150,"height":150},
-    {"kind":"missile","x":1950,"height":0},
+    {"kind":"airstrike","x":1150,"height":150},
+    {"kind":"missile","x":1300,"height":0},
     {"kind":"fan","x":2560,"height":0,"direction":"left","alwaysOn":false,"length":600},
     {"kind":"pit","x":450,"width":130},
     {"kind":"pit","x":2250,"width":130},
-    {"kind":"liftV","x":1400,"from":100,"to":600,"width":200,"speed":120},
+    {"kind":"liftV","x":1400,"from":160,"to":600,"width":200,"speed":120},
     {"kind":"ledge","x":1650,"height":150,"width":200},
     {"kind":"ledge","x":850,"height":300,"width":240},
     {"kind":"ledge","x":1630,"height":300,"width":240},

@@ -15,6 +15,7 @@ import 'menu.dart';
 import 'pickup.dart';
 import 'screens.dart';
 import 'sounds.dart';
+import 'stations.dart' show Stations;
 
 /// One line of the Test Lab panel: a name, maybe a value to pick with
 /// Left/Right, and what Enter does with it. A switch (on/off) shows its real
@@ -104,7 +105,7 @@ class TestLab {
   final double Function()? trauma;
 
   /// What "Camera FX" can play, in its order.
-  static const cameraFxNames = ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'launcher blast', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo'];
+  static const cameraFxNames = ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'air strike', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo'];
 
   /// The screens (menus, pause...), so a jump shows the right one. Tests may leave it out.
   final ScreenFlow? flow;
@@ -564,9 +565,23 @@ class TestLab {
           shows: () => match.hazards.fanMode.index),
       LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
       LabLine('Put P1 in a station', // (Task 8.5: try the stations without climbing to them; one of this arena's, in order)
-          values: const ['missile', 'quadcopter', 'launcher'],
+          values: const ['missile', 'quadcopter', 'air strike'],
           run: (i) => match.stations.labEnter(match.p1, StationKind.values[i])),
       LabLine('Light all gasoline now', run: (_) => match.labLightAllGas()),
+      // (Task 10.4: an air strike called by P1 on a chosen spot, as if from this arena's air strike station; none: nothing.)
+      LabLine('Call air strike',
+          values: const ['on P2', 'on P1', 'middle', 'left end', 'right end'],
+          run: (i) {
+            final l = match.stations.layout, floorY = match.p1.floorY;
+            final (x, y) = switch (i) {
+              0 => (match.p2.position.x, match.p2.position.y),
+              1 => (match.p1.position.x, match.p1.position.y),
+              2 => ((l.minX + l.maxX) / 2, floorY),
+              3 => (l.minX + Stations.airStrikeSpread, floorY),
+              _ => (l.maxX - Stations.airStrikeSpread, floorY),
+            };
+            match.stations.labCallStrike(match.p1, x, y);
+          }),
       LabLine('Arena',
           values: ['Normal (rotating)', for (final a in match.arenas) a.name],
           run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),

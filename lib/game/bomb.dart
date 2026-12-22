@@ -32,25 +32,14 @@ class Bomb {
         x = thrower.position.x,
         y = thrower.position.y - BombPickup.size / 2,
         _speedX = (thrower.facingRight ? 1 : -1) * speedForDistance(distance),
-        _speedY = -speedForDistance(distance) * steepness,
-        fromStation = false;
+        _speedY = -speedForDistance(distance) * steepness;
 
   /// Let go of (no speed) with its middle at ([x], [y]), as if [thrower] threw it (tests).
   Bomb.droppedAt(this.thrower, this.x, this.y)
       : floorY = thrower.floorY,
         arena = thrower.arena,
         _speedX = 0,
-        _speedY = 0,
-        fromStation = false;
-
-  /// Thrown by a launcher station that [thrower] is using, from ([x], [y]) at
-  /// this speed. It can't hurt [thrower] (see [fromStation]).
-  Bomb.launched(this.thrower, this.x, this.y, double speedX, double speedY)
-      : floorY = thrower.floorY,
-        arena = thrower.arena,
-        _speedX = speedX,
-        _speedY = speedY,
-        fromStation = true;
+        _speedY = 0;
 
   /// A copy of [b] in flight (to work out where it will land).
   Bomb._copy(Bomb b)
@@ -61,8 +50,7 @@ class Bomb {
         y = b.y,
         _speedX = b._speedX,
         _speedY = b._speedY,
-        landed = b.landed,
-        fromStation = b.fromStation;
+        landed = b.landed;
 
   // --- Tuning numbers ---
   static const double tapDistance = 150; // a quick tap throws it this far (on flat ground)...
@@ -138,16 +126,12 @@ class Bomb {
   final double floorY;
   final ArenaLayout arena;
 
-  /// Thrown by a launcher station: it can't hurt [thrower], nor their station.
-  final bool fromStation;
-
-  /// Where it might come down (Task 9.0): its zone, from the shortest landing to the longest (a launcher's: the
-  /// target's surface either side). What the players see and the CPU fears, never the real landing. Null: no zone
-  /// (one dropped by a test).
+  /// Where it might come down (Task 9.0): its zone, from the shortest landing to the longest. What the players see and
+  /// the CPU fears, never the real landing. Null: no zone (one dropped by a test).
   Offset? zoneNear, zoneFar;
 
   /// A thrown grenade's shortest and longest arcs (from [preview] at the throw): the folded look fills the area
-  /// between them, ahead of the grenade. Null for a launcher's (and one dropped by a test).
+  /// between them, ahead of the grenade. Null for one dropped by a test.
   List<Offset>? zoneShortPath, zoneLongPath;
 
   /// Would a blast anywhere in the zone from [a] to [b] (with its [blastRadius], and [margin] more) touch the

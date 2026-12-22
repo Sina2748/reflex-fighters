@@ -102,6 +102,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double stickBlinksPerSecond = 8; // while about to disappear (the bomb too)
 
   // --- The thrown bomb and its burst ---
+  // --- The air strike (Task 10.4) ---
+  static const Color strikeRed = Color(0xFFE53935); // the locked bullseye pulses between this and danger yellow...
+  static const double strikePulse = 14; // ...this fast (radians per second)
+  static const double strikeRingMin = 14, strikeRingGrow = 110; // the warning's ring: this big at the end, this much bigger at the call
+  static const double strikeAreaAlpha = 0.18; // the column the missiles fall through: this see-through (stronger as they come)
+  static const double strikeStreak = 40; // the white speed streak behind a falling missile
+
   static const double dangerCircleTime = 0.5; // a grenade this close to landing shows its blast circle where it will come down
   static const double bombSpin = 4; // radians per second while a grenade flies (a slow spin)
   static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
@@ -447,7 +454,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final keys = pad ? 'the stick' : (player == 1 ? 'W A S D' : 'the arrows');
     return switch (s.station.kind) {
       StationKind.missile => 'Steer with $keys',
-      StationKind.launcher => 'Move the target with $keys, attack to throw',
+      StationKind.airStrike => 'Aim with $keys, attack to call the strike',
       StationKind.quadcopter => 'Fly with $keys, attack to shoot',
     };
   }
@@ -465,7 +472,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The knockout sound for [f] knocked out by [cause] (Task 7.7), played over the hit's own sound.
   Sfx _koSound(Fighter f, KoCause cause) => switch (cause) {
-        KoCause.bomb || KoCause.mine || KoCause.missile => Sfx.koBlast,
+        KoCause.bomb || KoCause.mine || KoCause.missile || KoCause.airStrike => Sfx.koBlast,
         KoCause.fire => Sfx.koBurn,
         KoCause.sea => (arena.layout.seaUnder(f.position.x)?.lava ?? false) ? Sfx.sizzle : Sfx.splash,
         KoCause.pit || KoCause.spikes => Sfx.koPin,
@@ -661,9 +668,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        // A strong shake if it caught someone, a smaller one if it missed; a launcher's its own.
-        _blastFx(Offset(bomb.x, bomb.y), bomb.fromStation ? CameraEvent.launcherBlast : (caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast), caught,
-            radius: Bomb.blastRadius);
+        // A strong shake if it caught someone, a smaller one if it missed.
+        _blastFx(Offset(bomb.x, bomb.y), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught, radius: Bomb.blastRadius);
+      }
+      ..onStrikeBlast = (b, caught) {
+        // Task 10.4: an air strike missile (a grenade's blast, the big blast effects).
+        _play(Sfx.blast);
+        world.add(_Burst(Vector2(b.centre.dx, b.centre.dy)));
+        for (final f in caught) {
+          f.flash();
+        }
+        _blastFx(b.centre, CameraEvent.airStrikeBlast, caught, radius: Bomb.blastRadius);
       }
       ..onIgnite = ((_) {
         _play(Sfx.ignite);
@@ -781,7 +796,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _play(Sfx.wallBreak);
         world.add(_Burst(Vector2(r.x, r.y - Drone.height / 2), radius: FighterGame.puffRadius));
       }
-      ..onLaunch = ((_) => _play(Sfx.launcher));
+      ..onAirStrikeCalled = ((_) => _play(Sfx.airStrike)) // (the warning starts)
+      ..onStrikeFizzle = (m, {required lava}) {
+        _play(Sfx.fizzle);
+        world.add(_Splash(Vector2(m.x, floorY + Sea.surfaceDrop), lava: lava)); // (down in the sea or lava: no blast)
+      };
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_AimArcs(this));
@@ -827,7 +846,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final framed = match.inRound;
     final a = framed.first.body, b = framed.length == 1 ? a : framed.skip(1).map((f) => f.body).reduce((x, y) => x.expandToInclude(y));
     if (builderOpen) return _builderCamera();
-    final extras = match.stations.cameraTargets; // a missile, drone or launcher grenade out: framed too
+    final extras = match.stations.cameraTargets; // a missile, a drone or an air strike's target zone: framed too
     if (!fightersShown || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b, extras);
@@ -993,8 +1012,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _blastFx(Offset((p1.position.x + p2.position.x) / 2, p2.body.center.dy), CameraEvent.blastMiss, const [], radius: Bomb.blastRadius);
       case 'mine blast':
         _blastFx(p2.body.center, CameraEvent.blast, [p2], radius: Mine.blastRadius);
-      case 'launcher blast':
-        _blastFx(p2.body.center, CameraEvent.launcherBlast, [p2], radius: Bomb.blastRadius);
+      case 'air strike':
+        _blastFx(p2.body.center, CameraEvent.airStrikeBlast, [p2], radius: Bomb.blastRadius);
       case 'missile blast':
         _blastFx(p2.body.center, CameraEvent.missileBlast, [p2], radius: Missile.blastRadius);
       case 'booth breaks':
@@ -3476,7 +3495,7 @@ class _StationBooths extends PositionComponent {
       }
       final recharging = s.rechargeLeft > 0;
       if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
-      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
+      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes);
       if (recharging) {
         canvas.restore();
         final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (above the head of someone standing in front)
@@ -3512,15 +3531,14 @@ class _StationFronts extends PositionComponent with FightOnly {
   void render(Canvas canvas) {
     for (final s in game.match.stations.all) {
       if (s.inUse && !s.broken) {
-        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
+        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes);
       }
     }
   }
 }
 
-/// What the stations send out: missiles, drones, and the launcher's
-/// grenades with their dotted arcs and landing crosses (both players see
-/// them), plus a faint cross where the launcher's next grenade will go.
+/// What the stations send out: missiles, drones, and air strikes (Task 10.4): the bullseye being aimed, a called
+/// strike's warning (its area and its pulsing bullseye) and its falling missiles. Everyone sees them all.
 class _StationShots extends PositionComponent with FightOnly {
   _StationShots(this.game) : super(priority: 5); // in front of the fighters
   @override
@@ -3559,56 +3577,93 @@ class _StationShots extends PositionComponent with FightOnly {
         canvas.restore();
       }
       final u = s.user;
-      if (u != null && s.station.kind == StationKind.launcher) {
-        // Where the next one goes (both players see it, Task 9.0): a faint dotted arc to its target, the zone round the
-        // target it will come down somewhere in, and a small dot in the middle (what the keys steer).
-        final path = stations.launchFor(s).pathAhead;
-        final colour = _colour(u).withValues(alpha: 0.45);
-        final dot = Paint()..color = colour.withValues(alpha: 0.45 * FighterGame.arcBandAlpha * 2);
-        for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-          canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
-        }
-        final (zoneNear, zoneFar) = stations.launcherZone(s);
-        const up = Offset(0, -BombPickup.size / 2); // (drawZone takes where the grenade's middle would be)
-        FighterGame.drawZone(canvas, zoneNear + up, zoneFar + up, game.zoneColour(u));
-        canvas.drawCircle(stations.launcherSpot(s), FighterGame.aimDotSize * 1.4, Paint()..color = colour.withValues(alpha: 0.9));
-        // The target point itself, when it is up in the air over the surface it drops onto: a small ring, and dots down to it.
-        final point = Offset(s.targetX, s.targetY), spot = stations.launcherSpot(s);
+      if (u != null && s.station.kind == StationKind.airStrike) {
+        // Aiming (both players see it): the scatter zone faintly, a bullseye on the surface under the point (what the
+        // keys steer), and, with the point up in the air over it, a small ring there and dots down to it.
+        final colour = _colour(u);
+        final spot = stations.strikeSpot(s), point = Offset(s.targetX, s.targetY);
+        Offset at(double x) => stations.surfaceUnder(x.clamp(game.arena.layout.minX + 1, game.arena.layout.maxX - 1).toDouble(), s.targetY, game.floorY);
+        const up = Offset(0, -BombPickup.size / 2); // (drawZone takes where a grenade's middle would be)
+        FighterGame.drawZone(canvas, at(spot.dx - Stations.airStrikeSpread) + up, at(spot.dx + Stations.airStrikeSpread) + up, game.zoneColour(u));
+        _bullseye(canvas, spot, colour.withValues(alpha: 0.9), 1);
         if (spot.dy - point.dy > FighterGame.aimCrossSize * 2) {
-          final ring = Paint()
-            ..color = colour
-            ..style = PaintingStyle.stroke
+          _ring
+            ..color = colour.withValues(alpha: 0.6)
             ..strokeWidth = 2;
-          canvas.drawCircle(point, FighterGame.aimCrossSize * 0.7, ring);
+          canvas.drawCircle(point, FighterGame.aimCrossSize * 0.7, _ring);
+          _dot.color = colour.withValues(alpha: 0.35);
           for (var y = point.dy + FighterGame.aimCrossSize * 2; y < spot.dy - FighterGame.aimCrossSize; y += FighterGame.missileAimGap) {
-            canvas.drawCircle(Offset(point.dx, y), FighterGame.aimDotSize * 0.6, dot);
+            canvas.drawCircle(Offset(point.dx, y), FighterGame.aimDotSize * 0.6, _dot);
           }
         }
       }
     }
-    for (final b in stations.bombs) {
-      if (b.inSea) {
-        canvas.save();
-        canvas.translate(b.x, b.y + Sea.surfaceDrop + b.sunk * 20);
-        canvas.scale(fighterScale);
-        canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - b.sunk));
-        drawPaperBomb(canvas, pin: false);
-        canvas.restore();
-        canvas.restore();
-        continue;
+    // Called air strikes (Task 10.4), seen by everyone: the scatter area the missiles fall through down to whatever
+    // they will hit first, and the locked bullseye pulsing danger red / yellow with a ring shrinking over the 3 s.
+    for (final a in stations.airStrikes) {
+      final left = a.warningLeft;
+      _strikeArea(canvas, stations, a, strength: 1 - left / Stations.airStrikeImpact);
+      final pulse = 0.5 + 0.5 * sin(a.age * FighterGame.strikePulse);
+      final hot = Color.lerp(FighterGame.strikeRed, dangerYellow, pulse)!;
+      _bullseye(canvas, a.spot, hot, 1.15);
+      if (left > 0) {
+        _ring
+          ..color = hot.withValues(alpha: 0.85)
+          ..strokeWidth = 3;
+        canvas.drawCircle(a.spot, FighterGame.strikeRingMin + FighterGame.strikeRingGrow * left / Stations.airStrikeImpact, _ring);
       }
-      // In the air: its zone until it lands (Task 9.0: never its path or where it will really come down).
-      final near = b.zoneNear, far = b.zoneFar;
-      if (near != null && far != null) {
-        FighterGame.drawZone(canvas, near, far, game.zoneColour(b.thrower), strength: (1 - b.timeToLand / FighterGame.dangerCircleTime).clamp(0.0, 1.0));
-      }
+    }
+    for (final m in stations.strikeMissiles) {
+      if (!stations.airStrikes.contains(m.strike)) _strikeArea(canvas, stations, m.strike, strength: 1);
+    }
+    // The missiles: folded paper rockets falling nose first, a short white speed streak behind each.
+    for (final m in stations.strikeMissiles) {
+      final back = Offset(-cos(m.angle), -sin(m.angle));
+      final tail = m.nose + back * StrikeMissile.length;
+      _streak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
+      canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _streak);
       canvas.save();
-      canvas.translate(b.x, b.y);
-      canvas.rotate(FighterGame.bombSpin * b.age * (b.goingRight ? 1 : -1));
-      canvas.scale(fighterScale);
-      drawPaperBomb(canvas, pin: false);
+      final mid = m.nose + back * (StrikeMissile.length / 2);
+      canvas.translate(mid.dx, mid.dy);
+      drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
       canvas.restore();
     }
+  }
+
+  static final Paint _ring = Paint()..style = PaintingStyle.stroke;
+  static final Paint _dot = Paint();
+  static final Paint _fill = Paint();
+  static final Paint _streak = Paint()
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+  static final Path _area = Path();
+
+  /// A bullseye on the ground at [c]: two rings and a dot ([k]: its size).
+  void _bullseye(Canvas canvas, Offset c, Color colour, double k) {
+    _ring
+      ..color = colour
+      ..strokeWidth = 2.5;
+    canvas.drawOval(Rect.fromCenter(center: c, width: 44 * k, height: 16 * k), _ring);
+    canvas.drawOval(Rect.fromCenter(center: c, width: 22 * k, height: 8 * k), _ring);
+    canvas.drawOval(Rect.fromCenter(center: c, width: 7 * k, height: 3.5 * k), _fill..color = colour);
+  }
+
+  /// The column an air strike's missiles fall through, [Stations.airStrikeSpread] either side of its bullseye, from
+  /// the top down to the first thing each would hit (so a ledge over you shows as cover): see-through danger yellow
+  /// in the folded look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
+  void _strikeArea(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
+    final floorY = game.floorY, top = stations.strikeTopY(floorY);
+    final x0 = a.target.dx - Stations.airStrikeSpread, x1 = a.target.dx + Stations.airStrikeSpread;
+    _area
+      ..reset()
+      ..moveTo(x0, top)
+      ..lineTo(x1, top);
+    for (var x = x1; x >= x0 - 1e-9; x -= Stations.strikeSampleStep) {
+      _area.lineTo(x, stations.strikeLandingAt(x, floorY).dy);
+    }
+    _area.close();
+    final colour = ArtStyle.folded ? FighterGame.grenadeZoneColour : _colour(a.caller);
+    canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
   }
 }
 

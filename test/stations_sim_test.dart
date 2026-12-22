@@ -8,14 +8,14 @@ import 'package:reflex_fighters/game/arenas.dart';
 // (task 6.4 asks to report any over 35% of KOs, and booth breaks over 25%;
 // this test fails over 40% for a station, like the arena sims, and over 25% for booth breaks).
 
-/// A test arena: the floor, a ledge, and one of each station (the launcher up on the ledge).
+/// A test arena: the floor, a ledge, and one of each station (the air strike one up on the ledge; it was the launcher).
 Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', width: 2400, height: 1350, pieces: [
       Piece(Pieces.p1, {'x': 700.0, 'height': 0.0}),
       Piece(Pieces.p2, {'x': 1700.0, 'height': 0.0}),
       Piece(Pieces.missile, {'x': 450.0, 'height': 0.0}),
       Piece(Pieces.quadcopter, {'x': 1950.0, 'height': 0.0}),
       Piece(Pieces.ledge, {'x': 1200.0, 'height': 150.0, 'width': 320.0}),
-      Piece(Pieces.launcher, {'x': 1200.0, 'height': 150.0}),
+      Piece(Pieces.airStrike, {'x': 1200.0, 'height': 150.0}),
     ]);
 
 void main() {
@@ -45,9 +45,12 @@ void main() {
     expect(s.matches, 60);
     // (4 s, not the arenas' 5: since the CPU dodges station missiles by jumping over them (the follow-up
     // to 6.4), a CPU flying a missile at another CPU ends rounds quickly; about 4.8 s here.)
-    expect(s.averageRound, inInclusiveRange(4, 12));
+    // (13 s, not 12: Task 10.4 made this test arena's launcher an air strike station, which ends far fewer rounds
+    // (the CPU dodges its 2.5 s warning), so rounds here run about 12.6 s. Only this test arena: the real arenas keep
+    // their 5-12 s, see arena_sim_test.dart.)
+    expect(s.averageRound, inInclusiveRange(4, 13));
     expect(s.timeOuts / s.rounds, lessThan(0.10));
-    for (final way in ['missile', 'drone', 'grenade']) {
+    for (final way in ['missile', 'drone', 'grenade', 'airStrike']) {
       expect(s.share(way), lessThanOrEqualTo(0.40), reason: '$way ends ${(100 * s.share(way)).round()}% of rounds');
     }
     expect(s.share('booth'), lessThanOrEqualTo(0.25));

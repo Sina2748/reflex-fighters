@@ -13,13 +13,13 @@ import 'package:reflex_fighters/game/dart.dart';
 import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
+import 'package:reflex_fighters/game/items.dart';
 import 'package:reflex_fighters/game/follow_camera.dart';
-import 'package:reflex_fighters/game/pickup.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// Tasks 6.2 and 6.4: stations (guided missile, robot, launcher).
+// Tasks 6.2 and 6.4: stations (guided missile, robot, launcher; Task 10.4: the launcher is now an air strike).
 
 const dt = 1 / 60;
 const floor = 1230.0; // an arena 1350 high: its floor
@@ -126,8 +126,8 @@ void main() {
       expect(m2.p1.holdsStick, isFalse);
     });
 
-    test('inside the missile or launcher station S / Down steers (it doesn\'t get you out)', () {
-      for (final kind in [Pieces.missile, Pieces.launcher]) {
+    test('inside the missile or air strike station S / Down steers (it doesn\'t get you out)', () {
+      for (final kind in [Pieces.missile, Pieces.airStrike]) {
         final m = fight(layoutOf([station(kind, 600)]), 600, 2100);
         final s = getIn(m);
         m.p1.input
@@ -156,7 +156,7 @@ void main() {
     });
 
     test('20 s of use, then popped out; 10 s of recharging, when nobody can get in; then ready again', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
+      final m = fight(layoutOf([station(Pieces.airStrike, 600)]), 600, 2100);
       final s = getIn(m);
       var t = s.usedFor; // (already used a frame or two)
       while (m.p1.inStation != null && t < 22) {
@@ -194,7 +194,7 @@ void main() {
 
   group('strikes and breaking', () {
     test('punches and stick swings on someone inside hit the station instead (they are safe)', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
+      final m = fight(layoutOf([station(Pieces.airStrike, 600)]), 600, 2100);
       final s = getIn(m);
       m.p2.position.x = 600 + Fighter.bodyWidth + 20;
       punch(m, m.p2, 2);
@@ -205,7 +205,7 @@ void main() {
     });
 
     test('7 strikes break it (a grenade blast is 3); whoever is inside is knocked out ("booth"); broken until the next round', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
+      final m = fight(layoutOf([station(Pieces.airStrike, 600)]), 600, 2100);
       final s = getIn(m);
       m.bomb = Bomb.droppedAt(m.p2, 600, floor - 10);
       run(m, dt);
@@ -250,7 +250,7 @@ void main() {
     });
 
     test('a running chainsaw on someone inside: a strike every 0.25 s on the booth, never a KO', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600)]), 600, 2100);
+      final m = fight(layoutOf([station(Pieces.airStrike, 600)]), 600, 2100);
       final s = getIn(m);
       m.p2
         ..position.x = 600 + Fighter.bodyWidth / 2 + Station.width / 2
@@ -270,7 +270,7 @@ void main() {
 
     test('a station on a floor block breaks when the block breaks, and whoever is inside is knocked out ("booth")', () {
       final m = fight(
-          layoutOf([station(Pieces.launcher, 600, height: 150), Piece(Pieces.floor, {'x': 600.0, 'height': 150.0, 'material': 'paper'})]),
+          layoutOf([station(Pieces.airStrike, 600, height: 150), Piece(Pieces.floor, {'x': 600.0, 'height': 150.0, 'material': 'paper'})]),
           300,
           2100);
       final s = m.stations.all.single;
@@ -750,255 +750,281 @@ void main() {
     });
   });
 
-  group('launcher station', () {
-    test('one grenade per press of attack, at most one every 0.3 s; nothing without pressing', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
+  group('air strike station (Task 10.4)', () {
+    /// p1 inside the air strike station at its feet, the S / Down from getting in let go.
+    StationState inStrike(MatchController m) {
       final s = getIn(m);
-      var launched = 0;
-      m.stations.onLaunch = (_) => launched++;
-      run(m, 1);
-      expect(launched, 0);
-      run(m, 1, each: () => m.p1.input.attackPressed = true); // pressed every frame: one each 0.3 s
-      expect(launched, 4); // at 0, 0.3, 0.6 and 0.9 s
-      expect(s.shotsFired, 4);
-      expect(Stations.launcherEvery, 0.3);
+      m.p1.input.down = false;
+      run(m, dt);
+      return s;
+    }
+
+    /// Run [m] until every air strike has come down (or [limit] seconds).
+    void untilOver(MatchController m, {double limit = 8}) {
+      for (var t = 0.0; t < limit && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+        m.update(dt);
+      }
+    }
+
+    test('the numbers', () {
+      expect((Stations.airStrikeMissiles, Stations.airStrikeImpact, Stations.airStrikeSpread, Stations.airStrikeStagger), (5, 2.5, 150, 0.12));
+      expect((StrikeMissile.speed, Stations.strikeTargetSpeed, Stations.useTime, Stations.rechargeTime, Stations.strikesToBreak), (1100, 900, 20, 10, 7));
     });
 
-    test('the target starts on the other fighter\'s feet and moves any way with the keys at 900 px/s (up and down too); the cross sits on the surface under it', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200), Piece(Pieces.ledge, {'x': 1700.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
-      final s = getIn(m);
+    test('in, aim (the bullseye starts on the nearest enemy, moves any way at 900 px/s, over the whole arena); one strike per visit: attack calls it, you pop out, it recharges 10 s', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200), Piece(Pieces.ledge, {'x': 1700.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
+      final s = inStrike(m);
       expect((s.targetX, s.targetY), (1900, floor)); // on their feet
-      expect(m.stations.launcherSpot(s), const Offset(1900, floor));
-      expect(s.facingRight, isTrue);
-      m.p1.input.up = true; // W: up
+      expect(m.stations.strikeSpot(s), const Offset(1900, floor));
+      m.p1.input.up = true;
       run(m, 0.1);
-      expect(floor - s.targetY, closeTo(Stations.launcherTargetSpeed * 0.1, 15));
-      expect(m.stations.launcherSpot(s), Offset(s.targetX, floor)); // up in the air: it drops onto the floor under it
+      expect(floor - s.targetY, closeTo(Stations.strikeTargetSpeed * 0.1, 15));
+      expect(m.stations.strikeSpot(s), Offset(s.targetX, floor)); // up in the air: the marker sits on the floor under it
       m.p1.input
         ..up = false
-        ..left = true; // A: over the ledge (1580-1820), still under its top
+        ..left = true;
       run(m, 0.2);
       expect(s.targetX, inInclusiveRange(1600, 1800));
-      expect(m.stations.launcherSpot(s).dy, floor); // (under the ledge: the floor)
       m.p1.input
         ..left = false
         ..up = true;
-      run(m, 0.3); // up past the ledge's top: now it drops onto the ledge
-      expect(s.targetY, lessThan(floor - 300));
-      expect(m.stations.launcherSpot(s), Offset(s.targetX, floor - 300));
-      m.p1.input
-        ..up = false
-        ..attackPressed = true;
-      Bomb? b;
-      m.stations.onLaunch = (x) => b = x;
+      run(m, 0.3); // up past the ledge's top: the marker sits on the ledge
+      expect(m.stations.strikeSpot(s), Offset(s.targetX, floor - 300));
+      m.p1.input.up = false;
+      // The whole arena: wall to wall, floor to top.
+      final l = m.p1.arena.minX, r = m.p1.arena.maxX;
+      for (final spot in [Offset(l + 1, floor), Offset(r - 1, floor), Offset(400, floor - m.stations.strikeTargetTop)]) {
+        expect(m.stations.clampTarget(s, spot, floorY: floor), spot);
+      }
+      // Attack: the strike is called on the bullseye; p1 pops out at once; the booth recharges.
+      var called = 0;
+      m.stations.onAirStrikeCalled = (_) => called++;
+      m.p1.input.attackPressed = true;
       run(m, dt);
-      expect(b!.landingSpot.dx, closeTo(s.targetX, 10));
-      expect(b!.landingSpot.dy + BombPickup.size / 2, closeTo(floor - 300, 1)); // on the ledge
-      // A diagonal is no faster than straight.
-      final before = Offset(s.targetX, s.targetY);
-      m.p1.input
-        ..right = true
-        ..down = true;
-      run(m, 0.1);
-      expect((Offset(s.targetX, s.targetY) - before).distance, closeTo(Stations.launcherTargetSpeed * 0.1, 15));
-      expect(Stations.launcherTargetSpeed, 900);
+      expect((called, m.stations.airStrikes.length, s.user, m.p1.inStation), (1, 1, null, null));
+      expect(s.rechargeLeft, closeTo(Stations.rechargeTime, 2 * dt));
+      expect(s.ready, isFalse);
+      m.p1.input.attackPressed = true; // (out now: just a punch)
+      run(m, dt);
+      expect(called, 1);
+      run(m, Stations.rechargeTime);
+      expect(s.ready, isTrue);
     });
 
-    test('it reaches the whole arena: near, far, high above the booth and low, wall to wall; the grenade lands on the spot (within 10 px)', () {
-      final m = fight(
-          layoutOf([
-            station(Pieces.launcher, 1200),
-            Piece(Pieces.ledge, {'x': 400.0, 'height': 950.0, 'width': 240.0}), // far up, left
-            Piece(Pieces.ledge, {'x': 1250.0, 'height': 700.0, 'width': 240.0}), // right over the booth
-            Piece(Pieces.tree, {'x': 1750.0, 'flip': false}),
-            Piece(Pieces.floor, {'x': 2100.0, 'height': 150.0, 'material': 'cement'}), // a floor block
-          ]),
-          1200,
-          2300);
-      final s = getIn(m);
-      final tree = m.p1.arena.trees.single;
-      final branch = tree.branches.first, l = m.p1.arena.minX, r = m.p1.arena.maxX;
-      final spots = <String, Offset>{
-        'far left, at the wall': Offset(l + 1, floor),
-        'far right, at the wall': Offset(r - 1, floor),
-        'near (just clear of its booth)': const Offset(1365, floor),
-        'high up, far left': const Offset(400, floor - 950),
-        'right over the booth': const Offset(1300, floor - 700),
-        'a floor block': const Offset(2100, floor - 150),
-        'a branch': Offset(branch.centreX, floor - branch.height),
-        'the top of a tree': Offset(tree.x, floor - tree.top.height),
-        'low, on the floor past the ledge over the booth': const Offset(1450, floor),
-      };
-      for (final MapEntry(key: what, value: spot) in spots.entries) {
-        final p = m.stations.clampTarget(s, spot - const Offset(0, 1), floorY: floor); // (just over it: it drops onto it)
-        expect(p, spot - const Offset(0, 1), reason: '$what: reachable');
-        s
-          ..targetX = p.dx
-          ..targetY = p.dy
-          ..launchCooldown = 0
-          ..targetIdle = -100; // (no drifting off after the other fighter)
-        expect(m.stations.launcherSpot(s), spot, reason: what);
-        final b = m.stations.launchFor(s); // (flown on its own, frame by frame as in the match: nobody gets knocked out)
-        var top = b.y;
-        for (var i = 0; i < 400 && !b.landed; i++) {
-          b.update(dt);
-          top = min(top, b.y);
-        }
-        expect(b.landed, isTrue, reason: what);
-        expect(b.x, closeTo(spot.dx, 10), reason: what);
-        expect(b.y + BombPickup.size / 2, closeTo(spot.dy, 10), reason: what);
-        if (what.contains('high') || what.contains('over the booth')) expect(top, lessThan(spot.dy - BombPickup.size), reason: '$what: it comes down onto it from above');
-        expect(Bomb.blastAt(b.centre, s.station.rect(floor)), isFalse, reason: '$what: its own booth untouched');
-      }
+    test('20 s with no strike called: popped out, no strike', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200)]), 1200, 2300);
+      final s = inStrike(m);
+      run(m, Stations.useTime);
+      expect((s.user, m.stations.airStrikes.length, m.stations.strikeMissiles.length), (null, 0, 0));
     });
 
-    test('something in the way: the cross shows where it really lands (under a long low ledge, on the ledge)', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 600), Piece(Pieces.ledge, {'x': 1500.0, 'height': 60.0, 'width': 1200.0})]), 600, 2300);
-      final s = getIn(m);
-      s
-        ..targetX = 1500
-        ..targetY = floor - 10 // on the floor under the ledge's middle
-        ..targetIdle = -100;
-      expect(m.stations.launcherSpot(s), const Offset(1500, floor));
-      final b = m.stations.launchFor(s);
-      expect(b.landingSpot.dy + BombPickup.size / 2, closeTo(floor - 60, 1)); // it can only come down on the ledge...
-      expect(b.pathAhead.last, b.landingSpot); // ...and that's where the drawn arc and cross end
-    });
-
-    test('a target under the booth\'s own ledge (no arc gets there): it never throws onto its own booth', () {
-      final m = fight(
-          layoutOf([
-            Piece(Pieces.ledge, {'x': 1200.0, 'height': 600.0, 'width': 240.0}),
-            station(Pieces.launcher, 1200, height: 600),
-            Piece(Pieces.ledge, {'x': 1200.0, 'height': 300.0, 'width': 400.0}),
-          ]),
-          600,
-          2300);
-      final s = m.stations.all.single;
-      expect(m.stations.labEnter(m.p1, StationKind.launcher), isTrue);
-      for (final x in [1110.0, 1200.0, 1250.0, 1300.0]) {
-        s
-          ..targetX = x
-          ..targetY = floor - 310 // on the lower ledge, under the booth's own
-          ..targetIdle = -100
-          ..launchCooldown = 0;
-        expect(m.stations.launcherSpot(s).dy, floor - 300);
-        final land = m.stations.launchFor(s).landingSpot;
-        final hitsBooth = Bomb.blastAt(land, s.station.rect(floor));
-        expect(m.stations.launcherBlocked(s), hitsBooth);
-        final before = m.stations.bombs.length;
-        m.p1.input.attackPressed = true;
-        run(m, dt);
-        // (Task 9.0: when the target's own arc would hit the booth it may still throw, at the nearest safe spot in its zone.)
-        expect(m.stations.bombs.length, hitsBooth ? inInclusiveRange(before, before + 1) : before + 1, reason: 'x $x');
-        run(m, 2);
-        expect(s.strikes, 0, reason: 'x $x: its own booth hit');
-      }
-    });
-
-    test('the target never goes where its blast would reach its own booth: pushed in, it hops over to the other side', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1700);
-      final s = getIn(m);
+    test('the bullseye never goes where a missile anywhere in its reach (scatter and slant) could reach its own booth: pushed in, it hops over to the other side', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200)]), 1200, 1900);
+      final s = inStrike(m);
       final booth = s.station.rect(floor);
-      bool clear() => !Bomb.blastAt(m.stations.launcherSpot(s) - const Offset(0, BombPickup.size / 2), booth);
+      bool clear() => !m.stations.strikeCouldReach(s.targetX, booth, floor);
       m.p1.input.left = true; // all the way from the right, past the booth, to the left wall
       final xs = <double>[];
       run(m, 3, each: () {
-        expect(clear(), isTrue, reason: 'target at ${s.targetX}');
+        expect(clear(), isTrue, reason: 'bullseye at ${s.targetX}');
         xs.add(s.targetX);
       });
       expect(xs.any((x) => x > 1200) && xs.any((x) => x < 1200), isTrue); // over to the other side
-      expect(s.targetX, m.p1.arena.minX + 1); // the whole way to the wall
-      expect(s.facingRight, isFalse); // the booth faces its target
-      expect(Stations.launcherBoothClear, 8);
+      expect(s.targetX, m.p1.arena.minX + 1);
+      final near = m.stations.clampTarget(s, const Offset(1200, floor), floorY: floor);
+      expect((near.dx - 1200).abs(), closeTo(Station.width / 2 + Bomb.blastRadius + Stations.strikeBoothClear + m.stations.strikeReach(floor), 16)); // (its scatter and its slant's drift)
     });
 
-    test('left alone for 0.5 s, the target drifts after the other fighter, onto ledges too', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200), Piece(Pieces.ledge, {'x': 1900.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
-      m.p2.position.y = floor - 300; // on the ledge
+    test('called: the first missile HITS 2.5 s later (on the floor or up on a high ledge), the others 0.12 s apart; 5, each inside the scatter (the match\'s dice: the same every time)', () {
+      List<double> strike(int seed, {double height = 0}) {
+        final pieces = [station(Pieces.airStrike, 600), if (height > 0) Piece(Pieces.ledge, {'x': 1500.0, 'height': height, 'width': 800.0})];
+        final m = MatchController(make(layoutOf(pieces), 300), make(layoutOf(pieces), 2300, facingRight: false), random: Random(seed))..start(GameMode.twoPlayer);
+        run(m, MatchController.countdownTime + dt);
+        final hits = <double>[];
+        var t = 0.0;
+        m.onStrikeBlast = (b, _) => hits.add(t);
+        m.stations.labCallStrike(m.p1, 1500, floor - height);
+        final a = m.stations.airStrikes.single;
+        for (; t < 5 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+          m.update(dt);
+        }
+        expect(hits.length, Stations.airStrikeMissiles, reason: 'height $height');
+        expect(hits.first, closeTo(Stations.airStrikeImpact, 2 * dt), reason: 'height $height');
+        for (var i = 1; i < hits.length; i++) {
+          expect(hits[i] - hits[i - 1], closeTo(Stations.airStrikeStagger, 2.5 * dt), reason: 'height $height');
+        }
+        expect(a.xs.every((x) => (x - 1500).abs() <= Stations.airStrikeSpread), isTrue);
+        expect(a.slants.every((v) => v.abs() <= Stations.airStrikeSlant), isTrue);
+        return a.xs;
+      }
+
+      expect(strike(3), strike(3));
+      expect(strike(3), isNot(strike(4)));
+      strike(5, height: 600);
+    });
+
+    test('dumb missiles stop at the first thing: under a wide high ledge a fighter survives a strike aimed at them; on open floor they don\'t', () {
+      final covered = fight(layoutOf([station(Pieces.airStrike, 300), Piece(Pieces.ledge, {'x': 1500.0, 'height': 300.0, 'width': 1000.0})]), 300, 1500);
+      final blasts = <Offset>[];
+      covered.onStrikeBlast = (b, _) => blasts.add(b.centre);
+      covered.stations.labCallStrike(covered.p1, 1500, floor);
+      untilOver(covered);
+      expect(blasts.length, Stations.airStrikeMissiles);
+      expect(blasts.every((c) => (c.dy - (floor - 300)).abs() < 25), isTrue, reason: '$blasts'); // all on the ledge
+      expect(covered.p2.state, isNot(FighterState.defeated));
+      final open = fight(layoutOf([station(Pieces.airStrike, 300)]), 300, 1500);
+      open.stations.labCallStrike(open.p1, 1500, floor);
+      untilOver(open);
+      expect(open.p2.koCause, KoCause.airStrike);
+      expect(open.p2.koBy, open.p1);
+    });
+
+    test('it hits the caller too if they stand in it; over the sea or lava it splashes and fizzles (no blast)', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 300)]), 1500, 2300);
+      m.stations.labCallStrike(m.p1, 1500, floor);
+      untilOver(m);
+      expect(m.p1.koCause, KoCause.airStrike);
+      expect(m.p1.koBy, isNull); // (their own)
+      for (final kind in [Pieces.sea, Pieces.lava]) {
+        final w = fight(layoutOf([station(Pieces.airStrike, 300), Piece(kind, {'from': 1100.0, 'to': 1900.0})]), 300, 2300);
+        var fizzled = 0, blasted = 0;
+        w.stations.onStrikeFizzle = (_, {required lava}) => fizzled++;
+        w.onStrikeBlast = (_, _) => blasted++;
+        w.stations.labCallStrike(w.p1, 1500, floor);
+        untilOver(w);
+        expect((fizzled, blasted), (Stations.airStrikeMissiles, 0), reason: kind.id);
+      }
+    });
+
+    test('its missiles break walls, strike booths, set off mines and light gasoline', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 300), wall(1500, 'brick'), station(Pieces.missile, 1900)]), 300, 2300);
+      final walls = m.hazards.standingWalls.length;
+      m.stations.labCallStrike(m.p1, 1500, floor); // (5 blasts on a brick wall: 3 break it)
+      untilOver(m);
+      expect(m.hazards.standingWalls.length, walls - 1);
+      final booth = fight(layoutOf([station(Pieces.airStrike, 300), station(Pieces.missile, 1500)]), 300, 2300);
+      booth.stations.labCallStrike(booth.p1, 1500, floor);
+      untilOver(booth);
+      expect(booth.stations.all.last.broken, isTrue); // (5 blasts at 3 strikes each)
+      final mines = fight(layoutOf([station(Pieces.airStrike, 300)]), 1500, 2300);
+      mines.mines.add(Mine.placedBy(mines.p1)..age = Mine.armTime + 1);
+      mines.p1.position.x = 300;
+      run(mines, dt);
+      expect(mines.mines, isNotEmpty);
+      mines.stations.labCallStrike(mines.p2, 1500, floor);
+      untilOver(mines);
+      expect(mines.mines, isEmpty);
+    });
+
+    test('the round ending before it lands cancels it: nothing left over (2 PLAYERS: the caller knocked out ends the round)', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200)]), 1200, 1900);
+      final s = inStrike(m);
+      expect(s.targetX, 1900);
+      m.p1.input.attackPressed = true;
       run(m, dt);
-      final s = getIn(m);
-      expect(m.stations.launcherSpot(s), const Offset(1900, floor - 300)); // starts on them, up there
-      m.p1.input.down = true;
+      expect(m.stations.airStrikes, isNotEmpty);
+      run(m, 1); // (mid-warning)
+      m.p1.takeHit(cause: KoCause.punch, by: m.p2);
       run(m, dt);
-      m.p1.input.down = false; // (let go of the S / Down from getting in)
-      m.p1.input.left = true;
-      run(m, 0.3); // moved away from them
-      m.p1.input.left = false;
-      final moved = Offset(s.targetX, s.targetY);
-      expect(moved.dx, lessThan(1900 - 200));
-      run(m, Stations.launcherFollowDelay - 0.1);
-      expect(Offset(s.targetX, s.targetY), moved); // not yet
-      run(m, 0.5);
-      expect((Offset(s.targetX, s.targetY) - moved).distance, greaterThan(Stations.launcherFollow * 0.3)); // following, at its own pace
+      expect(m.phase, MatchPhase.roundOver);
+      expect([m.stations.airStrikes.length, m.stations.strikeMissiles.length, m.stations.strikeBlasts.length], [0, 0, 0]);
       run(m, 4);
-      expect(Offset(s.targetX, s.targetY), Offset(m.p2.position.x, m.p2.position.y)); // on them again
-      expect(m.stations.launcherSpot(s).dy, floor - 300);
+      expect(m.p2.state, isNot(FighterState.defeated)); // (it never came)
+      final m2 = fight(layoutOf([station(Pieces.airStrike, 1200)]), 2300, 1900);
+      m2.stations.labCallStrike(m2.p1, 1900, floor);
+      run(m2, Stations.airStrikeImpact + 0.3); // (some falling)
+      m2.labEndRound(1);
+      expect([m2.stations.airStrikes.length, m2.stations.strikeMissiles.length, m2.stations.strikeBlasts.length], [0, 0, 0]);
     });
 
-    test('the hint over the booth: the player\'s own keys (P1 W A S D, P2 the arrows, a controller the stick), for 2 s', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200), station(Pieces.missile, 600)]), 1200, 2300);
+    test('in 4 PLAYERS the caller knocked out mid-warning: the strike still lands on the others', () {
+      final layout = layoutOf([station(Pieces.airStrike, 300)]);
+      final fs = [for (var i = 0; i < 4; i++) make(layout, 300.0 + 500 * i)];
+      final m = MatchController(fs[0], fs[1], more: fs.sublist(2), random: Random(1))..startParty(fs);
+      run(m, MatchController.countdownTime + dt);
+      for (final item in m.items) {
+        item
+          ..dropWeight = 0
+          ..reset();
+      }
+      for (final (i, x) in [300.0, 1500.0, 2000.0, 2300.0].indexed) {
+        fs[i].position.x = x; // (the caller far off; the second right under it)
+      }
+      m.stations.labCallStrike(fs[0], 1500, floor);
+      fs[0].takeHit(); // the caller is out (the round goes on: three left)
+      untilOver(m);
+      expect(m.phase, MatchPhase.fighting);
+      expect(fs[1].koCause, KoCause.airStrike);
+      expect(fs[1].koBy, fs[0]);
+    });
+
+    test('on every arena with one: 25 strikes at random bullseyes; every missile comes down within its reach of the bullseye, and none ever reaches its own booth', () {
+      final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'keep']);
+      for (final arena in withStrike) {
+        final st = Stations(arena.layout)..random = Random(5);
+        final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
+        final s = st.all.firstWhere((s) => s.station.kind == StationKind.airStrike);
+        final booth = s.station.rect(arena.floorY), reach = st.strikeReach(arena.floorY);
+        final spots = Random(9);
+        var called = 0, blasts = 0;
+        for (var i = 0; i < 25; i++) {
+          expect(st.labEnter(f, StationKind.airStrike), isTrue);
+          final p = st.clampTarget(s, Offset(arena.layout.minX + spots.nextDouble() * (arena.layout.maxX - arena.layout.minX), arena.floorY - spots.nextDouble() * 700),
+              floorY: arena.floorY);
+          s
+            ..targetX = p.dx
+            ..targetY = p.dy;
+          if (st.strikeBlocked(s)) continue;
+          final a = st.callStrike(s);
+          called++;
+          for (var t = 0.0; t < 6 && (st.airStrikes.isNotEmpty || st.strikeMissiles.isNotEmpty); t += dt) {
+            st.update(dt);
+            for (final b in st.strikeBlasts) {
+              blasts++;
+              expect(Bomb.blastAt(b.centre, booth), isFalse, reason: '${arena.id} strike $i: its own booth');
+              expect((b.centre.dx - a.target.dx).abs(), lessThanOrEqualTo(reach + 1), reason: '${arena.id} strike $i');
+            }
+            st.strikeBlasts.clear();
+          }
+          s.rechargeLeft = 0;
+        }
+        expect(called, greaterThan(20), reason: arena.id);
+        expect(blasts, called * Stations.airStrikeMissiles, reason: arena.id); // (none in the sea on these)
+      }
+    });
+
+    test('the hint over the booth: the player\'s own keys, for 2 s', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200), station(Pieces.missile, 600)]), 1200, 2300);
       final s = getIn(m);
-      expect(FighterGame.stationHint(s, pad: false, player: 1), 'Move the target with W A S D, attack to throw');
-      expect(FighterGame.stationHint(s, pad: false, player: 2), 'Move the target with the arrows, attack to throw');
-      expect(FighterGame.stationHint(s, pad: true, player: 1), 'Move the target with the stick, attack to throw');
+      expect(FighterGame.stationHint(s, pad: false, player: 1), 'Aim with W A S D, attack to call the strike');
+      expect(FighterGame.stationHint(s, pad: true, player: 2), 'Aim with the stick, attack to call the strike');
       final missile = m.stations.all.firstWhere((x) => x.station.kind == StationKind.missile);
-      expect(FighterGame.stationHint(missile, pad: false, player: 1), 'Steer with W A S D');
       expect(FighterGame.stationHint(missile, pad: false, player: 2), 'Steer with the arrows');
-      expect(FighterGame.stationHint(missile, pad: true, player: 2), 'Steer with the stick');
       run(m, Stations.hintTime);
       expect(FighterGame.stationHint(s, pad: false, player: 1), isNull);
     });
 
-    test('its grenades never hurt the fighter inside (nor after they pop out), but they do strike its booth; they hurt the other fighter', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
-      final s = getIn(m);
-      m.stations.bombs.add(Bomb.launched(m.p1, 1200, floor - 300, 0, 0)); // straight down onto its own booth
-      run(m, 1);
-      expect(s.strikes, Stations.blastStrikes);
-      expect(m.p1.state, isNot(FighterState.defeated));
-      // Thrown as close as the target goes: the blast just misses its own booth.
-      final m2 = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
-      final s2 = getIn(m2);
-      final near = m2.stations.clampTarget(s2, const Offset(1200, floor), floorY: floor); // pushed out to the nearest clear spot
-      s2
-        ..targetX = near.dx
-        ..targetY = near.dy
-        ..targetIdle = -100;
-      expect((near.dx - 1200).abs(), closeTo(Station.width / 2 + Bomb.blastRadius + Stations.launcherBoothClear, 4));
-      m2.p1.input.attackPressed = true;
-      run(m2, 2);
-      expect(s2.strikes, 0);
-      // Enough strikes break it: that's a KO ("booth").
-      m2.stations.strike(s2, Stations.strikesToBreak);
-      expect(m2.p1.koCause, KoCause.booth);
-      // A launcher's grenade does hurt the other fighter.
-      final m3 = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 1600);
-      getIn(m3);
-      m3.p1.input.attackPressed = true;
-      run(m3, 2);
-      expect(m3.p2.koCause, KoCause.bomb);
-    });
-
-    test('everything a station sent out is gone when the round ends', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1200)]), 1200, 2300);
-      getIn(m);
-      m.p1.input.attackPressed = true;
-      run(m, dt);
-      expect(m.stations.bombs, isNotEmpty);
-      m.labEndRound(1);
-      expect([m.stations.bombs.length, m.stations.missiles.length, m.stations.drones.length], [0, 0, 0]);
+    test('the camera frames a called strike\'s zone through its warning and impact', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 300)]), 300, 600);
+      expect(m.stations.cameraTargets, isEmpty);
+      m.stations.labCallStrike(m.p1, 2000, floor);
+      expect(m.stations.cameraTargets.single, m.stations.strikeZoneRect(m.stations.airStrikes.single));
+      run(m, Stations.airStrikeImpact + 0.2); // (the first hit, some still falling)
+      expect(m.stations.cameraTargets, isNotEmpty);
+      run(m, 2);
+      expect(m.stations.cameraTargets, isEmpty);
     });
   });
 
   group('arenas', () {
     test('each station is one piece: in the palette, saved and loaded as JSON (old arenas still load)', () {
-      expect([Pieces.missile.label, Pieces.quadcopter.label, Pieces.launcher.label], ['Missile station', 'Quadcopter station', 'Launcher station']);
-      final a = arenaOf([station(Pieces.missile, 500), station(Pieces.quadcopter, 900, height: 150), station(Pieces.launcher, 1300),
+      expect([Pieces.missile.label, Pieces.quadcopter.label, Pieces.airStrike.label], ['Missile station', 'Quadcopter station', 'Air strike station']);
+      final a = arenaOf([station(Pieces.missile, 500), station(Pieces.quadcopter, 900, height: 150), station(Pieces.airStrike, 1300),
           Piece(Pieces.ledge, {'x': 900.0, 'height': 150.0, 'width': 240.0})]);
       final back = Arena.parse(a.toJsonText());
       expect([for (final s in back.layout.stations) (s.kind, s.x, s.height)],
-          [(StationKind.missile, 500, 0), (StationKind.quadcopter, 900, 150), (StationKind.launcher, 1300, 0)]);
+          [(StationKind.missile, 500, 0), (StationKind.quadcopter, 900, 150), (StationKind.airStrike, 1300, 0)]);
       expect(back.toJsonText(), a.toJsonText());
       for (final game in Arenas.all) {
         final kinds = [for (final s in Arena.parse(game.toJsonText()).layout.stations) s.kind];
@@ -1006,11 +1032,11 @@ void main() {
         // quadcopter one (it was a robot one); Task 8.7's three have two each, every pair once.
         expect(kinds, switch (game.id) {
           'test001' => [StationKind.missile],
-          'treehouse' => [StationKind.launcher],
+          'treehouse' => [StationKind.airStrike],
           'mall' => [StationKind.quadcopter],
           'harbour' => [StationKind.missile, StationKind.quadcopter],
-          'jadesteps' => [StationKind.quadcopter, StationKind.launcher],
-          'keep' => [StationKind.launcher, StationKind.missile],
+          'jadesteps' => [StationKind.quadcopter, StationKind.airStrike],
+          'keep' => [StationKind.airStrike, StationKind.missile],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1028,6 +1054,23 @@ void main() {
       expect(Pieces.byId('robot'), Pieces.quadcopter);
     });
 
+    test('Task 10.4: an arena saved with a launcher station loads with an air strike station there (every arena that had one), and saves it as "airstrike"', () {
+      final text = arenaOf([station(Pieces.airStrike, 900)]).toJsonText();
+      expect(text, contains('"airstrike"'));
+      final a = Arena.parse(text.replaceAll('"airstrike"', '"launcher"'));
+      expect([for (final s in a.layout.stations) (s.kind, s.x)], [(StationKind.airStrike, 900)]);
+      expect(a.toJsonText(), text);
+      expect(Pieces.byId('launcher'), Pieces.airStrike);
+      // The game's arenas as they were saved before (with "launcher"): the same stations, in the same places.
+      for (final game in Arenas.all) {
+        final now = game.toJsonText();
+        final before = Arena.parse(now.replaceAll('"airstrike"', '"launcher"'));
+        expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
+        expect(before.toJsonText(), now, reason: game.id);
+      }
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'keep']);
+    });
+
     test('the builder sits a station on top of what it is dropped on (floor, ledge, floor block, branch)', () {
       final b = ArenaBuilder();
       b.add(Pieces.ledge, 1000, 300);
@@ -1035,7 +1078,7 @@ void main() {
       b.add(Pieces.tree, 400, 0);
       final onLedge = b.add(Pieces.missile, 1000, 320);
       final onBlock = b.add(Pieces.quadcopter, 1600, 185); // let go a little below its top: still on it
-      final onFloor = b.add(Pieces.launcher, 1300, 250);
+      final onFloor = b.add(Pieces.airStrike, 1300, 250);
       final branch = Arena.fromPieces(id: 'x', name: 'x', width: 2400, height: 1350, pieces: b.pieces).layout.trees.single.branches.first;
       final onBranch = b.add(Pieces.missile, branch.centreX, branch.height + 60);
       expect([for (final i in [onLedge, onBlock, onFloor, onBranch]) b.pieces[i].num_('height')], [300, 200, 0, branch.height]);
@@ -1054,9 +1097,9 @@ void main() {
   });
 
   group('CPU', () {
-    MatchController cpuMatch(ArenaLayout l, double humanX, double cpuX, {CpuLevel level = CpuLevel.hardest}) {
+    MatchController cpuMatch(ArenaLayout l, double humanX, double cpuX, {CpuLevel level = CpuLevel.hardest, int seed = 3}) {
       final m = MatchController(make(l, humanX), make(l, cpuX, facingRight: false),
-          cpu: CpuBrain(level, random: Random(3)), levelFor: (_) => level, random: Random(1))
+          cpu: CpuBrain(level, random: Random(seed)), levelFor: (_) => level, random: Random(1))
         ..start(GameMode.survival);
       run(m, MatchController.countdownTime + dt);
       for (final item in m.items) {
@@ -1080,10 +1123,10 @@ void main() {
     });
 
     test('Test Lab: "Put P1 in a station" puts them in this arena\'s station of that kind (none: nothing happens)', () {
-      final m = fight(layoutOf([station(Pieces.launcher, 1700, height: 0)]), 600, 2300);
+      final m = fight(layoutOf([station(Pieces.airStrike, 1700, height: 0)]), 600, 2300);
       expect(m.stations.labEnter(m.p1, StationKind.missile), isFalse);
-      expect(m.stations.labEnter(m.p1, StationKind.launcher), isTrue);
-      expect(m.stations.stateOf(m.p1)?.station.kind, StationKind.launcher);
+      expect(m.stations.labEnter(m.p1, StationKind.airStrike), isTrue);
+      expect(m.stations.stateOf(m.p1)?.station.kind, StationKind.airStrike);
       expect(m.p1.position.x, 1700);
     });
 
@@ -1102,37 +1145,106 @@ void main() {
       expect(high, greaterThan(Fighter.bodyHeight * 0.5)); // (flying, not on the floor)
     });
 
-    test('in a launcher it moves the target cross onto the player and throws: the grenades land on them', () {
-      final l = layoutOf([station(Pieces.launcher, 1700)]);
+    test('in an air strike station it puts the bullseye on the player, calls the strike and pops out; it knocks them out', () {
+      final l = layoutOf([station(Pieces.airStrike, 1700)]);
       final m = cpuMatch(l, 1050, 1800);
-      final landings = <double>[];
-      m.stations.onLaunch = (b) => landings.add(b.landingX);
-      var got = false;
-      for (var t = 0.0; t < 12 && m.phase == MatchPhase.fighting; t += dt) {
+      expect(m.stations.labEnter(m.p2, StationKind.airStrike), isTrue);
+      AirStrike? called;
+      m.stations.onAirStrikeCalled = (a) => called = a;
+      for (var t = 0.0; t < 3 && called == null; t += dt) {
         m.update(dt);
-        got |= m.p2.inStation != null;
       }
-      expect(got, isTrue);
-      expect(landings, isNotEmpty, reason: 'it threw');
-      expect(m.p1.koCause, KoCause.bomb);
+      expect(called, isNotNull, reason: 'it called one');
+      expect((called!.target.dx - 1050).abs(), lessThanOrEqualTo(CpuBrain.strikeCallRange + 1));
+      expect(m.p2.inStation, isNull); // (popped out)
+      for (var t = 0.0; t < 6 && m.phase == MatchPhase.fighting; t += dt) {
+        m.update(dt);
+      }
+      expect(m.p1.koCause, KoCause.airStrike);
     });
 
-    test('in a launcher it moves the target up onto a player standing on a ledge and knocks them out there', () {
-      final l = layoutOf([station(Pieces.launcher, 1700), Piece(Pieces.ledge, {'x': 900.0, 'height': 450.0, 'width': 320.0})]);
+    test('in an air strike station it puts the bullseye up on a player standing on a ledge and knocks them out there', () {
+      final l = layoutOf([station(Pieces.airStrike, 1700), Piece(Pieces.ledge, {'x': 900.0, 'height': 450.0, 'width': 320.0})]);
       final m = cpuMatch(l, 900, 1800);
       m.p1.position.y = floor - 450; // up on the ledge, standing still
       run(m, dt);
-      // (In it from the start: since Task 8.8 a CPU under a player up on a ledge climbs up to them rather than waiting
-      // about, so whether it walks into the booth first is up to the dice.)
-      expect(m.stations.labEnter(m.p2, StationKind.launcher), isTrue);
-      var got = false;
-      for (var t = 0.0; t < 15 && m.phase == MatchPhase.fighting; t += dt) {
+      expect(m.stations.labEnter(m.p2, StationKind.airStrike), isTrue);
+      for (var t = 0.0; t < 10 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
-        got |= m.p2.inStation != null;
       }
-      expect(got, isTrue);
-      expect(m.p1.koCause, KoCause.bomb);
+      expect(m.p1.koCause, KoCause.airStrike);
       expect(m.p1.heightAboveFloor, closeTo(450, 1)); // (knocked out up there)
+    });
+
+    test('a strike marked on it: it never notices before 0.4 s after the call (by 0.9 s if it is still in it), then gets out (12 tries: most survive)', () {
+      final l = layoutOf([station(Pieces.airStrike, 300)]);
+      var survived = 0;
+      for (var seed = 1; seed <= 12; seed++) {
+        final m = cpuMatch(l, 2300, 1200, seed: seed);
+        m.stations.labCallStrike(m.p1, 1200, floor);
+        double? noticed;
+        var t = 0.0;
+        for (; t < 5 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+          m.update(dt);
+          if (noticed == null && m.cpu.thought.contains('air strike')) noticed = t;
+        }
+        // (It may walk out by itself before it notices: chasing the player. Then it never needs to dodge.)
+        if (noticed != null) expect(noticed, inInclusiveRange(CpuBrain.strikeNoticeMin, CpuBrain.strikeNoticeMax + 2 * dt), reason: 'seed $seed');
+        if (m.p2.state != FighterState.defeated) survived++;
+      }
+      expect(survived, greaterThanOrEqualTo(7));
+      expect((CpuBrain.strikeNoticeMin, CpuBrain.strikeNoticeMax, CpuBrain.strikeMisjudgeChance), (0.4, 0.9, 0.3));
+    });
+
+    test('a strike marked on it with a wall behind: it takes cover under a high ledge that catches the missiles (most of 10 tries)', () {
+      final l = layoutOf([
+        station(Pieces.airStrike, 2200),
+        wall(380, 'cement'), // (no way out to the left: too tall to jump)
+        Piece(Pieces.ledge, {'x': 1300.0, 'height': 300.0, 'width': 1100.0}), // 750-1850
+      ]);
+      var covered = 0;
+      for (var seed = 1; seed <= 10; seed++) {
+        final m = cpuMatch(l, 200, 600, seed: seed); // (the player behind the wall: it can't get to them)
+        m.stations.labCallStrike(m.p1, 600, floor);
+        for (var t = 0.0; t < 5 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+          m.update(dt);
+        }
+        if (m.p2.state != FighterState.defeated && m.p2.position.x >= 750 && m.p2.position.x <= 1850 && m.p2.heightAboveFloor < 1) covered++;
+      }
+      expect(covered, greaterThanOrEqualTo(4)); // (a misjudging one doesn't think of cover)
+    });
+
+    test('in an air strike station it strikes an enemy inside a booth first (its blasts break it: a KO)', () {
+      final l = layoutOf([station(Pieces.airStrike, 400), station(Pieces.missile, 1700)]);
+      final m = cpuMatch(l, 1700, 400);
+      holdDown(m, m.p1, Stations.enterHoldTime + 2 * dt); // the player gets into the missile booth
+      expect(m.p1.inStation, isNotNull);
+      expect(m.stations.labEnter(m.p2, StationKind.airStrike), isTrue);
+      AirStrike? called;
+      m.stations.onAirStrikeCalled = (a) => called = a;
+      for (var t = 0.0; t < 3 && called == null; t += dt) {
+        m.update(dt);
+      }
+      expect((called!.target.dx - 1700).abs(), lessThanOrEqualTo(CpuBrain.strikeCallRange + 1));
+      for (var t = 0.0; t < 4 && m.phase == MatchPhase.fighting; t += dt) {
+        m.update(dt);
+      }
+      expect(m.p1.koCause, KoCause.booth);
+    });
+
+    test('in an air strike station it leads a moving enemy by about 0.6 s', () {
+      final l = layoutOf([station(Pieces.airStrike, 2200)]);
+      final m = cpuMatch(l, 300, 2200, level: const CpuLevel(reactionTime: 0.3, blockChance: 0, attackRange: 100, aggression: 0, aimError: 0));
+      expect(m.stations.labEnter(m.p2, StationKind.airStrike), isTrue);
+      AirStrike? called;
+      m.stations.onAirStrikeCalled = (a) => called = a;
+      for (var t = 0.0; t < 3 && called == null; t += dt) {
+        m.p1.input.right = true; // the player walks right at full speed (towards the booth)
+        m.update(dt);
+      }
+      expect(called, isNotNull);
+      final ahead = called!.target.dx - m.p1.position.x;
+      expect(ahead, inInclusiveRange(Fighter.walkSpeed * CpuBrain.strikeLead - 120, Fighter.walkSpeed * CpuBrain.strikeLead + 60));
     });
 
     test('it gets out of the way of a missile coming at it level (jumps over it; it can\'t block one)', () {
@@ -1152,7 +1264,7 @@ void main() {
     });
 
     test('it goes and breaks a booth with the player inside (a KO)', () {
-      final l = layoutOf([station(Pieces.launcher, 600)]);
+      final l = layoutOf([station(Pieces.airStrike, 600)]);
       const keen = CpuLevel(reactionTime: 0.1, blockChance: 0, attackRange: 100, aggression: 1);
       final m = cpuMatch(l, 600, 1300, level: keen);
       getIn(m);

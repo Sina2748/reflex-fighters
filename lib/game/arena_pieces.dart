@@ -164,7 +164,7 @@ class Piece {
             .reduce((a, b) => a.expandToInclude(b));
       case 'missile':
       case 'quadcopter':
-      case 'launcher':
+      case 'airstrike':
         return Pieces.stationOf(this).rect(floorY);
       case 'spring':
         return Rect.fromLTWH(v('x') - v('width') / 2, floorY - _base(values) - Spring.height, v('width'), Spring.height);
@@ -262,9 +262,14 @@ void _stationIcon(Canvas c, Rect b, StationKind kind) {
       c.drawLine(m + const Offset(-7, -1), m + const Offset(7, -1), mark..strokeWidth = 1.5);
       c.drawLine(m + const Offset(-10, -4), m + const Offset(-4, -4), mark);
       c.drawLine(m + const Offset(4, -4), m + const Offset(10, -4), mark);
-    case StationKind.launcher:
-      c.drawLine(m + const Offset(-6, 4), m + const Offset(6, -4), mark..strokeWidth = 2);
-      c.drawCircle(m + const Offset(6, -5), 2.5, Paint()..color = const Color(0xFF2E7D32));
+    case StationKind.airStrike:
+      // A little bullseye.
+      final ring = Paint()
+        ..color = const Color(0xFFD9483B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5;
+      c.drawCircle(m, 5, ring);
+      c.drawCircle(m, 1.8, Paint()..color = const Color(0xFFD9483B));
   }
 }
 
@@ -432,11 +437,13 @@ class Pieces {
 
   static final missile = _station('missile', 'Missile station', StationKind.missile);
   static final quadcopter = _station('quadcopter', 'Quadcopter station', StationKind.quadcopter);
-  static final launcher = _station('launcher', 'Launcher station', StationKind.launcher);
+  static final airStrike = _station('airstrike', 'Air strike station', StationKind.airStrike);
 
   /// The game's station for a station piece.
   static Station stationOf(Piece p) => Station(
-      kind: StationKind.values.byName(p.kind.id), x: p.num_('x'), height: p.num_('height'));
+      kind: switch (p.kind.id) { 'missile' => StationKind.missile, 'quadcopter' => StationKind.quadcopter, _ => StationKind.airStrike },
+      x: p.num_('x'),
+      height: p.num_('height'));
 
   /// The game's tree for a tree piece's values.
   static Tree treeOf(Map<String, Object> v) => Tree(x: _n(v, 'x'), flipped: v['flip'] == true);
@@ -591,10 +598,10 @@ class Pieces {
   );
 
   /// Every kind, in the palette's order.
-  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, quadcopter, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2, p3, p4];
+  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, quadcopter, airStrike, spring, fan, pit, sea, lava, liftV, liftH, p1, p2, p3, p4];
 
   /// Old piece ids still loaded, as the kind that replaced them (Task 8.6: the robot station is a quadcopter station).
-  static const renamed = {'robot': 'quadcopter'};
+  static const renamed = {'robot': 'quadcopter', 'launcher': 'airstrike'}; // (Task 10.4: every launcher station became an air strike station)
 
   /// The kind called [id] (or an old name for it, see [renamed]), or null.
   static PieceKind? byId(String id) {
@@ -630,7 +637,7 @@ class Pieces {
         for (final t in l.trees) Piece(tree, {'x': t.x, 'flip': t.flipped}),
         for (final w in l.spikeWalls) Piece(spikes, {'x': w.centreX, 'base': w.baseHeight}),
         for (final st in l.stations)
-          Piece(switch (st.kind) { StationKind.missile => missile, StationKind.quadcopter => quadcopter, StationKind.launcher => launcher },
+          Piece(switch (st.kind) { StationKind.missile => missile, StationKind.quadcopter => quadcopter, StationKind.airStrike => airStrike },
               {'x': st.x, 'height': st.height}),
         for (final s in l.springs) Piece(spring, {'x': s.centreX, 'width': s.width, 'base': s.baseHeight}),
         for (final f in l.fans)

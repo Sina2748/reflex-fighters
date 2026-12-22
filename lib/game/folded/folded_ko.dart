@@ -15,7 +15,7 @@ enum KoEffect { shred, blast, burn, soggy, cut }
 
 /// The knockout effect for what knocked the fighter out ([KoCause]).
 KoEffect koEffectFor(KoCause? cause) => switch (cause) {
-      KoCause.bomb || KoCause.mine || KoCause.missile => KoEffect.blast,
+      KoCause.bomb || KoCause.mine || KoCause.missile || KoCause.airStrike => KoEffect.blast,
       KoCause.fire => KoEffect.burn, // (burning gasoline too)
       KoCause.sea => KoEffect.soggy,
       KoCause.saw => KoEffect.cut,
