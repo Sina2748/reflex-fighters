@@ -190,6 +190,14 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// What knocked this fighter out this round (null: still standing).
   KoCause? koCause;
+
+  /// Who knocked this fighter out this round, when the match knows (a punch, a dart, a blast's thrower...; null:
+  /// still standing, a hazard, or nobody in particular). Task 10.0: for more than two fighters.
+  Fighter? koBy;
+
+  /// Knocked out and out of the round: not drawn after the KO, can't be hit, doesn't take or block items, isn't
+  /// aimed at and the camera stops framing it (Task 10.0; 2 PLAYERS ends the round at the first KO, so never there).
+  bool isOut = false;
   final PlayerInput input;
   final Vector2 _start;
   double _startHeight = 0; // how high above the floor it starts each round (on a ledge), see [moveToArena]
@@ -653,6 +661,8 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Put the fighter back at the start of a round.
   void reset() {
+    koBy = null;
+    isOut = false;
     position.setValues(_start.x, _start.y - _startHeight); // (starting up on a ledge, it stands on it; with no ledge there it drops)
     facingRight = _startFacingRight;
     state = FighterState.idle;
@@ -838,7 +848,8 @@ class Fighter extends PositionComponent with HasVisibility {
   void flash() => _flashLeft = hitFlashTime;
 
   /// Called when an attack from the other fighter (or a hazard, see [cause]) lands.
-  void takeHit({KoCause cause = KoCause.punch}) {
+  void takeHit({KoCause cause = KoCause.punch, Fighter? by}) {
+    if (koCause == null) koBy = by;
     koCause ??= cause;
     final first = state != FighterState.defeated;
     state = FighterState.defeated;
@@ -922,7 +933,10 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get isSliding => _slideLeft > 0;
 
   /// Runs every frame while the round is being fought.
-  void step(double dt, Fighter opponent) {
+  /// One frame. [opponent]: the nearest enemy (faced; null: none left); [others]: every other fighter still in the
+  /// round, for shoves and not walking through them (default: just [opponent], as with two fighters).
+  void step(double dt, Fighter? opponent, {List<Fighter>? others}) {
+    final crowd = others ?? [?opponent];
     if (inStation != null) return _stepInStation(dt);
     final startX = position.x;
     _ride();
@@ -966,7 +980,9 @@ class Fighter extends PositionComponent with HasVisibility {
       case FighterState.dashing:
         _stateTimer -= dt;
         position.x += (facingRight ? 1 : -1) * dashSpeed * dt;
-        _tryShove(opponent);
+        for (final other in crowd) {
+          _tryShove(other);
+        }
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.idle:
       case FighterState.walking:
@@ -989,7 +1005,9 @@ class Fighter extends PositionComponent with HasVisibility {
 
     // Never leave the arena (the walls), walk through the opponent or through a barrier.
     position.x = position.x.clamp(arena.minX, arena.maxX);
-    _pushApart(opponent, startX, dt);
+    for (final other in crowd) {
+      _pushApart(other, startX, dt);
+    }
     _stayOutOfBarriers(startX, dt);
     // Just landed near a ledge's end and carried on past its grip by this frame's step sideways: nothing under it now,
     // so it drops at once (not standing on nothing for a frame; no coyote time: it didn't walk off).
@@ -1009,7 +1027,11 @@ class Fighter extends PositionComponent with HasVisibility {
     } else if (threatX != null) {
       facingRight = threatX > position.x; // the shield towards what's coming
     } else if (canAct || state == FighterState.jumping) {
-      facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
+      if (intoWall) {
+        facingRight = dir > 0;
+      } else if (opponent != null) {
+        facingRight = opponent.position.x > position.x;
+      }
     }
 
     _touchHazards(dt);
@@ -1395,14 +1417,14 @@ class Fighter extends PositionComponent with HasVisibility {
     state = dir == 0 ? FighterState.idle : FighterState.walking;
   }
 
-  void _stepAttack(double dt, Fighter opponent) {
+  void _stepAttack(double dt, Fighter? opponent) {
     _stateTimer -= dt;
     if (_stateTimer > 0) return;
     switch (attackPhase!) {
       case AttackPhase.windup:
         // Bodies touching as a fan's wind comes out: it blows at them, even if
         // pushing apart has just slid them round to your back.
-        if (_swingingFan && (opponent.position.x - position.x).abs() <= size.x + 1) {
+        if (_swingingFan && opponent != null && (opponent.position.x - position.x).abs() <= size.x + 1) {
           facingRight = opponent.position.x > position.x;
         }
         attackPhase = AttackPhase.active;

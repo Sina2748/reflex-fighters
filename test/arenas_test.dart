@@ -165,7 +165,7 @@ void main() {
         final item = StickPickup(random: Random(5));
         var seen = 0;
         for (var t = 0.0; seen < 300 && t < 3000; t += dt) {
-          item.update(dt, p1, p2, arena: world);
+          item.update(dt, [p1, p2], arena: world);
           if (!item.onFloor) continue;
           seen++;
           final x = item.x!, half = item.width / 2;
@@ -335,7 +335,7 @@ void main() {
         ..dropWeight = 0
         ..reset();
       for (var t = 0.0; t < 60; t += dt) {
-        never.update(dt, a, b);
+        never.update(dt, [a, b]);
         expect(never.onFloor, isFalse);
       }
       final normal = StickPickup(random: Random(1))..reset(); // (the same dice rolls as below)

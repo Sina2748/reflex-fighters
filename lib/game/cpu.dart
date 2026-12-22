@@ -324,6 +324,7 @@ class CpuBrain {
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
   double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
   double _bombHeld = 0; // seconds it has been holding a grenade (this one of the pickup)
+  List<Fighter> _enemies = const []; // every enemy still in the round (this frame)
   int _bombsLeftSeen = 0;
   double _sawSeenFor = 0;
   double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
@@ -438,8 +439,11 @@ class CpuBrain {
   /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
   /// [mines] are the mines on the ground. [itemKinds] says what kind each
   /// item is (by its x), to decide whether to swap its own for it.
+  /// [opponent] is the enemy it goes for (the nearest one); [enemies] every enemy still in the round, whose threats it
+  /// avoids too (Task 10.0; default: just [opponent]).
   void think(double dt, Fighter me, Fighter opponent,
-      {List<double> items = const [],
+      {List<Fighter>? enemies,
+      List<double> items = const [],
       Map<double, ItemKind> itemKinds = const {},
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
@@ -450,6 +454,7 @@ class CpuBrain {
       Stations? stations}) {
     _goalX = null;
     _dt = dt;
+    _enemies = enemies ?? [opponent];
     final started = _moveStarted(me); // (before this frame's keys change: last frame's keys say which way a jump went)
     if (started != null) _record(started);
     me.input.down = false; // held only to get into a station
@@ -839,15 +844,19 @@ class CpuBrain {
     }
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
     // reaction time; never blocking it). One whose blade points away can be punched from behind.
-    final sawPointsAtMe = opponent.facingRight == (me.position.x > opponent.position.x);
-    if (opponent.holdsSaw && canPunchAcross(me, opponent) && distance < sawKeepAway + 60) {
+    // (Any enemy's chainsaw: the first one close enough, or else the one it goes for, as with a single opponent.)
+    final sawFoe = _enemies.firstWhere((e) => e.holdsSaw && canPunchAcross(me, e) && (e.position.x - me.position.x).abs() < sawKeepAway + 60,
+        orElse: () => opponent);
+    final sawDistance = (sawFoe.position.x - me.position.x).abs();
+    final sawPointsAtMe = sawFoe.facingRight == (me.position.x > sawFoe.position.x);
+    if (sawFoe.holdsSaw && canPunchAcross(me, sawFoe) && sawDistance < sawKeepAway + 60) {
       _sawSeenFor += dt;
     } else {
       _sawSeenFor = 0;
     }
-    if (_sawSeenFor >= level.reactionTime && distance < sawKeepAway && sawPointsAtMe) {
-      final close = distance <= me.size.x + Fighter.sawReach + 10;
-      _flee(me, opponent.position.x, awayIfLevel: opponent.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
+    if (_sawSeenFor >= level.reactionTime && sawDistance < sawKeepAway && sawPointsAtMe) {
+      final close = sawDistance <= me.size.x + Fighter.sawReach + 10;
+      _flee(me, sawFoe.position.x, awayIfLevel: sawFoe.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
       return;
     }
 
@@ -855,14 +864,15 @@ class CpuBrain {
     // they still hold, the cross keeps moving away from them (faster than it can
     // walk), so it steps towards them and lets it pass over; once it is at full
     // distance, it just gets out of the way.
-    if (opponent.isWindingUp) {
-      final aim = Bomb.preview(opponent, opponent.throwHold); // (its zone, as on screen: Task 9.0)
+    for (final aimer in _enemies) { // (any enemy winding one up; with one opponent, just them)
+      if (!aimer.isWindingUp) continue;
+      final aim = Bomb.preview(aimer, aimer.throwHold); // (its zone, as on screen: Task 9.0)
       final near = aim.shortLanding, far = aim.longLanding;
       if (!_zoneInSea(me, near, far) && Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) { // (while they aim: the zone, its blast and a margin)
-        final growing = opponent.throwHold < Bomb.fullHoldTime;
-        final towardsThem = me.position.x + (opponent.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
+        final growing = aimer.throwHold < Bomb.fullHoldTime;
+        final towardsThem = me.position.x + (aimer.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
         _flee(me, growing ? towardsThem : _zoneMiddle(me, near, far),
-            awayIfLevel: !opponent.facingRight, catchesMe: false, landingIn: double.infinity);
+            awayIfLevel: !aimer.facingRight, catchesMe: false, landingIn: double.infinity);
         return;
       }
     }

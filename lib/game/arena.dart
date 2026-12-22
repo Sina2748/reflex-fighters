@@ -749,3 +749,19 @@ class ArenaLayout {
     return ground;
   }
 }
+
+/// Where a fighter starts a round: [x] (the body's middle) and how high up ([height] above the floor: 0 on the floor,
+/// a ledge's height on a ledge). Task 10.0.
+class StartSpot {
+  const StartSpot(this.x, this.height);
+  final double x, height;
+
+  @override
+  bool operator ==(Object other) => other is StartSpot && other.x == x && other.height == height;
+
+  @override
+  int get hashCode => Object.hash(x, height);
+
+  @override
+  String toString() => 'StartSpot(${x.toStringAsFixed(1)}, ${height.toStringAsFixed(1)})';
+}

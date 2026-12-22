@@ -319,9 +319,9 @@ class ArenaBuilder {
     _keepInWorld(p);
   }
 
-  /// Remove piece [i] (not a start: there must be one of each).
+  /// Remove piece [i] (not P1's or P2's start: there must be one of each; P3's and P4's are optional, Task 10.0).
   bool delete(int i) {
-    if (pieces[i].kind.unique) return false;
+    if (pieces[i].kind == Pieces.p1 || pieces[i].kind == Pieces.p2) return false;
     checkpoint();
     pieces.removeAt(i);
     selected = null;

@@ -393,12 +393,15 @@ class Stations {
   /// The fighters (from [controls]): a missile curves towards, and a launcher's target starts on, the user's opponent.
   List<Fighter> _fighters = const [];
 
-  /// The other fighter than [f] (null: none, or knocked out).
+  /// [f]'s nearest enemy still standing (null: none). With two fighters: the other one, unless knocked out (Task
+  /// 10.0: any number of fighters; nearest along the floor, the first in player order on a tie).
   Fighter? opponentOf(Fighter f) {
+    Fighter? best;
     for (final o in _fighters) {
-      if (!identical(o, f)) return o.state == FighterState.defeated ? null : o;
+      if (identical(o, f) || o.isOut || o.state == FighterState.defeated) continue;
+      if (best == null || (o.position.x - f.position.x).abs() < (best.position.x - f.position.x).abs()) best = o;
     }
-    return null;
+    return best;
   }
 
   /// Test Lab: put [f] on this arena's first [kind] station (recharged, whole) and in it. False if there is none.

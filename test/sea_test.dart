@@ -219,7 +219,7 @@ void main() {
         final item = StickPickup(random: Random(i));
         final a = make(100), b = make(1200);
         for (var t = 0.0; t < 6 && !item.onFloor; t += dt) {
-          item.update(dt, a, b, arena: shore);
+          item.update(dt, [a, b], arena: shore);
         }
         expect(item.onFloor, isTrue);
         expect(shore.seaUnder(item.x!), isNull, reason: 'seed $i at ${item.x}');

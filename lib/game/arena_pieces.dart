@@ -118,6 +118,9 @@ class LayoutParts {
   final spikeWalls = <Barrier>[];
   final stations = <Station>[];
   double? p1x, p1h, p2x, p2h;
+
+  /// Optional hand-placed starts for players 3 and 4 (Task 10.0; null: picked automatically, see starts.dart).
+  double? p3x, p3h, p4x, p4h;
 }
 
 double _n(Map<String, Object> v, String key) => (v[key] as num).toDouble();
@@ -559,8 +562,36 @@ class Pieces {
       ..p2h = _n(v, 'height'),
   );
 
+  /// Task 10.0: optional starts for players 3 and 4 (the builder still needs only P1 and P2; without them the game
+  /// picks spots itself, see starts.dart).
+  static final p3 = PieceKind(
+    id: 'p3',
+    label: 'P3 start',
+    fields: const [_x, PieceField('height', 'Height', max: 3000, vertical: true)],
+    defaults: const {'x': 0, 'height': 0},
+    heightKeys: const ['height'],
+    unique: true,
+    icon: (c, b) => _startIcon(c, b, const Color(0xFF66BB6A), 'P3'),
+    addTo: (v, p) => p
+      ..p3x = _n(v, 'x')
+      ..p3h = _n(v, 'height'),
+  );
+
+  static final p4 = PieceKind(
+    id: 'p4',
+    label: 'P4 start',
+    fields: const [_x, PieceField('height', 'Height', max: 3000, vertical: true)],
+    defaults: const {'x': 0, 'height': 0},
+    heightKeys: const ['height'],
+    unique: true,
+    icon: (c, b) => _startIcon(c, b, const Color(0xFFFFCA28), 'P4'),
+    addTo: (v, p) => p
+      ..p4x = _n(v, 'x')
+      ..p4h = _n(v, 'height'),
+  );
+
   /// Every kind, in the palette's order.
-  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, quadcopter, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2];
+  static final all = [ledge, barrier, wall, floor, tree, spikes, missile, quadcopter, launcher, spring, fan, pit, sea, lava, liftV, liftH, p1, p2, p3, p4];
 
   /// Old piece ids still loaded, as the kind that replaced them (Task 8.6: the robot station is a quadcopter station).
   static const renamed = {'robot': 'quadcopter'};
@@ -589,7 +620,8 @@ class Pieces {
   }
 
   /// The pieces a layout is made of, kind by kind (each list's order kept), plus the two starts.
-  static List<Piece> fromLayout(ArenaLayout l, {required double p1x, double p1h = 0, required double p2x, double p2h = 0}) {
+  static List<Piece> fromLayout(ArenaLayout l,
+      {required double p1x, double p1h = 0, required double p2x, double p2h = 0, StartSpot? p3, StartSpot? p4}) {
     final treeLedges = l.treeLedges;
     return [
         for (final b in l.barriers) Piece(barrier, {'x': b.centreX, 'width': b.width, 'height': b.height}),
@@ -613,6 +645,8 @@ class Pieces {
           if (e is! SolidLedge && !treeLedges.contains(e)) Piece(ledge, {'x': e.centreX, 'height': e.height, 'width': e.width}),
         Piece(p1, {'x': p1x, 'height': p1h}),
         Piece(p2, {'x': p2x, 'height': p2h}),
+        if (p3 != null) Piece(Pieces.p3, {'x': p3.x, 'height': p3.height}),
+        if (p4 != null) Piece(Pieces.p4, {'x': p4.x, 'height': p4.height}),
       ];
   }
 

@@ -22,7 +22,6 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
-import 'folded/folded_prism_art.dart';
 import 'follow_camera.dart';
 import 'gamepad.dart';
 import 'gas.dart';
@@ -42,6 +41,8 @@ import 'stations.dart';
 import 'test_lab.dart';
 import 'camera_fx.dart';
 import 'rumble.dart';
+import 'roster.dart';
+import 'starts.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
@@ -63,8 +64,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double arenaWidth = 1280; // the screen (the world is bigger, see arena.dart)
   static const double arenaHeight = 720;
 
-  static const Color blue = Color(0xFF29B6F6);
-  static const Color orange = Color(0xFFFF7043);
+  static const Color blue = prismColour; // (Prism's and Ember's colours: the roster's, see roster.dart)
+  static const Color orange = emberColour;
+
+  /// [f]'s colour (the roster's, by player number).
+  Color colourOf(Fighter f) => rosterFor(match.playerOf(f)).colour;
   static const Color grey = Color(0xFFB0BEC5);
   static const Color white = Color(0xFFFFFFFF);
   static const double menuFontSize = 38;
@@ -262,7 +266,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   /// The colour a fighter's grenade zone is drawn in: the danger yellow (folded style), or the thrower's own.
-  Color zoneColour(Fighter thrower) => ArtStyle.folded ? dangerYellow : (thrower == p1 ? blue : orange);
+  Color zoneColour(Fighter thrower) => ArtStyle.folded ? dangerYellow : colourOf(thrower);
 
   /// A fighter floating in the sea, with its ripples (How to Play's sea card draws it too).
   static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) => _SeaWater.drawFloater(canvas, f, surface, clock);
@@ -304,12 +308,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
   Set<LogicalKeyboardKey> _keysHeld = const {}; // the keys held now (from the last key event)
   bool _padsSeen = false; // a controller has shown up: until then the keys work exactly as before
   bool _padsListening = false; // the fighters took the controllers last frame
-  final List<HeldButtons> _padHeld = [HeldButtons.none, HeldButtons.none]; // what each player's controllers held last frame
+  late final List<HeldButtons> _padHeld = List.filled(inputs.length, HeldButtons.none); // what each player's controllers held last frame
 
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
+
+  /// Each fighter's buttons, in player order (Task 10.0: one input per fighter; the keys and controllers write here).
+  late final List<PlayerInput> inputs = [p1Input, p2Input];
   late final Fighter p1;
   late final Fighter p2;
+
+  /// The fighters, in player order (the match's).
+  List<Fighter> get fighters => match.fighters;
+
+  /// The fight is on screen (the fighters are shown: a match or the demo; not the menus or the initials).
+  bool get fightersShown => _fightersShown;
+  bool _fightersShown = true;
+
+  /// A fighter out of the round (Task 10.0) is still drawn this long after it went out (its knockout), then not.
+  static const double outShownTime = 1.5;
+  final Map<Fighter, double> _outFor = {}; // how long each has been out
   late final MatchController match;
 
   /// The screens: title, menus, the match, pause, results.
@@ -328,8 +346,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _arenaLabel; // the arena's name under the banner at the start of a round
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
-  late final TextComponent _p1Corner; // "PRISM"
-  late final TextComponent _p2Corner; // "EMBER" or "EMBER (CPU)"
+  late final List<TextComponent> _corners; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
@@ -456,8 +473,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _updateLoops(bool stopped) {
     final live = !stopped && (flow.screen == Screen.playing || flow.demoRunning) && match.phase == MatchPhase.fighting;
     sounds.setLoops({
-      if (live && (p1.sawRunning || p2.sawRunning)) Sfx.saw,
-      if (live && (p1.thrusting || p2.thrusting)) Sfx.jetpack,
+      if (live && fighters.any((f) => f.sawRunning)) Sfx.saw,
+      if (live && fighters.any((f) => f.thrusting)) Sfx.jetpack,
       if (live && match.trails.any((t) => t.isBurningAnywhere)) Sfx.fire,
     });
   }
@@ -508,38 +525,38 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_FoldedFloor(this));
     camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
 
-    p1 = Fighter(
-      color: blue,
-      art: FoldedSwitchArt(), // the new folded art, or the classic one (Test Lab "Art style")
-      input: p1Input,
-      facingRight: true,
-      startPosition: Vector2(_arena.p1StartX, floorY),
-      arena: _arena.layout,
-    );
-    p2 = Fighter(
-      color: orange,
-      art: FoldedSwitchArt.ember(), // the folded Ember, or the classic one (Test Lab "Art style")
-      input: p2Input,
-      facingRight: false,
-      startPosition: Vector2(_arena.p2StartX, floorY),
-      arena: _arena.layout,
-    );
-    p1.onDash = p2.onDash = () => _play(Sfx.dash);
-    p1.onShove = p2.onShove = (shoved) {
-      _play(Sfx.shove); // a body bump (the dash sound already played)
-      shoved.flash();
-      final shover = shoved == p1 ? p2 : p1;
-      fx.event(CameraEvent.shove);
-      fx.kick(Offset(shoved.position.x - shover.position.x, 0), CameraFx.punchKick);
-      (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
-    };
-    p1.onSpring = p2.onSpring = () {
-      _play(Sfx.spring);
-      fx.event(CameraEvent.spring);
-    };
-    p1.onDashIntoWall = p2.onDashIntoWall = () => fx.event(CameraEvent.dashIntoWall);
-    p1.onJump = p2.onJump = () => _play(Sfx.jump);
-    for (final f in [p1, p2]) {
+    // The fighters, from the roster (their colour and art) at the arena's starts, player 1 facing right.
+    final starts = startsFor(_arena, inputs.length);
+    final made = [
+      for (var i = 0; i < inputs.length; i++)
+        Fighter(
+          color: roster[i].colour,
+          art: roster[i].makeArt(), // the folded art, or the classic one (Test Lab "Art style")
+          input: inputs[i],
+          facingRight: i.isEven,
+          startPosition: Vector2(starts[i].x, floorY),
+          arena: _arena.layout,
+        ),
+    ];
+    p1 = made[0];
+    p2 = made[1];
+    for (final f in made) {
+      f.onDash = () => _play(Sfx.dash);
+      f.onShove = (shoved) {
+        _play(Sfx.shove); // a body bump (the dash sound already played)
+        shoved.flash();
+        fx.event(CameraEvent.shove);
+        fx.kick(Offset(shoved.position.x - f.position.x, 0), CameraFx.punchKick);
+        f.art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
+      };
+      f.onSpring = () {
+        _play(Sfx.spring);
+        fx.event(CameraEvent.spring);
+      };
+      f.onDashIntoWall = () => fx.event(CameraEvent.dashIntoWall);
+      f.onJump = () => _play(Sfx.jump);
+    }
+    for (final f in made) {
       f.onSwing = () => _play(Sfx.swing);
       f.onLand = () {
         _play(Sfx.land);
@@ -569,12 +586,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
       };
     }
-    world.addAll([p1, p2]);
+    world.addAll(made);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
     camera.viewport.add(_CameraFxOverlay(this)); // Task 9.1: the white flash and the dark screen edge, over the world, under the text
-    match = MatchController(p1, p2)
+    match = MatchController(p1, p2, more: made.sublist(2))
       ..onHit = (defender) {
-        final attacker = defender == p1 ? p2 : p1;
+        final attacker = defender.koBy ?? match.nearestEnemy(defender) ?? defender; // (who did it; with two fighters, the other)
         if (attacker.state == FighterState.attacking) {
           attacker.art.impact(landed: true, at: attacker.isStickSwing ? stickContact(attacker, defender) : null); // (drawing only: the impact star and hit-stop)
         }
@@ -587,14 +604,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
         rumble.play(_padsOf(attacker), Rumble.landed);
       }
       ..onBlock = (contact) {
-        for (final f in [p1, p2]) {
+        for (final f in fighters) {
           if (f.state == FighterState.attacking) f.art.impact(); // (drawing only)
           if (f.isBlocking) f.art.blocked(); // (drawing only: the folded shield lights up)
         }
         _play(Sfx.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
         fx.event(CameraEvent.block);
-        for (final f in [p1, p2]) {
+        for (final f in fighters) {
           if (f.isBlocking) rumble.play(_padsOf(f), Rumble.block);
         }
       }
@@ -604,11 +621,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onFanHit = (blown) {
         _play(Sfx.wind); // a gust
         fx.event(CameraEvent.shove);
-        final from = blown == p1 ? p2 : p1;
+        final from = match.nearestEnemy(blown) ?? blown; // (the fan's swinger: with two fighters, the other)
         fx.kick(Offset(blown.position.x - from.position.x, 0), CameraFx.punchKick);
       }
       ..onFanSwing = (swinger, what) {
-        if (!isProd && lab.logFanSwings) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // (Test Lab "Log fan swings")
+        if (!isProd && lab.logFanSwings) debugPrint('[fan] P${match.playerOf(swinger)} swing: $what'); // (Test Lab "Log fan swings")
       }
       ..onMineFizzle = (mine) {
         _play(Sfx.fizzle);
@@ -695,7 +712,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     match.hazards.onWallHit = (_, broke) => wallHit(broke);
     match.hazards.onBlockHit = (_, broke) => wallHit(broke);
-    for (final f in [p1, p2]) {
+    for (final f in fighters) {
       f.onSpikes = () {
         _play(Sfx.punch);
         f.flash();
@@ -739,7 +756,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _play(Sfx.blast);
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
         final at = Offset(m.x, m.y);
-        _blastFx(at, CameraEvent.missileBlast, [for (final f in [p1, p2]) if ((f.body.center - at).distance <= Missile.blastRadius) f]);
+        _blastFx(at, CameraEvent.missileBlast, [for (final f in fighters) if ((f.body.center - at).distance <= Missile.blastRadius) f]);
       }
       ..onDroneShoot = ((_) => _play(Sfx.dart))
       ..onDroneBroken = (r) {
@@ -752,8 +769,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_AimArcs(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
-    _p1Corner = _text(Vector2(40, 40), 30, color: blue);
-    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: orange);
+    _corners = [for (var i = 0; i < fighters.length; i++) _cornerText(roster[i])];
     _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
@@ -788,10 +804,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// round, the menus and the initials snap straight to the fighters instead
   /// of gliding, so a round always starts from its start view.
   void _updateCamera(double dt) {
-    final a = p1.body, b = p2.body;
+    // Every fighter still in the round (Task 10.0): the first one, and a box round all the others (two fighters:
+    // exactly player 1's and player 2's bodies, as always).
+    final framed = match.inRound;
+    final a = framed.first.body, b = framed.length == 1 ? a : framed.skip(1).map((f) => f.body).reduce((x, y) => x.expandToInclude(y));
     if (builderOpen) return _builderCamera();
     final extras = match.stations.cameraTargets; // a missile, drone or launcher grenade out: framed too
-    if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
+    if (!fightersShown || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b, extras);
     } else {
@@ -841,8 +860,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The pads of the controllers playing [f] (none for a keyboard player, a CPU or in the demo), for the rumble.
   List<int> _padsOf(Fighter f) {
-    if (match.demo || (f == p1 ? match.p1IsCpu : match.p2IsCpu)) return const [];
-    return [for (final p in pads.padsFor(f == p1 ? 1 : 2, match.mode)) p.index];
+    if (match.demo || match.isCpu(f)) return const [];
+    return [for (final p in pads.padsFor(match.playerOf(f), match.mode)) p.index];
   }
 
   /// A blast at [at] ([e]: what kind) that caught [caught]: the shake (less far from the view), a kick away from
@@ -852,12 +871,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final view = followCamera.centre;
     fx.event(e, at: at, viewCentre: view);
     fx.kick(view - at, CameraFx.blastKick * (1 - (at - view).distance / CameraFx.blastReach).clamp(0.0, 1.0));
-    final near = caught.isNotEmpty || [p1, p2].any((f) => (f.body.center - at).distance <= CameraFx.nearBlast);
+    final near = caught.isNotEmpty || fighters.any((f) => (f.body.center - at).distance <= CameraFx.nearBlast);
     if (near) {
       fx.punch(CameraFx.blastPunch);
       fx.flash();
     }
-    for (final f in [p1, p2]) {
+    for (final f in fighters) {
       rumble.blastNear(_padsOf(f), (f.body.center - at).distance, caught: caught.contains(f));
     }
   }
@@ -873,13 +892,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..update(frozen ? 0 : dt, realDt: realDt);
     final fighting = match.phase == MatchPhase.fighting;
     final playing = flow.screen == Screen.playing && !frozen && !match.demo;
-    for (final f in [p1, p2]) {
+    for (final f in fighters) {
       if (fighting && f.sawCutting && (_clock - _sawCutAt < 0.15 || match.hazards.sawing)) fx.holdTrauma(CameraFx.sawRumble);
       if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f));
     }
     // A round's deciding knockout (not a time-out): slow motion towards it, the flash and the dark edge.
     if (_phaseSeen == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
-      final down = [p1, p2].where((f) => f.state == FighterState.defeated).toList();
+      final down = fighters.where((f) => f.state == FighterState.defeated).toList();
       if (down.isNotEmpty) {
         fx.slowMotion(down.map((f) => f.body.center).reduce((a, b) => (a + b) / 2));
         fx.flash();
@@ -947,6 +966,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The final seconds are on: the creep-in (not in the demo), the faint dark edge, the timer's pulse.
   bool get _finalSeconds => match.phase == MatchPhase.fighting && match.roundTimeLeft < CameraFx.finalTime;
 
+  /// A fighter's name in its corner of the screen during a match (see RosterEntry.corner), in its colour.
+  TextComponent _cornerText(RosterEntry r) => switch (r.corner) {
+        HudCorner.topLeft => _text(Vector2(40, 40), 30, color: r.colour),
+        HudCorner.topRight => _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: r.colour),
+        HudCorner.bottomLeft => _text(Vector2(40, arenaHeight - 60), 30, anchor: Anchor.bottomLeft, color: r.colour),
+        HudCorner.bottomRight => _text(Vector2(arenaWidth - 40, arenaHeight - 60), 30, anchor: Anchor.bottomRight, color: r.colour),
+      };
+
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
       {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false}) {
@@ -993,7 +1020,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         want: musicFor(flow.screen),
         dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
-    for (final f in [p1, p2]) {
+    for (final f in fighters) {
       if (f.floats) {
         f.floatT += frozen ? 0 : gameDt; // in the sea: it floats (drawn by the sea, see _SeaWater)
       } else if (f.fellInSea) {
@@ -1012,7 +1039,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final demo = flow.demoRunning;
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
-    p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    _fightersShown = (demo || !flow.onMenus) && !onEntry;
+    for (final f in fighters) {
+      // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime].)
+      _outFor[f] = f.isOut ? (_outFor[f] ?? 0) + (frozen ? 0 : gameDt) : 0;
+      f.isVisible = _fightersShown && _outFor[f]! < outShownTime;
+    }
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
     _updateCamera(frozen ? 0 : gameDt);
@@ -1041,8 +1073,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
     // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
-    _p1Corner.text = inPlay ? 'PRISM' : '';
-    _p2Corner.text = inPlay ? (match.p2IsCpu ? 'EMBER (CPU)' : 'EMBER') : '';
+    for (var i = 0; i < _corners.length; i++) {
+      // (Player 2 says when the CPU plays it, as always; player 1's label never did.)
+      _corners[i].text = inPlay ? (i > 0 && match.isCpu(fighters[i]) ? '${roster[i].name} (CPU)' : roster[i].name) : '';
+    }
     _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
@@ -1067,7 +1101,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (onWinner && _winnerColorFor != colourSide) {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
-      final colour = _winnerColorFor == 1 ? blue : orange;
+      final colour = rosterFor(max(1, _winnerColorFor)).colour;
       _winner.textRenderer = UiText.paint(88, colour, title: true);
       _streakLine.textRenderer = UiText.paint(32, colour);
     }
@@ -1158,10 +1192,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, _p1Corner, _p2Corner, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
-    p1.isVisible = p2.isVisible = false;
+    _fightersShown = false;
+    for (final f in fighters) {
+      f.isVisible = false;
+    }
     _followArena();
     _builderCamera();
     super.update(dt);
@@ -1201,8 +1238,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Send the keys to the fighters (not while the CPU plays both of them), with what their controllers hold.
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     if (!match.cpuVsCpu) {
-      applyKeys(match.mode, event, keysPressed, p1Input, p2Input,
-          pad1: Gamepads.heldOf(pads.padsFor(1, match.mode)), pad2: Gamepads.heldOf(pads.padsFor(2, match.mode)));
+      applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
     }
   }
 
@@ -1264,10 +1300,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     final starting = !_padsListening; // just started or resumed: catch up with what is held now
     _padsListening = true;
-    for (final player in [1, 2]) {
-      final cpu = player == 1 ? match.p1IsCpu : match.p2IsCpu;
-      if (cpu) continue; // the CPU presses its own buttons (and both in CPU vs CPU)
-      final input = player == 1 ? p1Input : p2Input;
+    for (var player = 1; player <= inputs.length; player++) {
+      if (match.isCpu(fighters[player - 1])) continue; // the CPU presses its own buttons (and both in CPU vs CPU)
+      final input = inputs[player - 1];
       final mine = pads.padsFor(player, match.mode);
       final held = Gamepads.heldOf(mine);
       input.stick = Gamepads.stickOf(mine); // (the missile station points the missile anywhere with it)
@@ -1307,7 +1342,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
         if (flow.fightersListen) {
           _applyHeldKeys(event, keysPressed);
-          for (final input in [p1Input, p2Input]) {
+          for (final input in inputs) {
             input.attackPressed = input.dashPressed = input.jumpPressed = false;
           }
         }
@@ -1533,7 +1568,7 @@ class _LabHitboxes extends PositionComponent {
     for (final item in match.items) {
       if (item.onFloor) canvas.drawRect(item.rect(floor), outline(itemColour));
     }
-    for (final f in [match.p1, match.p2]) {
+    for (final f in match.fighters) {
       canvas.drawRect(f.body, outline(bodyColour));
       // The attack box: faint while winding up or recovering, solid while it can hit.
       if (f.state == FighterState.attacking) canvas.drawRect(f.attackBox, outline(attackColour, alpha: f.isAttackActive ? 1 : 0.35));
@@ -1996,8 +2031,8 @@ class _AimArcs extends PositionComponent with FightOnly {
 
   @override
   void render(Canvas canvas) {
-    if (!game.p1.isVisible) return;
-    for (final f in [game.p1, game.p2]) {
+    if (!game.fightersShown) return;
+    for (final f in game.fighters) {
       if (!f.isWindingUp) continue;
       // Task 9.0: the shortest, middle and longest arcs it could fly, faint, and the zone it could land in; never one spot.
       final aim = Bomb.preview(f, f.throwHold);
@@ -2005,7 +2040,7 @@ class _AimArcs extends PositionComponent with FightOnly {
         FighterGame.drawGrenadeArea(canvas, aim.shortPath, aim.longPath); // (folded look: one filled area, the only marker)
         continue;
       }
-      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85 * FighterGame.arcBandAlpha);
+      final colour = game.colourOf(f).withValues(alpha: 0.85 * FighterGame.arcBandAlpha);
       for (final path in [aim.shortPath, aim.path, aim.longPath]) {
         for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
           canvas.drawCircle(path[i], FighterGame.aimDotSize * 0.8, _dot..color = ArtStyle.folded ? FighterGame.arcPaper : colour);
@@ -2548,7 +2583,7 @@ class _ItemArrows extends PositionComponent with FightOnly {
   @override
   void render(Canvas canvas) {
     final match = game.match;
-    if (!game.p1.isVisible) return; // only while the fight is on screen (the match or the demo)
+    if (!game.fightersShown) return; // only while the fight is on screen (the match or the demo)
     final kinds = <(FloorPickup, Color, Color, void Function(Canvas))>[
       (match.stick, stickPaper, stickLines, drawPaperStick),
       (match.bombPickup, bombPaper, bombFolds, drawPaperBomb),
@@ -2918,7 +2953,7 @@ class _SeaWater extends PositionComponent {
     // in front of them, so they lie in the water.
     for (final front in [false, true]) {
       if (front) {
-        for (final f in [game.p1, game.p2]) {
+        for (final f in game.fighters) {
           if (f.floats) drawFloater(canvas, f, surface, _clock);
         }
       }
@@ -3177,13 +3212,13 @@ class _StationBooths extends PositionComponent {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
       }
-      final u = s.user, player = u == game.p1 ? 1 : 2;
-      final human = u != null && !(player == 1 ? game.match.p1IsCpu : game.match.p2IsCpu); // (no hint over the CPU's booth)
+      final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
+      final human = u != null && !game.match.isCpu(u); // (no hint over the CPU's booth)
       final hint = human ? FighterGame.stationHint(s, pad: game.pads.padsFor(player, game.match.mode).isNotEmpty, player: player) : null;
       if (hint != null) _hint.render(canvas, hint, Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove - 24), anchor: Anchor.center);
     }
     // Holding S / Down in front of one: its bar fills up.
-    for (final f in [game.p1, game.p2]) {
+    for (final f in game.fighters) {
       final held = stations.enterHeldBy(f);
       final s = held > 0 ? stations.at(f) : null;
       if (s != null) drawChargeBar(canvas, s.station.rect(floor), held / Stations.enterHoldTime);
@@ -3215,7 +3250,7 @@ class _StationShots extends PositionComponent with FightOnly {
   @override
   final FighterGame game;
 
-  Color _colour(Fighter f) => f == game.p1 ? FighterGame.blue : FighterGame.orange;
+  Color _colour(Fighter f) => game.colourOf(f);
 
   @override
   void render(Canvas canvas) {
@@ -3457,7 +3492,7 @@ class _FoldedFloor extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (!ArtStyle.folded || (!game.p1.isVisible && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
+    if (!ArtStyle.folded || (!game.fightersShown && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
     final a = game.arena;
     FoldedPlay.drawFloor(canvas, a.layout, game.arenaLook, a.width, a.floorY, a.height);
   }

@@ -481,7 +481,7 @@ void main() {
       final p1 = make(Arena.desk.p1StartX, null), p2 = make(Arena.desk.p2StartX, null);
       for (var seed = 0; seed < 400; seed++) {
         final s = StickPickup(random: Random(seed));
-        final x = s.spawnX(p1.position.x, p2.position.x,
+        final x = s.spawnX([p1.position.x, p2.position.x],
             from: world.minX, to: world.maxX, barriers: world.walls, pits: world.pits)!;
         for (final pit in world.pits) {
           expect(x < pit.left - StickPickup.stickWidth / 2 || x > pit.right + StickPickup.stickWidth / 2, isTrue);

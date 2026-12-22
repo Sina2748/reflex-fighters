@@ -107,6 +107,16 @@ void main() {
     expect(b.toArena().layout.ledges, isEmpty);
   });
 
+  test('Task 10.0: an optional P3 or P4 start can be placed (one of each, moved like P1) and deleted again', () {
+    final b = ArenaBuilder();
+    final i = b.add(Pieces.p3, 1200, 0);
+    b.add(Pieces.p3, 1300, 0); // (a second one moves it)
+    expect(of(b, Pieces.p3).length, 1);
+    expect(b.toArena().p3Start?.x, 1300);
+    expect(b.delete(i), isTrue);
+    expect(b.toArena().p3Start, isNull);
+  });
+
   test('undo and redo, step by step (a whole drag is one step)', () {
     final b = ArenaBuilder();
     final i = b.add(Pieces.ledge, 600, 150);

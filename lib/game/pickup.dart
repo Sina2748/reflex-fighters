@@ -100,7 +100,8 @@ abstract class FloorPickup {
   double _rollWait(double lo, double hi) => (lo + _random.nextDouble() * (hi - lo)) / dropWeight;
 
   /// Runs every frame of the fight (only then). Returns the fighter who
-  /// picked the item up this frame, or null. Player 1 ([p1]) wins a tie.
+  /// picked the item up this frame, or null. The first of [fighters] wins a tie (player 1). Fighters out of the
+  /// round (Fighter.isOut) neither take items nor keep new ones away.
   /// [others] are where other items lie on the floor (a new one keeps its
   /// distance). [inUse] says one is still in play somewhere else (a thrown
   /// bomb), so no new one may appear yet. [arena] has the ledges it may
@@ -108,7 +109,7 @@ abstract class FloorPickup {
   /// [otherSpots] are the other items as (x, height above the floor): the
   /// new one prefers a spot far from them. [full] says [maxOnFloor] items
   /// already lie around: then it waits.
-  Fighter? update(double dt, Fighter p1, Fighter p2,
+  Fighter? update(double dt, List<Fighter> fighters,
       {List<double> others = const [],
       List<Offset> otherSpots = const [],
       bool inUse = false,
@@ -116,9 +117,9 @@ abstract class FloorPickup {
       ArenaLayout arena = ArenaLayout.empty}) {
     if (onFloor) {
       // Picked up? Body touching it, hands free, standing on the same floor or ledge, or in the air (jumping through it).
-      final r = rect(p1.floorY);
-      for (final f in [p1, p2]) {
-        if (f.canPickUp && canTake(f) && (f.isAirborne || f.standingLedge == ledge) && f.body.overlaps(r)) {
+      final r = rect(fighters.first.floorY);
+      for (final f in fighters) {
+        if (!f.isOut && f.canPickUp && canTake(f) && (f.isAirborne || f.standingLedge == ledge) && f.body.overlaps(r)) {
           giveTo(f);
           x = ledge = null;
           return f;
@@ -129,14 +130,14 @@ abstract class FloorPickup {
       return null;
     }
     if (dropWeight <= 0) return null; // never drops in this arena
-    if (inUse || heldBy(p1) || heldBy(p2)) {
+    if (inUse || fighters.any(heldBy)) {
       _waitLeft = null; // one is still in play: no new one until it's gone
       return null;
     }
     _waitLeft ??= _rollWait(nextMinWait, nextMaxWait); // the last one is gone: a longer wait
     _waitLeft = _waitLeft! - dt;
     if (_waitLeft! <= 0 && !full) {
-      final spot = _spawnSpot(p1.position.x, p2.position.x, others, otherSpots, arena);
+      final spot = _spawnSpot([for (final f in fighters) if (!f.isOut) f.position.x], others, otherSpots, arena);
       if (spot == null) return null; // no room right now: try again next frame
       _waitLeft = null;
       x = spot.$1;
@@ -149,11 +150,11 @@ abstract class FloorPickup {
   /// Where a new one appears: anywhere across the world, on a ledge
   /// ([ledgeSpawnChance], any ledge with room) or on the floor. It tries
   /// [spotTries] random spots and takes the one furthest from the other items.
-  (double, Ledge?)? _spawnSpot(double a, double b, List<double> others, List<Offset> otherSpots, ArenaLayout arena) {
+  (double, Ledge?)? _spawnSpot(List<double> fighterXs, List<double> others, List<Offset> otherSpots, ArenaLayout arena) {
     (double, Ledge?)? best;
     var bestScore = -1.0;
     for (var i = 0; i < spotTries; i++) {
-      final spot = _randomSpot(a, b, others, arena);
+      final spot = _randomSpot(fighterXs, others, arena);
       if (spot == null) continue;
       final at = Offset(spot.$1, spot.$2?.height ?? 0);
       var score = double.infinity; // no other items: any spot will do
@@ -168,14 +169,14 @@ abstract class FloorPickup {
     return best;
   }
 
-  (double, Ledge?)? _randomSpot(double a, double b, List<double> others, ArenaLayout arena) {
+  (double, Ledge?)? _randomSpot(List<double> fighterXs, List<double> others, ArenaLayout arena) {
     final ledges = [for (final l in arena.ledges) if (l is! SolidLedge) l]; // (not on a floor block: it might break under it)
     if (ledges.isNotEmpty && _random.nextDouble() < ledgeSpawnChance) {
       final ledge = ledges[_random.nextInt(ledges.length)];
-      final x = spawnX(a, b, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
+      final x = spawnX(fighterXs, others: others, from: ledge.left + width / 2, to: ledge.right - width / 2);
       if (x != null) return (x, ledge);
     }
-    final x = spawnX(a, b,
+    final x = spawnX(fighterXs,
         others: others,
         from: arena.minX,
         to: arena.maxX,
@@ -196,10 +197,10 @@ abstract class FloorPickup {
   }
 
   /// A random spot between [from] and [to] (the arena edges if not given)
-  /// at least [minDistance] from both fighters ([a] and [b]), [itemGap] from
+  /// at least [minDistance] from every fighter (at [fighterXs]), [itemGap] from
   /// the other items at [others], clear of the [barriers] (and walls) and
   /// never over a pit's tacks. Null if there is no such spot.
-  double? spawnX(double a, double b,
+  double? spawnX(List<double> fighterXs,
       {List<double> others = const [],
       double from = Fighter.minX,
       double to = Fighter.maxX,
@@ -216,8 +217,9 @@ abstract class FloorPickup {
       ];
     }
 
-    cut(a, minDistance);
-    cut(b, minDistance);
+    for (final x in fighterXs) {
+      cut(x, minDistance);
+    }
     for (final other in others) {
       cut(other, itemGap);
     }

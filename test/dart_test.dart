@@ -47,7 +47,7 @@ void drop(FloorPickup s, double x) {
 double waitFor(FloorPickup s, Fighter a, Fighter b) {
   var t = 0.0;
   while (!s.onFloor && t < 30) {
-    s.update(dt, a, b);
+    s.update(dt, [a, b]);
     t += dt;
   }
   return t;
@@ -74,14 +74,14 @@ void main() {
         final a = make(100), b = make(1200);
         waitFor(s, a, b);
         while (s.onFloor) {
-          s.update(dt, a, b); // nobody picks it up: it goes after 8 s
+          s.update(dt, [a, b]); // nobody picks it up: it goes after 8 s
         }
         expect(waitFor(s, a, b), inInclusiveRange(DartPickup.laterMinWait, DartPickup.laterMaxWait + dt));
 
         a.pickUpDarts(); // picked up: no new bundle while darts are left
         s.x = null;
         for (var t = 0.0; t < 20; t += dt) {
-          s.update(dt, a, b);
+          s.update(dt, [a, b]);
           expect(s.onFloor, isFalse);
         }
         a.dartsLeft = 0; // the last dart is thrown: the long wait starts now

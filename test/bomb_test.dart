@@ -43,7 +43,7 @@ void drop(FloorPickup s, double x) {
 double waitFor(FloorPickup s, Fighter a, Fighter b, {bool inUse = false}) {
   var t = 0.0;
   while (!s.onFloor && t < 30) {
-    s.update(dt, a, b, inUse: inUse);
+    s.update(dt, [a, b], inUse: inUse);
     t += dt;
   }
   return t;
@@ -110,18 +110,18 @@ void main() {
         final a = make(100), b = make(1200);
         waitFor(s, a, b);
         while (s.onFloor) {
-          s.update(dt, a, b); // nobody picks it up: it goes after 8 s
+          s.update(dt, [a, b]); // nobody picks it up: it goes after 8 s
         }
         expect(waitFor(s, a, b), inInclusiveRange(BombPickup.laterMinWait, BombPickup.laterMaxWait + dt));
 
         a.pickUpBomb(); // picked up, held...
         s.x = null;
         for (var t = 0.0; t < 20; t += dt) {
-          s.update(dt, a, b);
+          s.update(dt, [a, b]);
         }
         a.holdsBomb = false; // ...thrown, and flying for a while: still no new one
         for (var t = 0.0; t < 20; t += dt) {
-          s.update(dt, a, b, inUse: true);
+          s.update(dt, [a, b], inUse: true);
           expect(s.onFloor, isFalse);
         }
         // Burst: the long wait starts now.
@@ -143,7 +143,7 @@ void main() {
       for (var i = 0; i < 500; i++) {
         double spot() => Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
         final a = spot(), b = spot(), other = spot();
-        final x = s.spawnX(a, b, others: [other]);
+        final x = s.spawnX([a, b], others: [other]);
         if (x == null) continue; // no room this time: it tries again next frame
         expect((x - other).abs(), greaterThanOrEqualTo(FloorPickup.itemGap));
         expect((x - a).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));

@@ -186,19 +186,28 @@ final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W o
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.
 /// [pad1] and [pad2]: what each player's controller holds now (Task 8.0).
 void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2,
-    {HeldButtons pad1 = HeldButtons.none, HeldButtons pad2 = HeldButtons.none}) {
-  switch (mode) {
-    case GameMode.twoPlayer:
-      player1Keys.apply(event, held, p1, also: pad1);
-      player2Keys.apply(event, held, p2, also: pad2);
-    case GameMode.survival:
-      soloKeys.apply(event, held, p1, also: pad1);
+    {HeldButtons pad1 = HeldButtons.none, HeldButtons pad2 = HeldButtons.none}) =>
+    applyKeysTo(mode, event, held, [p1, p2], pads: [pad1, pad2]);
+
+/// Task 10.0: the same for any number of fighters. Each one's input source is its key set ([keysFor]: key set A,
+/// today's W A S D + F G H, for player 1; key set B, the arrows + , . /, for player 2; none for players 3 and 4) and
+/// its controllers ([pads], one per input, in player order; see Gamepads.padsFor).
+void applyKeysTo(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, List<PlayerInput> inputs, {List<HeldButtons> pads = const []}) {
+  for (var i = 0; i < inputs.length; i++) {
+    final keys = keysFor(mode, i + 1);
+    final pad = i < pads.length ? pads[i] : HeldButtons.none;
+    if (keys != null) {
+      keys.apply(event, held, inputs[i], also: pad);
+    } else if (i > 0 && mode != GameMode.survival) {
+      pad.writeTo(inputs[i]); // (no keys of its own: just its controller)
+    }
   }
 }
 
-/// The key set player [player] (1 or 2) uses in [mode] (none for the CPU's player 2 in Survival).
+/// The key set player [player] (1, 2...) uses in [mode]: key set A for player 1 and B for player 2 in 2 PLAYERS,
+/// both for player 1 in Survival; none for the CPU's player 2 in Survival, nor for players 3 and 4 (controllers only).
 KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
-      GameMode.twoPlayer => player == 1 ? player1Keys : player2Keys,
+      GameMode.twoPlayer => player == 1 ? player1Keys : (player == 2 ? player2Keys : null),
       GameMode.survival => player == 1 ? soloKeys : null,
     };
 

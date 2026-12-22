@@ -218,7 +218,7 @@ void main() {
         final item = StickPickup(random: Random(i));
         final a = make(100), b = make(1500);
         for (var t = 0.0; t < 6 && !item.onFloor; t += dt) {
-          item.update(dt, a, b, arena: layout);
+          item.update(dt, [a, b], arena: layout);
         }
         expect(item.ledge, isNot(isA<PlatformLedge>()));
       }

@@ -188,7 +188,7 @@ void main() {
     for (var seed = 0; seed < 300; seed++) {
       final s = StickPickup(random: Random(seed));
       for (var t = 0.0; t < 5 && !s.onFloor; t += dt) {
-        s.update(dt, p1, p2, arena: world);
+        s.update(dt, [p1, p2], arena: world);
       }
       expect(s.onFloor, isTrue);
       xs.add(s.x!);
