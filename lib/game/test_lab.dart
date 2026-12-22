@@ -512,6 +512,8 @@ class TestLab {
       LabLine('Go to title', run: jump((_) => match.labGoToTitle())),
       LabLine('Go to screen', values: [for (final s in screens) s.$1], run: (i) => screens[i].$2()),
       LabLine('Go to 2 Players fight', run: jump((_) => match.labStartMatch(GameMode.twoPlayer))),
+      // (Task 10.1: all four fighters; keys A play Prism, the other three just stand there.)
+      LabLine('4 PLAYERS test', run: (_) => flow?.labPartyTest()),
       LabLine('Go to Survival at opponent',
           values: [for (var n = 1; n <= maxOpponent; n++) '$n'],
           run: jump((i) => match.labStartMatch(GameMode.survival, opponent: i + 1))),

@@ -45,7 +45,7 @@ class HowToCard {
 class HowToPlay {
   static const pageNames = ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA'];
   static const int maxCards = 4; // never more cards on a page (Task 8.9: more demos at once stuttered in the browser)
-  static const int movesHintPage = 1, hintLinePage = 5; // the pages with the pause / controls line and the rules line
+  static const int movesHintPage = 1, hintLinePage = 5, partyLinePage = 4; // the pages with the pause / controls line, the rules line, and 4 PLAYERS' line
 
   // --- Layout (the 1280 x 720 screen) ---
   static const double titleY = 44; // "HOW TO PLAY"...
@@ -62,6 +62,7 @@ class HowToPlay {
   static const double startStagger = 0.27; // each card's demo starts this much later than the one before
 
   static const String hintLine = 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.';
+  static const String partyLine = '4 PLAYERS: everyone vs everyone, last one standing wins.'; // (Task 10.1)
 
   /// Every card, page by page (the same cards and order as before, at most [maxCards] a page).
   static final List<List<HowToCard>> pages = [
@@ -219,6 +220,7 @@ class HowToPlay {
     }
     if (page == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad), cx, bottomLineY, 17);
     if (page == hintLinePage) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
+    if (page == partyLinePage) _text(canvas, partyLine, cx, bottomLineY, 18, FighterGame.grey);
     // The page dots and the arrows at the edges.
     for (var i = 0; i < pages.length; i++) {
       final x = cx + (i - (pages.length - 1) / 2) * 26;

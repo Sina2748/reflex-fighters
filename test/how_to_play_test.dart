@@ -38,6 +38,7 @@ void openHowToPlay(FighterGame game) {
   run(game, 0.5);
   game.flow.handleKey(FlowKey.down);
   game.flow.handleKey(FlowKey.down);
+  game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS and SURVIVAL)
   game.flow.handleKey(FlowKey.choose);
   expect(game.flow.screen, Screen.howToPlay);
   run(game, 0.5); // (a new screen ignores keys for a moment)

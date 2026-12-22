@@ -890,12 +890,14 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Mid-dash: the moment the bodies touch, on the same floor or ledge (both
   /// on the ground), the other fighter is shoved, shield or not. Once per dash.
-  void _tryShove(Fighter other) {
-    if (_shovedThisDash || _airborne || other.isAirborne || other.state == FighterState.defeated) return;
-    if (standingLedge != other.standingLedge || !body.overlaps(other.body)) return;
-    _shovedThisDash = true;
+  /// Returns true if it shoved [other]. (The dash's one shove is marked by the caller, so one frame's dash can shove
+  /// everyone it runs into at once: Task 10.1, with more than two fighters.)
+  bool _tryShove(Fighter other) {
+    if (_shovedThisDash || _airborne || other.isAirborne || other.state == FighterState.defeated) return false;
+    if (standingLedge != other.standingLedge || !body.overlaps(other.body)) return false;
     other.shovedBy(this);
     onShove?.call(other);
+    return true;
   }
 
   /// Called when the other fighter's dash runs into this one: a [shoveDistance]
@@ -980,9 +982,11 @@ class Fighter extends PositionComponent with HasVisibility {
       case FighterState.dashing:
         _stateTimer -= dt;
         position.x += (facingRight ? 1 : -1) * dashSpeed * dt;
+        var shoved = false;
         for (final other in crowd) {
-          _tryShove(other);
+          if (_tryShove(other)) shoved = true; // (everyone it runs into this frame)
         }
+        if (shoved) _shovedThisDash = true;
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.idle:
       case FighterState.walking:

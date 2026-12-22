@@ -31,7 +31,31 @@ class FoldedPalette {
     belt: Color(0xFF5E1B0E),
     eye: Color(0xFFFFD23F),
   );
+
+  /// Moss (Task 10.1): leaf greens, a bark-brown belt and a pale eye.
+  static const moss = FoldedPalette(
+    light: Color(0xFFD8F2C9),
+    mid: Color(0xFF8FD07A),
+    dark: Color(0xFF4E9A45),
+    ink: Color(0xFF183A16),
+    belt: Color(0xFF6B4A2B),
+    eye: Color(0xFFF2FFE8),
+  );
+
+  /// Violet (Task 10.1): purples, a pale lilac belt and a pink eye.
+  static const violet = FoldedPalette(
+    light: Color(0xFFEADBFB),
+    mid: Color(0xFFB58CEB),
+    dark: Color(0xFF7C4FC4),
+    ink: Color(0xFF2A1747),
+    belt: Color(0xFFE6E1F5),
+    eye: Color(0xFFFF9BE8),
+  );
 }
+
+/// Each fighter's head, so they're easy to tell apart at a glance: Prism's headband, Ember's crest, Moss's crown of
+/// folded leaves, Violet's tall folded hood.
+enum HeadStyle { band, crest, leaves, hood }
 
 const Color _white = Color(0xFFFFFFFF), _black = Color(0xFF000000);
 
@@ -214,15 +238,62 @@ class EmberHeadParts {
   final FoldedPart neck, crestHigh, crestLow, head, eye;
 }
 
+/// Moss's and Violet's heads (Task 10.1), from the neck: the neck, what sits behind the head ([behind]: Moss's three
+/// leaf facets, Violet's tall hood point; they turn with the flap a little), the diamond head and the eye.
+class CrownHeadParts {
+  CrownHeadParts(FoldedPalette c, HeadStyle style)
+      : neck = _flat([[-4, 2], [4, 2], [3, -6], [-3, -6]], c.dark),
+        behind = switch (style) {
+          // Three pointed leaves fanning up from the crown: back (darkest), middle, front (lightest, lit top left).
+          HeadStyle.leaves => [
+              _flat([[-5, -25], [-19, -42], [-10, -22]], c.dark),
+              FoldedPart([
+                (_pts([[-2, -29], [-5, -52], [2, -30]]), c.mid),
+                (_pts([[2, -30], [-5, -52], [5, -29]]), mixColor(c.mid, c.dark, 0.5)),
+              ], _pts([[-2, -29], [-5, -52], [5, -29]])),
+              FoldedPart([
+                (_pts([[4, -29], [13, -46], [8, -27]]), c.light),
+                (_pts([[8, -27], [13, -46], [11, -24]]), mixColor(c.light, c.mid, 0.5)),
+              ], _pts([[4, -29], [13, -46], [11, -24]])),
+            ],
+          // A tall cowl: a point standing up and back over the head, folded down its middle, draping to the neck.
+          _ => [
+              FoldedPart([
+                (_pts([[-15, -13], [-8, -52], [1, -31], [-4, -6]]), c.mid),
+                (_pts([[1, -31], [-8, -52], [16, -17], [6, -8]]), c.dark),
+              ], _pts([[-15, -13], [-8, -52], [16, -17], [6, -8], [-4, -6]])),
+            ],
+        },
+        head = FoldedPart([
+          (_pts([[2, -31], [-12, -15], [2, -14]]), c.light),
+          (_pts([[2, -31], [14, -16], [2, -14]]), mixColor(c.light, c.mid, 0.5)),
+          (_pts([[-12, -15], [3, 1], [2, -14]]), c.mid),
+          (_pts([[14, -16], [3, 1], [2, -14]]), c.dark),
+        ], _pts([[2, -31], [-12, -15], [3, 1], [14, -16]])),
+        eye = style == HeadStyle.leaves
+            ? FoldedPart([
+                (_pts([[4, -20], [12, -16], [5, -11]]), c.ink),
+                (_pts([[6, -17.5], [9.5, -16], [6.3, -13.5]]), c.eye),
+              ], _pts([[4, -20], [12, -16], [5, -11]]))
+            : FoldedPart([
+                (_pts([[3, -18], [13, -18], [4, -14]]), c.ink),
+                (_pts([[5, -17], [10, -17], [5.5, -15.5]]), c.eye),
+              ], _pts([[3, -18], [13, -18], [4, -14]]));
+  final FoldedPart neck, head, eye;
+  final List<FoldedPart> behind;
+}
+
 /// Every part of one fighter, built once (see [FoldedBody.of]).
 class FoldedBody {
-  FoldedBody(this.palette, {this.ember = false})
-      : back = Tones(palette.mid, mixColor(palette.mid, palette.dark, 0.5), palette.dark),
+  FoldedBody(this.palette, {bool ember = false, HeadStyle? style})
+      : style = style ?? (ember ? HeadStyle.crest : HeadStyle.band),
+        back = Tones(palette.mid, mixColor(palette.mid, palette.dark, 0.5), palette.dark),
         front = Tones(palette.light, palette.mid, palette.dark),
         torso = torsoPart(palette),
         belt = BeltParts(palette),
-        head = ember ? null : PrismHeadParts(palette),
-        emberHead = ember ? EmberHeadParts(palette) : null,
+        head = (style ?? (ember ? HeadStyle.crest : HeadStyle.band)) == HeadStyle.band ? PrismHeadParts(palette) : null,
+        emberHead = (style ?? (ember ? HeadStyle.crest : HeadStyle.band)) == HeadStyle.crest ? EmberHeadParts(palette) : null,
+        crownHead = switch (style) { HeadStyle.leaves || HeadStyle.hood => CrownHeadParts(palette, style!), _ => null },
         shield = shieldPart(palette) {
     for (final lit in [1, -1]) {
       upperArmB[lit] = limbPart(24, 8, 6, 0.3, lit, back);
@@ -254,27 +325,36 @@ class FoldedBody {
   final Tones back, front;
   final FoldedPart torso;
   final BeltParts belt;
-  /// Ember's look (its head) or Prism's.
-  final bool ember;
+  /// Which head it has.
+  final HeadStyle style;
 
-  /// Prism's head (null for Ember), Ember's head (null for Prism).
+  /// Ember's look (its crest).
+  bool get ember => style == HeadStyle.crest;
+
+  /// Prism's head, Ember's head, Moss's or Violet's (only the one for [style]; the others are null).
   final PrismHeadParts? head;
   final EmberHeadParts? emberHead;
+  final CrownHeadParts? crownHead;
   final FoldedPart shield;
   final Map<int, FoldedPart> upperArmB = {}, forearmB = {}, thighB = {}, shinB = {}, upperArmF = {}, forearmF = {}, thighF = {}, shinF = {};
   late final FoldedPart fistB, fistF, footB, footF;
   late final Paint crease, shieldCrease;
 
-  static final Map<(FoldedPalette, bool), FoldedBody> _made = {};
+  static final Map<(FoldedPalette, HeadStyle), FoldedBody> _made = {};
 
-  /// The parts for [palette], made the first time they're asked for and shared after that.
-  static FoldedBody of(FoldedPalette palette, {bool ember = false}) => _made.putIfAbsent((palette, ember), () => FoldedBody(palette, ember: ember));
+  /// The parts for [palette] (and its head), made the first time they're asked for and shared after that.
+  static FoldedBody of(FoldedPalette palette, {bool ember = false, HeadStyle? style}) {
+    final s = style ?? (ember ? HeadStyle.crest : HeadStyle.band);
+    return _made.putIfAbsent((palette, s), () => FoldedBody(palette, style: s));
+  }
 
   /// Every part in [_place]'s drawing order would be long to list; this is the count of facets per fighter (tests).
   int get facetCount {
-    final heads = ember
-        ? [emberHead!.neck, emberHead!.crestHigh, emberHead!.crestLow, emberHead!.head, emberHead!.eye]
-        : [head!.neck, head!.ear, head!.head, head!.eye, head!.bandTailLow, head!.bandTailHigh, head!.band];
+    final heads = switch (style) {
+      HeadStyle.crest => [emberHead!.neck, emberHead!.crestHigh, emberHead!.crestLow, emberHead!.head, emberHead!.eye],
+      HeadStyle.band => [head!.neck, head!.ear, head!.head, head!.eye, head!.bandTailLow, head!.bandTailHigh, head!.band],
+      _ => [crownHead!.neck, ...crownHead!.behind, crownHead!.head, crownHead!.eye],
+    };
     final parts = [
       upperArmB[1]!, forearmB[1]!, fistB, thighB[1]!, shinB[1]!, footB, thighF[1]!, shinF[1]!, footF, torso, //
       belt.tailLow, belt.tailHigh, belt.panelBack, belt.panelMiddle, belt.panelFront, belt.band, belt.knot, ...heads,

@@ -247,8 +247,16 @@ class Gamepads {
         if (frames.length == 1) return player == oneControllerPlays ? frames : const [];
         final i = player - 1;
         return i < frames.length ? [frames[i]] : const [];
+      case GameMode.party:
+        return const []; // (4 PLAYERS: whichever controller joined a slot drives it, see [framesOf] and party.dart)
     }
   }
+
+  /// The labels the controller in browser slot [index] has printed on it (PlayStation if unknown).
+  PadStyle styleOf(int index) => PadStyle.fromId(_ids[index] ?? '');
+
+  /// The controller in browser slot [index] this frame (none if it isn't there).
+  List<PadFrame> framesOf(int? index) => index == null ? const [] : [for (final f in frames) if (f.index == index) f];
 
   /// The held buttons of [pads] together, for a fighter.
   static HeldButtons heldOf(List<PadFrame> pads) {

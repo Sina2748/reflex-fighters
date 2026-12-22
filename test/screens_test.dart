@@ -62,7 +62,7 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 /// From the title, through the menu, into a match of [mode] that is past its countdown.
 ScreenFlow fighting(GameMode mode) {
   final flow = setup();
-  press(flow, [FlowKey.choose, if (mode == GameMode.survival) FlowKey.down, FlowKey.choose]);
+  press(flow, [FlowKey.choose, if (mode == GameMode.survival) ...[FlowKey.down, FlowKey.down], FlowKey.choose]); // (past 4 PLAYERS)
   run(flow, MatchController.countdownTime + dt);
   expect(flow.match.phase, MatchPhase.fighting);
   return flow;
@@ -111,7 +111,7 @@ void main() {
       expect((flow.screen, flow.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
       run(flow, 0.05 + dt);
       flow.handleKey(FlowKey.down);
-      expect(flow.menuChoice, MenuItem.survival); // now keys work
+      expect(flow.menuChoice, MenuItem.party); // now keys work
 
       flow.handleKey(FlowKey.back); // back on the title...
       flow.handleKey(FlowKey.choose); // ...mashing doesn't reopen the menu at once
@@ -155,23 +155,23 @@ void main() {
     test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and wraps round', () {
       final flow = setup()..handleKey(FlowKey.choose);
       expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW', 'SCREEN SHAKE: FULL']);
+          ['2 PLAYERS', '4 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW', 'SCREEN SHAKE: FULL']);
       press(flow, [FlowKey.up]);
       expect(flow.menuChoice, MenuItem.shake);
       press(flow, [FlowKey.down, FlowKey.down]);
-      expect(flow.menuChoice, MenuItem.survival);
+      expect(flow.menuChoice, MenuItem.party);
     });
 
 
     test('each item: the two modes start a match; How to Play and Leaderboard open and go back; Sound flips in place',
         () {
-      for (final (downs, mode) in [(0, GameMode.twoPlayer), (1, GameMode.survival)]) {
+      for (final (downs, mode) in [(0, GameMode.twoPlayer), (2, GameMode.survival)]) {
         final flow = setup()..handleKey(FlowKey.choose);
         press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
         expect(flow.screen, Screen.playing);
         expect((flow.match.mode, flow.match.phase), (mode, MatchPhase.countdown));
       }
-      for (final (downs, screen) in [(2, Screen.howToPlay), (3, Screen.leaderboard)]) {
+      for (final (downs, screen) in [(3, Screen.howToPlay), (4, Screen.leaderboard)]) {
         for (final backKey in [FlowKey.back, FlowKey.choose]) {
           final flow = setup()..handleKey(FlowKey.choose);
           press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
@@ -476,7 +476,7 @@ void main() {
     });
 
     test('How to Play and Leaderboard: back to the main menu, the cursor on the item you came from', () {
-      for (final (downs, screen, item) in [(2, Screen.howToPlay, MenuItem.howToPlay), (3, Screen.leaderboard, MenuItem.leaderboard)]) {
+      for (final (downs, screen, item) in [(3, Screen.howToPlay, MenuItem.howToPlay), (4, Screen.leaderboard, MenuItem.leaderboard)]) {
         final flow = setup();
         press(flow, [FlowKey.choose, for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
         expect(flow.screen, screen);
@@ -512,7 +512,7 @@ void main() {
 
     test('a quick second Esc is not swallowed: How to Play -> main menu -> title, 0.25 s apart', () {
       final flow = setup();
-      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.down, FlowKey.choose]);
       run(flow, 1); // reading How to Play
       flow.handleKey(FlowKey.back);
       expect(flow.screen, Screen.mainMenu);
@@ -524,7 +524,7 @@ void main() {
 
     test('...but Esc right as a screen appears is still ignored (no skipping two screens at once)', () {
       final flow = setup();
-      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.down, FlowKey.choose]);
       run(flow, 1);
       flow.handleKey(FlowKey.back);
       flow.handleKey(FlowKey.back); // the same moment

@@ -57,8 +57,8 @@ void main() {
     expect((m.playerOf(m.p1), m.playerOf(m.p2)), (1, 2));
     expect(m.wins, [0, 0]);
     expect(m.score, '0 - 0');
-    expect([for (final r in roster) r.name], ['PRISM', 'EMBER']);
-    expect(fighterNames, {1: 'PRISM', 2: 'EMBER'});
+    expect([for (final r in roster) r.name], ['PRISM', 'EMBER', 'MOSS', 'VIOLET']); // (Moss and Violet: Task 10.1)
+    expect(fighterNames, {1: 'PRISM', 2: 'EMBER', 3: 'MOSS', 4: 'VIOLET'});
     expect(keysFor(GameMode.twoPlayer, 3), isNull); // (players 3 and 4: controllers only)
   });
 

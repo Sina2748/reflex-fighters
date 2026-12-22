@@ -42,6 +42,7 @@ import 'test_lab.dart';
 import 'camera_fx.dart';
 import 'rumble.dart';
 import 'roster.dart';
+import 'party.dart';
 import 'starts.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
@@ -314,11 +315,23 @@ class FighterGame extends FlameGame with KeyboardEvents {
   final p2Input = PlayerInput();
 
   /// Each fighter's buttons, in player order (Task 10.0: one input per fighter; the keys and controllers write here).
-  late final List<PlayerInput> inputs = [p1Input, p2Input];
+  late final List<PlayerInput> inputs = [p1Input, p2Input, PlayerInput(), PlayerInput()]; // (Moss and Violet: 4 PLAYERS)
   late final Fighter p1;
   late final Fighter p2;
 
-  /// The fighters, in player order (the match's).
+  /// The JOIN screen's four fighters standing in guard on their cards (Task 10.1: only drawn there).
+  late final List<Fighter> joinFighters = [
+    for (var i = 0; i < roster.length; i++)
+      Fighter(
+          color: roster[i].colour,
+          art: roster[i].makeArt(),
+          input: PlayerInput(),
+          facingRight: true,
+          startPosition: Vector2(_Screens.joinCardX(i), _Screens.joinFeetY),
+          arena: ArenaLayout.empty),
+  ];
+
+  /// The fighters playing, in player order (the match's: Prism and Ember, or 4 PLAYERS' joined slots).
   List<Fighter> get fighters => match.fighters;
 
   /// The fight is on screen (the fighters are shown: a match or the demo; not the menus or the initials).
@@ -346,7 +359,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _arenaLabel; // the arena's name under the banner at the start of a round
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
-  late final List<TextComponent> _corners; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
+  late final List<TextComponent> _corners;
+  final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
@@ -463,7 +477,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
   static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
-        Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results => MusicTrack.menu,
+        Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
         Screen.title => null,
       };
 
@@ -590,6 +604,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
     camera.viewport.add(_CameraFxOverlay(this)); // Task 9.1: the white flash and the dark screen edge, over the world, under the text
     match = MatchController(p1, p2, more: made.sublist(2))
+      ..classicFighters = [p1, p2] // (2 PLAYERS, Survival and the demo: Prism and Ember; 4 PLAYERS: whoever joined)
+      ..useFighters([p1, p2])
       ..onHit = (defender) {
         final attacker = defender.koBy ?? match.nearestEnemy(defender) ?? defender; // (who did it; with two fighters, the other)
         if (attacker.state == FighterState.attacking) {
@@ -769,7 +785,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_AimArcs(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
-    _corners = [for (var i = 0; i < fighters.length; i++) _cornerText(roster[i])];
+    _corners = [for (var i = 0; i < match.all.length; i++) _cornerText(roster[i])];
     _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
@@ -821,7 +837,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (match.phase == MatchPhase.countdown && match.matchPointLeft > 0) {
       // "MATCH POINT": in on one fighter, across to the other, back out (they stand still meanwhile).
       final progress = 1 - match.matchPointLeft / CameraFx.matchPointTime;
-      (c, z) = CameraFx.matchPointView(progress, c, z, a.center, b.center);
+      (c, z) = framed.length > 2
+          ? CameraFx.matchPointTour(progress, c, z, [for (final f in framed) f.body.center]) // (4 PLAYERS: each in turn)
+          : CameraFx.matchPointView(progress, c, z, a.center, b.center);
     } else {
       final spot = fx.slowSpot;
       if (spot != null) {
@@ -861,7 +879,25 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The pads of the controllers playing [f] (none for a keyboard player, a CPU or in the demo), for the rumble.
   List<int> _padsOf(Fighter f) {
     if (match.demo || match.isCpu(f)) return const [];
-    return [for (final p in pads.padsFor(match.playerOf(f), match.mode)) p.index];
+    return [for (final p in _padFramesOf(match.playerOf(f))) p.index];
+  }
+
+  /// 4 PLAYERS (Task 10.1): what joined player [player]'s slot (null: nobody, or not 4 PLAYERS).
+  InputSource? _sourceOf(int player) =>
+      match.mode == GameMode.party && player <= flow.party.slots.length ? flow.party.slots[player - 1].source : null;
+
+  /// The controllers driving player [player] this frame: in 4 PLAYERS the one that joined its slot; otherwise
+  /// 2 PLAYERS' and Survival's fixed wiring (see Gamepads.padsFor).
+  List<PadFrame> _padFramesOf(int player) {
+    if (match.mode != GameMode.party) return pads.padsFor(player, match.mode);
+    final src = _sourceOf(player);
+    return src != null && src.isPad ? pads.framesOf(src.pad) : const [];
+  }
+
+  /// The key set driving player [player]: in 4 PLAYERS the set that joined its slot (A or B); otherwise the fixed one.
+  KeyMap? _keysOf(int player) {
+    if (match.mode != GameMode.party) return keysFor(match.mode, player);
+    return switch (_sourceOf(player)?.kind) { SourceKind.keysA => player1Keys, SourceKind.keysB => player2Keys, _ => null };
   }
 
   /// A blast at [at] ([e]: what kind) that caught [caught]: the shake (less far from the view), a kick away from
@@ -1009,6 +1045,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _readShakeSetting(); // (...and SCREEN SHAKE back to FULL)
       }
     }
+    if (flow.screen == Screen.join) {
+      for (final f in joinFighters) {
+        f.update(gameDt); // (their guard: breathing, as in a match)
+      }
+    }
     if (flow.screen == Screen.howToPlay) {
       howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
     } else if (howTo.running) {
@@ -1040,10 +1081,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
     _fightersShown = (demo || !flow.onMenus) && !onEntry;
-    for (final f in fighters) {
-      // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime].)
+    for (final f in match.all) {
+      // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime]. Not playing: hidden.)
       _outFor[f] = f.isOut ? (_outFor[f] ?? 0) + (frozen ? 0 : gameDt) : 0;
-      f.isVisible = _fightersShown && _outFor[f]! < outShownTime;
+      f.isVisible = _fightersShown && fighters.contains(f) && _outFor[f]! < outShownTime;
     }
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
@@ -1074,8 +1115,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
     for (var i = 0; i < _corners.length; i++) {
-      // (Player 2 says when the CPU plays it, as always; player 1's label never did.)
-      _corners[i].text = inPlay ? (i > 0 && match.isCpu(fighters[i]) ? '${roster[i].name} (CPU)' : roster[i].name) : '';
+      // (Player 2 says when the CPU plays it, as always; player 1's label never did. Only the fighters playing.)
+      final f = match.all[i];
+      _corners[i].text = !inPlay || !fighters.contains(f) ? '' : (i > 0 && match.isCpu(f) ? '${roster[i].name} (CPU)' : roster[i].name);
+      // (4 PLAYERS: out of the round, the name dims; see _ScorePips for its X.)
+      final dim = f.isOut && match.mode == GameMode.party;
+      if (dim != _cornerDim[i]) {
+        _cornerDim[i] = dim;
+        _corners[i].textRenderer = UiText.paint(30, dim ? roster[i].colour.withValues(alpha: 0.4) : roster[i].colour);
+      }
     }
     _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
@@ -1196,7 +1244,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       t.text = '';
     }
     _fightersShown = false;
-    for (final f in fighters) {
+    for (final f in match.all) {
       f.isVisible = false;
     }
     _followArena();
@@ -1238,7 +1286,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Send the keys to the fighters (not while the CPU plays both of them), with what their controllers hold.
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     if (!match.cpuVsCpu) {
-      applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
+      if (match.mode == GameMode.party) {
+        // 4 PLAYERS: each slot's own key set (if a key set joined it), with its own controller's buttons.
+        for (var i = 0; i < inputs.length; i++) {
+          if (!fighters.contains(match.all[i])) continue;
+          final keys = _keysOf(i + 1), held = Gamepads.heldOf(_padFramesOf(i + 1));
+          keys != null ? keys.apply(event, keysPressed, inputs[i], also: held) : held.writeTo(inputs[i]);
+        }
+      } else {
+        applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
+      }
     }
   }
 
@@ -1261,6 +1318,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!_padsSeen) return;
     if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
     if (pads.anyPress && flow.screen == Screen.playing) match.skipMatchPoint(); // (any button skips the "MATCH POINT" intro)
+    if (flow.screen == Screen.join) {
+      // JOIN (Task 10.1): attack or jump joins (or readies), block leaves, back with nobody in goes to the menu.
+      for (final f in pads.frames) {
+        final src = InputSource.pad(f.index), p = f.pressed;
+        if (p.contains(PadAction.attack) || p.contains(PadAction.jump)) flow.joinPress(src);
+        if (p.contains(PadAction.block)) flow.joinLeave(src);
+        if (p.contains(PadAction.back)) flow.joinLeave(src, back: true);
+      }
+      return;
+    }
     var used = false;
     final screen = flow.screen;
     for (final key in pads.flowKeys(inFight: flow.fightersListen)) {
@@ -1301,13 +1368,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final starting = !_padsListening; // just started or resumed: catch up with what is held now
     _padsListening = true;
     for (var player = 1; player <= inputs.length; player++) {
-      if (match.isCpu(fighters[player - 1])) continue; // the CPU presses its own buttons (and both in CPU vs CPU)
+      final f = match.all[player - 1];
+      if (!fighters.contains(f) || match.isCpu(f)) continue; // (not playing; the CPU presses its own buttons, both in CPU vs CPU)
       final input = inputs[player - 1];
-      final mine = pads.padsFor(player, match.mode);
+      final mine = _padFramesOf(player);
       final held = Gamepads.heldOf(mine);
       input.stick = Gamepads.stickOf(mine); // (the missile station points the missile anywhere with it)
       if (starting || held != _padHeld[player - 1]) {
-        ((keysFor(match.mode, player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
+        ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
       }
       _padHeld[player - 1] = held;
       if (!pressesCount) continue;
@@ -1333,6 +1401,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
       if (used && !lab.open && flow.fightersListen) _applyHeldKeys(event, keysPressed); // catch up with keys let go meanwhile
       if (used || lab.open) return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent && flow.screen == Screen.join) {
+      // JOIN (Task 10.1): set A's attack (F) or set B's (, or 1) joins or readies; their block (G, . or 2) leaves.
+      final k = event.logicalKey;
+      if (player1Keys.attack.contains(k)) flow.joinPress(const InputSource.keysA());
+      if (player2Keys.attack.contains(k)) flow.joinPress(const InputSource.keysB());
+      if (player1Keys.block.contains(k)) flow.joinLeave(const InputSource.keysA());
+      if (player2Keys.block.contains(k)) flow.joinLeave(const InputSource.keysB());
+      if (k == LogicalKeyboardKey.keyM) sounds.toggleMute();
+      if (k == LogicalKeyboardKey.escape) flow.handleKey(FlowKey.back);
+      return KeyEventResult.handled;
     }
     if (event is KeyDownEvent && flow.screen == Screen.playing) match.skipMatchPoint(); // (any key skips the "MATCH POINT" intro)
     if (event is KeyDownEvent) {
@@ -1454,9 +1533,74 @@ class _Screens extends PositionComponent {
         _write(canvas, 'Press any key to keep playing', cx, 320, 28);
         _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
-        _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
-            FighterGame.resultsChoicesY, 44, 30);
+        if (game.match.mode == GameMode.party) {
+          _write(canvas, 'Press attack for the next match   Esc  menu', cx, FighterGame.resultsChoicesY, 26, colour: FighterGame.grey);
+        } else {
+          _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
+              FighterGame.resultsChoicesY, 44, 30);
+        }
+      case Screen.join:
+        _join(canvas);
     }
+  }
+
+  // --- 4 PLAYERS' JOIN screen (Task 10.1) ---
+  static const double joinCardWidth = 270, joinCardGap = 30, joinCardTop = 150, joinCardBottom = 600, joinFeetY = 470;
+
+  /// The middle of slot [i]'s card.
+  static double joinCardX(int i) =>
+      (FighterGame.arenaWidth - (4 * joinCardWidth + 3 * joinCardGap)) / 2 + joinCardWidth / 2 + i * (joinCardWidth + joinCardGap);
+
+  static final Paint _cardFill = Paint(), _cardEdge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+
+  void _join(Canvas canvas) {
+    final party = game.flow.party;
+    const cx = FighterGame.arenaWidth / 2;
+    _write(canvas, '4 PLAYERS', cx, 70, 56);
+    _write(canvas, 'Press attack to join  2-4 players', cx, 118, 26, colour: FighterGame.grey);
+    for (var i = 0; i < party.slots.length; i++) {
+      final slot = party.slots[i], r = roster[i], x = joinCardX(i);
+      final card = RRect.fromRectAndRadius(Rect.fromLTRB(x - joinCardWidth / 2, joinCardTop, x + joinCardWidth / 2, joinCardBottom), const Radius.circular(14));
+      canvas.drawRRect(card, _cardFill..color = slot.ready ? r.colour.withValues(alpha: 0.22) : const Color(0x33000000));
+      canvas.drawRRect(card, _cardEdge..color = slot.joined ? r.colour : r.colour.withValues(alpha: 0.3));
+      _write(canvas, r.name, x, joinCardTop + 36, 34, colour: slot.joined ? r.colour : r.colour.withValues(alpha: 0.45));
+      final f = game.joinFighters[i];
+      if (slot.joined) {
+        canvas.save();
+        canvas.translate(f.position.x - f.size.x / 2, f.position.y - f.size.y);
+        f.render(canvas);
+        canvas.restore();
+      } else {
+        _write(canvas, '?', x, joinFeetY - 70, 90, colour: r.colour.withValues(alpha: 0.25));
+      }
+      final src = slot.source;
+      if (src != null) {
+        if (src.isPad) {
+          // The controller's own button labels (a PlayStation, Xbox or Nintendo pad).
+          final before = KeyChips.style;
+          KeyChips.style = game.pads.styleOf(src.pad);
+          KeyChips.draw(canvas, [(KeyChips.chips(['Square', 'Cross']), r.colour)], x, joinFeetY + 50, 20);
+          KeyChips.style = before;
+          _write(canvas, 'Controller', x, joinFeetY + 82, 18, colour: FighterGame.grey);
+        } else {
+          final a = src.kind == SourceKind.keysA;
+          KeyChips.draw(canvas, [(KeyChips.chips(a ? ['W', 'A', 'S', 'D'] : ['Arrows']), r.colour), (KeyChips.chips(a ? ['F', 'G', 'H'] : [',', '.', '/']), r.colour)], x,
+              joinFeetY + 50, 20);
+          _write(canvas, a ? 'Keys A' : 'Keys B', x, joinFeetY + 82, 18, colour: FighterGame.grey);
+        }
+      }
+      final status = !slot.joined ? 'Press attack to join' : (slot.ready ? 'READY!' : 'Attack: ready   Block: leave');
+      _write(canvas, status, x, joinCardBottom - 16, slot.ready ? 26 : 17, colour: slot.ready ? r.colour : FighterGame.grey);
+    }
+    final countdown = party.countdownText;
+    if (countdown.isNotEmpty) {
+      _write(canvas, countdown, cx, 655, 48, colour: dangerYellow);
+    } else if (party.joinedCount == 1) {
+      _write(canvas, 'Waiting for a second player...', cx, 655, 24, colour: FighterGame.grey);
+    }
+    _backHint(canvas);
   }
 
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
@@ -1481,6 +1625,7 @@ class _Screens extends PositionComponent {
   /// Tab during a match: the keys in a box over the frozen fight.
   void _controlsBox(Canvas canvas) {
     const cx = FighterGame.arenaWidth / 2;
+    if (game.match.mode == GameMode.party) return _partyControlsBox(canvas);
     final pad = game.howToShowsPad; // a controller connected: its column of button chips too
     _box(canvas, pad ? controlsBoxPadWidth : 700, 600);
     _write(canvas, 'CONTROLS', cx, 120, 44, colour: FighterGame.white);
@@ -1490,6 +1635,32 @@ class _Screens extends PositionComponent {
     } else {
       _write(canvas, 'Tab or Esc  back to the fight', cx, 624, 20, colour: FighterGame.grey);
     }
+  }
+
+  /// 4 PLAYERS (Task 10.1): each slot playing and what drives it (a key set or a controller, with its own labels).
+  void _partyControlsBox(Canvas canvas) {
+    const cx = FighterGame.arenaWidth / 2;
+    _box(canvas, 1080, 560);
+    _write(canvas, 'CONTROLS', cx, 140, 44);
+    var y = 230.0;
+    for (final f in game.match.fighters) {
+      final i = game.match.playerOf(f) - 1, src = game.flow.party.slots[i].source;
+      final r = roster[i];
+      _write(canvas, r.name, 160, y, 30, colour: r.colour, anchor: Anchor.centerLeft);
+      final style = src != null && src.isPad ? game.pads.styleOf(src.pad) : null;
+      String b(String button) => KeyChips.label(button, style);
+      final what = switch (src?.kind) {
+        SourceKind.keysA => 'Keys A:  A D move   W jump   F attack   G block   H dash   S drop item',
+        SourceKind.keysB => 'Keys B:  Arrows move   Up jump   , attack   . block   / dash   Down drop item',
+        SourceKind.pad => 'Controller:  stick move   ${b('Cross')} jump   ${b('Square')} attack   ${b('R1')} block   ${b('Circle')} dash   Down drop item',
+        null => '(nobody: it stands still)',
+      };
+      _write(canvas, what, 330, y, 22, anchor: Anchor.centerLeft);
+      y += 70;
+    }
+    _write(canvas, 'Everyone vs everyone, last one standing wins the round. First to ${MatchController.partyRoundsToWin}.', cx, 560, 22,
+        colour: FighterGame.grey);
+    _write(canvas, 'Tab or Esc  back to the fight', cx, 610, 20, colour: FighterGame.grey);
   }
 
   /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
@@ -2774,6 +2945,7 @@ class _ScorePips extends PositionComponent {
     final phase = game.match.phase;
     if (phase == MatchPhase.title || phase == MatchPhase.matchOver || game.match.mode == GameMode.survival) return;
     if (game.match.demo) return; // the demo keeps the title screen clean
+    if (game.match.mode == GameMode.party) return _partyPips(canvas);
 
     void pip(double x, bool won, Color c) {
       final paint = Paint()
@@ -2787,6 +2959,40 @@ class _ScorePips extends PositionComponent {
       pip(-40 - i * 30, game.match.p1Wins > i, FighterGame.blue);
       pip(40 + i * 30, game.match.p2Wins > i, FighterGame.orange);
     }
+  }
+
+  static final Paint _dot = Paint()..strokeWidth = 2.5, _cross = Paint()
+    ..strokeWidth = 4
+    ..strokeCap = StrokeCap.round;
+
+  /// 4 PLAYERS (Task 10.1): beside each fighter's name in its corner, a row of round-win dots (first to 3); a fighter
+  /// out of the round gets a small X (its name is dimmed, see FighterGame.update).
+  void _partyPips(Canvas canvas) {
+    final m = game.match;
+    canvas.save();
+    canvas.translate(-position.x, -position.y); // (the corners are in screen coordinates)
+    for (final f in m.fighters) {
+      final i = m.playerOf(f) - 1, label = game._corners[i], r = roster[i];
+      final left = r.corner == HudCorner.topLeft || r.corner == HudCorner.bottomLeft;
+      final top = r.corner == HudCorner.topLeft || r.corner == HudCorner.topRight;
+      final y = top ? label.position.y + label.size.y / 2 : label.position.y - label.size.y / 2;
+      final dir = left ? 1.0 : -1.0;
+      var x = label.position.x + dir * (label.size.x + 20);
+      for (var w = 0; w < m.winsNeeded; w++) {
+        final won = m.wins[i] > w;
+        canvas.drawCircle(Offset(x, y), 8, _dot
+          ..color = f.isOut ? r.colour.withValues(alpha: 0.4) : r.colour
+          ..style = won ? PaintingStyle.fill : PaintingStyle.stroke);
+        x += dir * 24;
+      }
+      if (f.isOut) {
+        _cross.color = const Color(0xFFE0E0E0);
+        final c = Offset(x + dir * 6, y);
+        canvas.drawLine(c + const Offset(-8, -8), c + const Offset(8, 8), _cross);
+        canvas.drawLine(c + const Offset(-8, 8), c + const Offset(8, -8), _cross);
+      }
+    }
+    canvas.restore();
   }
 }
 
@@ -3214,7 +3420,7 @@ class _StationBooths extends PositionComponent {
       }
       final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
       final human = u != null && !game.match.isCpu(u); // (no hint over the CPU's booth)
-      final hint = human ? FighterGame.stationHint(s, pad: game.pads.padsFor(player, game.match.mode).isNotEmpty, player: player) : null;
+      final hint = human ? FighterGame.stationHint(s, pad: game._padFramesOf(player).isNotEmpty, player: player) : null;
       if (hint != null) _hint.render(canvas, hint, Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove - 24), anchor: Anchor.center);
     }
     // Holding S / Down in front of one: its bar fills up.

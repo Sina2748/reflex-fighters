@@ -293,6 +293,24 @@ class CameraFx {
     return (Offset.lerp(second, centre, k)!, close + (zoom - close) * k);
   }
 
+  /// Task 10.1: the match point intro over three or four fighters at [points]: in on the first, across to each next one
+  /// in turn, then back out to the normal view. (Two fighters: [matchPointView].)
+  static (Offset, double) matchPointTour(double progress, Offset centre, double zoom, List<Offset> points) {
+    if (points.length <= 2) return matchPointView(progress, centre, zoom, points.first, points.last);
+    final close = zoom * matchPointZoom;
+    if (progress < 0.25) {
+      final k = _ease(progress / 0.25);
+      return (Offset.lerp(centre, points.first, k)!, zoom + (close - zoom) * k);
+    }
+    if (progress < 0.75) {
+      final legs = points.length - 1, t = (progress - 0.25) / 0.5 * legs;
+      final leg = min(legs - 1, t.floor());
+      return (Offset.lerp(points[leg], points[leg + 1], _ease((t - leg).clamp(0.0, 1.0)))!, close);
+    }
+    final k = _ease(((progress - 0.75) / 0.25).clamp(0.0, 1.0));
+    return (Offset.lerp(points.last, centre, k)!, close + (zoom - close) * k);
+  }
+
   /// The closest the view (centred at [centre]) may zoom while every box in [keep] stays [keepInView] (screen
   /// pixels) inside it; never less than [floor] (the normal view's zoom: the effects only ever add to it).
   static double zoomKeeping(Offset centre, List<Rect> keep, double floor) {

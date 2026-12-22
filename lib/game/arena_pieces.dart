@@ -571,7 +571,7 @@ class Pieces {
     defaults: const {'x': 0, 'height': 0},
     heightKeys: const ['height'],
     unique: true,
-    icon: (c, b) => _startIcon(c, b, const Color(0xFF66BB6A), 'P3'),
+    icon: (c, b) => _startIcon(c, b, const Color(0xFF8FD07A), 'P3'), // (Moss green)
     addTo: (v, p) => p
       ..p3x = _n(v, 'x')
       ..p3h = _n(v, 'height'),
@@ -584,7 +584,7 @@ class Pieces {
     defaults: const {'x': 0, 'height': 0},
     heightKeys: const ['height'],
     unique: true,
-    icon: (c, b) => _startIcon(c, b, const Color(0xFFFFCA28), 'P4'),
+    icon: (c, b) => _startIcon(c, b, const Color(0xFFB58CEB), 'P4'), // (Violet purple: yellow means danger)
     addTo: (v, p) => p
       ..p4x = _n(v, 'x')
       ..p4h = _n(v, 'height'),

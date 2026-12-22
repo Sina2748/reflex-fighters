@@ -59,7 +59,10 @@ List<FakePad> plugIn(FighterGame game, int count) {
 void fight(FighterGame game, {GameMode mode = GameMode.twoPlayer}) {
   game.flow.handleKey(FlowKey.choose); // the title -> the main menu
   run(game, 0.5);
-  if (mode == GameMode.survival) game.flow.handleKey(FlowKey.down);
+  if (mode == GameMode.survival) {
+    game.flow.handleKey(FlowKey.down);
+    game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
+  }
   game.flow.handleKey(FlowKey.choose);
   run(game, MatchController.countdownTime + 0.1);
   expect(game.match.phase, MatchPhase.fighting);
@@ -321,20 +324,20 @@ void main() {
       expect(game.flow.menuChoice, MenuItem.twoPlayer);
       pad.press(PadButton.dpadDown);
       game.update(dt);
-      expect(game.flow.menuChoice, MenuItem.survival);
+      expect(game.flow.menuChoice, MenuItem.party);
       run(game, 0.3);
-      expect(game.flow.menuChoice, MenuItem.survival); // not yet
+      expect(game.flow.menuChoice, MenuItem.party); // not yet
       run(game, 0.15); // 0.4 s held: one repeat
-      expect(game.flow.menuChoice, MenuItem.howToPlay);
+      expect(game.flow.menuChoice, MenuItem.survival);
       run(game, 0.12);
-      expect(game.flow.menuChoice, MenuItem.leaderboard); // then every 0.12 s
+      expect(game.flow.menuChoice, MenuItem.howToPlay); // then every 0.12 s
       pad.release(PadButton.dpadDown);
       run(game, 0.5);
-      expect(game.flow.menuChoice, MenuItem.leaderboard);
+      expect(game.flow.menuChoice, MenuItem.howToPlay);
 
       pad.press(PadButton.cross);
       game.update(dt);
-      expect(game.flow.screen, Screen.leaderboard);
+      expect(game.flow.screen, Screen.howToPlay);
       pad.release(PadButton.cross);
       run(game, 0.5);
       pad.press(PadButton.circle);

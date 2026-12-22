@@ -334,6 +334,7 @@ void main() {
     final menu = musicOn['music_menu.mp3'];
     game.flow.handleKey(FlowKey.down);
     game.flow.handleKey(FlowKey.down);
+    game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
     game.flow.handleKey(FlowKey.choose); // HOW TO PLAY
     run(game, 0.5);
     expect(game.flow.screen, Screen.howToPlay);
@@ -344,6 +345,7 @@ void main() {
     run(game, 0.5);
     game.flow.handleKey(FlowKey.up);
     game.flow.handleKey(FlowKey.up);
+    game.flow.handleKey(FlowKey.up); // (past SURVIVAL and 4 PLAYERS)
     game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
     run(game, Music.fadeTime + 0.1);
     await pumpEventQueue();

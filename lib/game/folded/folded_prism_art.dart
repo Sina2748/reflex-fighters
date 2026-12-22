@@ -79,6 +79,16 @@ class FoldedSwitchArt extends FighterArt {
       : classic = EmberArt(),
         folded = FoldedPrismArt.ember();
 
+  /// Moss (Task 10.1): the classic triangles in its green, or the folded Moss.
+  FoldedSwitchArt.moss()
+      : classic = PrismArt(),
+        folded = FoldedPrismArt.moss();
+
+  /// Violet (Task 10.1): the classic rounded body in its purple, or the folded Violet.
+  FoldedSwitchArt.violet()
+      : classic = EmberArt(),
+        folded = FoldedPrismArt.violet();
+
   final FighterArt classic;
   final FoldedPrismArt folded;
 
@@ -160,9 +170,14 @@ enum _ThrowKind { grenade, dart, mine }
 
 /// Prism in the folded style.
 class FoldedPrismArt extends FighterArt {
-  FoldedPrismArt({FoldedPalette palette = FoldedPalette.prism, bool ember = false})
-      : body = FoldedBody.of(palette, ember: ember),
-        breathOffset = ember ? 2 * breathLoop / (2 * pi) : 0 {
+  FoldedPrismArt({FoldedPalette palette = FoldedPalette.prism, bool ember = false, HeadStyle? head})
+      : body = FoldedBody.of(palette, ember: ember, style: head),
+        breathOffset = switch (head ?? (ember ? HeadStyle.crest : HeadStyle.band)) {
+          HeadStyle.band => 0,
+          HeadStyle.crest => 2 * breathLoop / (2 * pi),
+          HeadStyle.leaves => 1 * breathLoop / (2 * pi), // (each on its own beat)
+          HeadStyle.hood => 3 * breathLoop / (2 * pi),
+        } {
     for (var i = 0; i < _placed.length; i++) {
       _placed[i] = _Placed();
     }
@@ -170,6 +185,10 @@ class FoldedPrismArt extends FighterArt {
 
   /// Ember (Task 7.2): the same skeleton, parts, poses and motion as Prism; only the look differs.
   FoldedPrismArt.ember() : this(palette: FoldedPalette.ember, ember: true);
+
+  /// Moss and Violet (Task 10.1): the same build, gi, belt, skirt and motion; their own colours and heads.
+  FoldedPrismArt.moss() : this(palette: FoldedPalette.moss, head: HeadStyle.leaves);
+  FoldedPrismArt.violet() : this(palette: FoldedPalette.violet, head: HeadStyle.hood);
 
   final FoldedBody body;
 
@@ -1310,10 +1329,13 @@ class FoldedPrismArt extends FighterArt {
     }
   }
 
-  /// 16 bits of confetti in the winner's colours (the other fighter's).
+  /// 16 bits of confetti in the knocked-out fighter's own colours and those of who knocked them out (Fighter.koBy;
+  /// Task 10.1); a knockout by nobody else (their own mine, the sea, a pit...) only their own.
   void _addConfetti(Fighter f) {
-    final c = body.ember ? FoldedPalette.prism : FoldedPalette.ember;
-    final colours = [c.light, c.mid, const Color(0xFFFFFFFF)];
+    final own = body.palette;
+    final byArt = f.koBy?.art;
+    final by = identical(f.koBy, f) ? null : (byArt is FoldedSwitchArt ? byArt.folded.body.palette : byArt is FoldedPrismArt ? byArt.body.palette : null);
+    final colours = [own.light, own.mid, if (by != null) ...[by.light, by.mid], const Color(0xFFFFFFFF)];
     for (var i = 0; i < confettiCount; i++) {
       if (_full && !_dropOldest()) return;
       final a = (-150 + _random.nextDouble() * 120) * pi / 180;
@@ -1324,7 +1346,7 @@ class FoldedPrismArt extends FighterArt {
           vy: sin(a) * (160 + _random.nextDouble() * 120),
           turn: _random.nextDouble() * 360,
           spin: (_random.nextDouble() - 0.5) * 900,
-          color: colours[i % 3],
+          color: colours[i % colours.length],
           life: 1.4 + _random.nextDouble() * 0.4));
     }
   }
@@ -1739,8 +1761,17 @@ class FoldedPrismArt extends FighterArt {
     put(b.belt.band, j.pelvis, p.lean);
     put(b.belt.knot, j.pelvis, p.lean);
     final a = p.lean + p.head;
-    final ember = b.emberHead;
-    if (ember != null) {
+    final ember = b.emberHead, crown = b.crownHead;
+    if (crown != null) {
+      // Moss and Violet: what sits behind the head (leaves, hood) lagging a little with the flap; then the head and eye.
+      final lag = a + fl * 1.2;
+      put(crown.neck, j.neck, a);
+      for (final part in crown.behind) {
+        put(part, j.neck, lag);
+      }
+      put(crown.head, j.neck, a);
+      put(crown.eye, j.neck, a);
+    } else if (ember != null) {
       // Ember: the crest spikes behind the head, lagging with the flap; then the head and the slash eye.
       final crest = a + fl * 1.8;
       put(ember.neck, j.neck, a);

@@ -29,7 +29,7 @@ class MatchController {
   /// [p1] and [p2], and any [more] fighters (Task 10.0: player 3, 4...; nobody plays them as a CPU).
   MatchController(Fighter p1, Fighter p2,
       {List<Fighter> more = const [], CpuBrain? cpu, CpuBrain? p1Cpu, this.levelFor = CpuLevel.forOpponent, Random? random})
-      : fighters = List.unmodifiable([p1, p2, ...more]),
+      : all = List.unmodifiable([p1, p2, ...more]),
         wins = List.filled(2 + more.length, 0),
         _rng = random ?? Random(),
         cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
@@ -60,6 +60,10 @@ class MatchController {
   }
 
   static const int roundsToWin = 2; // best of 3
+  static const int partyRoundsToWin = 3; // 4 PLAYERS: first to 3 (Task 10.1)
+
+  /// Round wins that take the match in the mode being played.
+  int get winsNeeded => mode == GameMode.party ? partyRoundsToWin : roundsToWin;
   static const double countdownTime = 2.0;
   static const double roundTime = 60.0; // seconds per round (both modes and the demo)
   static const double roundOverTime = 1.6;
@@ -84,14 +88,33 @@ class MatchController {
   static const double hitStopTime = 0.08;
 
   /// Every fighter in the match, in player order (index 0 is player 1). Task 10.0: two or more.
-  final List<Fighter> fighters;
+  final List<Fighter> all;
+
+  /// The fighters in this match, in player order (Task 10.1: 4 PLAYERS plays only the slots that joined; 2 PLAYERS,
+  /// Survival and the demo play [classicFighters]). All of [all] until told otherwise ([useFighters]).
+  List<Fighter> get fighters => _playing;
+  late List<Fighter> _playing = all;
+
+  /// The fighters 2 PLAYERS, Survival and the demo use (the game sets Prism and Ember; null: every fighter, as tests do).
+  List<Fighter>? classicFighters;
+
+  /// Play with [fs] (some of [all], in player order) from now on: each goes to its start in this arena. Between
+  /// matches only.
+  void useFighters(List<Fighter> fs) {
+    _playing = List.unmodifiable([for (final f in all) if (fs.contains(f)) f]);
+    for (final f in all) {
+      if (!_playing.contains(f)) f.reset(); // (not playing: let go of everything)
+    }
+    final a = arena;
+    if (a != null) _placeAtStarts(a);
+  }
 
   /// Player 1 and player 2 (2 PLAYERS, Survival and the demo have just these two).
-  Fighter get p1 => fighters[0];
-  Fighter get p2 => fighters[1];
+  Fighter get p1 => all[0];
+  Fighter get p2 => all[1];
 
   /// [f]'s player number (1 for player 1...).
-  int playerOf(Fighter f) => fighters.indexOf(f) + 1;
+  int playerOf(Fighter f) => all.indexOf(f) + 1;
 
   /// Every other fighter still in the round (not out: see Fighter.isOut), in player order. With two fighters: the
   /// other one.
@@ -112,7 +135,7 @@ class MatchController {
   List<Fighter> get inRound => [for (final f in fighters) if (!f.isOut) f];
 
   /// Is [f] played by a CPU (player 1 in the demo or CPU vs CPU, player 2 in Survival...; never players 3 and 4)?
-  bool isCpu(Fighter f) => identical(f, p1) ? p1IsCpu : identical(f, p2) ? p2IsCpu : false;
+  bool isCpu(Fighter f) => mode != GameMode.party && (identical(f, p1) ? p1IsCpu : identical(f, p2) ? p2IsCpu : false);
 
   /// Task 10.0: the round ends at the first knockout (2 PLAYERS, Survival, the demo). False: a fighter knocked out is
   /// out for the rest of the round (see Fighter.isOut), and the round ends when one is left (for later modes).
@@ -233,10 +256,7 @@ class MatchController {
   /// to the new world; the CPU's ledge graph is per layout.)
   void _applyArena(Arena a) {
     arena = a;
-    final starts = startsFor(a, fighters.length); // (two: the arena's P1 and P2 starts)
-    for (var i = 0; i < fighters.length; i++) {
-      fighters[i].moveToArena(a.layout, Vector2(starts[i].x, a.floorY), startHeight: starts[i].height);
-    }
+    _placeAtStarts(a);
     hazards.useArena(a.layout);
     stations.useLayout(a.layout);
     for (final item in [...items, if (!fanItemOn) fanPickup]) {
@@ -367,6 +387,17 @@ class MatchController {
   List<FloorPickup> get items =>
       [stick, bombPickup, dartPickup, if (fanItemOn) fanPickup, jetpackPickup, minePickup, gasCanPickup, sawPickup];
 
+  /// Each fighter playing to its start in [a] (two: the arena's P1 and P2 starts), the rest to the arena too.
+  void _placeAtStarts(Arena a) {
+    final starts = startsFor(a, fighters.length);
+    for (var i = 0; i < fighters.length; i++) {
+      fighters[i].moveToArena(a.layout, Vector2(starts[i].x, a.floorY), startHeight: starts[i].height);
+    }
+    for (final f in all) {
+      if (!fighters.contains(f)) f.moveToArena(a.layout, Vector2(a.p1StartX, a.floorY)); // (not playing: kept in the world's layout)
+    }
+  }
+
   /// Where items lie on the floor (or on a ledge) right now.
   List<double> get itemsOnFloor => [for (final item in items) ?item.x];
 
@@ -408,7 +439,8 @@ class MatchController {
   double matchPointLeft = 0;
 
   /// The coming round can end the match: 2 PLAYERS (not the demo) and a fighter one round from winning.
-  bool get isMatchPoint => mode == GameMode.twoPlayer && !demo && wins.any((w) => w == roundsToWin - 1);
+  bool get isMatchPoint =>
+      (mode == GameMode.twoPlayer || mode == GameMode.party) && !demo && [for (final f in fighters) wins[playerOf(f) - 1]].any((w) => w == winsNeeded - 1);
 
   /// Test Lab "Camera FX": the "MATCH POINT" intro now, then the countdown again (the fighters stay where they are).
   void labMatchPointIntro() {
@@ -489,7 +521,7 @@ class MatchController {
   }
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first, then each in order).
-  String get score => wins.join(' - ');
+  String get score => [for (final f in fighters) wins[playerOf(f) - 1]].join(' - ');
 
   /// What to show in the middle of the screen right now ('' for nothing).
   String get banner {
@@ -505,6 +537,7 @@ class MatchController {
         return '';
       case MatchPhase.roundOver:
         if (survival && lastRoundWinner == 1) return 'KO! NEXT OPPONENT'; // the run goes on
+        if (lastRoundWinner == 0 && mode == GameMode.party) return roundTimeLeft <= 0 ? 'TIME! NO WINNER' : 'NO WINNER'; // (the last two down at once)
         if (lastRoundWinner == 0) return roundTimeLeft <= 0 ? 'TIME! DRAW' : 'DOUBLE KO! DRAW'; // (both down at once: a mine, two pits...)
         return '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
@@ -563,7 +596,9 @@ class MatchController {
     hazards.comeBack([for (final f in inRound) f.body], p1.floorY); // floor blocks broken last round, once nobody is in their space
     _carryOnPlatforms();
     // The CPU "presses keys" for player 2 (and for player 1 too in CPU vs CPU and the demo), unless it is frozen.
-    if (cpuFrozen) {
+    if (mode == GameMode.party) {
+      // 4 PLAYERS: no CPUs at all.
+    } else if (cpuFrozen) {
       if (p2IsCpu) p2.input.clear();
       if (p1IsCpu) p1.input.clear();
     } else {
@@ -664,8 +699,17 @@ class MatchController {
     _sawLetGo();
     for (final f in fighters) {
       if (f.isOut) continue;
-      final target = _attackTarget(f);
-      if (target != null) _resolveAttack(f, target);
+      final hits = _attackTargets(f);
+      if (hits.length == 1) {
+        _resolveAttack(f, hits.single);
+        continue;
+      }
+      // (Three or more fighters: every enemy its hit box touches this frame takes it, Task 10.1.)
+      for (final e in hits) {
+        if (!f.isAttackActive) break; // (blocked: stunned, it's over)
+        f.attackResolved = false;
+        _resolveAttack(f, e);
+      }
     }
     _missileHits();
     _missileBlasts();
@@ -697,17 +741,18 @@ class MatchController {
     return true;
   }
 
-  /// Who [attacker]'s attack is checked against: the first enemy its box touches (nearest first), or else the nearest
-  /// enemy (walls, booths and drones in the way are found from there). With two fighters: the other one.
-  Fighter? _attackTarget(Fighter attacker) {
+  /// Who [attacker]'s attack is checked against: with two fighters, the other one. With more: every enemy its hit box
+  /// touches (nearest first), or else just the nearest enemy (walls, booths and drones in the way are found from there).
+  List<Fighter> attackTargets(Fighter attacker) => _attackTargets(attacker); // (tests)
+
+  List<Fighter> _attackTargets(Fighter attacker) {
     final enemies = enemiesOf(attacker);
-    if (enemies.length <= 1) return enemies.firstOrNull;
+    if (enemies.length <= 1) return enemies;
+    if (!attacker.isAttackActive || attacker.attackResolved) return [enemies.first]; // (nothing to hit this frame)
     enemies.sort((a, b) => (a.position.x - attacker.position.x).abs().compareTo((b.position.x - attacker.position.x).abs()));
     final box = attacker.attackBox;
-    for (final e in enemies) {
-      if (e.state != FighterState.defeated && box.overlaps(e.body)) return e;
-    }
-    return enemies.first;
+    final touched = [for (final e in enemies) if (e.state != FighterState.defeated && box.overlaps(e.body)) e];
+    return touched.isEmpty ? [enemies.first] : touched;
   }
 
   /// The lifts and ferries moved: what lies on them moves the same (the
@@ -1163,7 +1208,7 @@ class MatchController {
   }
 
   /// 2 PLAYERS: a fighter has won enough rounds to take the match (the round just won decided it).
-  bool get matchDecided => wins.any((w) => w >= roundsToWin);
+  bool get matchDecided => fighters.any((f) => wins[playerOf(f) - 1] >= winsNeeded);
 
   void _nextRoundOrEnd() {
     if (mode == GameMode.survival) {
@@ -1176,7 +1221,7 @@ class MatchController {
       return;
     }
     if (matchDecided) {
-      _endMatch(wins.indexOf(wins.reduce(max)) + 1); // (the one with the most rounds won)
+      _endMatch(playerOf(fighters.reduce((a, b) => wins[playerOf(b) - 1] > wins[playerOf(a) - 1] ? b : a))); // (the one with the most rounds won)
       return;
     }
     round++;
@@ -1219,7 +1264,7 @@ class MatchController {
     if (demo) {
       demoMatchesPlayed++; // the demo never counts towards a streak
     } else {
-      if (!practice) streak.recordWin(matchWinner); // streaks are a 2 player thing for now (a builder test match doesn't count)
+      if (!practice && mode != GameMode.party) streak.recordWin(matchWinner); // streaks are a 2 player thing (a builder test match and 4 PLAYERS don't count)
     }
     onMatchWon?.call();
   }
@@ -1227,6 +1272,7 @@ class MatchController {
   void _startRound() {
     roundsStarted++;
     hitStopLeft = 0;
+    roundEndsAtFirstKo = mode != GameMode.party; // (4 PLAYERS: the last one standing wins)
     final next = arenaForRound();
     if (next != null && next != arena) _applyArena(next); // a new arena for this round (everything from the last one is cleared)
     hazards.startRound(); // walls whole again, fans calm, springs ready
@@ -1273,6 +1319,19 @@ class MatchController {
     if (phase != MatchPhase.title) return;
     this.mode = mode ?? menu.selected;
     cpuVsCpu = cpuLoop = false; // a new match from the menu is played by people again
+    final classic = classicFighters;
+    if (this.mode != GameMode.party && classic != null) useFighters(classic);
+    _clearScores();
+    _startRound();
+  }
+
+  /// 4 PLAYERS (Task 10.1): a match for [players] (the joined slots' fighters, 2 to 4), from the title phase.
+  void startParty(List<Fighter> players) {
+    stopDemo();
+    if (phase != MatchPhase.title) return;
+    mode = GameMode.party;
+    cpuVsCpu = cpuLoop = cpuPlaysP2 = false;
+    useFighters(players);
     _clearScores();
     _startRound();
   }
@@ -1290,6 +1349,8 @@ class MatchController {
     _levelBeforeDemo = cpu.level;
     demo = true;
     mode = GameMode.twoPlayer;
+    final classic = classicFighters;
+    if (classic != null) useFighters(classic);
     _clearScores();
     _startRound();
   }
@@ -1348,6 +1409,8 @@ class MatchController {
   void labStartMatch(GameMode mode, {int opponent = 1}) {
     stopDemo();
     this.mode = mode;
+    final classic = classicFighters;
+    if (classic != null) useFighters(classic);
     _clearScores();
     run.beaten = opponent - 1; // the opponents before it count as beaten
     _startRound();
@@ -1368,7 +1431,7 @@ class MatchController {
   void labWinnerScreen(int winner) {
     labStartMatch(GameMode.twoPlayer);
     for (var i = 0; i < wins.length; i++) {
-      wins[i] = i + 1 == winner ? roundsToWin : roundsToWin - 1;
+      wins[i] = i + 1 == winner ? winsNeeded : winsNeeded - 1;
     }
     for (final f in fighters) {
       if (playerOf(f) != winner) f.takeHit(by: fighters[winner - 1]);

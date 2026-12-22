@@ -5,8 +5,8 @@ import 'folded/folded_parts.dart' show FoldedPalette;
 import 'folded/folded_prism_art.dart' show FoldedSwitchArt;
 
 // Task 10.0: who can fight, in player order (index 0 = player 1, ...): each one's name, colours, art and where their
-// name sits on the screen. Everything that shows a fighter's name or colour reads it from here. Only Prism and Ember
-// for now (Task 10.1 adds two more).
+// name sits on the screen. Everything that shows a fighter's name or colour reads it from here. Prism and Ember play
+// 2 PLAYERS and Survival; Moss and Violet join them in 4 PLAYERS (Task 10.1).
 
 /// Which top corner of the screen a fighter's name sits in during a match.
 enum HudCorner { topLeft, topRight, bottomLeft, bottomRight }
@@ -31,13 +31,15 @@ class RosterEntry {
   final HudCorner corner;
 }
 
-/// Prism's and Ember's colours (also FighterGame.blue and .orange).
-const Color prismColour = Color(0xFF29B6F6), emberColour = Color(0xFFFF7043);
+/// Prism's and Ember's colours (also FighterGame.blue and .orange), and Moss's and Violet's (Task 10.1).
+const Color prismColour = Color(0xFF29B6F6), emberColour = Color(0xFFFF7043), mossColour = Color(0xFF8FD07A), violetColour = Color(0xFFB58CEB);
 
 /// The fighters, in player order.
 final List<RosterEntry> roster = [
   RosterEntry(name: 'PRISM', colour: prismColour, palette: FoldedPalette.prism, makeArt: FoldedSwitchArt.new, corner: HudCorner.topLeft),
   RosterEntry(name: 'EMBER', colour: emberColour, palette: FoldedPalette.ember, makeArt: FoldedSwitchArt.ember, corner: HudCorner.topRight),
+  RosterEntry(name: 'MOSS', colour: mossColour, palette: FoldedPalette.moss, makeArt: FoldedSwitchArt.moss, corner: HudCorner.bottomLeft),
+  RosterEntry(name: 'VIOLET', colour: violetColour, palette: FoldedPalette.violet, makeArt: FoldedSwitchArt.violet, corner: HudCorner.bottomRight),
 ];
 
 /// Player [player]'s entry (1-based: player 1 is Prism).

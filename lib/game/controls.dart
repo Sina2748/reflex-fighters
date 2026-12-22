@@ -209,6 +209,7 @@ void applyKeysTo(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, Li
 KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
       GameMode.twoPlayer => player == 1 ? player1Keys : (player == 2 ? player2Keys : null),
       GameMode.survival => player == 1 ? soloKeys : null,
+      GameMode.party => null, // (4 PLAYERS: whichever key set joined a slot drives it, see party.dart)
     };
 
 /// Every move with its keys for each player and its controller button: the one list the Tab / Share

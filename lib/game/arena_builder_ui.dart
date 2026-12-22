@@ -996,8 +996,8 @@ class _OverlayPainter extends CustomPainter {
       final colour = switch (p.kind.id) {
         'p1' => const Color(0xFF29B6F6),
         'p2' => const Color(0xFFFF7043),
-        'p3' => const Color(0xFF66BB6A), // (Task 10.0: optional, the same colours as their palette icons)
-        _ => const Color(0xFFFFCA28),
+        'p3' => const Color(0xFF8FD07A), // (optional: Moss green and Violet purple, as their palette icons)
+        _ => const Color(0xFFB58CEB),
       };
       canvas.drawRect(sr, Paint()..color = colour.withValues(alpha: 0.35));
       canvas.drawRect(
