@@ -213,41 +213,75 @@ void main() {
       expect(m.bomb, isNotNull);
     });
 
-    test('hold time sets the distance: a tap ~150 px, 0.8 s ~650 px, longer stays at the most', () {
-      expect((Bomb.tapDistance, Bomb.maxDistance, Bomb.fullHoldTime), (150, 650, 0.8));
-      for (final (hold, distance) in [(0.0, 150.0), (0.4, 400.0), (0.8, 650.0), (1.5, 650.0)]) {
+    test('hold time sets the distance, a ping-pong: 150 px -> 1000 px (1 s) -> 150 px (2 s) -> 1000 px (3 s)...', () {
+      expect((Bomb.tapDistance, Bomb.maxDistance, Bomb.fullHoldTime), (150, 1000, 1.0));
+      // The slide: out to the far end, back, out again; slowing a little near both ends.
+      for (final (hold, distance) in [(0.0, 150.0), (0.5, 575.0), (1.0, 1000.0), (1.5, 575.0), (2.0, 150.0), (2.5, 575.0), (3.0, 1000.0), (4.0, 150.0)]) {
+        expect(Bomb.distanceFor(hold), closeTo(distance, 1e-6), reason: 'hold $hold');
+      }
+      expect(Bomb.distanceFor(0.1) - 150, lessThan(0.1 * 850)); // (eased: slower than a straight slide near the ends...)
+      expect(Bomb.distanceFor(0.5) - Bomb.distanceFor(0.4), greaterThan(0.1 * 850)); // (...faster in the middle)
+      var last = Bomb.distanceFor(0);
+      for (var hold = dt; hold < 4; hold += dt) { // (it only grows on the way out, only shrinks on the way back)
+        final d = Bomb.distanceFor(hold);
+        expect(d >= last, Bomb.aimGrowing(hold - dt / 2), reason: 'hold $hold');
+        expect(d, inInclusiveRange(150, 1000));
+        last = d;
+      }
+      // holdFor: the first time on the way out.
+      for (final distance in [150.0, 384.0, 700.0, 1000.0]) {
+        final hold = Bomb.holdFor(distance);
+        expect(hold, inInclusiveRange(0, Bomb.fullHoldTime));
+        expect(Bomb.distanceFor(hold), closeTo(distance, 1e-6));
+      }
+      // Real flights land there (flat floor, both ways).
+      for (final (hold, distance) in [(0.0, 150.0), (0.5, 575.0), (1.0, 1000.0), (1.5, 575.0), (2.0, 150.0)]) {
         for (final facingRight in [true, false]) {
-          final from = facingRight ? 300.0 : 980.0; // (room for 650 px either way)
+          final from = facingRight ? 200.0 : 1150.0; // (room for 1000 px either way)
           final b = Bomb.thrownBy(make(from, facingRight: facingRight), hold: hold);
           final (_, burst) = flyToGround(b);
           expect(burst, isTrue);
-          expect((b.x - from).abs(), closeTo(distance, 10), reason: 'hold $hold');
+          expect((b.x - from).abs(), closeTo(distance, 15), reason: 'hold $hold'); // (it starts a little above the feet: a 1000 px one ends ~10 px long)
         }
       }
-      // ...and through the fighter in a match, the same.
-      for (final (hold, distance) in [(0.0, 150.0), (0.8, 650.0), (1.2, 650.0)]) {
-        final m = fight(300, 1250);
+      // ...and through the fighter in a match: letting go throws the distance shown at that moment.
+      for (final (hold, distance) in [(0.0, 150.0), (1.0, 1000.0), (1.6, Bomb.distanceFor(1.6)), (2.0, 150.0)]) {
+        final m = fight(200, 1250);
         m.p1.pickUpBomb();
         final b = throwIn(m, m.p1, hold);
         expect(m.p1.lastThrowHold, closeTo(hold, 1e-6));
-        expect(b.landingX - 300, closeTo(distance, 10), reason: 'hold $hold');
+        expect(b.landingX - 200, closeTo(distance, 15), reason: 'hold $hold'); // (a 1000 px one ends ~10 px long)
       }
     });
 
-    test('holding for 2 s throws it by itself (at full distance)', () {
-      final m = fight(300, 1250);
+    test('no throw by itself: holding attack 5 s throws nothing (still winding up, walking at half speed)', () {
+      final m = fight(200, 1250);
       m.p1.pickUpBomb();
       m.p1.input
         ..attackPressed = true
         ..attack = true; // and never let go
-      var t = 0.0;
-      while (m.bomb == null && t < 3) {
-        m.update(dt);
-        t += dt;
-      }
-      expect(t, closeTo(Fighter.autoThrowTime, 3 * dt));
-      expect(Fighter.autoThrowTime, 2);
-      expect(m.bomb!.landingX - 300, closeTo(Bomb.maxDistance, 10));
+      run(m, 5);
+      expect((m.bomb, m.p1.isWindingUp, m.p1.bombsLeft), (null, true, Fighter.grenadesPerPickup));
+      expect(m.p1.throwHold, closeTo(5, 0.05));
+      // Letting go now throws at what the aim shows (5 s: out, back, out, back, out: the far end).
+      m.p1.input.attack = false;
+      run(m, 2 * dt);
+      expect(m.bomb, isNotNull);
+      expect(m.bomb!.landingX - 200, closeTo(Bomb.distanceFor(m.p1.lastThrowHold), 15));
+    });
+
+    test('knocked out while aiming: nothing is thrown', () {
+      final m = fight(300, 1250);
+      m.p1.pickUpBomb();
+      m.p1.input
+        ..attackPressed = true
+        ..attack = true;
+      run(m, 0.5);
+      expect(m.p1.isWindingUp, isTrue);
+      m.p1.takeHit(cause: KoCause.punch);
+      m.p1.input.attack = false;
+      run(m, 0.5);
+      expect(m.bomb, isNull);
     });
 
     test('the aiming arc ends where it really lands (within 10 px): on flat floor and on a ledge', () {
@@ -341,7 +375,7 @@ void main() {
       final m = fight(300, 1250);
       m.p2.position.x = 500; // standing right in the path of a ~400 px throw
       m.p1.pickUpBomb();
-      final b = throwIn(m, m.p1, 0.4);
+      final b = throwIn(m, m.p1, Bomb.holdFor(400));
       Bomb? burst;
       m.onBurst = (bb, _) => burst = bb;
       run(m, 1.2);
@@ -391,7 +425,7 @@ void main() {
 
     test('one-way ledges are flown up through from below', () {
       const ledge = Ledge(centreX: 450, width: 200, height: 60); // low, right over the start of the arc
-      final b = Bomb.thrownBy(make(400, layout: const ArenaLayout(ledges: [ledge])), hold: 0.8);
+      final b = Bomb.thrownBy(make(400, layout: const ArenaLayout(ledges: [ledge])), hold: Bomb.holdFor(650));
       flyToGround(b);
       expect(b.onLedge, isNull);
       expect(b.x - 400, closeTo(650, 10)); // as if the ledge wasn't there
@@ -569,7 +603,7 @@ void main() {
     });
 
     test('too close it steps back, too far it walks in', () {
-      for (final (gap, right) in [(150.0, true), (800.0, false)]) {
+      for (final (gap, right) in [(150.0, true), (1050.0, false)]) { // (too far: past a full 1000 px throw)
         final human = make(200), cpu = make(200 + gap, facingRight: false)..pickUpBomb();
         CpuBrain(keen, random: Random(1)).think(dt, cpu, human);
         expect(cpu.input.attackPressed, isFalse, reason: 'gap $gap');

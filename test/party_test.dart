@@ -308,9 +308,12 @@ void main() {
       expect([for (final f in g.match.fighters) g.match.playerOf(f)], [1, 2, 3]);
       tick(g, MatchController.countdownTime + 0.1);
       final moss = g.match.fighters[2], x = moss.position.x;
-      g.onKeyEvent(const KeyDownEvent(physicalKey: PhysicalKeyboardKey.keyD, logicalKey: LogicalKeyboardKey.keyD, timeStamp: Duration.zero), {LogicalKeyboardKey.keyD});
+      final right = x < g.arena.width / 2; // (away from the nearer wall: D, or else A)
+      final (logical, physical) = right ? (LogicalKeyboardKey.keyD, PhysicalKeyboardKey.keyD) : (LogicalKeyboardKey.keyA, PhysicalKeyboardKey.keyA);
+      g.onKeyEvent(KeyDownEvent(physicalKey: physical, logicalKey: logical, timeStamp: Duration.zero), {logical});
       tick(g, 0.3);
-      expect(moss.position.x, greaterThan(x + 20)); // key set A moves Moss
+      expect((moss.position.x - x).abs(), greaterThan(20)); // key set A moves Moss
+      expect(moss.position.x > x, right);
       // Back on an empty JOIN screen, Esc goes to the menu.
       g.flow.labShow(Screen.mainMenu);
       tick(g, 0.5);

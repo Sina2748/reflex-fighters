@@ -33,20 +33,24 @@ Offset fly(Bomb b) {
 }
 
 void main() {
-  test('the numbers: +-30 px at the shortest throw, plus 0.12 per px of throw (a tap +-48, a full throw +-108)', () {
-    expect((Bomb.spreadBase, Bomb.spreadPerDistance, Bomb.grenadeSpreadOn), (30, 0.12, true));
+  test('the numbers: +-30 px at the shortest throw, plus 0.12 per px of throw (a tap +-48, 650 px +-108), never over +-120', () {
+    expect((Bomb.spreadBase, Bomb.spreadPerDistance, Bomb.spreadMax, Bomb.grenadeSpreadOn), (30, 0.12, 120, true));
     expect(Bomb.spreadFor(Bomb.tapDistance), closeTo(48, 1e-9));
-    expect(Bomb.spreadFor(Bomb.maxDistance), closeTo(108, 1e-9));
+    expect(Bomb.spreadFor(650), closeTo(108, 1e-9));
+    expect(Bomb.spreadFor(Bomb.maxDistance), 120); // (a full 1000 px throw would be +-150: capped)
+    for (var d = 0.0; d <= 1500; d += 10) {
+      expect(Bomb.spreadFor(d), lessThanOrEqualTo(120));
+    }
     expect(Stations.launcherSpread, 80);
   });
 
-  test('with a fixed seed, 200 thrown grenades all land inside their shown zone (flat ground: between the shortest and longest landing, 2 px slack), the same every time', () {
+  test('with a fixed seed, 200 thrown grenades all land inside their shown zone (flat ground: between the shortest and longest landing, 2 px slack), the same every time; let go anywhere in a 4 s hold (the aim sliding out and back)', () {
     List<double> throwAll(int seed) {
       final random = Random(seed), holds = Random(seed + 1);
       final out = <double>[];
       for (var i = 0; i < 200; i++) {
-        final f = make(300);
-        final hold = holds.nextDouble() * Bomb.fullHoldTime;
+        final f = make(120); // (room for a full 1000 px throw and its spread)
+        final hold = holds.nextDouble() * 4 * Bomb.fullHoldTime;
         final aim = Bomb.preview(f, hold);
         final lo = min(aim.shortLanding.dx, aim.longLanding.dx), hi = max(aim.shortLanding.dx, aim.longLanding.dx);
         final x = fly(Bomb.thrownBy(f, hold: hold, random: random)).dx;

@@ -169,7 +169,7 @@ class CpuBrain {
   static const double shoveRange = Fighter.bodyWidth + 150; // shoves from this close (centre to centre): the dash reaches them early
   static const double shoveBlockTime = 0.4; // the player has held the shield this long: worth a shove
   static const double throwMinDistance = 220; // throws a grenade when the player is this far (closer, it would be in its own blast)...
-  static const double throwMaxDistance = Bomb.maxDistance; // ...up to this far (a full hold)
+  static const double throwMaxDistance = 650; // ...up to this far (people can throw up to Bomb.maxDistance, 1000; from further the CPU misses too often and rounds drag)
   static const double jumpAttackAbove = 140; // jumps to punch a player standing on a ledge up to this much higher (a punch from the ground reaches ~90)...
   static const double jumpAttackRange = 140; // ...or blocking on its own level, from this close (centre to centre)
   static const double sawRunRange = 40; // runs its chainsaw when the player is within its cutting reach plus this much
@@ -821,7 +821,7 @@ class CpuBrain {
       input
         ..left = false
         ..right = false
-        ..attack = me.throwHold < (_holdGoal ?? 0) - 1e-6;
+        ..attack = me.throwHold < min(_holdGoal ?? 0, Bomb.fullHoldTime) - 1e-6; // (lets go on the way out, never later than the far end)
       return;
     }
     _holdGoal = null;
@@ -869,7 +869,7 @@ class CpuBrain {
       final aim = Bomb.preview(aimer, aimer.throwHold); // (its zone, as on screen: Task 9.0)
       final near = aim.shortLanding, far = aim.longLanding;
       if (!_zoneInSea(me, near, far) && Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) { // (while they aim: the zone, its blast and a margin)
-        final growing = aimer.throwHold < Bomb.fullHoldTime;
+        final growing = Bomb.aimGrowing(aimer.throwHold); // (the aim slides out and back: Task 10.2)
         final towardsThem = me.position.x + (aimer.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
         _flee(me, growing ? towardsThem : _zoneMiddle(me, near, far),
             awayIfLevel: !aimer.facingRight, catchesMe: false, landingIn: double.infinity);

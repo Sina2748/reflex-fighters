@@ -7,8 +7,8 @@ import 'pickup.dart';
 import 'scale.dart';
 
 /// A thrown paper grenade (the code still calls it a bomb). Holding attack
-/// winds the throw up: the longer the hold, the further it goes (see
-/// [distanceFor]). It flies in an arc and bursts the moment it touches the
+/// winds the throw up: the aim slides out and back while it is held, and letting
+/// go throws at the distance shown (see [distanceFor]). It flies in an arc and bursts the moment it touches the
 /// ground: the floor, a ledge top (a moving one too), or the top of a paper
 /// screen. Walls, the sides of screens and the world's edges bounce it back;
 /// so does the ceiling (one-way ledges it flies up through, like a fighter).
@@ -66,9 +66,9 @@ class Bomb {
 
   // --- Tuning numbers ---
   static const double tapDistance = 150; // a quick tap throws it this far (on flat ground)...
-  static const double maxDistance = 650; // ...holding attack for [fullHoldTime] this far...
-  static const double fullHoldTime = 0.8; // ...and holding longer keeps the maximum
-  static const double autoThrowTime = Fighter.autoThrowTime; // holding this long throws it by itself (nobody stands there charging for ever)
+  static const double maxDistance = 1000; // ...holding attack for [fullHoldTime] this far...
+  static const double fullHoldTime = 1.0; // ...then the aim slides back to [tapDistance] over the same time, out again, and so on
+  static const double aimEase = 0.5; // how much the slide slows near both ends (0: none, 1: a full smoothstep), so the far end is catchable
   static const double steepness = 1.15; // it goes up 1.15 times as fast as it goes forward: a lob that clears the low ledges (a full throw peaks ~190 px up)
   static const double gravity = 2200; // gentler than a jump's, so it's a lob (a full throw is in the air ~0.9 s)
   static const double blastRadius = 150 * fighterScale; // pixels around the middle of the grenade (112.5)
@@ -79,11 +79,12 @@ class Bomb {
   static const double flightStep = 1 / 60; // the aiming arc and the CPU fly copies of it in steps this long (like a frame)
   static const int maxFlightSteps = 600; // (10 s: it always lands long before that)
   static const double spreadBase = 30; // a throw lands up to this far either way from the middle of its zone at the shortest throw...
-  static const double spreadPerDistance = 0.12; // ...plus this much per pixel of throw (a full 650 px throw: about +-108 px; a tap: +-48)
+  static const double spreadPerDistance = 0.12; // ...plus this much per pixel of throw (a tap: +-48)...
+  static const double spreadMax = 120; // ...but never more than this either way (from a ~750 px throw on)
   static bool grenadeSpreadOn = true; // (off: exactly where it is aimed, as before Task 9.0; a variable so tests can switch it off)
 
   /// How far either way a throw of [distance] (on flat ground) can land from it (0 with the spread off).
-  static double spreadFor(double distance) => grenadeSpreadOn ? spreadBase + spreadPerDistance * distance : 0;
+  static double spreadFor(double distance) => grenadeSpreadOn ? min(spreadMax, spreadBase + spreadPerDistance * distance) : 0;
 
   /// The distance a throw after holding [hold] seconds really goes on flat ground: [distanceFor], moved by a random
   /// amount within [spreadFor] if [random] is given.
@@ -92,14 +93,38 @@ class Bomb {
     return random == null ? d : d + (2 * random.nextDouble() - 1) * spreadFor(d);
   }
 
-  /// How far a throw after holding attack [hold] seconds goes on flat ground:
-  /// from [tapDistance] for a tap up to [maxDistance] at [fullHoldTime], then no further.
-  static double distanceFor(double hold) =>
-      tapDistance + (maxDistance - tapDistance) * (hold / fullHoldTime).clamp(0.0, 1.0);
+  /// How far a throw after holding attack [hold] seconds goes on flat ground: a ping-pong. From [tapDistance] for a
+  /// tap out to [maxDistance] at [fullHoldTime], back to [tapDistance] at twice that, out again, and so on (slowing a
+  /// little near both ends, see [aimEase]).
+  static double distanceFor(double hold) => tapDistance + (maxDistance - tapDistance) * _eased(_slide(hold));
 
-  /// How long to hold attack for a throw of [distance] on flat ground (the other way round from [distanceFor]).
-  static double holdFor(double distance) =>
-      fullHoldTime * ((distance - tapDistance) / (maxDistance - tapDistance)).clamp(0.0, 1.0);
+  /// The aim is on its way out (getting longer) after holding [hold] seconds.
+  static bool aimGrowing(double hold) => max(0.0, hold) % (2 * fullHoldTime) < fullHoldTime;
+
+  /// How long to hold attack for a throw of [distance] on flat ground: the first time the aim gets there, on its
+  /// way out (the other way round from [distanceFor]).
+  static double holdFor(double distance) {
+    final want = ((distance - tapDistance) / (maxDistance - tapDistance)).clamp(0.0, 1.0);
+    var lo = 0.0, hi = 1.0; // (_eased only grows on 0..1: halve the gap until it's exact)
+    for (var i = 0; i < 50; i++) {
+      final mid = (lo + hi) / 2;
+      if (_eased(mid) < want) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return fullHoldTime * (lo + hi) / 2;
+  }
+
+  /// Where in its slide the aim is after holding [hold] seconds: 0 (shortest) to 1 (longest) and back, a triangle.
+  static double _slide(double hold) {
+    final t = max(0.0, hold) / fullHoldTime % 2;
+    return t <= 1 ? t : 2 - t;
+  }
+
+  /// [u] (0..1) slowed a little near both ends: part straight line, part smoothstep.
+  static double _eased(double u) => u + aimEase * (u * u * (3 - 2 * u) - u);
 
   /// The forward speed that lands it [distanceFor] ahead on flat ground. Up
   /// and back down to the same height takes 2 * vy / g, and vy = vx * [steepness],

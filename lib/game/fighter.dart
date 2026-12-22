@@ -102,8 +102,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper grenade (see pickup.dart and bomb.dart; the code calls it a bomb) ---
   static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
-  static const double windupWalkFactor = 0.5; // winding a throw up (attack held), you walk at half speed...
-  static const double autoThrowTime = 2; // ...and after holding this long it throws by itself (see Bomb.distanceFor for how far)
+  static const double windupWalkFactor = 0.5; // winding a throw up (attack held), you walk at half speed, for as long as you like
 
   // --- The paper hand fan (see pickup.dart): swings like a punch, blows instead of knocking out ---
   static const int fanUsesPerPickup = 2; // swings before it crumples
@@ -1296,8 +1295,8 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   /// Winding a grenade throw up: while attack stays held the hold time
-  /// grows; letting go throws (further the longer it was held, see
-  /// Bomb.distanceFor), and so does holding for Bomb.autoThrowTime. Being
+  /// grows (the aim slides out and back, see Bomb.distanceFor); letting go
+  /// throws at the distance shown. It never throws by itself. Being
   /// stunned (shoved, blown back) stops the wind-up but keeps the grenade.
   void _stepWindup(double dt) {
     final hold = _windup;
@@ -1306,7 +1305,7 @@ class Fighter extends PositionComponent with HasVisibility {
       _windup = null;
       return;
     }
-    if (!input.attack || hold >= autoThrowTime) return _startThrow(hold);
+    if (!input.attack) return _startThrow(hold);
     _windup = hold + dt;
   }
 
