@@ -91,6 +91,8 @@ class Music {
   static const double duckBackTime = 0.3; // ...then back up over this long
   static const double previewTime = 5; // the Test Lab sound board plays a track this long, then fades it out
   static const int maxSongs = 3; // arena songs kept decoded (or being loaded) at once: each takes 15-70 MB
+  static const double demoMusicBoost = 2; // the title demo's song this many times the MUSIC level (its effects are at 40%)...
+  static const double maxVolume = 1; // ...but never past the file's own level (no clipping)
   static const String storeKey = musicSettingKey;
 
   final MusicStarter? _starter;
@@ -262,7 +264,14 @@ class Music {
   /// How far into [file] it is (or will carry on from), in seconds.
   double positionOf(String file) => _tracks[file]?.position ?? 0;
 
-  double _volume(_Track t) => _level.factor * t.fade * _dim * _duck;
+  double _volume(_Track t) => _levelFor(t) * t.fade * _dim * _duck;
+
+  /// The MUSIC level for [t]: the title demo's song gets [demoMusicBoost] (capped at [maxVolume]), so it stays the main
+  /// sound over the demo's effects even on LOW; everything else plays at the level as set.
+  double _levelFor(_Track t) => identical(_tracks[demoSong], t) ? min(maxVolume, _level.factor * demoMusicBoost) : _level.factor;
+
+  /// The title demo's song's volume at full fade for the MUSIC level [l] (see [demoMusicBoost]).
+  static double demoMusicVolume(MusicLevel l) => min(maxVolume, l.factor * demoMusicBoost);
 
   /// A new match: the arena songs start from the beginning again (within a match they carry on where they were).
   void newMatch() {

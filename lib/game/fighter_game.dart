@@ -1095,7 +1095,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
+    sounds.demoMix = flow.screen == Screen.title; // (the title's demo: its effects quieter, its music the main sound)
     flow.update(gameDt); // moves the match on, unless it is paused
+    sounds.demoMix = flow.screen == Screen.title;
     if (wasDemo && !flow.demoRunning) _clearEffects();
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;

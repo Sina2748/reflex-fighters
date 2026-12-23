@@ -84,7 +84,22 @@ class Sounds {
 
   // --- Tuning numbers ---
   static const int poolSize = 3; // players kept ready for each file of a pooled sound
-  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.record}; // the music is lowered under these
+  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.record}; // the music is lowered under these (never in the title's demo)
+  static const double demoSfxShare = 0.4; // the title's demo: its effects this loud (its music is the main sound, see Music.demoMusicBoost)
+
+  bool _demoMix = false;
+
+  /// The title's CPU vs CPU demo is playing: its effects at [demoSfxShare] (the menu clicks and the sound board as
+  /// ever), nothing ducks the music. Off as soon as anything else is on screen (a real match: everything at full).
+  bool get demoMix => _demoMix;
+  set demoMix(bool value) {
+    if (value == _demoMix) return;
+    _demoMix = value;
+    _stopGameLoops(); // (a chainsaw or fire carries on at the new volume from next frame)
+  }
+
+  /// The effects' share now: [demoSfxShare] in the demo, else all of it.
+  double get _mix => _demoMix ? demoSfxShare : 1;
   static const int maxVoices = 16; // at most this many sounds at once (a loop counts as one)
   static const double previewLoopTime = 2; // the Test Lab sound board plays a loop this long
   static const String storeKey = soundSettingKey; // the SOUND setting in browser storage
@@ -346,11 +361,11 @@ class Sounds {
     if (last != null && now - last < s.minGap - 1e-9) return _skipped(s, 'minGap');
     final (file, volume) = _choose(s);
     if (file == null) return;
-    final v = volume * _level.factor;
+    final v = volume * _level.factor * (force ? 1 : _mix);
     if (!_takeVoice(now, now + lengthOf(file), v, must: s.mustPlay)) return _skipped(s, 'voices full');
     _lastAt[s] = now;
     _fire(file, v);
-    if (duckingSounds.contains(s)) music.duck(lengthOf(file)); // the music steps back for the big moment
+    if (duckingSounds.contains(s) && !_demoMix) music.duck(lengthOf(file)); // the music steps back for the big moment (not in the demo)
   }
 
   /// [s]'s file to play now and its volume, or (null, 0) for a silent stand-in.
@@ -443,7 +458,7 @@ class Sounds {
     final loop = _loops[s] = _Loop();
     final file = _found[s]!.first;
     try {
-      unawaited(_looper(file, s.volume * _level.factor).then((stop) {
+      unawaited(_looper(file, s.volume * _level.factor * (_previewUntil.containsKey(s) ? 1 : _mix)).then((stop) {
         if (loop.wanted) {
           loop.stop = stop;
         } else {

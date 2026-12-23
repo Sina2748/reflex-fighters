@@ -67,7 +67,7 @@ void main() {
     final p = r.on[demo]!;
     await r.run(60, title: true);
     expect(r.on[demo], same(p));
-    expect(r.music.volumeOfFile(demo), closeTo(MusicLevel.low.factor, 1e-9));
+    expect(r.music.volumeOfFile(demo), closeTo(Music.demoMusicVolume(MusicLevel.low), 1e-9)); // (boosted: 0.5 on LOW)
   });
 
   test('the menus never play 01: a key crossfades from the demo\'s 01 into 02 or 03', () async {
@@ -159,7 +159,99 @@ void main() {
     r.music.level = MusicLevel.high;
     await r.run(2, title: true);
     expect(r.heard, demo);
-    expect(r.music.volumeOfFile(demo), closeTo(MusicLevel.high.factor, 1e-9));
+    expect(r.music.volumeOfFile(demo), closeTo(Music.demoMusicVolume(MusicLevel.high), 1e-9)); // (boosted, capped at 1)
+  });
+
+  // --- The demo's mix: its music the main sound, its effects at 40% ---
+
+  /// Sounds with every effect file there, recording what plays at what volume.
+  (Sounds, List<(String, double)>) sfxRig() {
+    final played = <(String, double)>[];
+    final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3'};
+    var t = 0.0;
+    final sounds = Sounds(
+      clock: () => t += 1, // (a second between plays: no minimum gap in the way)
+      player: (file, volume) async => played.add((file, volume)),
+      loader: (_) async {},
+      exists: (f) async => all.contains(f),
+    );
+    return (sounds, played);
+  }
+
+  test('in the demo an effect plays at its normal volume x demoSfxShare (0.4), at every SOUND level; a menu click at full', () async {
+    final (sounds, played) = sfxRig();
+    await sounds.preload();
+    sounds.unlock();
+    expect(Sounds.demoSfxShare, 0.4);
+    for (final level in [SoundLevel.high, SoundLevel.medium, SoundLevel.low]) {
+      sounds.level = level;
+      sounds.demoMix = false;
+      sounds.play(Sfx.punch);
+      final normal = played.last.$2;
+      expect(normal, closeTo(Sfx.punch.volume * level.factor, 1e-9));
+      sounds.demoMix = true;
+      sounds.play(Sfx.punch);
+      expect(played.last.$2, closeTo(normal * Sounds.demoSfxShare, 1e-9), reason: level.name);
+      sounds.play(Sfx.uiChoose, force: true); // (a menu click, leaving the demo)
+      expect(played.last.$2, closeTo(Sfx.uiChoose.volume * level.factor, 1e-9));
+    }
+  });
+
+  test('the demo\'s music is above its effects at every MUSIC level but OFF, and never past full volume (the numbers)', () async {
+    expect((Music.demoMusicBoost, Music.maxVolume), (2, 1));
+    final loudestEffect = Sounds.demoSfxShare * SoundLevel.high.factor; // (an effect at its own full volume, SOUND HIGH)
+    final expected = {MusicLevel.low: 0.5, MusicLevel.medium: 0.9, MusicLevel.high: 1.0};
+    for (final MapEntry(key: level, value: want) in expected.entries) {
+      expect(Music.demoMusicVolume(level), closeTo(want, 1e-9), reason: level.name);
+      expect(Music.demoMusicVolume(level), greaterThan(loudestEffect), reason: level.name);
+      expect(Music.demoMusicVolume(level), lessThanOrEqualTo(Music.maxVolume));
+      final r = Rig();
+      r.music.level = level;
+      await r.run(2, title: true);
+      expect(r.music.volumeOfFile(demo), closeTo(want, 1e-9), reason: '${level.name}: as played');
+      await r.run(2, want: MusicTrack.menu);
+      final menu = r.heard!;
+      expect(r.music.volumeOfFile(menu), closeTo(level.factor, 1e-9), reason: '${level.name}: the menus\' songs as set'); // (no boost)
+    }
+    expect(Music.demoMusicVolume(MusicLevel.off), 0);
+  });
+
+  test('in the demo nothing ducks the music (a round won, a match won, an explosion); in a real match a round won still does', () async {
+    final all = {for (final x in Sfx.values) for (final f in x.files) '$f.mp3', ...menuSongs.values, 'music_menu.mp3', 'music_fight.mp3'};
+    var t = 0.0;
+    final sounds = Sounds(
+      clock: () => t += 1,
+      player: (_, _) async {},
+      loader: (_) async {},
+      exists: (f) async => all.contains(f),
+      musicLoader: (_) async => true,
+      musicPlayer: (file, volume, from) async => Playing(file, from, volume),
+    );
+    await sounds.preload();
+    sounds.unlock();
+    Future<void> frames(double seconds, {MusicTrack? want, bool title = false}) async {
+      for (var x = 0.0; x < seconds; x += dt) {
+        sounds.music.update(dt, want: want, demo: title);
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    sounds.demoMix = true;
+    await frames(2, title: true);
+    final full = sounds.music.volumeOfFile(demo);
+    expect(full, closeTo(Music.demoMusicVolume(sounds.music.level), 1e-9));
+    for (final x in [Sfx.roundWin, Sfx.win, Sfx.blast, Sfx.koBlast]) {
+      sounds.play(x);
+      await frames(0.1, title: true);
+      expect(sounds.music.volumeOfFile(demo), closeTo(full, 1e-9), reason: '${x.name} ducked the demo\'s music');
+    }
+    // A real match: effects at full again, and a round won ducks the fight music as before.
+    sounds.demoMix = false;
+    await frames(2, want: MusicTrack.fight);
+    final fight = sounds.music.volumeOf(MusicTrack.fight);
+    sounds.play(Sfx.roundWin);
+    await frames(0.1, want: MusicTrack.fight);
+    expect(sounds.music.volumeOf(MusicTrack.fight), closeTo(fight * Music.duckFactor, 1e-9));
   });
 
   // --- In the game ---
@@ -213,6 +305,21 @@ void main() {
     expect(game.flow.screen, Screen.mainMenu);
     await run(game, 2);
     expect(heard(), isIn(['music_menu_02.mp3', 'music_menu_03.mp3']));
+  });
+
+  testWithGame<FighterGame>('the demo\'s quieter effects are on only on the title: a real match plays them at full again', newGame, (game) async {
+    await game.ready();
+    await game.sounds.preload();
+    game.sounds.unlock();
+    await run(game, 1);
+    expect(game.sounds.demoMix, isTrue);
+    game.onKeyEvent(keyDown(LogicalKeyboardKey.enter), {LogicalKeyboardKey.enter}); // the main menu
+    await run(game, 0.5);
+    expect(game.sounds.demoMix, isFalse);
+    game.onKeyEvent(keyDown(LogicalKeyboardKey.enter), {LogicalKeyboardKey.enter}); // 2 PLAYERS
+    await run(game, 4);
+    expect((game.flow.screen, game.match.demo), (Screen.playing, false));
+    expect(game.sounds.demoMix, isFalse);
   });
 
   testWithGame<FighterGame>('a click lets the sound in too (the demo\'s music starts), and starts nothing', newGame, (game) async {
