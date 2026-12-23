@@ -3502,7 +3502,7 @@ class _StationBooths extends PositionComponent {
       }
       final recharging = s.rechargeLeft > 0;
       if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
-      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes);
+      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes, facingRight: s.station.kind != StationKind.missile || s.facingRight);
       if (recharging) {
         canvas.restore();
         final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (above the head of someone standing in front)
@@ -3546,7 +3546,7 @@ class _StationFronts extends PositionComponent with FightOnly {
   void render(Canvas canvas) {
     for (final s in game.match.stations.all) {
       if (s.inUse && !s.broken) {
-        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes);
+        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes, facingRight: s.station.kind != StationKind.missile || s.facingRight);
       }
     }
   }

@@ -285,7 +285,7 @@ void main() {
   });
 
   group('missile station', () {
-    test('no missile until you press attack; then one, from the booth\'s top, the way you faced; the booth shows ready', () {
+    test('no missile until you press attack; then one, from the booth\'s top, towards the other fighter; the booth shows ready', () {
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
       final s = getIn(m);
       run(m, 2);
@@ -296,12 +296,78 @@ void main() {
       run(m, dt);
       final missile = s.missile!;
       expect(s.missileReady, isFalse);
-      expect(missile.angle, 0); // p1 faced right
+      expect(missile.angle, 0); // (the other fighter is to the right)
       expect(missile.y, lessThan(s.station.rect(floor).top));
       // Only one in the air: pressing again does nothing.
       m.p1.input.attackPressed = true;
       run(m, dt);
       expect(m.stations.missiles, [missile]);
+    });
+
+    test('Task 10.8: it launches flat towards the nearest standing enemy at the press (they crossed over after the pilot got in); the booth and pilot turn to show it; never re-aimed in flight; the next picks again', () {
+      expect(Stations.sideDeadZone, 20);
+      final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 1600);
+      final s = getIn(m);
+      expect(s.facingRight, isTrue);
+      m.p2.position.x = 800; // crossed over to the left
+      run(m, dt);
+      expect((s.facingRight, m.p1.facingRight), (false, false)); // (shown before launch)
+      m.p1.input.attackPressed = true;
+      run(m, dt);
+      final first = s.missile!;
+      expect(cos(first.angle), closeTo(-1, 1e-9)); // flat, to the left
+      expect(sin(first.angle), closeTo(0, 1e-9));
+      m.p2.position.x = 1600; // they cross back during the flight: no turn
+      run(m, 0.3);
+      expect(cos(first.angle), closeTo(-1, 1e-9));
+      expect(s.facingRight, isFalse); // (nor does the booth, while one is up)
+      m.stations.explodeMissile(s);
+      run(m, Stations.missileRelaunch + dt);
+      expect(s.facingRight, isTrue); // (no missile up: it turns again)
+      m.p1.input.attackPressed = true;
+      run(m, dt);
+      expect(s.missile!.angle, 0); // the next picks its side again: right
+    });
+
+    test('Task 10.8: an enemy within 20 px of the booth\'s middle, or nobody standing: it keeps the side the booth faces', () {
+      final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 1600);
+      final s = getIn(m);
+      m.p2.position.x = 800;
+      run(m, dt);
+      expect(s.facingRight, isFalse);
+      m.p2.position.x = 1215; // just past the middle, within 20 px: no flip (no flicker)
+      run(m, dt);
+      expect(s.facingRight, isFalse);
+      m.p2.position.x = 1225; // more than 20 px past it: it turns
+      run(m, dt);
+      expect(s.facingRight, isTrue);
+      m.p2.position.x = 1190;
+      run(m, dt);
+      expect(s.facingRight, isTrue);
+    });
+
+    test('Task 10.8: with 4 fighters it launches towards the nearest one still standing (knocked-out ones don\'t count)', () {
+      final layout = layoutOf([station(Pieces.missile, 1200)]);
+      final fs = [for (var i = 0; i < 4; i++) make(layout, 300.0 + 500 * i)];
+      final m = MatchController(fs[0], fs[1], more: fs.sublist(2), random: Random(1))..startParty(fs);
+      run(m, MatchController.countdownTime + dt);
+      for (final item in m.items) {
+        item
+          ..dropWeight = 0
+          ..reset();
+      }
+      for (final (i, x) in [1200.0, 1100.0, 1800.0, 2200.0].indexed) {
+        fs[i].position.x = x; // (the pilot at the booth; the nearest one just to its left)
+      }
+      run(m, Stations.enterHoldTime + 2 * dt, each: () => fs[0].input.down = true);
+      fs[0].input.down = false;
+      final s = m.stations.stateOf(fs[0])!;
+      fs[1].takeHit(); // the nearest is knocked out: the next nearest (to the right) counts
+      run(m, dt);
+      expect(s.facingRight, isTrue);
+      fs[0].input.attackPressed = true;
+      run(m, dt);
+      expect(s.missile!.angle, 0);
     });
 
     test('it flies at a steady 350 px/s, straight on with nothing held: no homing, even with the other fighter well below it (Task 10.5)', () {

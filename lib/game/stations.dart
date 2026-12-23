@@ -277,6 +277,10 @@ class StationState {
   /// S / Down still held from getting in: it doesn't steer until let go once.
   bool downFromEntering = false;
 
+  /// Which way the booth faces (its sign; the missile station launches this way, Task 10.8): the pilot's way when they
+  /// got in, then towards their nearest enemy (see [Stations.sideTowards]).
+  bool facingRight = true;
+
   /// Seconds the player inside has held S / Down while it had nothing to steer (at [Stations.exitHoldTime] they get out).
   double exitHeld = 0;
 
@@ -316,6 +320,7 @@ class Stations {
   static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
   static const double airStrikeStagger = 0.12; // ...the others one this long after the other
   // --- The quadcopter station (Task 10.7) ---
+  static const double sideDeadZone = 20; // an enemy less than this to either side of a booth's middle: it keeps the side it faces
   static const double droneLaunchSide = 120; // it takes off this far to the side of its booth's middle, towards the nearest enemy, at roof height
   static const int quadDarts = 20; // darts per flight...
   static const int quadBurst = 5; // ...fired in bursts of this many...
@@ -573,7 +578,7 @@ class Stations {
     final start = them != null ? them.body.center : Offset(s.station.x + (f.facingRight ? 1 : -1) * 500, s.station.surfaceY(f.floorY) - Fighter.bodyHeight / 2);
     _setTarget(s, clampTarget(s, start, floorY: f.floorY));
     s.targetVelocity = Offset.zero;
-    final right = f.facingRight;
+    s.facingRight = f.facingRight;
     f.enterStation(s.station);
     final st = s.station, floorY = f.floorY;
     switch (st.kind) {
@@ -581,7 +586,7 @@ class Stations {
         break; // a press of attack launches one (see [update])
       case StationKind.quadcopter:
         // It takes off beside the booth, towards the nearest enemy (or the way its pilot faces), at roof height.
-        final towardsRight = them != null ? them.position.x >= st.x : right;
+        final towardsRight = sideTowards(s, f);
         final at = droneLaunchSpot(st, floorY, towardsRight: towardsRight);
         s.drone = Drone(f, at.dx, at.dy, facingRight: towardsRight);
       case StationKind.airStrike:
@@ -593,8 +598,27 @@ class Stations {
   /// A new missile from the top of [s]'s booth, flying the way its user faces.
   void _launchMissile(StationState s) {
     final f = s.user!, st = s.station;
-    s.missile = Missile(f, st.x, st.rect(f.floorY).top - missileStartAbove, f.facingRight ? 0 : pi);
+    _faceEnemy(s); // (the side is picked again for each missile, at the press)
+    s.missile = Missile(f, st.x, st.rect(f.floorY).top - missileStartAbove, s.facingRight ? 0 : pi);
     onMissileLaunch?.call(s.missile!);
+  }
+
+  /// Which side of [s]'s booth something it sends out should go (Task 10.8; the missile's launch and the quadcopter's
+  /// take-off): towards [user]'s nearest standing enemy; with none, or one within [sideDeadZone] of the booth's middle,
+  /// the side the booth faces now.
+  bool sideTowards(StationState s, Fighter user) {
+    final them = opponentOf(user);
+    if (them == null) return s.facingRight;
+    final dx = them.position.x - s.station.x;
+    return dx.abs() <= sideDeadZone ? s.facingRight : dx > 0;
+  }
+
+  /// [s]'s booth and its pilot turn towards the side [sideTowards] says.
+  void _faceEnemy(StationState s) {
+    final u = s.user;
+    if (u == null) return;
+    s.facingRight = sideTowards(s, u);
+    u.facingRight = s.facingRight;
   }
 
   /// [f]'s use of [s] is over (time up, S / Down in the drone station, its
@@ -651,6 +675,7 @@ class Stations {
             if (_missileHitsWorld(m)) explodeMissile(s);
           } else {
             if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);
+            _faceEnemy(s); // (no missile up: the booth's sign and its pilot show the side the next one goes)
             if (input.attackPressed && s.missileReady) _launchMissile(s); // one at a time, by a press of attack
           }
         case StationKind.quadcopter:
