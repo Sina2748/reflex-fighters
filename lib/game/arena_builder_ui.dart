@@ -403,7 +403,7 @@ class _ArenaBuilderScreenState extends State<ArenaBuilderScreen> {
               ),
               for (final a in Arenas.all)
                 row(
-                  a.name,
+                  Arenas.listName(a), // (the retired ones marked "(retired)")
                   '${ArenaThemes.byId(a.themeId).name}, ${a.width.round()} x ${a.height.round()}',
                   () => openIt(() => model.open(a, asCopy: true)),
                 ),

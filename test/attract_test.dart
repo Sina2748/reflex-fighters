@@ -362,7 +362,7 @@ void main() {
       expect(mostItems, lessThanOrEqualTo(itemLimit));
       expect(mostDroneDarts, lessThanOrEqualTo(droneDartLimit));
       expect(mostSegments, lessThanOrEqualTo(segmentLimit));
-      expect(arenasSeen, {for (final a in Arenas.all) a.id}); // across every arena
+      expect(arenasSeen, {for (final a in Arenas.playable) a.id}); // across every playable arena, never a retired one
       expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));
       expect(played, isNotEmpty); // the demo has its sound effects...
       expect(game.sounds.muted, isFalse); // ...and the SOUND setting untouched

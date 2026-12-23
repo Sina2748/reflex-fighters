@@ -263,6 +263,16 @@ class Arenas {
   /// The arenas that pass every layout check and the play test's limits (all but [builderMade]).
   static List<Arena> get checked => [for (final a in all) if (!builderMade.contains(a.id)) a];
 
-  /// The arena called [id] (The Desk if there is none).
-  static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => all.first);
+  /// The 12 original arenas, retired from play: the game only ever picks [playable] ones (the country arenas). They
+  /// stay in [all] for the tests, the arena builder and the Test Lab's "Arena" line (marked "(retired)").
+  static const Set<String> retired = {'desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep'};
+
+  /// The arenas the game plays, in loop order: all but the [retired] ones.
+  static List<Arena> get playable => [for (final a in all) if (!retired.contains(a.id)) a];
+
+  /// [a]'s name, with "(retired)" after it for a [retired] one (the Test Lab and the arena builder list them all).
+  static String listName(Arena a) => retired.contains(a.id) ? '${a.name} (retired)' : a.name;
+
+  /// The arena called [id] (the first playable one if there is none).
+  static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => playable.first);
 }

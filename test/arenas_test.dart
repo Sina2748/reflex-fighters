@@ -351,11 +351,12 @@ void main() {
       expect(often.waitLeft, closeTo(normal.waitLeft! / 2, 1e-9));
     });
 
-    test('Test Lab: the Arena line lists every arena and switches to it from anywhere, back on the title', () {
+    test('Test Lab: the Arena line lists every arena (the retired ones marked) and switches to it from anywhere, back on the title', () {
       final m = matchIn(Arena.desk);
       final lab = TestLab(m, enabled: true);
       final line = lab.lines.firstWhere((l) => l.title == 'Arena');
-      expect(line.values, ['Normal (rotating)', for (final a in Arenas.all) a.name]);
+      expect(line.values, ['Normal (rotating)', for (final a in Arenas.all) Arenas.retired.contains(a.id) ? '${a.name} (retired)' : a.name]);
+      expect(line.values.where((v) => v.endsWith('(retired)')), hasLength(12));
       m.start(GameMode.survival); // even mid-match
       lab.pickArena(Arenas.all.last);
       expect((m.arena, m.pinnedArena, m.phase), (Arenas.all.last, Arenas.all.last, MatchPhase.title));

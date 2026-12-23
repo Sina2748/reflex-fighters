@@ -589,9 +589,9 @@ class TestLab {
             };
             match.stations.labCallStrike(match.p1, target);
           }),
-      LabLine('Arena',
-          values: ['Normal (rotating)', for (final a in match.arenas) a.name],
-          run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),
+      LabLine('Arena', // (every arena, the retired ones too, so they can still be tried; "Normal" rotates the playable ones)
+          values: ['Normal (rotating)', for (final a in Arenas.all) Arenas.listName(a)],
+          run: (i) => pickArena(i == 0 ? null : Arenas.all[i - 1])),
       LabLine('Arena builder', run: (_) {
         open = false; // (the builder takes over the screen)
         openBuilder?.call();
