@@ -3882,12 +3882,12 @@ class _FoldedBackdrop extends Component {
     if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
     final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
-    FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
-    FoldedSky.drawLife(canvas, game.arenaLook, a.themeId, screen, shift, _clock); // (behind the play layer: the backdrop)
+    FoldedSky.draw(canvas, game.arenaLook, a.backdropId, screen, shift); // (Task 12.0: the arena's own landmark)
+    FoldedSky.drawLife(canvas, game.arenaLook, a.backdropId, screen, shift, _clock); // (behind the play layer: the backdrop)
     if (game.weatherShown) {
       // Task 11.7: the weather, between the backdrop and the play layer (its own parallax, halfway between theirs).
       final drift = Offset(-(cam.x - a.width / 2) * weatherParallax * zoom, -(cam.y - a.height / 2) * weatherParallax * zoom);
-      Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock);
+      Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock, backdropId: a.backdropId);
     }
   }
 }

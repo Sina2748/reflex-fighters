@@ -17,7 +17,7 @@ bool _paintSky6(Canvas c, ArenaLook look, String themeId, Size size, Paint creas
     case 'southafrica':
       _tableMountain(c, look, size, crease);
     default:
-      return false;
+      return _paintSky7(c, look, themeId, size, crease); // (Task 12.0: the second landmarks)
   }
   return true;
 }
@@ -326,5 +326,7 @@ void _paintLife6(Canvas c, ArenaLook look, String themeId, Size size, double t) 
         _life.color = skyCream.withValues(alpha: 0.11 * (1 - fall / 90));
         c.drawOval(Rect.fromCenter(center: Offset(x + fall * 0.2, top + 20 + fall), width: 90 - fall * 0.3, height: 26 + fall * 0.2), _life);
       }
+    default:
+      _paintLife7(c, look, themeId, size, t); // (Task 12.0)
   }
 }

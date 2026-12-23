@@ -27,7 +27,7 @@ void main() {
   test('the six arenas from arena_data.dart are exactly the ones in v0.16.0: every piece, the starts, sizes and item weights', () {
     expect([for (final a in Arenas.all.take(legacyArenas.length)) a.id], [for (final l in legacyArenas) l.id]);
     expect([for (final a in Arenas.all) a.id],
-        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty', 'coathanger', 'heroeshill', 'serpentsteps', 'cloudcity', 'candydomes', 'bosphorus', 'thundergate', 'echoes', 'windmills', 'rosecanyon', 'rootsofstone', 'riverofdawn', 'lanternpalace', 'hallofkings', 'frozentower', 'stonegiants', 'explorer', 'longship', 'sandcastle', 'tabletop']);
+        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty', 'coathanger', 'heroeshill', 'serpentsteps', 'cloudcity', 'candydomes', 'bosphorus', 'thundergate', 'echoes', 'windmills', 'rosecanyon', 'rootsofstone', 'riverofdawn', 'lanternpalace', 'hallofkings', 'frozentower', 'stonegiants', 'explorer', 'longship', 'sandcastle', 'tabletop', 'floatinggate', 'clayarmy', 'palaceofwinds', 'colossuscourt', 'abbeyisland', 'offbalance', 'solsticestones', 'canyonedge', 'devilsthroat', 'twelvestacks', 'whitecaldera', 'balloonvalley', 'twinspires', 'aqueductrun', 'rooftopcanal', 'needlerock', 'thirtythreearches', 'howlingtowers', 'trollstongue', 'nightmarket']);
     for (var i = 0; i < legacyArenas.length; i++) {
       final a = Arenas.all[i], old = legacyArenas[i];
       expect((a.name, a.width, a.height, a.p1StartX, a.p2StartX, a.p1StartHeight, a.p2StartHeight),
@@ -40,7 +40,7 @@ void main() {
 
   test('each arena keeps its old colours through its theme; both Volcanoes use the Volcano theme', () {
     expect([for (final a in Arenas.all) a.themeId],
-        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano', 'desk', 'desk', 'desk', 'ship', 'temple', 'dungeon', 'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan', 'cambodia', 'thailand', 'korea', 'iran', 'canada', 'chile', 'portugal', 'norway', 'morocco', 'southafrica']);
+        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano', 'desk', 'desk', 'desk', 'ship', 'temple', 'dungeon', 'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan', 'cambodia', 'thailand', 'korea', 'iran', 'canada', 'chile', 'portugal', 'norway', 'morocco', 'southafrica', 'japan', 'china', 'india', 'egypt', 'france', 'italy', 'uk', 'us', 'brazil', 'australia', 'greece', 'turkey', 'germany', 'spain', 'netherlands', 'thailand', 'iran', 'chile', 'norway', 'morocco']);
     const old = {
       'desk': (0xFF0E1A2B, 0xFF1F3A5F),
       'dungeon': (0xFF211B2D, 0xFF4A405C),

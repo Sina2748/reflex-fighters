@@ -169,9 +169,12 @@ abstract final class FoldedSky {
   /// Forget every cached sky (the tests).
   static void clear() => _made.clear();
 
-  /// Draw the sky for [themeId] in [look] on a [screen] (screen space), slid by [shift] (the parallax).
-  static void draw(Canvas canvas, ArenaLook look, String themeId, Size screen, Offset shift) {
-    final picture = _made.putIfAbsent((look.sky, look.far, themeId, screen), () {
+  /// Draw the sky for [backdropId] (an arena's backdrop: its theme's id, or its own landmark's, Task 12.0) in [look]
+  /// on a [screen] (screen space), slid by [shift] (the parallax). Cached per backdrop, so two arenas of one country
+  /// keep their own pictures.
+  static void draw(Canvas canvas, ArenaLook look, String backdropId, Size screen, Offset shift) {
+    final themeId = backdropId;
+    final picture = _made.putIfAbsent((look.sky, look.far, backdropId, screen), () {
       rebuilds++;
       final r = PictureRecorder();
       _paintSky(Canvas(r), look, themeId, Size(screen.width + 2 * skyMargin.dx, screen.height + 2 * skyMargin.dy));
@@ -186,8 +189,9 @@ abstract final class FoldedSky {
 
   /// Task 11.0: the country themes' small live effect (petals, stars, a cable car, fog, bats) over the sky, at [t]
   /// seconds of game time, slid with it by [shift] (the same parallax). Nothing for the other themes.
-  static void drawLife(Canvas canvas, ArenaLook look, String themeId, Size screen, Offset shift, double t) {
-    if (!countryThemes.contains(themeId)) return;
+  static void drawLife(Canvas canvas, ArenaLook look, String backdropId, Size screen, Offset shift, double t) {
+    final themeId = backdropId;
+    if (!countryBackdrops.contains(themeId)) return;
     final s = Offset(shift.dx.clamp(-skyMargin.dx, skyMargin.dx), shift.dy.clamp(-skyMargin.dy, skyMargin.dy));
     canvas.save();
     canvas.translate(-skyMargin.dx + s.dx, -skyMargin.dy + s.dy);

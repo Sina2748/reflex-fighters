@@ -82,8 +82,10 @@ void main() {
       expect(l.walls.single.rect(floor), Rect.fromLTWH(585, floor - 220, 30, 220));
       expect(l.floorDividers, [l.spikeWalls.single]); // (brick breaks; spikes divide, as before)
       for (final a in Arenas.checked) { // (the hand-made ones; builder-made arenas may have raised walls)
-        // (Dracula's Doorstep, Task 11.0: its one spike wall stands on the high ledge in the middle.)
-        expect([for (final w in a.layout.raisedWalls) (w.centreX, w.baseHeight)], a.id == 'dracula' ? [(1320.0, 440.0)] : isEmpty, reason: a.id);
+        // (Dracula's Doorstep, Task 11.0: its one spike wall stands on the high ledge in the middle; Colossus Court, Task
+        // 12.0: its brick wall stands on the broken king's lap; Twin Spires, Task 12.2: its paper wall in the middle of the bridge.)
+        final raised = {'dracula': [(1320.0, 440.0)], 'colossuscourt': [(960.0, 150.0)], 'twinspires': [(1100.0, 870.0)]};
+        expect([for (final w in a.layout.raisedWalls) (w.centreX, w.baseHeight)], raised[a.id] ?? isEmpty, reason: a.id);
       }
     });
 

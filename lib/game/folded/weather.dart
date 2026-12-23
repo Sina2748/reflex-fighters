@@ -132,6 +132,12 @@ const Map<String, List<WeatherEffect>> countryWeather = {
   'southafrica': [WeatherEffect(WeatherKind.clouds, amount: 3, tint: WeatherTint.light, alpha: 0.16, height: 0.32, speed: 4)], // (windy)
 };
 
+/// Task 12.0: an arena's own weather by its backdrop id, where its theme's doesn't fit (looked up first).
+const Map<String, List<WeatherEffect>> backdropWeather = {
+  'clayarmy': [], // (indoors: no cranes or mist; its own live effect is the dust in the light shafts)
+  'howlingtowers': [WeatherEffect(WeatherKind.birds, amount: 5, alpha: 0.3, every: 14)], // (Task 12.3: Chile's birds; its own torn clouds stream past the towers instead of the drifting ones)
+};
+
 /// How far past the view's edges things wrap (so nothing pops in at the edge).
 const double _margin = 80;
 
@@ -169,8 +175,8 @@ abstract final class Weather {
   static final Map<WeatherKind, Path> _paths = {for (final k in WeatherKind.values) k: _newPath()};
   static final Path _glow = _newPath(); // (the lanterns' glows)
 
-  /// [themeId]'s weather (none for the older themes).
-  static List<WeatherEffect> of(String themeId) => countryWeather[themeId] ?? const [];
+  /// [themeId]'s weather (none for the older themes), or [backdropId]'s own where it has one ([backdropWeather]).
+  static List<WeatherEffect> of(String themeId, {String? backdropId}) => backdropWeather[backdropId] ?? countryWeather[themeId] ?? const [];
 
   /// [e]'s colour in [look] (for [themeId]), as see-through as it is drawn.
   static Color colourOf(WeatherEffect e, ArenaLook look, String themeId) => _base(e, look, themeId).withValues(alpha: e.alpha);
@@ -195,9 +201,9 @@ abstract final class Weather {
 
   /// Draw [themeId]'s weather on a [view] (screen space) at [t] seconds of game time, slid by [shift] (the
   /// [weatherParallax] share of the camera's movement).
-  static void draw(Canvas c, ArenaLook look, String themeId, Size view, Offset shift, double t) {
+  static void draw(Canvas c, ArenaLook look, String themeId, Size view, Offset shift, double t, {String? backdropId}) {
     drawn = 0;
-    for (final e in of(themeId)) {
+    for (final e in of(themeId, backdropId: backdropId)) {
       final paint = _paints[e.kind]!, path = _paths[e.kind]!..reset();
       final colour = colourOf(e, look, themeId);
       paint.color = colour;
