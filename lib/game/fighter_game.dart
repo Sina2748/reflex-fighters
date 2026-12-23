@@ -939,7 +939,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Shockwave(Vector2(at.dx, at.dy), radius * CameraFx.ringScale));
     final view = followCamera.centre, onScreen = _onScreen(at);
     fx.event(e, at: at, viewCentre: view, onScreen: onScreen);
-    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen));
+    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen),
+        cap: CameraFx.pileCap(e) == null ? null : CameraFx.blastKick); // (an air strike's blasts don't pile up)
     if (onScreen || caught.isNotEmpty) {
       fx.punch(CameraFx.blastPunch);
       fx.flash(peak: caught.isNotEmpty ? CameraFx.flashPeak : CameraFx.blastFlash);
@@ -3606,10 +3607,10 @@ class _StationShots extends PositionComponent with FightOnly {
       }
     }
     // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
-    // each would hit (so you can see which side a ledge covers you from), stronger as they come. (The crosshair: see
-    // [_StrikeCrosshairs], on top of everything.)
+    // each would hit (so you can see which side a ledge covers you from), stronger as they come, full until the last
+    // missile lands, then fading out. (The crosshair: see [_StrikeCrosshairs], on top of everything.)
     for (final a in stations.airStrikes) {
-      _strikeBand(canvas, stations, a, strength: 1 - a.warningLeft / Stations.airStrikeImpact);
+      _strikeBand(canvas, stations, a, strength: a.bandStrength);
     }
     for (final m in stations.strikeMissiles) {
       if (!stations.airStrikes.contains(m.strike)) _strikeBand(canvas, stations, m.strike, strength: 1);
@@ -3698,6 +3699,7 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
       drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
     }
     for (final a in stations.airStrikes) {
+      if (a.landed) continue; // (over: only its band fades out)
       drawCrosshair(canvas, a.target, 1 / z,
           pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
           countdown: a.warningLeft / Stations.airStrikeImpact);

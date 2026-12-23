@@ -814,7 +814,8 @@ class CpuBrain {
   bool _dodgeAirStrike(Fighter me) {
     final stations = _stations;
     if (stations == null) return false;
-    final all = {...stations.airStrikes, for (final m in stations.strikeMissiles) m.strike};
+    // (Every strike until its last missile has landed: its band only fades out after that.)
+    final all = {for (final a in stations.airStrikes) if (!a.landed) a, for (final m in stations.strikeMissiles) m.strike};
     _strikeNotice.removeWhere((a, _) => !all.contains(a));
     for (final a in all) {
       _strikeNotice.putIfAbsent(

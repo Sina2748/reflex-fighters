@@ -969,7 +969,9 @@ void main() {
     double fromVertical(Offset v) => atan2(v.dx, v.dy) * 180 / pi;
 
     test('the numbers', () {
-      expect((Stations.airStrikeMissiles, Stations.airStrikeImpact, Stations.airStrikeAngle, Stations.airStrikeSpread, Stations.airStrikeStagger), (5, 2.5, 30, 150, 0.12));
+      expect((Stations.airStrikeMissiles, Stations.airStrikeImpact, Stations.airStrikeAngle, Stations.airStrikeSpread, Stations.airStrikeStagger), (8, 2.5, 30, 300, 0.28));
+      expect(Stations.airStrikeLastImpact, closeTo(4.46, 1e-9)); // (the 8 land over about 2 s)
+      expect(Stations.strikeBandFade, 0.5);
       expect((StrikeMissile.speed, Stations.strikeTargetSpeed, Stations.useTime, Stations.rechargeTime, Stations.strikesToBreak), (1100, 900, 20, 10, 7));
       expect(fromVertical(Stations.strikeDirection(true)), closeTo(30, 1e-9));
       expect(fromVertical(Stations.strikeDirection(false)), closeTo(-30, 1e-9));
@@ -1215,7 +1217,7 @@ void main() {
           ..dropWeight = 0
           ..reset();
       }
-      for (final (i, x) in [300.0, 1500.0, 2000.0, 2300.0].indexed) {
+      for (final (i, x) in [300.0, 1200.0, 2000.0, 2300.0].indexed) {
         fs[i].position.x = x; // (the caller far off; the second right under it)
       }
       m.stations.labCallStrike(fs[0], fs[1].body.center);
@@ -1291,14 +1293,17 @@ void main() {
       expect(band.skip(2).every((p) => (p.dy - floor).abs() < 1), isTrue); // (open floor: every line ends on it)
       expect(m.stations.cameraTargets.single, m.stations.strikeZoneRect(a));
       expect(m.stations.strikeZoneRect(a).contains(a.target), isTrue);
-      run(m, Stations.airStrikeImpact - 0.1); // (every missile on its way: the crosshair still up, counting down)
+      run(m, Stations.airStrikeImpact - 0.1); // (the crosshair still up, counting down)
       expect(m.stations.airStrikes, [a]);
-      expect(a.allDropped, isTrue);
-      run(m, 0.3); // (the first hit, some still flying)
-      expect(m.stations.airStrikes, isEmpty);
+      run(m, 0.3); // (the first hit, the rest still coming)
+      expect(m.stations.airStrikes, [a]);
+      expect(a.landed, isFalse);
       expect(m.stations.cameraTargets, isNotEmpty);
-      run(m, 2);
+      run(m, Stations.airStrikeLastImpact - Stations.airStrikeImpact); // (the last one has landed: the band fades out)
+      expect(a.landed, isTrue);
       expect(m.stations.cameraTargets, isEmpty);
+      run(m, Stations.strikeBandFade + dt);
+      expect(m.stations.airStrikes, isEmpty);
     });
   });
 
@@ -1511,7 +1516,7 @@ void main() {
         for (var seed = 1; seed <= 10; seed++) {
           final m = cpuMatch(l, 200, 600, seed: seed); // (the player behind the wall: it can't get to them)
           m.stations.labCallStrike(m.p1, const Offset(600, floor - 60), fromLeft: left);
-          for (var t = 0.0; t < 5 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+          for (var t = 0.0; t < 6 && (m.stations.airStrikes.any((a) => !a.landed) || m.stations.strikeMissiles.isNotEmpty); t += dt) {
             m.update(dt);
           }
           if (m.p2.state == FighterState.defeated) continue;
@@ -1535,7 +1540,7 @@ void main() {
         m.update(dt);
       }
       expect((called!.target.dx - 1700).abs(), lessThanOrEqualTo(CpuBrain.strikeCallRange + 1));
-      for (var t = 0.0; t < 4 && m.phase == MatchPhase.fighting; t += dt) {
+      for (var t = 0.0; t < Stations.airStrikeLastImpact + 0.5 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
       }
       expect(m.p1.koCause, KoCause.booth);

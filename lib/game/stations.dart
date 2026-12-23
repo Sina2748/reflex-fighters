@@ -175,6 +175,10 @@ class AirStrike {
   /// A point on missile [i]'s line (the crosshair moved by its offset).
   Offset through(int i) => target + Stations.strikeAcross(fromLeft) * offsets[i];
 
+  /// The warning band's strength: it builds up through the warning, stays full until the last missile lands, then fades
+  /// out over [Stations.strikeBandFade].
+  double get bandStrength => landed ? max(0, 1 - sinceLanded / Stations.strikeBandFade) : 1 - warningLeft / Stations.airStrikeImpact;
+
   /// Seconds of the warning left: until the first missile hits (0 from then on).
   double get warningLeft => max(0, Stations.airStrikeImpact - age);
 
@@ -187,6 +191,15 @@ class AirStrike {
 
   /// Every missile has been sent.
   bool get allDropped => !_sent.contains(false);
+
+  /// Its missiles flying now (sent, not yet landed).
+  int flying = 0;
+
+  /// Every missile has landed (sent and blown up or fizzled): it is over; its band fades out ([sinceLanded]).
+  bool get landed => allDropped && flying == 0;
+
+  /// Seconds since its last missile landed (the band's fade).
+  double sinceLanded = 0;
 }
 
 /// One of an air strike's dumb missiles: it flies in on a straight slanted line, fast, and blows up on the first thing
@@ -313,11 +326,15 @@ class Stations {
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
   static const double exitHoldTime = 0.5; // a player inside holds S / Down this long (while it has nothing to steer) to get out early
   // --- The air strike station (Task 10.4) ---
-  static const int airStrikeMissiles = 5; // one call sends this many dumb missiles...
+  static const int airStrikeMissiles = 8; // one call sends this many dumb missiles...
   static const double airStrikeImpact = 2.5; // ...the first hitting this long after the call (the warning)...
   static const double airStrikeAngle = 30; // ...flying in this many degrees from the vertical, all from one side (picked at the call)...
-  static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
-  static const double airStrikeStagger = 0.12; // ...the others one this long after the other
+  static const double airStrikeSpread = 300; // ...each line up to this far either side of the crosshair (across the lines)...
+  static const double airStrikeStagger = 0.28; // ...the others one this long after the other (8 over about 2 s)...
+  static const double strikeBandFade = 0.5; // ...and the warning band fades out over this long after the last one lands
+
+  /// When a strike's last missile is due to land (seconds after the call): the CPU waits it out until then.
+  static double get airStrikeLastImpact => airStrikeImpact + (airStrikeMissiles - 1) * airStrikeStagger;
   // --- The quadcopter station (Task 10.7) ---
   static const double sideDeadZone = 20; // an enemy less than this to either side of a booth's middle: it keeps the side it faces
   static const double droneLaunchSide = 120; // it takes off this far to the side of its booth's middle, towards the nearest enemy, at roof height
@@ -479,7 +496,8 @@ class Stations {
   List<Rect> get cameraTargets => [
         for (final m in missiles) m.box,
         for (final r in drones) r.hitBox,
-        for (final a in airStrikes) strikeZoneRect(a),
+        for (final a in airStrikes)
+          if (!a.landed) strikeZoneRect(a),
         for (final m in strikeMissiles)
           if (!airStrikes.contains(m.strike)) strikeZoneRect(m.strike), // (its last missiles still falling)
       ];
@@ -875,7 +893,11 @@ class Stations {
     final floorY = caller.floorY;
     final side = random.nextBool();
     fromLeft ??= side;
-    final offsets = [for (var i = 0; i < airStrikeMissiles; i++) (2 * random.nextDouble() - 1) * airStrikeSpread];
+    // Spread evenly over the band: it is cut into [airStrikeMissiles] slices, one missile in each (at a random spot in
+    // it), the slices taken in a random order: no big holes and no clumps.
+    final slices = [for (var i = 0; i < airStrikeMissiles; i++) i]..shuffle(random);
+    final slice = 2 * airStrikeSpread / airStrikeMissiles;
+    final offsets = [for (final k in slices) -airStrikeSpread + (k + random.nextDouble()) * slice];
     final d = strikeDirection(fromLeft), across = strikeAcross(fromLeft);
     final dropAt = [
       for (var i = 0; i < airStrikeMissiles; i++)
@@ -906,11 +928,13 @@ class Stations {
         a.markSent(i);
         final start = strikeStart(a.through(i), a.fromLeft, floorY);
         final m = StrikeMissile(a, start.dx, start.dy);
+        a.flying++;
         strikeMissiles.add(m);
         onStrikeMissileDrop?.call(m);
       }
       a.age += dt;
-      if (a.allDropped && a.warningLeft <= 0) airStrikes.remove(a); // (its crosshair and countdown stay up until the first hit)
+      if (a.landed) a.sinceLanded += dt;
+      if (a.landed && a.sinceLanded >= strikeBandFade) airStrikes.remove(a); // (its band stays until the last one lands, then fades)
     }
     if (strikeMissiles.isEmpty) return;
     final h = hazards;
@@ -935,6 +959,7 @@ class Stations {
         ..x = at.dx
         ..y = at.dy;
       strikeMissiles.remove(m);
+      m.strike.flying--;
       final sea = hit.$2 ? (h != null ? h.seaUnder(at.dx) : layout.seaUnder(at.dx)) : null;
       if (sea != null) {
         onStrikeFizzle?.call(m, lava: sea.lava);
