@@ -2,11 +2,9 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
-import 'arenas.dart' show Arena;
 import 'bomb.dart';
 import 'dart.dart';
 import 'fighter.dart';
-import 'follow_camera.dart';
 import 'hazards.dart';
 import 'pickup.dart';
 
@@ -68,8 +66,8 @@ class Missile {
 /// booth (Task 10.7: [Stations.droneLaunchSide] to the side of its pilot's nearest enemy, at roof height) and flies with
 /// the four directions: sideways at about a fighter's speed (speeding up and drifting to a stop, so it feels like
 /// flying), up and down, and with nothing held it hovers where it is (no gravity). Flying down it stops [hoverAbove] over
-/// whatever is under it. It bumps and stops at the ceiling and the world's edges (a little in from them, see
-/// [Stations.droneEdgeRoom]). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
+/// whatever is under it. It bumps and stops at the ceiling and the world's edges ([Drone.edgeGap] in from them, see
+/// [Stations.droneEdgeRoom]; the camera just stops at the world's edge, as for the fighters). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
 /// ledge, a lift, a wall or block, a booth, the floor. Attack shoots a dart the way it faces: [Stations.quadDarts] per
 /// flight, in bursts of [Stations.quadBurst] with a [Stations.quadReload] wait after each. One hit of a punch, dart,
 /// missile or blast breaks it.
@@ -88,7 +86,7 @@ class Drone {
   static const double shootEvery = 0.15; // one dart per press of attack, at most this often
   static const double windFactor = 1; // a fan pushes it like a thrown dart (Hazards.thrownNudge): a little
   static const double hoverAbove = 50; // flying down, it stops this far over the surface under it (holding Down never crashes it)
-  static const double edgeSlack = 20; // it keeps this much more than the camera's room from the world's top and sides (the camera glides)
+  static const double edgeGap = 4; // it keeps this far from the world's side walls and top (its body: it flies right up to them)
 
   /// The fighter flying it (its darts can't hurt them).
   final Fighter sender;
@@ -1147,12 +1145,9 @@ class Stations {
     if (s.user != null) _finish(s);
   }
 
-  /// How far a quadcopter keeps from the top and the sides of the world: enough that the camera, fully zoomed out, can
-  /// still show [FollowCamera.extraRoom] round it (the view can't go past the world's edges).
-  double get droneEdgeRoom {
-    final worldHeight = layout.ceiling.isFinite ? layout.ceiling + Arena.floorFromBottom : FollowCamera.viewHeight;
-    return FollowCamera.extraRoom / FollowCamera.lowestZoomFor(layout.width, worldHeight) + Drone.edgeSlack;
-  }
+  /// How far a quadcopter's body keeps from the side walls and the top of the world: just [Drone.edgeGap] (it flies
+  /// right up to them; the camera stops at the world's edge and still shows it whole). Never from where it took off.
+  double get droneEdgeRoom => Drone.edgeGap;
 
   /// [n] strikes on [s] (a punch, stick, dart, saw: 1; a grenade blast: [blastStrikes]).
   /// At [strikesToBreak] it breaks. Returns true if that broke it.

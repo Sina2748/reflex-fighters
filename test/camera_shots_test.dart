@@ -133,7 +133,7 @@ void main() {
     expect(shows(cam, r.hitBox) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
   });
 
-  test('the quadcopter stays at least 80 px (on screen) inside the view: up at the ceiling, out at both sides, down at the floor', () {
+  test('the quadcopter stays fully on screen: up at the ceiling, out at both side walls (it flies right up to them), down at the floor; the view never shows past the world', () {
     final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     frame(m, cam); // (S / Down let go)
@@ -145,7 +145,7 @@ void main() {
       ('right', 6.5, false, false, false, true),
       ('down', 3.5, false, true, false, false),
     ]) {
-      var worst = double.infinity;
+      var worst = double.infinity, worstBelow = double.infinity;
       for (var t = 0.0; t < seconds; t += dt) {
         m.p1.input
           ..up = up
@@ -156,10 +156,21 @@ void main() {
         if (t < 1) continue; // (the camera glides after it, as before: checked once it has caught up)
         final v = cam.visible, b = r.hitBox;
         worst = min(worst, [b.left - v.left, v.right - b.right, b.top - v.top, v.bottom - b.bottom].reduce(min) * cam.zoom); // (screen pixels)
+        worstBelow = min(worstBelow, (v.bottom - b.bottom) * cam.zoom);
+        // (Never past the world's edges, as for the fighters: the view stops there.)
+        expect(v.left, greaterThanOrEqualTo(-0.01));
+        expect(v.top, greaterThanOrEqualTo(-0.01));
+        expect(v.right, lessThanOrEqualTo(cam.worldWidth + 0.01));
+        expect(v.bottom, lessThanOrEqualTo(cam.worldHeight + 0.01));
       }
       expect(m.stations.drones, contains(r));
-      // (Down on the floor the floor line is the limit: 120 px of world under it, like the fighters' feet.)
-      expect(worst, greaterThanOrEqualTo(what == 'down' ? Arena.floorFromBottom * cam.lowestZoom - 1 : FollowCamera.extraRoom - 1), reason: '$what: $worst px');
+      // At the ceiling and the side walls it is right up against the world's edge (4 px in), and the view stops there.
+      if (what == 'left') expect(r.x, closeTo(Drone.width / 2 + Drone.edgeGap, 0.01));
+      if (what == 'right') expect(r.x, closeTo(cam.worldWidth - Drone.width / 2 - Drone.edgeGap, 0.01));
+      if (what == 'up') expect(r.hitBox.top, closeTo(Drone.edgeGap, 0.01));
+      // Fully on screen (down on the floor the floor line is the limit: 120 px of world under it, like the fighters' feet).
+      expect(worst, greaterThanOrEqualTo(0), reason: '$what: $worst px');
+      if (what == 'down') expect(worstBelow, greaterThanOrEqualTo(Arena.floorFromBottom * cam.lowestZoom - 1), reason: 'down: $worstBelow px below');
     }
   });
 

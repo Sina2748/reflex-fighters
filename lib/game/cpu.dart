@@ -703,7 +703,10 @@ class CpuBrain {
         if (edge > world.maxX || edge < world.minX) side = -side;
         final shotY = opponent.position.y - opponent.size.y * droneAimHeight;
         final kamikaze = r.dartsLeft <= 0;
-        final wantX = kamikaze ? opponent.position.x : opponent.position.x + side * droneKeepAway;
+        // (Always somewhere it can get to: it flies right up to the walls now, but never into them, so it can't sit pushing
+        // against one; a player in a corner is chased into it.)
+        final reachLo = Drone.width / 2 + Drone.edgeGap, reachHi = world.width - Drone.width / 2 - Drone.edgeGap;
+        final wantX = (kamikaze ? opponent.position.x : opponent.position.x + side * droneKeepAway).clamp(reachLo, reachHi).toDouble();
         final wantY = kamikaze ? opponent.body.center.dy + Drone.height / 2 : shotY + Drone.height / 2 + droneBob * sin(_droneClock * droneBobSpeed);
         // (where it would drift to a stop: so it lets go in time)
         final stopX = r.x + r.vx * r.vx.abs() / (2 * Drone.drag), stopY = r.y + r.vy * r.vy.abs() / (2 * Drone.drag);
