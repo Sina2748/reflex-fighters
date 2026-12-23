@@ -257,13 +257,17 @@ class StationState {
   /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
   bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
 
-  /// The air strike station (Task 10.4): its crosshair's centre (world; it moves freely in 2D, only while the keys or
-  /// stick push it).
+  /// The air strike station (Task 10.4): its crosshair's centre (world; it glides freely in 2D while the keys or stick
+  /// push it, speeding up and slowing to a stop: see [Stations.strikeTargetSpeed]) and how fast it moves now.
   double targetX = 0;
   double targetY = 0;
+  Offset targetVelocity = Offset.zero;
 
   /// S / Down still held from getting in: it doesn't steer until let go once.
   bool downFromEntering = false;
+
+  /// Seconds the player inside has held S / Down while it had nothing to steer (at [Stations.exitHoldTime] they get out).
+  double exitHeld = 0;
 
   bool get broken => brokenAge != null;
   bool get inUse => user != null;
@@ -292,16 +296,18 @@ class Stations {
   static const double sawStrikeEvery = Hazards.sawHitEvery;
   static const double crumbleTime = 0.6; // a broken booth's scraps settle over this long (it stays crumpled)
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
-  static const double missileRelaunch = 1; // after a missile explodes, the next can be launched (attack) this long later at the soonest
+  static const double missileRelaunch = 3; // after a missile explodes, the next can be launched (attack) this long later at the soonest
+  static const double exitHoldTime = 0.5; // a player inside holds S / Down this long (while it has nothing to steer) to get out early
   // --- The air strike station (Task 10.4) ---
   static const int airStrikeMissiles = 5; // one call sends this many dumb missiles...
   static const double airStrikeImpact = 2.5; // ...the first hitting this long after the call (the warning)...
   static const double airStrikeAngle = 30; // ...flying in this many degrees from the vertical, all from one side (picked at the call)...
   static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
   static const double airStrikeStagger = 0.12; // ...the others one this long after the other
-  static const double strikeBoothClear = 8; // the crosshair goes anywhere in the arena, wall to wall, floor to top, except where a missile's blast could come this close to its own booth (from either side)...
-  static const double strikeAboveTop = 200; // ...(no ceiling: up to this far over the highest surface)...
-  static const double strikeTargetSpeed = 900; // ...moved this fast (pixels per second, any way) with the direction keys or stick; never by itself
+  static const double strikeAboveTop = 200; // the crosshair goes anywhere, wall to wall, floor to top (no ceiling: up to this far over the highest surface; its own booth too)...
+  static const double strikeTargetSpeed = 900; // ...at up to this speed (pixels per second, any way; diagonals the same) with the direction keys or stick...
+  static const double strikeSpeedUp = 0.15; // ...getting there over this long when a direction is held...
+  static const double strikeSlowDown = 0.1; // ...and slowing to a stop over this long when let go
   static const double strikeStartBelowCeiling = 20; // missiles start this far under a roofed arena's ceiling (no ceiling: the world's top)
   static const double strikeSampleStep = 15; // the scatter is checked every this many pixels (its own booth, a fighter's cover, the warning's band)
   static const double hintTime = 2; // the hint over the booth ("Steer with the arrows"...) shows this long after getting in
@@ -336,6 +342,11 @@ class Stations {
   final blasts = <MissileBlast>[];
 
   final _enterHeld = <Fighter, double>{}; // how long each fighter has held S / Down in front of a station
+  final _downFromExit = <Fighter>{}; // got out early holding S / Down: it does nothing (no throwing away, no getting back in) until let go
+
+  /// Which fighters a CPU plays (the match sets this): they never get out early.
+  bool Function(Fighter f) isCpu = _nobody;
+  static bool _nobody(Fighter f) => false;
 
   // --- Callbacks (sounds and drawing) ---
   void Function(Fighter f, StationState s)? onEnter;
@@ -385,6 +396,7 @@ class Stations {
     shotDarts.clear();
     blasts.clear();
     _enterHeld.clear();
+    _downFromExit.clear();
   }
 
   /// The round is over: everything the stations sent out is gone (an air strike still to land too).
@@ -470,6 +482,14 @@ class Stations {
         f.input.throwAwayPressed = false;
         continue;
       }
+      if (_downFromExit.contains(f)) {
+        if (f.input.down) {
+          f.input.throwAwayPressed = false; // (the S / Down that got them out: it neither throws their item away nor puts them back in)
+          _enterHeld.remove(f);
+          continue;
+        }
+        _downFromExit.remove(f);
+      }
       final s = at(f);
       if (s == null) {
         _enterHeld.remove(f);
@@ -524,10 +544,12 @@ class Stations {
     s
       ..user = f
       ..usedFor = 0
+      ..exitHeld = 0
       ..downFromEntering = true;
     // The air strike's crosshair starts on the nearest enemy (as near as it can reach), once.
     final start = them != null ? them.body.center : Offset(s.station.x + (f.facingRight ? 1 : -1) * 500, s.station.surfaceY(f.floorY) - Fighter.bodyHeight / 2);
     _setTarget(s, clampTarget(s, start, floorY: f.floorY));
+    s.targetVelocity = Offset.zero;
     final right = f.facingRight;
     f.enterStation(s.station);
     final st = s.station, floorY = f.floorY;
@@ -610,14 +632,13 @@ class Stations {
           final r = s.drone;
           if (r != null) _driveDrone(s, r, dt);
         case StationKind.airStrike:
-          // Move the crosshair (any way: the keys' 8, or the stick's), only while they push it.
-          final floorY = u.floorY;
+          // Move the crosshair (any way: the keys' 8, or the stick's): it speeds up to [strikeTargetSpeed] over
+          // [strikeSpeedUp] while pushed and slows to a stop over [strikeSlowDown] when let go; only the arena's edges stop it.
           var move = stick ?? Offset(dir.toDouble(), -upDown.toDouble());
           if (stick != null && stick.distance < 0.2) move = Offset.zero;
           if (move.distance > 1) move = move / move.distance; // (diagonals no faster)
-          final here = Offset(s.targetX, s.targetY);
-          if (move != Offset.zero) _setTarget(s, clampTarget(s, here + move * strikeTargetSpeed * dt, from: here, floorY: floorY));
-          if (input.attackPressed && !strikeBlocked(s)) {
+          _glideTarget(s, move, dt, u.floorY);
+          if (input.attackPressed) {
             input.attackPressed = false;
             callStrike(s); // (one per visit: they pop out)
             continue;
@@ -625,6 +646,21 @@ class Stations {
       }
       input.attackPressed = false; // (used by the station: the fighter is frozen inside)
       if (s.user == null) continue; // (its drone was destroyed: popped out)
+      // Getting out early (a player, not a CPU): S / Down held [exitHoldTime] while it has nothing to steer: no missile
+      // flying, the drone resting on something it can't go lower than, or the crosshair at the bottom of the arena.
+      final free = down &&
+          !isCpu(u) &&
+          switch (s.station.kind) {
+            StationKind.missile => s.missile == null,
+            StationKind.quadcopter => s.drone?.resting ?? true,
+            StationKind.airStrike => s.targetY >= u.floorY - 0.5,
+          };
+      s.exitHeld = free ? s.exitHeld + dt : 0;
+      if (s.exitHeld >= exitHoldTime - 1e-9) {
+        _downFromExit.add(u);
+        _finish(s); // (as when the time is up: out in front, the drone gone, the booth recharging)
+        continue;
+      }
       s.usedFor += dt;
       if (s.usedFor >= useTime - 1e-9) _finish(s);
     }
@@ -751,34 +787,22 @@ class Stations {
     ];
   }
 
-  /// Would a strike aimed at [p], from either side, reach [s]'s own booth (with [strikeBoothClear]'s margin)?
-  bool _nearOwnBooth(StationState s, Offset p, double floorY) => strikeCouldReach(p, s.station.rect(floorY), floorY, margin: strikeBoothClear);
+  /// [p] kept inside the arena: wall to wall and from the floor up to [strikeTargetTop]. Nothing else stops the
+  /// crosshair (its own booth neither: its strike can break it).
+  Offset clampTarget(StationState s, Offset p, {required double floorY}) =>
+      Offset(p.dx.clamp(layout.minX + 1, layout.maxX - 1).toDouble(), p.dy.clamp(floorY - strikeTargetTop, floorY).toDouble());
 
-  /// [p] as a crosshair point for [s]: anywhere in the arena, from wall to wall and from the floor up to
-  /// [strikeTargetTop], except where a missile's blast could reach its own booth. Moved towards the booth from
-  /// [from], it hops over that zone to the other side.
-  Offset clampTarget(StationState s, Offset p, {Offset? from, required double floorY}) {
-    var x = p.dx.clamp(layout.minX + 1, layout.maxX - 1).toDouble();
-    final y = p.dy.clamp(floorY - strikeTargetTop, floorY).toDouble();
-    if (!_nearOwnBooth(s, Offset(x, y), floorY)) return Offset(x, y);
-    final c = s.station.x;
-    var side = (from?.dx ?? x) >= c ? 1.0 : -1.0;
-    if (from != null && (x - from.dx) * side < 0) side = -side; // pushed in towards the booth: over to the other side
-    for (var tries = 0; tries < 2; tries++, side = -side) {
-      // Out to the nearest x that side where it is clear (in steps).
-      for (var d = 0.0; d <= layout.width; d += 8) {
-        final cx = c + side * d;
-        if (cx < layout.minX + 1 || cx > layout.maxX - 1) break;
-        if (!_nearOwnBooth(s, Offset(cx, y), floorY)) return Offset(cx, y);
-      }
-    }
-    return Offset(x, y); // (nowhere clear: leave it)
-  }
-
-  /// The crosshair of [s] is where a strike could reach its own booth (nowhere clear to put it): attack calls nothing.
-  bool strikeBlocked(StationState s) {
-    final u = s.user;
-    return u != null && _nearOwnBooth(s, Offset(s.targetX, s.targetY), u.floorY);
+  /// Move [s]'s crosshair for [dt] with [move] held (length 0..1): its speed eases towards [move] times
+  /// [strikeTargetSpeed] (speeding up over [strikeSpeedUp], slowing down over [strikeSlowDown]); at an edge it stops
+  /// that way.
+  void _glideTarget(StationState s, Offset move, double dt, double floorY) {
+    final want = move * strikeTargetSpeed, gap = want - s.targetVelocity;
+    final rate = strikeTargetSpeed / (move == Offset.zero ? strikeSlowDown : strikeSpeedUp);
+    s.targetVelocity = gap.distance <= rate * dt ? want : s.targetVelocity + gap / gap.distance * (rate * dt);
+    final wanted = Offset(s.targetX, s.targetY) + s.targetVelocity * dt, kept = clampTarget(s, wanted, floorY: floorY);
+    if (kept.dx != wanted.dx) s.targetVelocity = Offset(0, s.targetVelocity.dy);
+    if (kept.dy != wanted.dy) s.targetVelocity = Offset(s.targetVelocity.dx, 0);
+    _setTarget(s, kept);
   }
 
   void _setTarget(StationState s, Offset p) {

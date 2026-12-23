@@ -450,15 +450,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   /// The one-line hint over a booth for its first [Stations.hintTime] inside (Task 8.5), or null: in the words of
-  /// the keys of the [player] inside (1: W A S D, 2: the arrows), or the stick if [pad] (they have a controller).
+  /// the keys of the [player] inside (1: W A S D, 2: the arrows), or the stick if [pad] (they have a controller), with
+  /// how to get out early (hold S / Down / down).
   static String? stationHint(StationState s, {required bool pad, required int player}) {
     if (s.usedFor >= Stations.hintTime) return null;
     final keys = pad ? 'the stick' : (player == 1 ? 'W A S D' : 'the arrows');
-    return switch (s.station.kind) {
+    final down = pad ? 'down' : (player == 1 ? 'S' : 'Down');
+    final use = switch (s.station.kind) {
       StationKind.missile => 'Steer with $keys',
       StationKind.airStrike => 'Aim with $keys, attack to call the strike',
       StationKind.quadcopter => 'Fly with $keys, attack to shoot',
     };
+    return '$use, hold $down: get out';
   }
 
   /// Where [attacker]'s stick meets [defender] (feet space of the attacker: forward, up negative), for the impact star:
@@ -3505,10 +3508,16 @@ class _StationBooths extends PositionComponent {
         drawRechargeRing(canvas, c, s.rechargeLeft / Stations.rechargeTime);
         _number.render(canvas, '${s.rechargeLeft.ceil()}', Vector2(c.dx, c.dy), anchor: Anchor.center);
       }
-      if (s.inUse) drawChargeBar(canvas, r, s.useLeft / Stations.useTime);
+      if (s.inUse) {
+        // The time left; while they hold S / Down to get out early, that bar filling up instead.
+        drawChargeBar(canvas, r, s.exitHeld > 0 ? s.exitHeld / Stations.exitHoldTime : s.useLeft / Stations.useTime);
+      }
       if (s.missileReady) {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
+      } else if (s.station.kind == StationKind.missile && s.inUse && s.missile == null && s.missileWait > 0) {
+        // Waiting to launch the next: a small ring filling up where READY will show.
+        drawRechargeRing(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), s.missileWait / Stations.missileRelaunch);
       }
       final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
       final human = u != null && !game.match.isCpu(u); // (no hint over the CPU's booth)

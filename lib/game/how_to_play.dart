@@ -96,7 +96,7 @@ class HowToPlay {
     [
       HowToCard('Walls', ['Paper 1 hit, brick 3, cement never.'], WallsDemo.new),
       HowToCard('Lifts and ferries', ['Ride them across.'], LiftsDemo.new),
-      HowToCard('Stations', ['Hold Down to get in, ${Stations.useTime.round()} s.', 'Missile: steer with small nudges, no U-turns. Quadcopter: fly it.', 'Air strike: aim the crosshair, call it: missiles fly in at an angle, ${Stations.airStrikeImpact} s. Hide under a ledge on their side!', 'Break a booth: KO inside.'], StationDemo.new),
+      HowToCard('Stations', ['Hold Down to get in, ${Stations.useTime.round()} s; hold Down again to get out.', 'Missile: steer with small nudges, no U-turns. Quadcopter: fly it.', 'Air strike: aim the crosshair, call it: missiles fly in at an angle, ${Stations.airStrikeImpact} s. Hide under a ledge on their side!', 'Break a booth: KO inside.'], StationDemo.new),
     ],
   ];
 

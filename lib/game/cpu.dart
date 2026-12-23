@@ -719,7 +719,7 @@ class CpuBrain {
         // Pick who to strike (one who can't easily get away first, see [_strikeAim]), move the bullseye there (give or
         // take its aim error; up onto ledges too), then call it (at its reaction time).
         final want = _strikeAim(me, s, stations, dt);
-        if (want == null) return; // nobody it can reach (too close to its own booth): wait for them to move
+        if (want == null) return; // (nobody left to strike)
         final off = want - Offset(s.targetX, s.targetY), d = off.distance;
         if (d > strikeCallRange / 2) input.stick = off / d; // (any way, like a controller's stick; on a moving target it keeps following)
         if (d > 2 * strikeCallRange) {
@@ -733,7 +733,7 @@ class CpuBrain {
   /// Task 10.4: where to put the air strike's bullseye (null: nowhere it can reach right now). It prefers an enemy who
   /// can't easily get away: one inside a booth (its blasts break it: a KO), one stunned, pouring gasoline or aiming a
   /// grenade, or one on a ledge with nothing over it to hide under; otherwise the nearest, led by where they will be
-  /// [strikeLead] seconds on. Each give or take its aim error, and never where a strike would reach its own booth.
+  /// [strikeLead] seconds on. Each give or take its aim error; it would rather not pick one whose strike could reach its own booth.
   Offset? _strikeAim(Fighter me, StationState s, Stations stations, double dt) {
     final enemies = [for (final e in _enemies) if (!e.isOut && e.state != FighterState.defeated) e];
     for (final e in enemies) {
@@ -752,12 +752,16 @@ class CpuBrain {
       for (final e in enemies)
         if (e.inStation == null) e.body.center + Offset(((_enemyMotion[e]?.$2 ?? 0) * strikeLead).clamp(-strikeLeadMax, strikeLeadMax).toDouble(), 0),
     ];
+    // (Its own booth can take the blasts, and it is still inside until it calls: it would rather not, so it skips a target
+    // whose strike could reach it while there is another; with none, it strikes anyway, popping out as it calls.)
+    final booth = s.station.rect(floorY);
+    Offset? fallback;
     for (final c in candidates) {
-      final aim = c + Offset(_stationAim, 0);
-      final want = stations.clampTarget(s, aim, floorY: floorY);
-      if ((want - aim).distance <= strikeCallRange) return want;
+      final want = stations.clampTarget(s, c + Offset(_stationAim, 0), floorY: floorY);
+      if (!stations.strikeCouldReach(want, booth, floorY)) return want;
+      fallback ??= want;
     }
-    return null;
+    return fallback;
   }
 
   /// Where the middle line of [a]'s band crosses height [y] (x).

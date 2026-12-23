@@ -50,6 +50,7 @@ class MatchController {
     stations
       ..hazards = hazards
       ..random = _rng // (an air strike's missiles scatter round its bullseye with the match's dice, Task 10.4)
+      ..isCpu = isCpu // (CPUs never get out early)
       ..onBoothKo = (f, _) {
         if (f.state == FighterState.defeated) return;
         f.takeHit(cause: KoCause.booth); // the booth broke with them inside (nobody in particular did it)

@@ -425,7 +425,7 @@ void main() {
       expect(m.p1.state, isNot(FighterState.defeated)); // (inside: safe, the booth took it)
     });
 
-    test('after it explodes, the next one launches with another press of attack, but not sooner than 1 s after the blast', () {
+    test('after it explodes, the next one launches with another press of attack, but not sooner than 3 s after the blast', () {
       final m = fight(layoutOf([station(Pieces.missile, 1200)]), 1200, 2300);
       final s = getInAndLaunch(m);
       s.missile!.angle = pi / 2;
@@ -444,12 +444,110 @@ void main() {
       m.p1.input.attackPressed = true;
       run(m, dt);
       expect(s.missile, isNotNull);
-      expect(Stations.missileRelaunch, 1);
-      m.p1.input.down = true; // round and round in circles
+      expect(Stations.missileRelaunch, 3);
+      m.p1.input.down = true; // (it nudges down into the floor; then, with nothing to steer, Down gets them out)
       run(m, Stations.useTime);
       expect(s.missile, isNull);
       expect(m.stations.missiles, isEmpty);
       expect(m.p1.inStation, isNull);
+    });
+  });
+
+  group('getting out early (hold S / Down 0.5 s while it has nothing to steer)', () {
+    /// p1 inside the station at its feet, the S / Down from getting in let go.
+    StationState inside(MatchController m) {
+      final s = getIn(m);
+      m.p1.input.down = false;
+      run(m, dt);
+      return s;
+    }
+
+    /// p1 holds S / Down for [seconds].
+    void holdDownFor(MatchController m, double seconds) => run(m, seconds, each: () => m.p1.input.down = true);
+
+    test('0.5 s gets you out of each station, 0.4 s doesn\'t; out in front, the booth recharging 10 s, the drone gone', () {
+      expect(Stations.exitHoldTime, 0.5);
+      for (final kind in [Pieces.missile, Pieces.quadcopter, Pieces.airStrike]) {
+        final m = fight(layoutOf([station(kind, 600)]), 600, 2300);
+        final s = inside(m);
+        if (kind == Pieces.quadcopter) {
+          holdDownFor(m, 0.4); // (it flies down onto its booth's top first: then it can't go lower)
+          expect(s.drone!.resting, isTrue);
+          m.p1.input.down = false;
+          run(m, dt);
+        }
+        if (kind == Pieces.airStrike) {
+          run(m, 0.15, each: () => m.p1.input.down = true); // (the crosshair down to the bottom first: it was on their middle)
+          expect(s.targetY, floor);
+          m.p1.input.down = false;
+          run(m, dt);
+        }
+        holdDownFor(m, 0.4);
+        expect(s.user, m.p1, reason: '${kind.id}: 0.4 s');
+        m.p1.input.down = false;
+        run(m, dt); // (let go: it starts from zero)
+        expect(s.exitHeld, 0, reason: kind.id);
+        holdDownFor(m, 0.5 + dt);
+        expect((s.user, m.p1.inStation), (null, null), reason: '${kind.id}: 0.5 s');
+        expect(s.rechargeLeft, closeTo(Stations.rechargeTime, 3 * dt), reason: kind.id);
+        expect(s.drone, isNull, reason: kind.id);
+        expect(m.p1.isAirborne, isTrue, reason: kind.id); // (popped out, as when the time is up)
+      }
+    });
+
+    test('while Down still steers it only steers: a missile flying, the drone going down, the crosshair moving down', () {
+      final missile = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      final ms = inside(missile);
+      missile.p1.input.attackPressed = true;
+      run(missile, dt);
+      ms.missile!.y = floor - 900;
+      holdDownFor(missile, 1);
+      expect(ms.user, missile.p1);
+      expect(ms.missile!.angle, greaterThan(0.5)); // (nudged down)
+      final drone = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2300);
+      final ds = inside(drone);
+      ds.drone!.y = floor - 700; // (high up: a long way down)
+      holdDownFor(drone, 1);
+      expect(ds.user, drone.p1);
+      expect(ds.drone!.resting, isFalse);
+      final strike = fight(layoutOf([station(Pieces.airStrike, 600)]), 600, 2300);
+      final ss = inside(strike);
+      ss.targetY = floor - 1000; // (high up)
+      holdDownFor(strike, 0.9);
+      expect(ss.user, strike.p1);
+      expect(ss.targetY, lessThan(floor));
+    });
+
+    test('the S / Down that got you in doesn\'t count: held on and on, you stay in', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      final s = getIn(m); // (S / Down still held)
+      run(m, 3, each: () => m.p1.input.down = true);
+      expect(s.user, m.p1);
+      expect(s.exitHeld, 0);
+    });
+
+    test('your item is kept; holding on after getting out neither throws it away nor puts you back in', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      m.p1.pickUpStick();
+      final s = inside(m);
+      holdDownFor(m, 0.5 + dt);
+      expect(s.user, isNull);
+      run(m, Stations.rechargeTime + 1, each: () {
+        m.p1.input
+          ..down = true
+          ..throwAwayPressed = true; // (as if the key repeated)
+      });
+      expect(m.p1.holdsStick, isTrue);
+      expect(m.p1.inStation, isNull); // (charged again, and they stand in front of it: still not back in)
+      expect(s.ready, isTrue);
+    });
+
+    test('a CPU never gets out early', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      m.stations.isCpu = (f) => identical(f, m.p1);
+      final s = inside(m);
+      holdDownFor(m, 2);
+      expect(s.user, m.p1);
     });
   });
 
@@ -744,7 +842,8 @@ void main() {
       expect(fromVertical(Stations.strikeDirection(false)), closeTo(-30, 1e-9));
     });
 
-    test('in, aim: the crosshair starts on the nearest enemy once, then moves only while pushed (900 px/s, freely in 2D, no snapping); one strike per visit: attack calls it, you pop out, it recharges 10 s', () {
+    test('in, aim: the crosshair starts on the nearest enemy once, glides only while pushed (up to 900 px/s over 0.15 s, to a stop over 0.1 s; diagonals no faster), freely in 2D; one strike per visit: attack calls it, you pop out, it recharges 10 s', () {
+      expect((Stations.strikeSpeedUp, Stations.strikeSlowDown), (0.15, 0.1));
       final m = fight(layoutOf([station(Pieces.airStrike, 1200), Piece(Pieces.ledge, {'x': 1700.0, 'height': 300.0, 'width': 240.0})]), 1200, 1900);
       final s = inStrike(m);
       expect(Offset(s.targetX, s.targetY), m.p2.body.center); // on them
@@ -753,33 +852,34 @@ void main() {
       final start = Offset(s.targetX, s.targetY);
       run(m, 3);
       expect(Offset(s.targetX, s.targetY), start);
+      // Held: it speeds up over 0.15 s to 900 px/s...
       m.p1.input.up = true;
+      run(m, 0.075);
+      expect(s.targetVelocity.distance, closeTo(Stations.strikeTargetSpeed / 2, 70));
       run(m, 0.1);
-      expect(start.dy - s.targetY, closeTo(Stations.strikeTargetSpeed * 0.1, 15));
-      m.p1.input
-        ..up = false
-        ..left = true;
-      run(m, 0.2);
-      m.p1.input.left = false;
-      final aimed = Offset(s.targetX, s.targetY);
+      expect(s.targetVelocity.distance, closeTo(Stations.strikeTargetSpeed, 1e-6));
+      final y = s.targetY;
+      run(m, 0.1);
+      expect(y - s.targetY, closeTo(Stations.strikeTargetSpeed * 0.1, 2));
+      // ...let go: it slows to a stop over 0.1 s (about 45 px on), then stays.
+      m.p1.input.up = false;
+      final at = Offset(s.targetX, s.targetY);
+      run(m, 0.1 + dt);
+      expect(s.targetVelocity, Offset.zero);
+      expect((at - Offset(s.targetX, s.targetY)).distance, closeTo(Stations.strikeTargetSpeed * 0.1 / 2, 10));
+      final still = Offset(s.targetX, s.targetY);
       run(m, 1);
-      expect(Offset(s.targetX, s.targetY), aimed); // (let go: it stays, up in the air: no snapping to a surface)
-      expect(floor - aimed.dy, greaterThan(100));
+      expect(Offset(s.targetX, s.targetY), still); // (in the air: no snapping to a surface)
       // A diagonal is no faster than straight.
-      m.p1.input
-        ..right = true
-        ..up = true;
-      run(m, 0.1);
+      run(m, 0.4, each: () {
+        m.p1.input
+          ..right = true
+          ..down = true;
+      });
       m.p1.input
         ..right = false
-        ..up = false;
-      expect((Offset(s.targetX, s.targetY) - aimed).distance, closeTo(Stations.strikeTargetSpeed * 0.1, 15));
-      // The whole arena: wall to wall, floor to top.
-      final l = m.p1.arena.minX, r = m.p1.arena.maxX;
-      // (High up straight over its own booth is fine: the slanted lines go on past it and come down ~700 px away.)
-      for (final spot in [Offset(l + 1, floor - 50), Offset(r - 1, floor), Offset(1200, floor - m.stations.strikeTargetTop)]) {
-        expect(m.stations.clampTarget(s, spot, floorY: floor), spot);
-      }
+        ..down = false;
+      expect(s.targetVelocity.distance, closeTo(Stations.strikeTargetSpeed, 1e-6));
       // Attack: called on the crosshair's centre; p1 pops out at once; the booth recharges.
       var called = 0;
       AirStrike? a;
@@ -787,6 +887,7 @@ void main() {
         called++;
         a = x;
       };
+      run(m, 0.3); // (stopped)
       final aim = Offset(s.targetX, s.targetY);
       m.p1.input.attackPressed = true;
       run(m, dt);
@@ -806,28 +907,28 @@ void main() {
       expect((s.user, m.stations.airStrikes.length, m.stations.strikeMissiles.length), (null, 0, 0));
     });
 
-    test('the crosshair never goes where a slanted missile from either side could reach its own booth: pushed in, it hops over to the other side', () {
-      final m = fight(layoutOf([station(Pieces.airStrike, 1200)]), 1200, 1900);
+    test('the crosshair can go right over its own booth, and its own strike can hit and break its own booth', () {
+      final m = fight(layoutOf([station(Pieces.airStrike, 1200)]), 1200, 2300);
       final s = inStrike(m);
       final booth = s.station.rect(floor);
-      bool clear() => !m.stations.strikeCouldReach(Offset(s.targetX, s.targetY), booth, floor);
-      m.p1.input.left = true; // all the way from the right, past the booth, to the left wall
-      final xs = <double>[];
-      run(m, 3, each: () {
-        expect(clear(), isTrue, reason: 'crosshair at ${s.targetX}');
-        xs.add(s.targetX);
-      });
-      expect(xs.any((x) => x > 1200) && xs.any((x) => x < 1200), isTrue); // over to the other side
-      expect(s.targetX, m.p1.arena.minX + 1);
-      // The slant matters: a point 700 px up and 400 px to its left is not allowed (from the left, those lines come
-      // down on the booth), though it is far from it; where it is pushed to is clear from both sides.
-      const high = Offset(800, floor - 700);
-      expect(m.stations.strikeCouldReach(high, booth, floor, fromLeft: true), isTrue);
-      final p = m.stations.clampTarget(s, high, floorY: floor);
-      expect(p, isNot(high));
-      for (final left in [true, false]) {
-        expect(m.stations.strikeCouldReach(p, booth, floor, fromLeft: left), isFalse);
+      expect(m.stations.clampTarget(s, booth.center, floorY: floor), booth.center); // (nothing pushes it away)
+      // Glide it there: no invisible wall round the booth.
+      for (var t = 0.0; t < 3 && (Offset(s.targetX, s.targetY) - booth.center).distance > 20; t += dt) {
+        final off = booth.center - Offset(s.targetX, s.targetY);
+        m.p1.input.stick = off / off.distance;
+        m.update(dt);
       }
+      m.p1.input.stick = null;
+      run(m, 0.2); // (slowing to a stop on it)
+      expect((Offset(s.targetX, s.targetY) - booth.center).distance, lessThan(60));
+      m.p1.input.attackPressed = true;
+      run(m, dt); // called: they pop out (and land back on the floor in front of it)
+      expect(s.user, isNull);
+      m.p1.position.x = 2000; // (out of the way)
+      for (var t = 0.0; t < 6 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+        m.update(dt);
+      }
+      expect(s.broken, isTrue); // (5 blasts at 3 strikes each: its own booth too)
     });
 
     test('the missiles fly 30 degrees from vertical, all from one side per strike (both sides happen), each line through the crosshair give or take the spread', () {
@@ -992,51 +1093,57 @@ void main() {
       expect(fs[1].koBy, fs[0]);
     });
 
-    test('on every arena with one: 25 strikes at random crosshairs; none ever reaches its own booth, from either side', () {
+    test('on every arena with one: the crosshair glides wall to wall and floor to top with no jumps (never over 20 px a frame), and stops only at the arena\'s edges', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
       expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps']);
       for (final arena in withStrike) {
-        final st = Stations(arena.layout)..random = Random(5);
+        final st = Stations(arena.layout);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
-        final s = st.all.firstWhere((s) => s.station.kind == StationKind.airStrike);
-        final booth = s.station.rect(arena.floorY);
-        final spots = Random(9);
-        var called = 0, blasts = 0;
-        final sides = <bool>{};
-        for (var i = 0; i < 25; i++) {
-          expect(st.labEnter(f, StationKind.airStrike), isTrue);
-          final p = st.clampTarget(s, Offset(arena.layout.minX + spots.nextDouble() * (arena.layout.maxX - arena.layout.minX), arena.floorY - spots.nextDouble() * 700),
-              floorY: arena.floorY);
-          s
-            ..targetX = p.dx
-            ..targetY = p.dy;
-          if (st.strikeBlocked(s)) continue;
-          final a = st.callStrike(s);
-          sides.add(a.fromLeft);
-          called++;
-          for (var t = 0.0; t < 6 && (st.airStrikes.isNotEmpty || st.strikeMissiles.isNotEmpty); t += dt) {
+        expect(st.labEnter(f, StationKind.airStrike), isTrue);
+        final s = st.stateOf(f)!..downFromEntering = false; // (Down steers from the start here)
+        final l = arena.layout, top = arena.floorY - st.strikeTargetTop;
+        var last = Offset(s.targetX, s.targetY), biggest = 0.0;
+        // Down to the floor, over to the left wall, up to the top, across to the right wall, down to the floor, and
+        // back across the middle: a full sweep of the arena (its own booth included).
+        for (final (dx, dy, seconds) in [(0, 1, 2.0), (-1, 0, 4.0), (0, -1, 2.0), (1, 0, 4.0), (0, 1, 2.0), (-1, -1, 4.0)]) {
+          for (var t = 0.0; t < seconds; t += dt) {
+            f.input
+              ..left = dx < 0
+              ..right = dx > 0
+              ..up = dy < 0
+              ..down = dy > 0;
             st.update(dt);
-            for (final b in st.strikeBlasts) {
-              blasts++;
-              expect(Bomb.blastAt(b.centre, booth), isFalse, reason: '${arena.id} strike $i: its own booth');
+            if (s.user == null) {
+              // (Out: the 20 s ran out, or holding Down at the floor got them out. Back in, the crosshair where it was.)
+              final keep = Offset(s.targetX, s.targetY), v = s.targetVelocity;
+              st.labEnter(f, StationKind.airStrike);
+              s
+                ..targetX = keep.dx
+                ..targetY = keep.dy
+                ..targetVelocity = v
+                ..downFromEntering = false;
             }
-            st.strikeBlasts.clear();
+            final now = Offset(s.targetX, s.targetY);
+            biggest = max(biggest, (now - last).distance);
+            last = now;
           }
-          s.rechargeLeft = 0;
+          if (dx < 0) expect(s.targetX, l.minX + 1, reason: '${arena.id}: the left wall');
+          if (dx > 0) expect(s.targetX, l.maxX - 1, reason: '${arena.id}: the right wall');
+          if (dy < 0) expect(s.targetY, top, reason: '${arena.id}: the top');
+          if (dy > 0 && dx == 0) expect(s.targetY, arena.floorY, reason: '${arena.id}: the floor');
         }
-        expect(called, greaterThan(20), reason: arena.id);
-        expect(blasts, called * Stations.airStrikeMissiles, reason: arena.id); // (none in the sea on these)
-        expect(sides, {true, false}, reason: arena.id);
+        expect(biggest, lessThanOrEqualTo(20), reason: arena.id);
+        expect(biggest, closeTo(Stations.strikeTargetSpeed * dt, 0.5), reason: arena.id); // (full speed, never more)
       }
     });
 
     test('the hint over the booth: the player\'s own keys, for 2 s', () {
       final m = fight(layoutOf([station(Pieces.airStrike, 1200), station(Pieces.missile, 600)]), 1200, 2300);
       final s = getIn(m);
-      expect(FighterGame.stationHint(s, pad: false, player: 1), 'Aim with W A S D, attack to call the strike');
-      expect(FighterGame.stationHint(s, pad: true, player: 2), 'Aim with the stick, attack to call the strike');
+      expect(FighterGame.stationHint(s, pad: false, player: 1), 'Aim with W A S D, attack to call the strike, hold S: get out');
+      expect(FighterGame.stationHint(s, pad: true, player: 2), 'Aim with the stick, attack to call the strike, hold down: get out');
       final missile = m.stations.all.firstWhere((x) => x.station.kind == StationKind.missile);
-      expect(FighterGame.stationHint(missile, pad: false, player: 2), 'Steer with the arrows');
+      expect(FighterGame.stationHint(missile, pad: false, player: 2), 'Steer with the arrows, hold Down: get out');
       run(m, Stations.hintTime);
       expect(FighterGame.stationHint(s, pad: false, player: 1), isNull);
     });
