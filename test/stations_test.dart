@@ -1228,7 +1228,7 @@ void main() {
 
     test('on every arena with one: the crosshair glides wall to wall and floor to top with no jumps (never over 20 px a frame), and stops only at the arena\'s edges', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
-      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps']);
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx']);
       for (final arena in withStrike) {
         final st = Stations(arena.layout);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
@@ -1238,7 +1238,7 @@ void main() {
         var last = Offset(s.targetX, s.targetY), biggest = 0.0;
         // Down to the floor, over to the left wall, up to the top, across to the right wall, down to the floor, and
         // back across the middle: a full sweep of the arena (its own booth included).
-        for (final (dx, dy, seconds) in [(0, 1, 2.0), (-1, 0, 4.0), (0, -1, 2.0), (1, 0, 4.0), (0, 1, 2.0), (-1, -1, 4.0)]) {
+        for (final (dx, dy, seconds) in [(0, 1, 2.0), (-1, 0, 4.0), (0, -1, 2.0), (1, 0, 4.0), (0, 1, 2.0), (-1, -1, 5.0)]) { // (the diagonal: 5 s to cross the 2600 px Sphinx's Shadow)
           for (var t = 0.0; t < seconds; t += dt) {
             f.input
               ..left = dx < 0
@@ -1323,6 +1323,8 @@ void main() {
           'harbour' => [StationKind.quadcopter],
           'jadesteps' => [StationKind.airStrike],
           'keep' => [StationKind.missile],
+          'sphinx' => [StationKind.airStrike], // (Task 11.0)
+          'chimes' => [StationKind.quadcopter],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1354,7 +1356,7 @@ void main() {
         expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
         expect(before.toJsonText(), now, reason: game.id);
       }
-      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps']);
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx']);
       expect([for (final g in Arenas.all) g.layout.stations.length].every((n) => n <= 1), isTrue); // (one station per arena, Task 10.5)
     });
 

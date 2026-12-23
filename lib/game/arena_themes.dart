@@ -39,11 +39,21 @@ class ArenaTheme {
       backgroundColour: Color(0xFF2A0E0E),
       floorColour: Color(0xFF6B2415),
       seaIsLava: true); // scorched
+
+  // Task 11.0: five country themes (classic look: their sky as the background, their dark tone as the floor).
+  static const japan = ArenaTheme(id: 'japan', name: 'Japan', backgroundColour: Color(0xFF1C1424), floorColour: Color(0xFF5E5248));
+  static const egypt = ArenaTheme(id: 'egypt', name: 'Egypt', backgroundColour: Color(0xFF1D150E), floorColour: Color(0xFF6A5232));
+  static const brazil = ArenaTheme(id: 'brazil', name: 'Brazil', backgroundColour: Color(0xFF0B1F1A), floorColour: Color(0xFF4D5A3C));
+  static const uk = ArenaTheme(id: 'uk', name: 'United Kingdom', backgroundColour: Color(0xFF141A1A), floorColour: Color(0xFF4C4A42));
+  static const romania = ArenaTheme(id: 'romania', name: 'Romania', backgroundColour: Color(0xFF1A0E14), floorColour: Color(0xFF453836));
 }
 
 /// Every theme. Adding one is one entry here.
 class ArenaThemes {
-  static const all = [ArenaTheme.desk, ArenaTheme.dungeon, ArenaTheme.temple, ArenaTheme.ship, ArenaTheme.volcano];
+  static const all = [
+    ArenaTheme.desk, ArenaTheme.dungeon, ArenaTheme.temple, ArenaTheme.ship, ArenaTheme.volcano, //
+    ArenaTheme.japan, ArenaTheme.egypt, ArenaTheme.brazil, ArenaTheme.uk, ArenaTheme.romania,
+  ];
 
   /// The theme called [id] (The Desk's if there is none).
   static ArenaTheme byId(String id) => all.firstWhere((t) => t.id == id, orElse: () => ArenaTheme.desk);

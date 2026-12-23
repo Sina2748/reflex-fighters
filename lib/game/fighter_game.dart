@@ -421,6 +421,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// Where the camera looks and how far it zooms (see follow_camera.dart).
   late final followCamera = FollowCamera(worldWidth: _arena.width, worldHeight: _arena.height);
+  late final _backdrop = _FoldedBackdrop(this); // (the folded sky and the country skies' live effects)
   int _roundsSeen = -1; // the camera snaps when a new round starts
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
@@ -549,7 +550,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     );
     world.add(_sky);
     world.add(_FoldedFloor(this));
-    camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
+    camera.backdrop.add(_backdrop); // the folded sky, behind the world (screen space, parallax)
 
     // The fighters, from the roster (their colour and art) at the arena's starts, player 1 facing right.
     final starts = startsFor(_arena, inputs.length);
@@ -3843,11 +3844,24 @@ class HazardGallery extends PositionComponent {
   }
 }
 
+/// The game seconds the country skies' live effects are at (Task 11.0; the tests: it stands still while paused).
+extension BackdropClock on FighterGame {
+  double get backdropClock => _backdrop._clock;
+}
+
 /// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
 /// shapes, from a cached picture, sliding at [parallax] x the camera. The menus and title show their own look.
 class _FoldedBackdrop extends Component {
   _FoldedBackdrop(this.game);
   final FighterGame game;
+
+  /// Game seconds for the country skies' live effects (Task 11.0): they stand still while the game is paused.
+  double _clock = 0;
+
+  @override
+  void update(double dt) {
+    if (!game.flow.frozen) _clock += dt;
+  }
 
   @override
   void render(Canvas canvas) {
@@ -3857,6 +3871,7 @@ class _FoldedBackdrop extends Component {
     final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
     FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
+    FoldedSky.drawLife(canvas, game.arenaLook, a.themeId, screen, shift, _clock); // (behind the play layer: the backdrop)
   }
 }
 

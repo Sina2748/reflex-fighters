@@ -420,4 +420,175 @@ const keepJson = r'''
 }
 ''';
 
-const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson];
+// Task 11.0: five country arenas, each with its own theme and landmark sky (folded_country_skies.dart).
+
+// Japan: a climb up castle roofs (Himeji). Paper sliding doors at the sides, a spring and a lift, one spike pit.
+const heronKeepJson = r'''
+{
+  "id": "heronkeep",
+  "name": "White Heron Keep",
+  "theme": "japan",
+  "width": 2200,
+  "height": 1700,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1500,"height":0},
+  "itemWeights": {"stick":1.4,"darts":1.4},
+  "pieces": [
+    {"kind":"wall","x":200,"base":0,"material":"paper"},
+    {"kind":"wall","x":2100,"base":0,"material":"paper"},
+    {"kind":"pit","x":1100,"width":130},
+    {"kind":"spring","x":420,"width":60,"base":0},
+    {"kind":"liftV","x":1840,"from":290,"to":600,"width":200,"speed":140},
+    {"kind":"ledge","x":1100,"height":150,"width":520},
+    {"kind":"ledge","x":600,"height":300,"width":400},
+    {"kind":"ledge","x":1560,"height":290,"width":380},
+    {"kind":"ledge","x":1060,"height":440,"width":360},
+    {"kind":"ledge","x":680,"height":590,"width":300},
+    {"kind":"ledge","x":1470,"height":600,"width":300},
+    {"kind":"ledge","x":1100,"height":740,"width":300},
+    {"kind":"ledge","x":850,"height":890,"width":220},
+    {"kind":"ledge","x":1410,"height":880,"width":220},
+    {"kind":"ledge","x":1120,"height":1030,"width":200},
+    {"kind":"ledge","x":880,"height":1180,"width":180},
+    {"kind":"ledge","x":1350,"height":1180,"width":180}
+  ]
+}
+''';
+
+// Egypt: a stepped pyramid of floor blocks, off centre, with ledges over the top and an open side; two tomb pits.
+const sphinxJson = r'''
+{
+  "id": "sphinx",
+  "name": "Sphinx's Shadow",
+  "theme": "egypt",
+  "width": 2600,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1900,"height":0},
+  "itemWeights": {"mine":1.4},
+  "pieces": [
+    {"kind":"floor","x":1060,"height":150,"material":"brick"},
+    {"kind":"floor","x":1300,"height":150,"material":"cement"},
+    {"kind":"floor","x":1540,"height":150,"material":"brick"},
+    {"kind":"floor","x":1110,"height":300,"material":"cement"},
+    {"kind":"floor","x":1490,"height":300,"material":"cement"},
+    {"kind":"floor","x":1300,"height":450,"material":"cement"},
+    {"kind":"airstrike","x":1300,"height":450},
+    {"kind":"pit","x":370,"width":130},
+    {"kind":"pit","x":2230,"width":130},
+    {"kind":"ledge","x":670,"height":150,"width":240},
+    {"kind":"ledge","x":710,"height":300,"width":280},
+    {"kind":"ledge","x":670,"height":450,"width":300},
+    {"kind":"ledge","x":860,"height":600,"width":300},
+    {"kind":"ledge","x":1930,"height":150,"width":240},
+    {"kind":"ledge","x":1890,"height":300,"width":280},
+    {"kind":"ledge","x":1930,"height":450,"width":300},
+    {"kind":"ledge","x":1740,"height":600,"width":300}
+  ]
+}
+''';
+
+// Brazil: two hills of different heights with the bay between them, a slow cable car high over it and a low bridge.
+const carnivalJson = r'''
+{
+  "id": "carnival",
+  "name": "Carnival Peak",
+  "theme": "brazil",
+  "width": 2800,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":600,"height":0},
+  "p2": {"x":2200,"height":0},
+  "itemWeights": {"jetpack":1.5},
+  "pieces": [
+    {"kind":"sea","from":1200,"to":1600},
+    {"kind":"tree","x":320,"flip":true},
+    {"kind":"spring","x":1850,"width":60,"base":0},
+    {"kind":"liftH","from":950,"to":1850,"height":640,"width":200,"speed":120},
+    {"kind":"ledge","x":1400,"height":120,"width":520},
+    {"kind":"ledge","x":800,"height":300,"width":280},
+    {"kind":"ledge","x":760,"height":450,"width":280},
+    {"kind":"ledge","x":900,"height":600,"width":260},
+    {"kind":"ledge","x":2380,"height":150,"width":320},
+    {"kind":"ledge","x":2620,"height":300,"width":360},
+    {"kind":"ledge","x":2300,"height":450,"width":300},
+    {"kind":"ledge","x":2150,"height":600,"width":300},
+    {"kind":"ledge","x":2450,"height":750,"width":400}
+  ]
+}
+''';
+
+// The UK: a clock tower (a tall lift with ledges on alternate sides), brick walls, the river at the far right, and
+// a dock pit by the left start; one quadcopter station in the open middle.
+const chimesJson = r'''
+{
+  "id": "chimes",
+  "name": "Midnight Chimes",
+  "theme": "uk",
+  "width": 2400,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":1250,"height":0},
+  "p2": {"x":1950,"height":0},
+  "itemWeights": {"bomb":1.4},
+  "pieces": [
+    {"kind":"sea","from":2150,"to":2400},
+    {"kind":"pit","x":980,"width":130},
+    {"kind":"wall","x":800,"base":0,"material":"brick"},
+    {"kind":"wall","x":2090,"base":0,"material":"brick"},
+    {"kind":"quadcopter","x":1600,"height":450},
+    {"kind":"liftV","x":150,"from":150,"to":600,"width":200,"speed":200},
+    {"kind":"ledge","x":420,"height":150,"width":260},
+    {"kind":"ledge","x":620,"height":300,"width":260},
+    {"kind":"ledge","x":420,"height":450,"width":260},
+    {"kind":"ledge","x":620,"height":600,"width":260},
+    {"kind":"ledge","x":1600,"height":150,"width":300},
+    {"kind":"ledge","x":1330,"height":300,"width":240},
+    {"kind":"ledge","x":1870,"height":300,"width":240},
+    {"kind":"ledge","x":1600,"height":450,"width":260}
+  ]
+}
+''';
+
+// Romania: uneven ruins: jumpy ledges, a bare rock of floor blocks with a spike wall on top, brick walls, an updraft.
+const draculaJson = r'''
+{
+  "id": "dracula",
+  "name": "Dracula's Doorstep",
+  "theme": "romania",
+  "width": 2400,
+  "height": 1600,
+  "wind": 1,
+  "p1": {"x":870,"height":0},
+  "p2": {"x":1770,"height":0},
+  "itemWeights": {"gasCan":1.5},
+  "pieces": [
+    {"kind":"floor","x":1030,"height":150,"material":"cement"},
+    {"kind":"floor","x":1610,"height":150,"material":"cement"},
+    {"kind":"spikes","x":1320,"base":440},
+    {"kind":"fan","x":420,"height":0,"direction":"up","alwaysOn":false,"length":380},
+    {"kind":"wall","x":2250,"base":0,"material":"brick"},
+    {"kind":"wall","x":2360,"base":0,"material":"brick"},
+    {"kind":"ledge","x":130,"height":150,"width":260},
+    {"kind":"ledge","x":650,"height":160,"width":180},
+    {"kind":"ledge","x":130,"height":320,"width":260},
+    {"kind":"ledge","x":680,"height":310,"width":240},
+    {"kind":"ledge","x":130,"height":480,"width":260},
+    {"kind":"ledge","x":680,"height":470,"width":240},
+    {"kind":"ledge","x":1055,"height":300,"width":220},
+    {"kind":"ledge","x":1585,"height":300,"width":220},
+    {"kind":"ledge","x":1320,"height":440,"width":500},
+    {"kind":"ledge","x":1990,"height":160,"width":200},
+    {"kind":"ledge","x":2000,"height":310,"width":260},
+    {"kind":"ledge","x":1840,"height":460,"width":260},
+    {"kind":"ledge","x":2270,"height":480,"width":260}
+  ]
+}
+''';
+
+const arenaData = [
+  deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
+  heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
+];

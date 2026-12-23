@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import '../arena.dart';
+import 'folded_country_skies.dart';
 import 'folded_items_art.dart' show newPaint, paperInk;
 
 // Task 7.4: the arenas in the folded style (drawing only: no collision shape,
@@ -44,6 +45,18 @@ const _volcano = ArenaLook(
 const _volcano2 = ArenaLook(
     sky: Color(0xFF120707), far: Color(0xFF2A100D), far2: Color(0xFF361612), light: Color(0xFF8E7A72), mid: Color(0xFF5B4A45), dark: Color(0xFF3A2E2B), edge: _volcanoEdge);
 
+// Task 11.0: the five country themes (their skies: folded_country_skies.dart).
+const _japan = ArenaLook(
+    sky: Color(0xFF1C1424), far: Color(0xFF33263F), far2: Color(0xFF402F4C), light: Color(0xFFD8C9B4), mid: Color(0xFF9A8A78), dark: Color(0xFF5E5248));
+const _egypt = ArenaLook(
+    sky: Color(0xFF1D150E), far: Color(0xFF3A2A1B), far2: Color(0xFF46331F), light: Color(0xFFDDBF8E), mid: Color(0xFFA98754), dark: Color(0xFF6A5232));
+const _brazil = ArenaLook(
+    sky: Color(0xFF0B1F1A), far: Color(0xFF17382C), far2: Color(0xFF1D4434), light: Color(0xFFD9CDA8), mid: Color(0xFF8F9A6A), dark: Color(0xFF4D5A3C));
+const _uk = ArenaLook(
+    sky: Color(0xFF141A1A), far: Color(0xFF26302F), far2: Color(0xFF303C3A), light: Color(0xFFC9C2AE), mid: Color(0xFF85806F), dark: Color(0xFF4C4A42));
+const _romania = ArenaLook(
+    sky: Color(0xFF1A0E14), far: Color(0xFF321C27), far2: Color(0xFF3E2430), light: Color(0xFFB9A9A4), mid: Color(0xFF73635F), dark: Color(0xFF453836));
+
 /// The look for an arena of theme [themeId] (Paper Volcano II, [arenaId] 'volcano2', has its own darker sky).
 /// Arenas made in the builder use their theme's look.
 ArenaLook lookForArena(String themeId, {String arenaId = ''}) => switch (themeId) {
@@ -51,6 +64,11 @@ ArenaLook lookForArena(String themeId, {String arenaId = ''}) => switch (themeId
       'temple' => _temple,
       'ship' => _ship,
       'volcano' => arenaId == 'volcano2' ? _volcano2 : _volcano,
+      'japan' => _japan,
+      'egypt' => _egypt,
+      'brazil' => _brazil,
+      'uk' => _uk,
+      'romania' => _romania,
       _ => _desk,
     };
 
@@ -90,6 +108,17 @@ abstract final class FoldedSky {
     canvas.drawPicture(picture);
     canvas.restore();
   }
+
+  /// Task 11.0: the country themes' small live effect (petals, stars, a cable car, fog, bats) over the sky, at [t]
+  /// seconds of game time, slid with it by [shift] (the same parallax). Nothing for the other themes.
+  static void drawLife(Canvas canvas, ArenaLook look, String themeId, Size screen, Offset shift, double t) {
+    if (!countryThemes.contains(themeId)) return;
+    final s = Offset(shift.dx.clamp(-skyMargin.dx, skyMargin.dx), shift.dy.clamp(-skyMargin.dy, skyMargin.dy));
+    canvas.save();
+    canvas.translate(-skyMargin.dx + s.dx, -skyMargin.dy + s.dy);
+    paintCountryLife(canvas, look, themeId, Size(screen.width + 2 * skyMargin.dx, screen.height + 2 * skyMargin.dy), t);
+    canvas.restore();
+  }
 }
 
 /// A shape in two facets: [lit] in the far colour, [shaded] in the darker far colour.
@@ -105,6 +134,7 @@ void _paintSky(Canvas c, ArenaLook look, String themeId, Size size) {
     ..color = const Color(0xFF000000).withValues(alpha: 0.18)
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5;
+  if (paintCountrySky(c, look, themeId, size, crease)) return; // (Task 11.0: Japan, Egypt, Brazil, the UK, Romania)
   switch (themeId) {
     case 'dungeon':
       // Stone arches: two short pillars and a round top (a half circle in 7 folded facets), lit on the left.

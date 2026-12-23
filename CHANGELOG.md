@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- New: five country arenas, each with its own folded sky and one small moving thing in it. White Heron Keep (Japan: a tall climb past paper walls, a spring and a lift, under a castle and falling cherry petals); Sphinx's Shadow (Egypt: a stepped block pyramid with the air strike station on top, two thumbtack pits, under twinkling stars); Carnival Peak (Brazil: two hills either side of a bay, a low bridge across it and a slow ferry high above, a tree and a spring; a cable car glides across the sky); Midnight Chimes (UK: a lift and a zig-zag tower, brick walls, a river at the far end and the quadcopter station in the middle, by a clock tower in drifting fog); Dracula's Doorstep (Romania: jumpy ledges, a rock with one spike wall on top, an updraft, under a castle, a full moon and bats). Each has its own theme in the arena builder.
 
 ## 0.20.0 (23 Dec 2026)
 - Changed: thumbtack pits are a knockout as soon as either foot is on the tacks (not only once your middle is over them). The CPU keeps both feet off them. Paper Keep's two pits moved 15 px outwards so walking off the ledges beside them stays safe.

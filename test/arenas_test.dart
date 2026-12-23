@@ -61,6 +61,11 @@ bool travelTo(Arena arena, CpuBrain brain, Fighter me, double x, Ledge? target, 
   return false;
 }
 
+/// The arena's own ledge that [part] (a stretch of it beside a raised wall, from the route map) is on, or [part] itself.
+Ledge whole(ArenaLayout world, Ledge part) => world.ledges.firstWhere(
+    (l) => (l.height - part.height).abs() < 0.5 && l.left <= part.left + 0.5 && l.right >= part.right - 0.5,
+    orElse: () => part);
+
 /// A match in [arena], set up through [MatchController.setArena] like the game does.
 MatchController matchIn(Arena arena, {int seed = 1}) {
   final m = MatchController(make(Arena.desk, 0), make(Arena.desk, 0, facingRight: false),
@@ -101,12 +106,13 @@ void main() {
       });
 
       test('every jump the graph allows works for a real fighter (the CPU makes it)', () {
-        for (final from in <Ledge?>[null, ...world.ledges]) {
-          for (final to in world.ledges) {
+        // (The graph's ledges: one with a raised wall on it is split into the stretches either side; Task 11.0.)
+        for (final from in <Ledge?>[null, ...graph.arena.ledges]) {
+          for (final to in graph.arena.ledges) {
             if (!graph.canJump(from, to)) continue;
             final x = from == null ? (to.centreX + 300).clamp(world.minX, world.maxX) : from.centreX;
             final me = make(arena, x, on: from);
-            expect(travelTo(arena, CpuBrain(keen, random: Random(1)), me, to.centreX, to, seconds: 4), isTrue,
+            expect(travelTo(arena, CpuBrain(keen, random: Random(1)), me, to.centreX, whole(world, to), seconds: 4), isTrue,
                 reason: 'from ${from == null ? 'the floor' : 'x ${from.centreX} h ${from.height}'} to x ${to.centreX} h ${to.height}');
           }
         }
@@ -133,7 +139,7 @@ void main() {
       });
 
       test('walking off any ledge end lands where the graph says, and never on a pit', () {
-        for (final l in world.ledges) {
+        for (final l in graph.arena.ledges) { // (split at raised walls, as above)
           for (final left in [true, false]) {
             if (!graph.canWalkOff(l, left: left)) continue;
             final me = make(arena, l.centreX, on: l, hazards: only(arena, pits: true));

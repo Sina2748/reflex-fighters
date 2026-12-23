@@ -31,6 +31,11 @@ Color pusherAccent(String themeId) => switch (themeId) {
       'temple' => const Color(0xFF8CC7B0), // jade (the temple's gold is too close to danger yellow)
       'ship' => const Color(0xFFEFE3C8), // sails
       'volcano' => const Color(0xFF8E7A72), // basalt (its lava orange is danger)
+      'japan' => const Color(0xFFD89AAE), // cherry blossom
+      'egypt' => const Color(0xFF3FA08C), // turquoise
+      'brazil' => const Color(0xFF7FC8A0), // palm green
+      'uk' => const Color(0xFF9FB3A8), // fog green-grey
+      'romania' => const Color(0xFFA9C08A), // moss
       _ => const Color(0xFF2F7D5B), // the desk's cutting mat
     };
 

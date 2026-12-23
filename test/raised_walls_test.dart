@@ -81,8 +81,9 @@ void main() {
       expect((l.walls.single.baseHeight, l.spikeWalls.single.baseHeight), (0, 0));
       expect(l.walls.single.rect(floor), Rect.fromLTWH(585, floor - 220, 30, 220));
       expect(l.floorDividers, [l.spikeWalls.single]); // (brick breaks; spikes divide, as before)
-      for (final a in Arenas.checked) { // (the six hand-made ones; builder-made arenas may have raised walls)
-        expect(a.layout.raisedWalls, isEmpty, reason: a.id);
+      for (final a in Arenas.checked) { // (the hand-made ones; builder-made arenas may have raised walls)
+        // (Dracula's Doorstep, Task 11.0: its one spike wall stands on the high ledge in the middle.)
+        expect([for (final w in a.layout.raisedWalls) (w.centreX, w.baseHeight)], a.id == 'dracula' ? [(1320.0, 440.0)] : isEmpty, reason: a.id);
       }
     });
 
