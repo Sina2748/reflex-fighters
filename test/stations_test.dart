@@ -1329,6 +1329,7 @@ void main() {
           'coathanger' => [StationKind.quadcopter],
           'serpentsteps' => [StationKind.missile],
           'cloudcity' => [StationKind.quadcopter],
+          'lanternpalace' => [StationKind.quadcopter],
           _ => isEmpty,
         }, reason: game.id);
       }

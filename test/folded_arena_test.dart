@@ -34,7 +34,7 @@ List<Arena> arenas() => [
     ];
 
 /// The five country arenas (Task 11.0).
-const countryArenas = ['heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty', 'coathanger', 'heroeshill', 'serpentsteps', 'cloudcity', 'candydomes', 'bosphorus', 'thundergate', 'echoes', 'windmills', 'rosecanyon'];
+const countryArenas = ['heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty', 'coathanger', 'heroeshill', 'serpentsteps', 'cloudcity', 'candydomes', 'bosphorus', 'thundergate', 'echoes', 'windmills', 'rosecanyon', 'rootsofstone', 'riverofdawn', 'lanternpalace', 'hallofkings', 'frozentower'];
 
 /// Every collision shape, position and size in [a] (what the rules use).
 List<Object> shapes(Arena a) {
@@ -150,7 +150,7 @@ void main() {
   testWithGame<FighterGame>('Task 11.0: the five country arenas: each sky picture is made once (not per frame), and their live effects make no new Paints or Paths per frame; they stand still while paused', newGame, (game) async {
     await game.ready();
     ArtStyle.folded = true;
-    expect([for (final id in countryArenas) Arenas.byId(id).themeId], ['japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan']);
+    expect([for (final id in countryArenas) Arenas.byId(id).themeId], ['japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan', 'cambodia', 'thailand', 'korea', 'iran', 'canada']);
     for (final id in countryArenas) {
       FoldedSky.clear();
       FoldedSky.rebuilds = 0;
@@ -185,7 +185,7 @@ void main() {
 
   test('Task 11.0: each country sky and its live effect draw, and the effect moves with the clock', () {
     const screen = Size(1280, 720);
-    for (final (id, theme) in [('heronkeep', 'japan'), ('sphinx', 'egypt'), ('carnival', 'brazil'), ('chimes', 'uk'), ('dracula', 'romania'), ('dragonwall', 'china'), ('marblemoon', 'india'), ('ironlace', 'france'), ('gladiator', 'italy'), ('liberty', 'us'), ('coathanger', 'australia'), ('heroeshill', 'greece'), ('serpentsteps', 'mexico'), ('cloudcity', 'peru'), ('candydomes', 'russia'), ('bosphorus', 'turkey'), ('thundergate', 'germany'), ('echoes', 'spain'), ('windmills', 'netherlands'), ('rosecanyon', 'jordan')]) {
+    for (final (id, theme) in [('heronkeep', 'japan'), ('sphinx', 'egypt'), ('carnival', 'brazil'), ('chimes', 'uk'), ('dracula', 'romania'), ('dragonwall', 'china'), ('marblemoon', 'india'), ('ironlace', 'france'), ('gladiator', 'italy'), ('liberty', 'us'), ('coathanger', 'australia'), ('heroeshill', 'greece'), ('serpentsteps', 'mexico'), ('cloudcity', 'peru'), ('candydomes', 'russia'), ('bosphorus', 'turkey'), ('thundergate', 'germany'), ('echoes', 'spain'), ('windmills', 'netherlands'), ('rosecanyon', 'jordan'), ('rootsofstone', 'cambodia'), ('riverofdawn', 'thailand'), ('lanternpalace', 'korea'), ('hallofkings', 'iran'), ('frozentower', 'canada')]) {
       final look = lookForArena(theme, arenaId: id);
       expect(() => record((c) => FoldedSky.draw(c, look, theme, screen, Offset.zero)), returnsNormally, reason: id);
       for (final t in [0.0, 5.0, 60.0]) {

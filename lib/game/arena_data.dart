@@ -1049,6 +1049,141 @@ const rosecanyonJson = r'''
 }
 ''';
 
+const rootsofstoneJson = r'''
+{
+  "id": "rootsofstone",
+  "name": "Roots of Stone",
+  "theme": "cambodia",
+  "width": 2400,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":800,"height":0},
+  "p2": {"x":1600,"height":0},
+  "itemWeights": {"darts":1.4},
+  "pieces": [
+    {"kind":"sea","from":1100,"to":1300},
+    {"kind":"wall","x":140,"base":0,"material":"brick"},
+    {"kind":"wall","x":2260,"base":0,"material":"brick"},
+    {"kind":"tree","x":500,"flip":false},
+    {"kind":"tree","x":1900,"flip":true},
+    {"kind":"ledge","x":1200,"height":150,"width":400},
+    {"kind":"ledge","x":1200,"height":300,"width":180},
+    {"kind":"ledge","x":1200,"height":450,"width":200},
+    {"kind":"ledge","x":820,"height":400,"width":200},
+    {"kind":"ledge","x":1580,"height":400,"width":200}
+  ]
+}
+''';
+
+const riverofdawnJson = r'''
+{
+  "id": "riverofdawn",
+  "name": "River of Dawn",
+  "theme": "thailand",
+  "width": 2800,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":950,"height":0},
+  "p2": {"x":1850,"height":0},
+  "itemWeights": {"stick":1.4},
+  "pieces": [
+    {"kind":"sea","from":1250,"to":1550},
+    {"kind":"liftH","from":1150,"to":1650,"height":66,"width":200,"speed":130},
+    {"kind":"liftH","from":1650,"to":1150,"height":160,"width":200,"speed":130},
+    {"kind":"ledge","x":540,"height":150,"width":240},
+    {"kind":"ledge","x":900,"height":150,"width":200},
+    {"kind":"ledge","x":450,"height":300,"width":240},
+    {"kind":"ledge","x":2260,"height":150,"width":240},
+    {"kind":"ledge","x":1900,"height":150,"width":200},
+    {"kind":"ledge","x":2350,"height":300,"width":240},
+    {"kind":"ledge","x":1400,"height":300,"width":760},
+    {"kind":"ledge","x":1400,"height":450,"width":300}
+  ]
+}
+''';
+
+const lanternpalaceJson = r'''
+{
+  "id": "lanternpalace",
+  "name": "Lantern Palace",
+  "theme": "korea",
+  "width": 2400,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":650,"height":0},
+  "p2": {"x":1750,"height":0},
+  "itemWeights": {"bomb":1.4},
+  "pieces": [
+    {"kind":"wall","x":400,"base":0,"material":"paper"},
+    {"kind":"wall","x":2000,"base":0,"material":"paper"},
+    {"kind":"quadcopter","x":1200,"height":0},
+    {"kind":"liftV","x":180,"from":150,"to":380,"width":200,"speed":140},
+    {"kind":"ledge","x":920,"height":120,"width":240},
+    {"kind":"ledge","x":1480,"height":120,"width":240},
+    {"kind":"ledge","x":525,"height":270,"width":390},
+    {"kind":"ledge","x":525,"height":420,"width":300},
+    {"kind":"ledge","x":1875,"height":270,"width":390},
+    {"kind":"ledge","x":1875,"height":420,"width":300}
+  ]
+}
+''';
+
+const hallofkingsJson = r'''
+{
+  "id": "hallofkings",
+  "name": "Hall of Kings",
+  "theme": "iran",
+  "width": 2600,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":750,"height":0},
+  "p2": {"x":1850,"height":0},
+  "itemWeights": {"saw":1.4},
+  "pieces": [
+    {"kind":"wall","x":100,"base":0,"material":"cement"},
+    {"kind":"wall","x":2500,"base":0,"material":"cement"},
+    {"kind":"floor","x":400,"height":150,"material":"cement"},
+    {"kind":"floor","x":2200,"height":150,"material":"cement"},
+    {"kind":"pit","x":1300,"width":100},
+    {"kind":"ledge","x":1300,"height":150,"width":720},
+    {"kind":"ledge","x":1300,"height":300,"width":400},
+    {"kind":"ledge","x":1140,"height":450,"width":180},
+    {"kind":"ledge","x":1460,"height":450,"width":180},
+    {"kind":"ledge","x":600,"height":300,"width":200},
+    {"kind":"ledge","x":2000,"height":300,"width":200},
+    {"kind":"ledge","x":420,"height":450,"width":200},
+    {"kind":"ledge","x":2180,"height":450,"width":200}
+  ]
+}
+''';
+
+const frozentowerJson = r'''
+{
+  "id": "frozentower",
+  "name": "Frozen Tower",
+  "theme": "canada",
+  "width": 2600,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1900,"height":0},
+  "itemWeights": {"jetpack":1.5},
+  "pieces": [
+    {"kind":"pit","x":1300,"width":80},
+    {"kind":"tree","x":300,"flip":false},
+    {"kind":"tree","x":2300,"flip":true},
+    {"kind":"liftV","x":1690,"from":200,"to":520,"width":200,"speed":140},
+    {"kind":"ledge","x":1300,"height":150,"width":300},
+    {"kind":"ledge","x":1200,"height":300,"width":240},
+    {"kind":"ledge","x":1400,"height":450,"width":240},
+    {"kind":"ledge","x":1200,"height":600,"width":240},
+    {"kind":"ledge","x":1400,"height":750,"width":240},
+    {"kind":"ledge","x":900,"height":150,"width":220},
+    {"kind":"ledge","x":1850,"height":150,"width":220}
+  ]
+}
+''';
+
 const arenaData = [
   deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
   heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
@@ -1067,4 +1202,9 @@ const arenaData = [
   echoesJson,
   windmillsJson,
   rosecanyonJson,
+  rootsofstoneJson,
+  riverofdawnJson,
+  lanternpalaceJson,
+  hallofkingsJson,
+  frozentowerJson,
 ];

@@ -7,6 +7,7 @@ import 'folded_items_art.dart' show newPaint;
 part 'folded_country_skies_2.dart';
 part 'folded_country_skies_3.dart';
 part 'folded_country_skies_4.dart';
+part 'folded_country_skies_5.dart';
 
 // Task 11.0: the five country skies (Japan, Egypt, Brazil, the UK, Romania), each a famous landmark in flat folded
 // facets (a lit half in the far colour, a shaded half in the darker far colour, a few creases), recorded once into
@@ -21,7 +22,7 @@ part 'folded_country_skies_4.dart';
 const Color skyCream = Color(0xFFE9DDBE);
 
 /// The country themes these skies are for.
-const countryThemes = {'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan'};
+const countryThemes = {'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan', 'cambodia', 'thailand', 'korea', 'iran', 'canada'};
 
 /// A shape in two facets: [lit] in the far colour, [shaded] in the darker far colour.
 void _two(Canvas c, List<Offset> lit, List<Offset> shaded, ArenaLook look) {

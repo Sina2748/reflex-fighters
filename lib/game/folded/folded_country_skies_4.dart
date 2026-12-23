@@ -17,7 +17,7 @@ bool _paintSky4(Canvas c, ArenaLook look, String themeId, Size size, Paint creas
     case 'jordan':
       _petra(c, look, size, crease);
     default:
-      return false;
+      return _paintSky5(c, look, themeId, size, crease); // (Task 11.5)
   }
   return true;
 }
@@ -318,5 +318,7 @@ void _paintLife4(Canvas c, ArenaLook look, String themeId, Size size, double t) 
         _life.color = skyCream.withValues(alpha: 0.3 + 0.25 * (0.5 + 0.5 * sin(t * (6 + i * 1.3) + i * 2.4)) * (0.7 + 0.3 * sin(t * 15.7 + i)));
         c.drawCircle(candles[i], 2.6, _life);
       }
+    default:
+      _paintLife5(c, look, themeId, size, t);
   }
 }
