@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.21.0 (23 Dec 2026)
 - Changed: the title screen's demo moves to the next arena every round (it used to stay in one arena for a whole match), like 2 PLAYERS; its music carries on across the changes. On QA, an arena pinned in the Test Lab keeps the demo there and says "Arena pinned (Test Lab)" under DEMO.
 - Changed: in the title screen's demo the music is now the main sound: the demo's effects play at 40% of their usual volume and its song is louder (twice the MUSIC level, never above full), so it's on top even with MUSIC on LOW. Nothing in the demo lowers the music. A real match plays everything at the usual volumes.
 - New: the title screen's demo has music (the first menu song, looping), crossfading into the menu music when someone presses a key; the menus now take turns between the other two songs. On the title, M (or Triangle / Y on a controller) turns the demo's music off and on without leaving the demo, with a small "M  music on / off" hint in the top-left corner (showing the controller's Triangle / Y instead when a controller was used last); the choice is remembered after a reload, and the booth reset turns it back on. MUSIC OFF still silences everything. A click on the page now lets the browser play sound too, and the very first key or click after loading only starts the sound: it no longer also starts a game.
