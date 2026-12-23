@@ -38,6 +38,7 @@ enum CameraEvent {
   blast, // a grenade or mine blast that caught someone (or [blastMiss])
   blastMiss,
   airStrikeBlast,
+  droneBlast, // a quadcopter crashing (Task 10.9: a small blast)
   missileBlast,
   boothBreak,
   highLanding, // landing from a fall of more than [CameraFx.highFall]
@@ -70,6 +71,7 @@ class CameraFx {
         CameraEvent.blast => 0.9,
         CameraEvent.blastMiss => 0.6,
         CameraEvent.airStrikeBlast => 0.85,
+        CameraEvent.droneBlast => 0.45,
         CameraEvent.missileBlast => 1.0,
         CameraEvent.boothBreak => 0.9,
         CameraEvent.highLanding => 0.15,
@@ -82,7 +84,7 @@ class CameraFx {
 
   /// The explosions: their trauma goes in the slower-draining pool ([blastTrauma]).
   static bool isBlast(CameraEvent e) => switch (e) {
-        CameraEvent.blast || CameraEvent.blastMiss || CameraEvent.airStrikeBlast || CameraEvent.missileBlast || CameraEvent.boothBreak || CameraEvent.fireCatches => true,
+        CameraEvent.blast || CameraEvent.blastMiss || CameraEvent.airStrikeBlast || CameraEvent.droneBlast || CameraEvent.missileBlast || CameraEvent.boothBreak || CameraEvent.fireCatches => true,
         _ => false,
       };
 

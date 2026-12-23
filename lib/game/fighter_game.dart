@@ -677,13 +677,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _blastFx(Offset(bomb.x, bomb.y), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught, radius: Bomb.blastRadius);
       }
       ..onStrikeBlast = (b, caught) {
-        // Task 10.4: an air strike missile (a grenade's blast, the big blast effects).
+        // Task 10.4: an air strike missile (a grenade's blast, the big blast effects); Task 10.9: a quadcopter crashing
+        // (a small one, about half the shake).
+        final drone = b.cause == KoCause.drone;
         _play(Sfx.blast);
-        world.add(_Burst(Vector2(b.centre.dx, b.centre.dy)));
+        world.add(_Burst(Vector2(b.centre.dx, b.centre.dy), radius: b.radius));
         for (final f in caught) {
           f.flash();
         }
-        _blastFx(b.centre, CameraEvent.airStrikeBlast, caught, radius: Bomb.blastRadius);
+        _blastFx(b.centre, drone ? CameraEvent.droneBlast : CameraEvent.airStrikeBlast, caught, radius: b.radius);
       }
       ..onIgnite = ((_) {
         _play(Sfx.ignite);
@@ -3518,9 +3520,6 @@ class _StationBooths extends PositionComponent {
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
       } else if (s.drone case final d?) {
         drawDroneAmmo(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), d); // (and over the booth)
-      } else if (s.station.kind == StationKind.missile && s.inUse && s.missile == null && s.missileWait > 0) {
-        // Waiting to launch the next: a small ring filling up where READY will show.
-        drawRechargeRing(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), s.missileWait / Stations.missileRelaunch);
       }
       final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
       final human = u != null && !game.match.isCpu(u); // (no hint over the CPU's booth)

@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Changed: the guided missile steers like the air strike's crosshair: the arrows (or stick) set its direction and it turns there quickly, always moving at its full speed, never stopping. One missile per visit: when it blows up you pop out and the booth recharges. The quadcopter's crash blast is much smaller (50 px) with a lighter shake, and a booth takes just 1 strike from it.
 - Fixed: the missile station launches towards the nearest enemy when you press attack (it used the way you faced when you got in), and the booth and pilot turn to show which way the next one goes.
 - Changed: the quadcopter takes off beside its booth, on the side of the nearest enemy, and explodes like a grenade if it touches anything: a fighter, a ledge, a lift, a wall, a booth or the floor (it no longer flies through ledges). Flying down it stops a little above whatever is under it, so holding Down never crashes it, and holding Down there for half a second gets you out. It carries 20 darts, fired in bursts of 5 with a 3 second reload after each; a bar over it shows what's left, and an empty press just clicks.
 - Changed: the air strike crosshair glides smoothly anywhere in the arena (it speeds up when you push and slows to a stop when you let go) and only the arena's edges stop it. Nothing keeps it off your own booth any more: your own strike can hit and break it.

@@ -228,6 +228,7 @@ class CpuBrain {
   static const double stationThreatBonus = 0.5; // notices a station's missile or a drone's dart at its block chance plus this (they are easy to see coming)
   static const double droneDartJumpRange = 110; // a drone's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
+  static const double missileLeadShare = 0.5, missileLeadMax = 0.6; // it leads a moving player by where they will be in half the flight time left, at most this many seconds on
   static const double missileLaunchRange = 1800; // launches a missile with the player this close across (about 5 s of flight)
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
@@ -678,15 +679,17 @@ class CpuBrain {
           if (s.missileReady && inRange) input.attackPressed = true;
           return;
         }
-        // Nudge it towards the player (give or take its aim error), as a player would with the stick. Task 10.5: a
-        // direction more than 90 degrees off its heading does nothing, so for a target behind it, it holds the stick
-        // square to the side it wants to turn to and comes round in a wide curve.
-        final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
+        // Point it at the player (give or take its aim error) with the stick, as a player would (Task 10.9: the stick
+        // sets where it heads), a little ahead of a moving one: where they will be in part of its flight time.
+        final (lastX, vx) = _enemyMotion[opponent] ?? (opponent.position.x, 0.0);
+        final now = dt > 0 ? (opponent.position.x - lastX) / dt : 0.0;
+        final speed = vx + (now - vx) * strikeVelocityEase;
+        _enemyMotion[opponent] = (opponent.position.x, speed);
+        final flight = (target - m.centre).distance / Missile.speed;
+        final lead = (speed * min(missileLeadMax, flight * missileLeadShare)).clamp(-strikeLeadMax, strikeLeadMax).toDouble();
+        final want = atan2(target.dy - m.y, target.dx + lead + _stationAim - m.x);
         final diff = (want - m.angle + pi) % (2 * pi) - pi; // -pi..pi
-        if (diff.abs() > missileDeadband) {
-          final aim = diff.abs() <= Missile.nudgeCone - 0.05 ? want : m.angle + diff.sign * (Missile.nudgeCone - 0.05);
-          input.stick = Offset(cos(aim), sin(aim));
-        }
+        if (diff.abs() > missileDeadband) input.stick = Offset(cos(want), sin(want));
       case StationKind.quadcopter:
         // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire in its
         // bursts at its reaction time (waiting out each reload); stuck against something on the way: up and over it.

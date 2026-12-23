@@ -18,18 +18,17 @@ import 'pickup.dart';
 // breaks after [Stations.strikesToBreak] of them: that knocks you out. Only
 // rules here; the game draws them (the match does the hits on fighters).
 
-/// A guided paper missile from a missile station, launched by a press of
-/// attack. It flies at a steady [speed], straight on by itself (Task 10.5: no homing). A direction held (the keys' 8
-/// ways, or a stick's any way) nudges it towards that direction at [turnRate], but only one within 90 degrees of where
-/// it is heading ([nudgeCone]): flying right, up or down bend it; left does nothing (no U-turns). It explodes on
-/// touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
+/// A guided paper missile from a missile station, launched by a press of attack (one per visit, Task 10.9: when it
+/// blows up its pilot pops out). It always flies at its steady [speed], never stopping. The direction held (the keys'
+/// 8 ways, or a stick's any way) sets where it heads, as the air strike's crosshair: it turns there quickly but
+/// smoothly, at [turnRate] (a quarter turn in about 0.12 s). Nothing held: on the way it was going. No homing. It
+/// explodes on touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
 class Missile {
   Missile(this.sender, this.x, this.y, this.angle);
 
   // --- Tuning numbers ---
   static const double speed = 350; // pixels per second, always
-  static const double turnRate = 70 * pi / 180; // radians per second (70 degrees) while a held direction nudges it...
-  static const double nudgeCone = pi / 2; // ...one at most this far (90 degrees) from its heading; further: nothing
+  static const double turnRate = (pi / 2) / 0.12; // radians per second it turns towards the direction held: a quarter turn in 0.12 s
   static const double blastRadius = 150; // its blast: bigger than a grenade's (Bomb.blastRadius, 112.5)
   static const double radius = 9; // the part that hits (a circle round its middle)
   static const double length = 34; // how long it is drawn
@@ -51,15 +50,13 @@ class Missile {
   /// Which way it is flying, at its speed.
   Offset get velocity => Offset(cos(angle), sin(angle)) * speed;
 
-  /// The direction held [towards] (radians; null: none) nudges it, if it is within [nudgeCone] of its heading: at
-  /// [turnRate], the shorter way round and never past it. Then it flies for [dt].
+  /// It turns towards the direction held [towards] (radians; null: none, straight on) at [turnRate], the shorter way
+  /// round and never past it; then it flies for [dt].
   void fly(double dt, {double? towards}) {
     if (towards != null) {
       final off = (towards - angle + pi) % (2 * pi) - pi; // -pi..pi (+: clockwise)
-      if (off.abs() <= nudgeCone + 1e-9) {
-        final step = turnRate * dt;
-        angle += off.abs() <= step ? off : step * off.sign;
-      }
+      final step = turnRate * dt;
+      angle += off.abs() <= step ? off : step * off.sign;
     }
     x += cos(angle) * speed * dt;
     y += sin(angle) * speed * dt;
@@ -216,7 +213,7 @@ class StrikeMissile {
 /// A strike missile's explosion, for the match to do: a grenade's blast ([Bomb.blastRadius]) at [centre]; it can catch
 /// anyone, its [caller] too.
 class StrikeBlast {
-  const StrikeBlast(this.centre, this.caller, {this.cause = KoCause.airStrike});
+  const StrikeBlast(this.centre, this.caller, {this.cause = KoCause.airStrike, this.radius = Bomb.blastRadius, this.boothStrikes = Stations.blastStrikes});
 
   final Offset centre;
   final Fighter caller;
@@ -224,8 +221,13 @@ class StrikeBlast {
   /// What its KOs count as: an air strike, or a quadcopter crashing (Task 10.7: "drone").
   final KoCause cause;
 
+  /// How far it reaches (a grenade's; a quadcopter's is smaller, Task 10.9: [Stations.quadBlastRadius]) and how many
+  /// strikes a booth it reaches takes.
+  final double radius;
+  final int boothStrikes;
+
   /// Does the blast touch the rectangle [r]?
-  bool reaches(Rect r) => Bomb.blastAt(centre, r);
+  bool reaches(Rect r) => Bomb.blastAt(centre, r, radius: radius);
 }
 
 /// What one station is doing right now.
@@ -262,11 +264,9 @@ class StationState {
   /// This use's drone after it broke (its darts in the air fly on until the time is up).
   Drone? brokenDrone;
 
-  /// The missile station: seconds until the next missile can be launched (after a blast; 0: it can).
-  double missileWait = 0;
-
-  /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
-  bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
+  /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready". (One
+  /// per visit: when it blows up, they pop out.)
+  bool get missileReady => station.kind == StationKind.missile && user != null && missile == null;
 
   /// The air strike station (Task 10.4): its crosshair's centre (world; it glides freely in 2D while the keys or stick
   /// push it, speeding up and slowing to a stop: see [Stations.strikeTargetSpeed]) and how fast it moves now.
@@ -311,7 +311,6 @@ class Stations {
   static const double sawStrikeEvery = Hazards.sawHitEvery;
   static const double crumbleTime = 0.6; // a broken booth's scraps settle over this long (it stays crumpled)
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
-  static const double missileRelaunch = 3; // after a missile explodes, the next can be launched (attack) this long later at the soonest
   static const double exitHoldTime = 0.5; // a player inside holds S / Down this long (while it has nothing to steer) to get out early
   // --- The air strike station (Task 10.4) ---
   static const int airStrikeMissiles = 5; // one call sends this many dumb missiles...
@@ -322,6 +321,7 @@ class Stations {
   // --- The quadcopter station (Task 10.7) ---
   static const double sideDeadZone = 20; // an enemy less than this to either side of a booth's middle: it keeps the side it faces
   static const double droneLaunchSide = 120; // it takes off this far to the side of its booth's middle, towards the nearest enemy, at roof height
+  static const double quadBlastRadius = 50; // a quadcopter crashing blows up this far round it (a grenade's: 112.5); a booth takes 1 strike from it
   static const int quadDarts = 20; // darts per flight...
   static const int quadBurst = 5; // ...fired in bursts of this many...
   static const double quadReload = 3.0; // ...each followed by this long before the next can go
@@ -443,7 +443,6 @@ class Stations {
 
   void _clearOut(StationState s) {
     s.missile = null;
-    s.missileWait = 0;
     s.drone?.gone = true;
     s.brokenDrone?.gone = true;
     s.drone = s.brokenDrone = null;
@@ -668,15 +667,14 @@ class Stations {
         case StationKind.missile:
           final m = s.missile;
           if (m != null) {
-            // Small nudges only (Task 10.5): the direction held (a stick's, or the keys' 8 ways) bends it if it is within
-            // 90 degrees of where it heads; nothing held: straight on.
+            // The direction held (a stick's, or the keys' 8 ways) sets where it heads (Task 10.9); nothing held: on the
+            // way it was going. It never stops.
             final held = stick != null ? (stick.distance < 0.2 ? null : stick) : (dir != 0 || upDown != 0 ? Offset(dir.toDouble(), -upDown.toDouble()) : null);
             m.fly(dt, towards: held == null ? null : atan2(held.dy, held.dx));
             if (_missileHitsWorld(m)) explodeMissile(s);
           } else {
-            if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);
             _faceEnemy(s); // (no missile up: the booth's sign and its pilot show the side the next one goes)
-            if (input.attackPressed && s.missileReady) _launchMissile(s); // one at a time, by a press of attack
+            if (input.attackPressed && s.missileReady) _launchMissile(s); // one per visit, by a press of attack
           }
         case StationKind.quadcopter:
           final r = s.drone;
@@ -964,16 +962,15 @@ class Stations {
     return false;
   }
 
-  /// [s]'s missile explodes where it is: the match does the blast (see
-  /// [blasts]); the next can be launched [missileRelaunch] later at the soonest.
+  /// [s]'s missile explodes where it is: the match does the blast (see [blasts]). One per visit (Task 10.9): its pilot
+  /// pops out at once and the booth recharges.
   void explodeMissile(StationState s) {
     final m = s.missile;
     if (m == null) return;
-    s
-      ..missile = null
-      ..missileWait = missileRelaunch;
+    s.missile = null;
     blasts.add(MissileBlast(m.centre, m.sender));
     onMissileBlast?.call(m);
+    if (s.user != null) _finish(s);
   }
 
   /// [s]'s drone breaks; its driver pops out (the booth starts recharging).
@@ -1120,7 +1117,7 @@ class Stations {
     if (r == null) return;
     s.drone = null;
     s.brokenDrone = r;
-    strikeBlasts.add(StrikeBlast(r.body.center, r.sender, cause: KoCause.drone));
+    strikeBlasts.add(StrikeBlast(r.body.center, r.sender, cause: KoCause.drone, radius: quadBlastRadius, boothStrikes: 1));
     onDroneCrash?.call(r);
     if (s.user != null) _finish(s);
   }

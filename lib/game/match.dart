@@ -1015,7 +1015,7 @@ class MatchController {
         if (b.reaches(r.hitBox)) stations.breakDrone(stations.dronesStation(r)!);
       }
       for (final s in stations.all) {
-        if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
+        if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, b.boothStrikes);
       }
       for (final f in caught) {
         f.takeHit(cause: b.cause, by: identical(f, b.caller) ? null : b.caller);
