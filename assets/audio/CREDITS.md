@@ -40,8 +40,8 @@ Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). Played
 
 ## Menu music
 
-Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). One of the three plays each time the menu music starts (never the same one twice in a row); the older `music_menu.mp3` only plays if none of them can.
+Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). The first plays under the title screen's demo; the menus play one of the other two each time their music starts (never the same one twice in a row). The older `music_menu.mp3` only plays in the menus if neither of those can.
 
-- `music_menu_01.mp3`: 2:31.
-- `music_menu_02.mp3`: 3:02.
-- `music_menu_03.mp3`: 1:46.
+- `music_menu_01.mp3`: 2:31, the title demo.
+- `music_menu_02.mp3`: 3:02, the menus.
+- `music_menu_03.mp3`: 1:46, the menus.

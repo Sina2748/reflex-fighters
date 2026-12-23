@@ -316,7 +316,13 @@ void main() {
         newGame, (game) async {
       await game.ready();
       final pad = plugIn(game, 1).single;
-      pad.press(PadButton.cross); // the title: Cross starts, like Enter
+      pad.press(PadButton.cross); // the very first press after loading only lets the sound in (the demo's music)...
+      game.update(dt);
+      expect(game.flow.screen, Screen.title);
+      expect(game.sounds.unlocked, isTrue);
+      pad.release(PadButton.cross);
+      game.update(dt);
+      pad.press(PadButton.cross); // ...then on the title Cross starts, like Enter
       game.update(dt);
       expect(game.flow.screen, Screen.mainMenu);
       pad.release(PadButton.cross);

@@ -90,6 +90,7 @@ enum PadAction {
   back, // Circle or Options (menus)
   pause, // Options (in a match)
   controls, // Share or the touchpad click
+  music, // Triangle (Y on Xbox) alone, on the title: the demo's music off / on (it does nothing else there)
 }
 
 /// One controller this frame: what it holds, what just went down, and the menu repeats.
@@ -231,6 +232,7 @@ class Gamepads {
       if (pad.button(PadButton.circle) || pad.button(PadButton.options)) PadAction.back,
       if (pad.button(PadButton.options)) PadAction.pause,
       if (pad.button(PadButton.share) || pad.button(PadButton.touchpad)) PadAction.controls,
+      if (pad.button(PadButton.triangle)) PadAction.music,
     };
   }
 

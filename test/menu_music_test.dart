@@ -5,11 +5,14 @@ import 'package:reflex_fighters/game/sounds.dart';
 
 import 'arena_music_test.dart' show Playing, dt;
 
-// The menu music: three songs (music_menu_01 to _03). Each time the menu music starts, one of them at random, never the
-// same one twice in a row; it keeps playing (looping) while the menus stay. Loaded on demand (the next one ahead). The
-// old music_menu.mp3 plays only if none of them can.
+// The menu music: music_menu_02 and _03 (01 is the title demo's, see demo_music_test.dart). Each time the menu music
+// starts, one of them at random, never the same one twice in a row; it keeps playing (looping) while the menus stay.
+// Loaded on demand (the next one ahead). The old music_menu.mp3 plays only if neither can.
 
 const songs = {1: 'music_menu_01.mp3', 2: 'music_menu_02.mp3', 3: 'music_menu_03.mp3'};
+
+/// The two the menus play (01 is the demo's).
+const menuOnly = {'music_menu_02.mp3', 'music_menu_03.mp3'};
 
 /// Music with a fake engine; the menu songs [have] (number -> file); [fails]: those that won't load.
 class Rig {
@@ -57,7 +60,7 @@ class Rig {
 }
 
 void main() {
-  test('over 50 starts of the menu music, all three songs play, never the same one twice in a row', () async {
+  test('over 50 starts of the menu music, both menu songs (02 and 03) play, never the same one twice in a row, never the demo\'s 01', () async {
     for (final seed in [1, 2, 3]) {
       final r = Rig(seed: seed);
       await r.run(0.5); // (the title: no music)
@@ -69,7 +72,7 @@ void main() {
         await r.run(1.5, want: MusicTrack.fight, song: 'japan'); // ...a match (or the title: no music)
         if (i.isEven) await r.run(1, want: null);
       }
-      expect(picks.toSet(), songs.values.toSet(), reason: 'seed $seed');
+      expect(picks.toSet(), menuOnly, reason: 'seed $seed');
       for (var i = 1; i < picks.length; i++) {
         expect(picks[i], isNot(picks[i - 1]), reason: 'seed $seed, start ${i + 1}: the same one twice in a row');
       }
@@ -80,7 +83,7 @@ void main() {
     final r = Rig();
     await r.run(2, want: MusicTrack.menu);
     final song = r.heard;
-    expect(songs.values, contains(song));
+    expect(menuOnly, contains(song));
     final p = r.on[song]!;
     await r.run(60, want: MusicTrack.menu); // (main menu, How to Play, leaderboard, results...: all the menu music)
     expect(r.heard, song);
@@ -112,17 +115,17 @@ void main() {
     expect(r.loads, hasLength(2)); // (the next one, loaded during the fight)
   });
 
-  test('the old music_menu.mp3 plays if none of the three are there, or none will load', () async {
+  test('the old music_menu.mp3 plays if neither menu song is there, or neither will load', () async {
     final none = Rig(have: const {});
     await none.run(2, want: MusicTrack.menu);
     expect(none.heard, 'music_menu.mp3');
-    final broken = Rig(fails: songs.values.toSet());
+    final broken = Rig(fails: menuOnly);
     await broken.run(3, want: MusicTrack.menu);
     expect(broken.heard, 'music_menu.mp3');
     await broken.run(2, want: MusicTrack.fight);
     await broken.run(3, want: MusicTrack.menu);
     expect(broken.heard, 'music_menu.mp3');
-    // One that won't load: the others still play, in turn.
+    // One that won't load: the other plays every time (the demo's 01 never stands in).
     final one = Rig(fails: {'music_menu_02.mp3'});
     final picks = <String?>[];
     for (var i = 0; i < 10; i++) {
@@ -130,7 +133,10 @@ void main() {
       picks.add(one.heard);
       await one.run(1.5, want: MusicTrack.fight);
     }
-    expect(picks.toSet(), {'music_menu_01.mp3', 'music_menu_03.mp3'});
+    expect(picks.toSet(), {'music_menu_03.mp3'});
+    final onlyDemo = Rig(have: const {1: 'music_menu_01.mp3'});
+    await onlyDemo.run(2, want: MusicTrack.menu);
+    expect(onlyDemo.heard, 'music_menu.mp3');
   });
 
   test('the rest is as before: MUSIC OFF silences it, the fight crossfades in, a pause dims, a big sound ducks it', () async {

@@ -17,6 +17,9 @@ import 'leaderboard.dart' show ScoreStore;
 /// Where the MUSIC setting is kept in browser storage (the board window's staff reset writes it too).
 const String musicSettingKey = 'rf_music';
 
+/// Where the title demo's music on/off (M on the title) is kept in browser storage ('on' / 'off').
+const String demoMusicKey = 'rf_demo_music';
+
 /// The two music tracks (files in assets/audio/, seamless loops).
 enum MusicTrack {
   menu('music_menu'),
@@ -62,9 +65,13 @@ typedef MusicDropper = void Function(String file);
 /// The file name (without its extension) of the song for the arena theme [themeId].
 String songName(String themeId) => '${MusicTrack.fight.name}_$themeId';
 
-/// The menu songs (music_menu_01 to _03): each time the menu music starts, one of them, never the same one twice in a
-/// row. The old single menu track ([MusicTrack.menu]) only plays if none of them can.
+/// The menu songs (music_menu_01 to _03): song [demoSongNumber] (01) is the title demo's (looping); each time the menu
+/// music starts, one of the others (02 or 03), never the same one twice in a row. The old single menu track
+/// ([MusicTrack.menu]) only plays in the menus if neither of those can.
 const int menuSongCount = 3;
+
+/// The menu song the title's CPU vs CPU demo plays.
+const int demoSongNumber = 1;
 
 /// The file name (without its extension) of menu song [n] (1 to [menuSongCount]).
 String menuSongName(int n) => '${MusicTrack.menu.name}_${n.toString().padLeft(2, '0')}';
@@ -108,6 +115,22 @@ class Music {
   /// The level M brings back.
   MusicLevel get lastOn => _lastOn;
 
+  // --- The title demo's music (M on the title) ---
+
+  bool _demoOn = true;
+
+  /// The title demo's music is on (M on the title turns it off and on; only the demo's: the MUSIC setting still rules
+  /// over it, and the menus and fights don't follow this).
+  bool get demoMusicOn => _demoOn;
+  set demoMusicOn(bool value) {
+    if (value == _demoOn) return;
+    _demoOn = value;
+    _store?.write(demoMusicKey, value ? 'on' : 'off');
+  }
+
+  /// M on the title: the demo's music off, or back on.
+  void toggleDemoMusic() => demoMusicOn = !_demoOn;
+
   /// The menu's MUSIC line: OFF -> LOW -> MEDIUM -> HIGH -> OFF ([step] 1), or back the other way.
   void stepLevel(int step) => level = MusicLevel.values[(_level.index + step) % MusicLevel.values.length];
 
@@ -119,6 +142,7 @@ class Music {
 
   /// Read the setting again (the board window's staff reset may have put it back to LOW).
   void readSetting() {
+    _demoOn = _store?.read(demoMusicKey) != 'off';
     final saved = _store?.read(storeKey);
     final found = MusicLevel.values.where((l) => l.name == saved).firstOrNull;
     if (found == null) return;
@@ -126,8 +150,11 @@ class Music {
     if (found != MusicLevel.off) _lastOn = found;
   }
 
-  /// The booth reset (Shift+R three times on the board): LOW again.
-  static void resetSetting(ScoreStore store) => store.write(storeKey, MusicLevel.low.name);
+  /// The booth reset (Shift+R three times on the board): LOW again, and the title demo's music back on.
+  static void resetSetting(ScoreStore store) {
+    store.write(storeKey, MusicLevel.low.name);
+    store.write(demoMusicKey, 'on');
+  }
 
   // --- State ---
 
@@ -189,10 +216,10 @@ class Music {
 
   /// For the sound board: "music_menu_01  music_menu_01.mp3  FOUND", or "missing".
   String describeMenuSong(int n) {
-    final file = menuSongs[n];
-    if (file == null) return '${menuSongName(n)}  missing';
+    final file = menuSongs[n], what = n == demoSongNumber ? ' (title demo)' : ' (menus)';
+    if (file == null) return '${menuSongName(n)}$what  missing';
     final state = _failed.contains(file) ? ', would not load' : _ready.contains(file) ? ', loaded' : '';
-    return '${menuSongName(n)}  $file  FOUND$state';
+    return '${menuSongName(n)}$what  $file  FOUND$state';
   }
 
   /// The Test Lab sound board: play menu song [n] for [previewTime] (once it is loaded).
@@ -249,8 +276,14 @@ class Music {
   /// An arena song or a menu song: loaded on demand (and dropped again), not at the start.
   bool _onDemand(String file) => _isSong(file) || menuSongs.containsValue(file);
 
-  /// The menu songs that can still play (found, and not failed to load).
-  List<String> get _menuChoices => [for (final f in menuSongs.values) if (!_failed.contains(f)) f];
+  /// The title demo's song (music_menu_01), if found.
+  String? get demoSong => menuSongs[demoSongNumber];
+
+  /// The menu songs that can still play in the menus (found, not failed to load, and not the demo's).
+  List<String> get _menuChoices => [
+        for (final e in menuSongs.entries)
+          if (e.key != demoSongNumber && !_failed.contains(e.value)) e.value,
+      ];
 
   /// A random menu song other than [not] (any, if it is the only one left); null if none can play.
   String? _pickMenu(String? not) {
@@ -294,7 +327,9 @@ class Music {
   void _load(String file) {
     _used[file] = _frame;
     final loader = _loader;
-    if (loader == null || _ready.contains(file) || _loading.contains(file) || _failed.contains(file)) return;
+    // (Not before the first key or click: the browser can't decode music yet, and the engine would say it failed,
+    // which would count for good. The title's demo song and the next menu song were asked for that early.)
+    if (!unlocked || loader == null || _ready.contains(file) || _loading.contains(file) || _failed.contains(file)) return;
     if (!_makeRoom()) return; // (every song held is playing or fading: tried again later)
     _loading.add(file);
     try {
@@ -337,10 +372,15 @@ class Music {
   /// Every frame: [want] is the track the screen wants (null: none, the other fades out over [fadeTime]); with the
   /// fight music, [song] is the arena's theme (its song plays instead once loaded, the fight music until then) and
   /// [next] the next arena's theme, if known (its song is loaded meanwhile). [dim]: the pause / "Still there?" /
-  /// controls box.
-  void update(double dt, {MusicTrack? want, String? song, String? next, bool dim = false}) {
+  /// controls box. [demo]: the title's demo is on (no [want]): its song plays, looping, unless [demoMusicOn] is off.
+  void update(double dt, {MusicTrack? want, String? song, String? next, bool dim = false, bool demo = false}) {
     _frame++;
     String? wantFile = want == null ? null : found[want];
+    final demoFile = demoSong;
+    if (demo && want == null && demoFile != null) {
+      _load(demoFile); // (loaded at once: the title is where the game starts; it carries on loading while muted)
+      if (_demoOn && _ready.contains(demoFile)) wantFile = demoFile;
+    }
     // The menu songs: a new one each time the menu music starts (it keeps playing, looping, while the menus stay).
     if (menuSongs.isNotEmpty) {
       if (want == MusicTrack.menu) {

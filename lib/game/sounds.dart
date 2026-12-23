@@ -10,7 +10,7 @@ import 'music.dart';
 import 'sound_backend.dart';
 import 'sound_list.dart';
 
-export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, menuSongCount, menuSongName, musicSettingKey, songName;
+export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, demoMusicKey, demoSongNumber, menuSongCount, menuSongName, musicSettingKey, songName;
 export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
