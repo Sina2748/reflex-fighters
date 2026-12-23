@@ -1325,6 +1325,7 @@ void main() {
           'keep' => [StationKind.missile],
           'sphinx' => [StationKind.airStrike], // (Task 11.0)
           'chimes' => [StationKind.quadcopter],
+          'dragonwall' => [StationKind.missile],
           _ => isEmpty,
         }, reason: game.id);
       }

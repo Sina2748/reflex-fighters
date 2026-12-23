@@ -317,7 +317,7 @@ void main() {
     expect(lab.showSoundBoard, isTrue);
     expect(lab.shownList.length, Sfx.values.length + 2 + ArenaThemes.all.length); // (the two music tracks, then a song per theme)
     expect(lab.shownList[Sfx.values.length + 1].text, 'music_fight  music_fight.mp3  FOUND');
-    expect(lab.shownList.last.text, 'music_fight_romania  missing (plays the fight music)'); // (this test game has no songs)
+    expect(lab.shownList.last.text, '${songName(ArenaThemes.all.last.id)}  missing (plays the fight music)'); // (this test game has no songs)
     expect(lab.shownList.first.text, startsWith('swing  swing_1.mp3, swing_2.mp3  FOUND'));
     lab.soundSelected = Sfx.punch.index;
     lab.shownList[lab.soundSelected].run(0);

@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'folded_arena_art.dart' show ArenaLook;
 import 'folded_items_art.dart' show newPaint;
 
+part 'folded_country_skies_2.dart';
+
 // Task 11.0: the five country skies (Japan, Egypt, Brazil, the UK, Romania), each a famous landmark in flat folded
 // facets (a lit half in the far colour, a shaded half in the darker far colour, a few creases), recorded once into
 // the cached sky picture with the others (folded_arena_art.dart). The landmark is big (about 60-80% of the screen's
@@ -17,7 +19,7 @@ import 'folded_items_art.dart' show newPaint;
 const Color skyCream = Color(0xFFE9DDBE);
 
 /// The country themes these skies are for.
-const countryThemes = {'japan', 'egypt', 'brazil', 'uk', 'romania'};
+const countryThemes = {'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us'};
 
 /// A shape in two facets: [lit] in the far colour, [shaded] in the darker far colour.
 void _two(Canvas c, List<Offset> lit, List<Offset> shaded, ArenaLook look) {
@@ -50,7 +52,7 @@ bool paintCountrySky(Canvas c, ArenaLook look, String themeId, Size size, Paint 
     case 'romania':
       _bran(c, look, size, crease);
     default:
-      return false;
+      return _paintSky2(c, look, themeId, size, crease); // (Task 11.2: China, India, France, Italy, the USA)
   }
   return true;
 }
@@ -411,5 +413,7 @@ void paintCountryLife(Canvas c, ArenaLook look, String themeId, Size size, doubl
           ..close();
         c.drawPath(_shape, _life);
       }
+    default:
+      _paintLife2(c, look, themeId, size, t);
   }
 }

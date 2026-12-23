@@ -588,7 +588,161 @@ const draculaJson = r'''
 }
 ''';
 
+const dragonwallJson = r'''
+{
+  "id": "dragonwall",
+  "name": "Dragon Wall",
+  "theme": "china",
+  "width": 2800,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":900,"height":0},
+  "p2": {"x":1900,"height":0},
+  "itemWeights": {"darts":1.4},
+  "pieces": [
+    {"kind":"missile","x":1400,"height":0},
+    {"kind":"barrier","x":1250,"width":24,"height":110},
+    {"kind":"barrier","x":1550,"width":24,"height":110},
+    {"kind":"floor","x":1120,"height":450,"material":"cement"},
+    {"kind":"floor","x":1680,"height":450,"material":"cement"},
+    {"kind":"ledge","x":1400,"height":300,"width":360},
+    {"kind":"ledge","x":110,"height":150,"width":220},
+    {"kind":"ledge","x":2690,"height":150,"width":220},
+    {"kind":"ledge","x":640,"height":300,"width":720},
+    {"kind":"ledge","x":2160,"height":300,"width":720},
+    {"kind":"ledge","x":640,"height":450,"width":240},
+    {"kind":"ledge","x":2160,"height":450,"width":240}
+  ]
+}
+''';
+
+const marblemoonJson = r'''
+{
+  "id": "marblemoon",
+  "name": "Marble Moon",
+  "theme": "india",
+  "width": 2400,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1700,"height":0},
+  "itemWeights": {"gasCan":1.5},
+  "pieces": [
+    {"kind":"sea","from":320,"to":480},
+    {"kind":"sea","from":1130,"to":1270},
+    {"kind":"sea","from":1920,"to":2080},
+    {"kind":"fan","x":900,"height":0,"direction":"up","alwaysOn":false,"length":420},
+    {"kind":"fan","x":1500,"height":0,"direction":"up","alwaysOn":false,"length":420},
+    {"kind":"ledge","x":400,"height":150,"width":300},
+    {"kind":"ledge","x":1200,"height":150,"width":300},
+    {"kind":"ledge","x":2000,"height":150,"width":300},
+    {"kind":"ledge","x":120,"height":300,"width":240},
+    {"kind":"ledge","x":650,"height":300,"width":220},
+    {"kind":"ledge","x":1200,"height":300,"width":200},
+    {"kind":"ledge","x":1750,"height":300,"width":220},
+    {"kind":"ledge","x":2280,"height":300,"width":240},
+    {"kind":"ledge","x":650,"height":450,"width":200},
+    {"kind":"ledge","x":1200,"height":450,"width":300},
+    {"kind":"ledge","x":1750,"height":450,"width":200}
+  ]
+}
+''';
+
+const ironlaceJson = r'''
+{
+  "id": "ironlace",
+  "name": "Iron Lace",
+  "theme": "france",
+  "width": 2200,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":600,"height":0},
+  "p2": {"x":1600,"height":0},
+  "itemWeights": {"stick":1.4},
+  "pieces": [
+    {"kind":"wall","x":120,"base":0,"material":"paper"},
+    {"kind":"wall","x":2080,"base":0,"material":"paper"},
+    {"kind":"spring","x":1100,"width":60,"base":0},
+    {"kind":"liftH","from":800,"to":1400,"height":300,"width":200,"speed":190},
+    {"kind":"liftH","from":900,"to":1300,"height":600,"width":200,"speed":180},
+    {"kind":"ledge","x":450,"height":150,"width":300},
+    {"kind":"ledge","x":560,"height":300,"width":260},
+    {"kind":"ledge","x":660,"height":450,"width":240},
+    {"kind":"ledge","x":680,"height":600,"width":200},
+    {"kind":"ledge","x":1750,"height":150,"width":300},
+    {"kind":"ledge","x":1640,"height":300,"width":260},
+    {"kind":"ledge","x":1540,"height":450,"width":240},
+    {"kind":"ledge","x":1520,"height":600,"width":200},
+    {"kind":"ledge","x":1100,"height":750,"width":600},
+    {"kind":"ledge","x":1100,"height":900,"width":400},
+    {"kind":"ledge","x":1100,"height":1050,"width":220}
+  ]
+}
+''';
+
+const gladiatorJson = r'''
+{
+  "id": "gladiator",
+  "name": "Gladiator's Ring",
+  "theme": "italy",
+  "width": 2600,
+  "height": 1300,
+  "wind": 1,
+  "p1": {"x":650,"height":0},
+  "p2": {"x":1950,"height":0},
+  "itemWeights": {"saw":1.4,"stick":1.4},
+  "pieces": [
+    {"kind":"wall","x":100,"base":0,"material":"brick"},
+    {"kind":"wall","x":2500,"base":0,"material":"brick"},
+    {"kind":"pit","x":1000,"width":130},
+    {"kind":"pit","x":1600,"width":130},
+    {"kind":"barrier","x":1300,"width":24,"height":70},
+    {"kind":"ledge","x":400,"height":150,"width":260},
+    {"kind":"ledge","x":130,"height":300,"width":260},
+    {"kind":"ledge","x":400,"height":450,"width":260},
+    {"kind":"ledge","x":130,"height":600,"width":260},
+    {"kind":"ledge","x":2200,"height":150,"width":260},
+    {"kind":"ledge","x":2470,"height":300,"width":260},
+    {"kind":"ledge","x":2200,"height":450,"width":260},
+    {"kind":"ledge","x":2470,"height":600,"width":260}
+  ]
+}
+''';
+
+const libertyJson = r'''
+{
+  "id": "liberty",
+  "name": "Liberty Harbour",
+  "theme": "us",
+  "width": 2600,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":480,"height":0},
+  "p2": {"x":1300,"height":0},
+  "itemWeights": {"bomb":1.4},
+  "pieces": [
+    {"kind":"sea","from":700,"to":1050},
+    {"kind":"sea","from":1550,"to":1900},
+    {"kind":"wall","x":100,"base":0,"material":"brick"},
+    {"kind":"wall","x":2070,"base":0,"material":"brick"},
+    {"kind":"liftH","from":1660,"to":1790,"height":66,"width":220,"speed":120},
+    {"kind":"ledge","x":875,"height":150,"width":480},
+    {"kind":"ledge","x":380,"height":150,"width":220},
+    {"kind":"ledge","x":560,"height":300,"width":220},
+    {"kind":"ledge","x":2350,"height":150,"width":220},
+    {"kind":"ledge","x":2480,"height":300,"width":240},
+    {"kind":"ledge","x":1300,"height":300,"width":300},
+    {"kind":"ledge","x":1300,"height":450,"width":240}
+  ]
+}
+''';
+
 const arenaData = [
   deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
   heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
+  dragonwallJson,
+  marblemoonJson,
+  ironlaceJson,
+  gladiatorJson,
+  libertyJson,
 ];

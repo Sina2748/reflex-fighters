@@ -27,7 +27,7 @@ void main() {
   test('the six arenas from arena_data.dart are exactly the ones in v0.16.0: every piece, the starts, sizes and item weights', () {
     expect([for (final a in Arenas.all.take(legacyArenas.length)) a.id], [for (final l in legacyArenas) l.id]);
     expect([for (final a in Arenas.all) a.id],
-        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula']);
+        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty']);
     for (var i = 0; i < legacyArenas.length; i++) {
       final a = Arenas.all[i], old = legacyArenas[i];
       expect((a.name, a.width, a.height, a.p1StartX, a.p2StartX, a.p1StartHeight, a.p2StartHeight),
@@ -40,7 +40,7 @@ void main() {
 
   test('each arena keeps its old colours through its theme; both Volcanoes use the Volcano theme', () {
     expect([for (final a in Arenas.all) a.themeId],
-        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano', 'desk', 'desk', 'desk', 'ship', 'temple', 'dungeon', 'japan', 'egypt', 'brazil', 'uk', 'romania']);
+        ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano', 'desk', 'desk', 'desk', 'ship', 'temple', 'dungeon', 'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us']);
     const old = {
       'desk': (0xFF0E1A2B, 0xFF1F3A5F),
       'dungeon': (0xFF211B2D, 0xFF4A405C),
@@ -89,10 +89,10 @@ void main() {
   });
 
   test('every theme in ArenaThemes.all loads, and an arena in any of them builds and draws its colours', () {
-    expect([for (final t in ArenaThemes.all) t.id], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'japan', 'egypt', 'brazil', 'uk', 'romania']);
+    expect([for (final t in ArenaThemes.all) t.id], ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us']);
     // (Task 11.0: the country themes' classic look: their sky as the background, their dark tone as the floor.)
     expect([for (final t in ArenaThemes.all.skip(5)) (t.backgroundColour.toARGB32(), t.floorColour.toARGB32())],
-        [(0xFF1C1424, 0xFF5E5248), (0xFF1D150E, 0xFF6A5232), (0xFF0B1F1A, 0xFF4D5A3C), (0xFF141A1A, 0xFF4C4A42), (0xFF1A0E14, 0xFF453836)]);
+        [(0xFF1C1424, 0xFF5E5248), (0xFF1D150E, 0xFF6A5232), (0xFF0B1F1A, 0xFF4D5A3C), (0xFF141A1A, 0xFF4C4A42), (0xFF1A0E14, 0xFF453836), (0xFF14241F, 0xFF5D574B), (0xFF1C1424, 0xFF584960), (0xFF1A1721, 0xFF625446), (0xFF241B14, 0xFF615447), (0xFF142423, 0xFF4B5D57)]);
     for (final t in ArenaThemes.all) {
       final a = Arena.parse(Arena.desk.toJsonText().replaceFirst('"theme": "desk"', '"theme": "${t.id}"'));
       expect((a.themeId, a.backgroundColour, a.floorColour), (t.id, t.backgroundColour, t.floorColour));
