@@ -37,6 +37,9 @@ class ArenaBuilder {
   String id = 'new';
   String name = 'New arena';
   String themeId = 'desk';
+
+  /// Task 12.0: the sky picture, if not the theme's own (null: the theme's). Kept when an arena is opened and saved.
+  String? backdropId;
   double width = newWidth;
   double height = newHeight;
   double wind = 1;
@@ -84,6 +87,7 @@ class ArenaBuilder {
     id = a.id;
     name = a.name;
     themeId = a.themeId;
+    backdropId = a.backdropId == a.themeId ? null : a.backdropId;
     width = a.width;
     height = a.height;
     wind = a.layout.windScale;
@@ -101,7 +105,7 @@ class ArenaBuilder {
 
   /// The arena as it stands.
   Arena toArena() => Arena.fromPieces(
-      id: id, name: name, themeId: themeId, width: width, height: height, wind: wind, itemWeights: Map.of(itemWeights), pieces: pieces);
+      id: id, name: name, themeId: themeId, backdropId: backdropId, width: width, height: height, wind: wind, itemWeights: Map.of(itemWeights), pieces: pieces);
 
   /// A short id from a name, e.g. 'My Arena 2' -> 'my_arena_2'.
   static String slug(String name) {
@@ -116,6 +120,7 @@ class ArenaBuilder {
         'id': id,
         'name': name,
         'theme': themeId,
+        'backdrop': backdropId,
         'width': width,
         'height': height,
         'wind': wind,
@@ -129,6 +134,7 @@ class ArenaBuilder {
     id = j['id'] as String;
     name = j['name'] as String;
     themeId = j['theme'] as String;
+    backdropId = j['backdrop'] as String?;
     width = (j['width'] as num).toDouble();
     height = (j['height'] as num).toDouble();
     wind = (j['wind'] as num).toDouble();

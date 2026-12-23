@@ -478,8 +478,11 @@ class ArenaChecks {
   /// would depend on how you walked off).
   static List<String> _movesThatFail(Arena arena, LedgeGraph graph) {
     final world = arena.layout;
+    // (The graph's own ledges: a ledge with a raised cement or spike wall on it is split into the stretches either side
+    // (Task 11.0: playing the whole ledge started a fighter on the wall itself).)
+    final ledges = graph.arena.ledges;
     final out = <String>[];
-    for (final l in world.ledges) {
+    for (final l in ledges) {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left)) continue;
         final on = _walkOff(arena, l, left: left);
@@ -492,8 +495,8 @@ class ArenaChecks {
       }
     }
     final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
-    for (final from in <Ledge?>[...floors, ...world.ledges]) {
-      for (final to in world.ledges) {
+    for (final from in <Ledge?>[...floors, ...ledges]) {
+      for (final to in ledges) {
         if (!graph.canJump(from, to)) continue;
         var x = graph.isFloor(from) ? (to.centreX + 300).clamp(world.minX, world.maxX) : from!.centreX;
         if (from != null && graph.isFloor(from)) {
@@ -506,7 +509,7 @@ class ArenaChecks {
     }
     for (final s in world.springs) {
       if (s.raised) continue; // (only floor springs are played through here)
-      for (final to in world.ledges) {
+      for (final to in ledges) {
         if (!graph.canSpring(s, to)) continue;
         var x = s.centreX + (s.centreX < arena.width / 2 ? 100 : -100);
         final island = graph.islandAt(s.centreX);
@@ -517,8 +520,8 @@ class ArenaChecks {
       }
     }
     for (final f in world.fans) {
-      for (final from in <Ledge?>[...floors, ...world.ledges]) {
-        for (final to in world.ledges) {
+      for (final from in <Ledge?>[...floors, ...ledges]) {
+        for (final to in ledges) {
           if (!graph.canUpdraft(f, from, to)) continue;
           // From a step or two beside the fan on what it stands on.
           var x = f.x + (f.x < arena.width / 2 ? 1 : -1) * (Fan.verticalWidth / 2 + 80);
@@ -539,7 +542,7 @@ class ArenaChecks {
   static List<String> _ridesThatFail(Arena arena, LedgeGraph graph) {
     final world = arena.layout, out = <String>[];
     final floors = graph.islands.isEmpty ? const <Ledge?>[null] : graph.islands;
-    for (final from in <Ledge?>[...floors, ...world.ledges]) {
+    for (final from in <Ledge?>[...floors, ...graph.arena.ledges]) { // (the graph's ledges: split at raised walls)
       for (final p in world.platforms) {
         for (final m in graph.ridesFrom(from, p)) {
           final stop = p.ledgeAt(m.boardAtEnd);
@@ -614,9 +617,14 @@ class ArenaChecks {
     final brain = CpuBrain(_cpu, random: Random(1))..onlyMove = ride; // (a ride: that one, not some other way)
     final targetX = to?.centreX ?? (ride == null ? x : graph.aimOnto(ride.platform!.ledgeAt(!ride.boardAtEnd), null) ?? x);
     bool there() => !me.isAirborne && me.standingLedge is! PlatformLedge && graph.levelAt(me.standingLedge, me.position.x) == to;
+    // (The CPU finds its way by the arena's own ledges: for a stretch of one split by a raised wall, that ledge, aiming at
+    // the stretch's middle; it works out the stretch itself.)
+    final target = to == null || world.ledges.contains(to)
+        ? to
+        : world.ledges.firstWhere((l) => (l.height - to.height).abs() < 0.5 && l.left <= to.left + 0.5 && l.right >= to.right - 0.5, orElse: () => to);
     for (var t = 0.0; t < seconds; t += dt) {
       if (there() && (ride == null || brain.rodeOnce)) return true;
-      brain.travel(me, targetX, to);
+      brain.travel(me, targetX, target);
       hazards.update(dt);
       me.step(dt, other);
       if (me.state == FighterState.defeated) return false;

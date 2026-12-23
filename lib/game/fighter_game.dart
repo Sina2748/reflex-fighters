@@ -49,6 +49,7 @@ import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
 import 'folded/folded_items_art.dart';
 import 'folded/folded_arena_art.dart';
+import 'folded/weather.dart';
 
 /// The whole game: the world (arena, two fighters, items), a camera that
 /// follows the fighters, the match rules and the on-screen text. The world is
@@ -371,6 +372,24 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
+  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under DEMO
+
+  /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
+  String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
+
+  /// A controller was used last (a pad's press after the last key press): the title's demo-music hint shows its
+  /// button (Triangle, Y on Xbox, X on Nintendo) instead of M.
+  bool padUsedLast = false;
+
+  /// The title's corner hint for the demo's music, as chips: [M] (or the pad's Triangle / Y) "music on" / "music off".
+  List<KeyPart> get demoMusicHintParts =>
+      [KeyPart(padUsedLast ? 'Triangle' : 'M'), KeyPart.text('music ${sounds.music.demoMusicOn ? 'on' : 'off'}')];
+
+  /// The same hint as plain text, e.g. "M  music on" or "Triangle  music off" (Y on an Xbox pad).
+  String get demoMusicHint => '${padUsedLast ? KeyChips.label('Triangle') : 'M'}  music ${sounds.music.demoMusicOn ? 'on' : 'off'}';
+
+  /// A click or tap anywhere on the page: lets the browser play sound, like a key (the title's demo music starts).
+  void pointerDown() => sounds.unlock();
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
@@ -421,6 +440,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// Where the camera looks and how far it zooms (see follow_camera.dart).
   late final followCamera = FollowCamera(worldWidth: _arena.width, worldHeight: _arena.height);
+  int _musicMatch = -1; // the match the arena songs' places belong to (see Music.newMatch)
+  late final _backdrop = _FoldedBackdrop(this); // (the folded sky and the country skies' live effects)
   int _roundsSeen = -1; // the camera snaps when a new round starts
 
   /// Text for the version label: just the number on prod, plus the commit on test builds.
@@ -486,7 +507,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
-  /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
+  /// screens. None of these on the title: its demo plays its own song (music_menu_01, see [Music.update]'s demo; M on
+  /// the title turns it off and on), crossfading into the menus' when someone presses a key.
   static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
         Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
@@ -549,7 +571,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     );
     world.add(_sky);
     world.add(_FoldedFloor(this));
-    camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
+    camera.backdrop.add(_backdrop); // the folded sky, behind the world (screen space, parallax)
 
     // The fighters, from the roster (their colour and art) at the arena's starts, player 1 facing right.
     final starts = startsFor(_arena, inputs.length);
@@ -822,6 +844,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: grey);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
@@ -936,7 +959,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Shockwave(Vector2(at.dx, at.dy), radius * CameraFx.ringScale));
     final view = followCamera.centre, onScreen = _onScreen(at);
     fx.event(e, at: at, viewCentre: view, onScreen: onScreen);
-    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen));
+    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen),
+        cap: CameraFx.pileCap(e) == null ? null : CameraFx.blastKick); // (an air strike's blasts don't pile up)
     if (onScreen || caught.isNotEmpty) {
       fx.punch(CameraFx.blastPunch);
       fx.flash(peak: caught.isNotEmpty ? CameraFx.flashPeak : CameraFx.blastFlash);
@@ -996,6 +1020,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   ShakeLevel get shakeLevel => fx.level;
+
+  /// Task 11.7: the country arenas' weather is drawn (folded look only, see [_FoldedBackdrop]): unless the Test Lab
+  /// line "Weather layer" is OFF, or SCREEN SHAKE is OFF (motion-sensitive players).
+  bool get weatherShown => lab.weatherOn && fx.level != ShakeLevel.off;
 
   /// Step SCREEN SHAKE: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
   void stepShake(int step) => shakeLevel = ShakeLevel.values[(fx.level.index + step) % ShakeLevel.values.length];
@@ -1073,7 +1101,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
+    sounds.demoMix = flow.screen == Screen.title; // (the title's demo: its effects quieter, its music the main sound)
     flow.update(gameDt); // moves the match on, unless it is paused
+    sounds.demoMix = flow.screen == Screen.title;
     if (wasDemo && !flow.demoRunning) _clearEffects();
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
@@ -1095,9 +1125,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateLoops(frozen || gameDt == 0);
+    if (match.matchesBegun != _musicMatch) {
+      _musicMatch = match.matchesBegun;
+      sounds.music.newMatch(); // (the arena songs start over in a new match; within one they carry on)
+    }
     sounds.music.update(dt, // (real time: the fades go on under the Test Lab panel too)
         want: musicFor(flow.screen),
-        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
+        song: match.arena?.themeId, // Task 11.1: the arena's own song, if its theme has one
+        next: match.upcomingArena?.themeId,
+        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere,
+        demo: flow.screen == Screen.title);
     super.update(frozen ? 0 : gameDt);
     for (final f in fighters) {
       if (f.floats) {
@@ -1162,6 +1199,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
+    _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
@@ -1273,7 +1311,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -1349,7 +1387,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
-    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+    final wasLocked = !sounds.unlocked;
+    if (pads.anyPress) {
+      sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+      padUsedLast = true;
+    }
+    if (flow.screen == Screen.title && pads.anyPress) {
+      // The title: Triangle (Y) turns the demo's music off and on (it does nothing else there); and the very first
+      // press after loading only lets the sound in (the demo's music starts), it doesn't start a game.
+      if (pads.frames.any((f) => f.pressed.contains(PadAction.music))) sounds.music.toggleDemoMusic();
+      if (wasLocked) return;
+    }
     if (flow.screen == Screen.join) {
       // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
       // leaves (or with nobody in, goes back to the menu).
@@ -1432,7 +1480,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
-    if (event is KeyDownEvent) sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
+    final wasLocked = !sounds.unlocked;
+    if (event is KeyDownEvent) {
+      sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
+      padUsedLast = false;
+    }
+    if (event is KeyDownEvent && wasLocked && flow.screen == Screen.title && !(!isProd && lab.open)) {
+      // The very first key after loading only lets the sound in (the demo's music starts): it doesn't start a game.
+      // (M still turns the demo's music off.)
+      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.music.toggleDemoMusic();
+      return KeyEventResult.handled;
+    }
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -1455,7 +1513,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
+      if (event.logicalKey == LogicalKeyboardKey.keyM) {
+        // M: on the title, the demo's music off / on (nothing else); anywhere else, everything off / on.
+        flow.screen == Screen.title ? sounds.music.toggleDemoMusic() : sounds.toggleMute();
+      }
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
         // A key for the screens (pause, a menu choice...). If it just resumed the match, the
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
@@ -1489,6 +1550,7 @@ class _Screens extends PositionComponent {
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
+  static const double demoMusicHintY = 30; // the title's "[M] music on" hint: the middle of its chips, top left
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
@@ -1541,6 +1603,11 @@ class _Screens extends PositionComponent {
     const cx = FighterGame.arenaWidth / 2;
     switch (flow.screen) {
       case Screen.title:
+        // The demo's music on / off, small and faint in the top-left corner: M, or the controller's Triangle (its own
+        // symbol: Y on Xbox) if one was used last.
+        if (!game.builderOpen) {
+          KeyChips.draw(canvas, [(game.demoMusicHintParts, FighterGame.controlsHintColour)], 16, demoMusicHintY, FighterGame.controlsHintSize, centred: false);
+        }
       case Screen.playing:
         break;
       case Screen.mainMenu:
@@ -3593,10 +3660,10 @@ class _StationShots extends PositionComponent with FightOnly {
       }
     }
     // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
-    // each would hit (so you can see which side a ledge covers you from), stronger as they come. (The crosshair: see
-    // [_StrikeCrosshairs], on top of everything.)
+    // each would hit (so you can see which side a ledge covers you from), stronger as they come, full until the last
+    // missile lands, then fading out. (The crosshair: see [_StrikeCrosshairs], on top of everything.)
     for (final a in stations.airStrikes) {
-      _strikeBand(canvas, stations, a, strength: 1 - a.warningLeft / Stations.airStrikeImpact);
+      _strikeBand(canvas, stations, a, strength: a.bandStrength);
     }
     for (final m in stations.strikeMissiles) {
       if (!stations.airStrikes.contains(m.strike)) _strikeBand(canvas, stations, m.strike, strength: 1);
@@ -3685,6 +3752,7 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
       drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
     }
     for (final a in stations.airStrikes) {
+      if (a.landed) continue; // (over: only its band fades out)
       drawCrosshair(canvas, a.target, 1 / z,
           pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
           countdown: a.warningLeft / Stations.airStrikeImpact);
@@ -3843,11 +3911,24 @@ class HazardGallery extends PositionComponent {
   }
 }
 
+/// The game seconds the country skies' live effects are at (Task 11.0; the tests: it stands still while paused).
+extension BackdropClock on FighterGame {
+  double get backdropClock => _backdrop._clock;
+}
+
 /// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
 /// shapes, from a cached picture, sliding at [parallax] x the camera. The menus and title show their own look.
 class _FoldedBackdrop extends Component {
   _FoldedBackdrop(this.game);
   final FighterGame game;
+
+  /// Game seconds for the country skies' live effects (Task 11.0): they stand still while the game is paused.
+  double _clock = 0;
+
+  @override
+  void update(double dt) {
+    if (!game.flow.frozen) _clock += dt;
+  }
 
   @override
   void render(Canvas canvas) {
@@ -3856,7 +3937,13 @@ class _FoldedBackdrop extends Component {
     if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
     final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
-    FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
+    FoldedSky.draw(canvas, game.arenaLook, a.backdropId, screen, shift); // (Task 12.0: the arena's own landmark)
+    FoldedSky.drawLife(canvas, game.arenaLook, a.backdropId, screen, shift, _clock); // (behind the play layer: the backdrop)
+    if (game.weatherShown) {
+      // Task 11.7: the weather, between the backdrop and the play layer (its own parallax, halfway between theirs).
+      final drift = Offset(-(cam.x - a.width / 2) * weatherParallax * zoom, -(cam.y - a.height / 2) * weatherParallax * zoom);
+      Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock, backdropId: a.backdropId);
+    }
   }
 }
 

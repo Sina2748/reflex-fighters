@@ -19,7 +19,7 @@ import 'package:reflex_fighters/game/sounds.dart';
 
 const dt = 1 / 60;
 
-/// A match whose arenas loop, as in the game ([arenas]: a list to use instead of Arenas.all).
+/// A match whose arenas loop, as in the game: the playable ones ([arenas]: a list to use instead).
 MatchController rotating({int seed = 1, List<Arena>? arenas}) {
   Fighter make(bool right) => Fighter(
       color: const Color(0xFF000000),
@@ -31,7 +31,7 @@ MatchController rotating({int seed = 1, List<Arena>? arenas}) {
       random: Random(seed),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 1)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(seed + 2)))
-    ..arenas = arenas ?? Arenas.all
+    ..arenas = arenas ?? Arenas.playable
     ..useArenas();
 }
 
@@ -94,23 +94,23 @@ void main() {
 
   group('2 PLAYERS', () {
     test('the first round after loading is in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
-      expect(firsts, Arenas.all.toSet());
+      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
+      expect(firsts, Arenas.playable.toSet());
     });
 
     test('then every round is in the next arena, in order, wrapping round at the end', () {
       for (final seed in [1, 2, 3]) {
         final m = rotating(seed: seed);
-        final rounds = twoPlayerRounds(m, 2 * Arenas.all.length + 1);
-        final first = Arenas.all.indexOf(rounds.first!);
-        expect(rounds, [for (var i = 0; i < rounds.length; i++) Arenas.all[(first + i) % Arenas.all.length]], reason: 'seed $seed');
+        final rounds = twoPlayerRounds(m, 2 * Arenas.playable.length + 1);
+        final first = Arenas.playable.indexOf(rounds.first!);
+        expect(rounds, [for (var i = 0; i < rounds.length; i++) Arenas.playable[(first + i) % Arenas.playable.length]], reason: 'seed $seed');
       }
     });
 
     test('the loop carries on into the next match (back-to-back matches keep showing new arenas)', () {
       final m = rotating()..start(GameMode.twoPlayer);
-      final first = Arenas.all.indexOf(m.arena!);
-      Arena after(int rounds) => Arenas.all[(first + rounds) % Arenas.all.length];
+      final first = Arenas.playable.indexOf(m.arena!);
+      Arena after(int rounds) => Arenas.playable[(first + rounds) % Arenas.playable.length];
       nextRound(m);
       expect(m.arena, after(1));
       nextRound(m); // 2 - 0: the match is over
@@ -154,8 +154,8 @@ void main() {
         ..unpinArena();
       final after = twoPlayerRounds(m, 3);
       expect(after.toSet(), hasLength(3)); // the loop again: a new arena each round
-      final first = Arenas.all.indexOf(after.first!);
-      expect(after, [for (var i = 0; i < 3; i++) Arenas.all[(first + i) % Arenas.all.length]]);
+      final first = Arenas.playable.indexOf(after.first!);
+      expect(after, [for (var i = 0; i < 3; i++) Arenas.playable[(first + i) % Arenas.playable.length]]);
     });
   });
 
@@ -172,8 +172,8 @@ void main() {
     }
 
     test('the first run after loading starts in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
-      expect(firsts, Arenas.all.toSet());
+      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
+      expect(firsts, Arenas.playable.toSet());
     });
 
     /// Lose the current Survival opponent and wait for the run-over screen.
@@ -185,11 +185,11 @@ void main() {
       expect(m.phase, MatchPhase.matchOver);
     }
 
-    Arena after(Arena a) => Arenas.all[(Arenas.all.indexOf(a) + 1) % Arenas.all.length];
+    Arena after(Arena a) => Arenas.playable[(Arenas.playable.indexOf(a) + 1) % Arenas.playable.length];
 
     test('losing to opponent 1 and playing again: the next run is in the next arena, never the same one', () {
       final m = rotating()..start(GameMode.survival);
-      for (var i = 0; i < 2 * Arenas.all.length; i++) {
+      for (var i = 0; i < 2 * Arenas.playable.length; i++) {
         final lostIn = m.arena!;
         lose(m);
         m.restart(); // PLAY AGAIN
@@ -216,16 +216,17 @@ void main() {
     });
 
     test('then each opponent is in the next arena, through every arena and round again; the start of each says its place in the run', () {
-      final n = Arenas.all.length;
+      final n = Arenas.playable.length;
       for (final seed in [1, 2, 3]) {
         final seen = runArenas(rotating(seed: seed), 2 * n + 2);
-        final first = Arenas.all.indexOf(seen.first.$1!);
+        final first = Arenas.playable.indexOf(seen.first.$1!);
         for (var i = 0; i < seen.length; i++) {
-          final arena = Arenas.all[(first + i) % n];
+          final arena = Arenas.playable[(first + i) % n];
           expect(seen[i], (arena, 'Arena ${i % n + 1}: ${arena.name}'), reason: 'seed $seed, opponent ${i + 1}');
         }
       }
-      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep']);
+      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep',
+        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes', 'Bosphorus Watch', 'Thunder Gate', 'Palace of Echoes', 'Windmill Row', 'Rose Canyon', 'Roots of Stone', 'River of Dawn', 'Lantern Palace', 'Hall of Kings', 'Frozen Tower', 'Stone Giants', "Explorer's Tower", 'Longship Hall', 'Sandcastle Citadel', 'Tabletop Storm', 'Floating Gate', 'Clay Army', 'Palace of Winds', 'Colossus Court', 'Abbey Island', 'Off Balance', 'Solstice Stones', 'Canyon Edge', "Devil's Throat", 'Twelve Stacks', 'White Caldera', 'Balloon Valley', 'Twin Spires', 'Aqueduct Run', 'Rooftop Canal', 'Needle Rock', 'Thirty-Three Arches', 'Howling Towers', "Troll's Tongue", 'Night Market']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -246,23 +247,20 @@ void main() {
     });
   });
 
-  List<Arena?> demoMatches(MatchController m) {
+  /// The demo's arena at the start of each of its rounds, for [rounds] rounds (across its matches).
+  List<Arena?> demoRounds(MatchController m, int rounds) {
     m.startDemo();
-    final perMatch = <Arena?>[];
-    while (perMatch.length < m.arenas.length + 2) { // every arena, then round again
-      perMatch.add(m.arena);
-      final matches = m.demoMatchesPlayed;
-      for (var t = 0.0; t < 600 && m.demoMatchesPlayed == matches; t += dt) {
-        final before = m.arena;
-        final wasMatch = m.demoMatchesPlayed;
-        m.update(dt);
-        if (m.demoMatchesPlayed == wasMatch && m.round > 1) expect(m.arena, before); // same arena within a match
-      }
-      for (var t = 0.0; t < 5 && m.phase != MatchPhase.countdown; t += dt) {
-        m.update(dt); // the winner banner, then the next match
+    final seen = <Arena?>[m.arena];
+    var started = m.roundsStarted;
+    for (var t = 0.0; seen.length < rounds; t += dt) {
+      expect(t, lessThan(rounds * 120.0), reason: 'the demo should keep going');
+      m.update(dt);
+      if (m.roundsStarted != started) {
+        started = m.roundsStarted;
+        seen.add(m.arena);
       }
     }
-    return perMatch;
+    return seen;
   }
 
   /// [seen] goes through [list] in order from wherever it started, wrapping round.
@@ -271,20 +269,21 @@ void main() {
     expect(seen, [for (var i = 0; i < seen.length; i++) list[(first + i) % list.length]]);
   }
 
-  test('the first demo match after loading is in a random arena (each one can come first)', () {
-    final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..startDemo()).arena};
-    expect(firsts, Arenas.all.toSet());
+  test('the first demo round after loading is in a random arena (each one can come first)', () {
+    final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..startDemo()).arena};
+    expect(firsts, Arenas.playable.toSet());
   });
 
-  test('then the demo plays each match in the next arena, through all of Arenas.all and round again (all the rounds of a match in the same one)', () {
+  test('then every demo round is in the next arena (like 2 PLAYERS), through all of Arenas.playable (never a retired one) and round again', () {
     for (final seed in [1, 2]) {
-      inOrder(demoMatches(rotating(seed: seed)), Arenas.all);
+      final seen = demoRounds(rotating(seed: seed), Arenas.playable.length + 2);
+      inOrder(seen, Arenas.playable);
+      expect(seen.where((a) => Arenas.retired.contains(a!.id)), isEmpty);
     }
   });
 
   test('with 7 arenas the demo goes through all 7 and round again', () {
-    final seen = demoMatches(rotating(arenas: sevenArenas));
-    expect(seen, hasLength(9));
+    final seen = demoRounds(rotating(arenas: sevenArenas), 9);
     inOrder(seen, sevenArenas);
   });
 
@@ -340,7 +339,7 @@ void main() {
         game.update(dt);
       }
       game.update(dt);
-      final next = Arenas.all[(Arenas.all.indexOf(first) + 1) % Arenas.all.length];
+      final next = Arenas.playable[(Arenas.playable.indexOf(first) + 1) % Arenas.playable.length];
       expect(game.arena, next);
       expect((game.followCamera.worldWidth, game.followCamera.worldHeight), (next.width, next.height));
       expect(game.floorY, next.floorY);

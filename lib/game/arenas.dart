@@ -27,7 +27,8 @@ class Arena {
     this.p4Start,
     this.itemWeights = const {},
     this.themeId = 'desk',
-  });
+    String? backdropId,
+  }) : _backdropId = backdropId; // ignore: prefer_initializing_formals (a named parameter can't be private)
 
   // --- The same for every arena ---
   static const double floorFromBottom = 120; // the floor line is this far above the bottom of the world
@@ -39,8 +40,13 @@ class Arena {
   /// The name players see, e.g. 'The Desk'.
   final String name;
 
-  /// Which look it has (see arena_themes.dart).
+  /// Which look it has (see arena_themes.dart): its colours, song and weather.
   final String themeId;
+
+  /// Task 12.0: which picture its folded sky shows (a second arena in a country has its own landmark). Its theme's
+  /// own when not given.
+  String get backdropId => _backdropId ?? themeId;
+  final String? _backdropId;
 
   /// The world's size (its layout's width and ceiling match).
   final double width;
@@ -93,6 +99,7 @@ class Arena {
       'id': id,
       'name': name,
       'theme': themeId,
+      if (_backdropId != null && _backdropId != themeId) 'backdrop': _backdropId, // (Task 12.0; older arenas have none)
       'width': width,
       'height': height,
       'wind': layout.windScale,
@@ -157,6 +164,7 @@ class Arena {
       id: field<String>('id'),
       name: field<String>('name'),
       themeId: (j['theme'] ?? 'desk') as String,
+      backdropId: j['backdrop'] as String?,
       width: width,
       height: height,
       wind: ((j['wind'] ?? 1) as num).toDouble(),
@@ -170,6 +178,7 @@ class Arena {
     required String id,
     required String name,
     String themeId = 'desk',
+    String? backdropId,
     required double width,
     required double height,
     double wind = 1,
@@ -182,6 +191,7 @@ class Arena {
       id: id,
       name: name,
       themeId: themeId,
+      backdropId: backdropId,
       width: width,
       height: height,
       p1StartX: p.p1x ?? width * 0.35,
@@ -253,6 +263,16 @@ class Arenas {
   /// The arenas that pass every layout check and the play test's limits (all but [builderMade]).
   static List<Arena> get checked => [for (final a in all) if (!builderMade.contains(a.id)) a];
 
-  /// The arena called [id] (The Desk if there is none).
-  static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => all.first);
+  /// The 12 original arenas, retired from play: the game only ever picks [playable] ones (the country arenas). They
+  /// stay in [all] for the tests, the arena builder and the Test Lab's "Arena" line (marked "(retired)").
+  static const Set<String> retired = {'desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep'};
+
+  /// The arenas the game plays, in loop order: all but the [retired] ones.
+  static List<Arena> get playable => [for (final a in all) if (!retired.contains(a.id)) a];
+
+  /// [a]'s name, with "(retired)" after it for a [retired] one (the Test Lab and the arena builder list them all).
+  static String listName(Arena a) => retired.contains(a.id) ? '${a.name} (retired)' : a.name;
+
+  /// The arena called [id] (the first playable one if there is none).
+  static Arena byId(String id) => all.firstWhere((a) => a.id == id, orElse: () => playable.first);
 }

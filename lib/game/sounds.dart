@@ -4,12 +4,13 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
+import 'arena_themes.dart';
 import 'leaderboard.dart' show ScoreStore;
 import 'music.dart';
 import 'sound_backend.dart';
 import 'sound_list.dart';
 
-export 'music.dart' show Music, MusicHandle, MusicLevel, MusicTrack, musicSettingKey;
+export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, demoMusicKey, demoSongNumber, menuSongCount, menuSongName, musicSettingKey, songName;
 export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
@@ -64,6 +65,8 @@ class Sounds {
     void Function(String line)? log,
     SoundBackend Function()? backend,
     MusicStarter? musicPlayer,
+    MusicLoader? musicLoader,
+    MusicDropper? musicDropper,
   })  : _exists = exists ?? _inAssets,
         _clock = clock ?? _stopwatchClock(),
         _random = random ?? Random(),
@@ -76,12 +79,27 @@ class Sounds {
     _pools = pools ?? engine?.makePool;
     _looper = looper ?? engine?.loop ?? _fakeLoop(player!);
     // Task 7.8: the music, through the same engine (a test hands in its own, or gets none).
-    music = Music(starter: musicPlayer ?? engine?.startMusic);
+    music = Music(starter: musicPlayer ?? engine?.startMusic, loader: musicLoader ?? engine?.loadMusic, dropper: musicDropper ?? engine?.dropMusic);
   }
 
   // --- Tuning numbers ---
   static const int poolSize = 3; // players kept ready for each file of a pooled sound
-  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.record}; // the music is lowered under these
+  static const duckingSounds = {Sfx.win, Sfx.roundWin, Sfx.record}; // the music is lowered under these (never in the title's demo)
+  static const double demoSfxShare = 0.4; // the title's demo: its effects this loud (its music is the main sound, see Music.demoMusicBoost)
+
+  bool _demoMix = false;
+
+  /// The title's CPU vs CPU demo is playing: its effects at [demoSfxShare] (the menu clicks and the sound board as
+  /// ever), nothing ducks the music. Off as soon as anything else is on screen (a real match: everything at full).
+  bool get demoMix => _demoMix;
+  set demoMix(bool value) {
+    if (value == _demoMix) return;
+    _demoMix = value;
+    _stopGameLoops(); // (a chainsaw or fire carries on at the new volume from next frame)
+  }
+
+  /// The effects' share now: [demoSfxShare] in the demo, else all of it.
+  double get _mix => _demoMix ? demoSfxShare : 1;
   static const int maxVoices = 16; // at most this many sounds at once (a loop counts as one)
   static const double previewLoopTime = 2; // the Test Lab sound board plays a loop this long
   static const String storeKey = soundSettingKey; // the SOUND setting in browser storage
@@ -279,6 +297,36 @@ class Sounds {
         break;
       }
     }
+    // The menu songs (music_menu_01 to _03): only looked for in the asset list here; each is loaded just before it
+    // plays (the next one while a fight or the title is on).
+    for (var n = 1; n <= menuSongCount; n++) {
+      for (final file in _candidates(menuSongName(n))) {
+        bool there;
+        try {
+          there = await _exists(file);
+        } catch (e) {
+          there = false;
+        }
+        if (!there) continue;
+        music.menuSongs[n] = file;
+        break;
+      }
+    }
+    // Task 11.1: the arena songs, one per theme that has a music_fight_<theme id> file. Only looked for in the asset
+    // list here (no 404s for the missing ones); each is loaded when an arena with that theme comes up.
+    for (final theme in ArenaThemes.all) {
+      for (final file in _candidates(songName(theme.id))) {
+        bool there;
+        try {
+          there = await _exists(file);
+        } catch (e) {
+          there = false;
+        }
+        if (!there) continue;
+        music.songs[theme.id] = file;
+        break;
+      }
+    }
   }
 
   /// Is one of [s]'s own files there (not its stand-in)?
@@ -313,11 +361,11 @@ class Sounds {
     if (last != null && now - last < s.minGap - 1e-9) return _skipped(s, 'minGap');
     final (file, volume) = _choose(s);
     if (file == null) return;
-    final v = volume * _level.factor;
+    final v = volume * _level.factor * (force ? 1 : _mix);
     if (!_takeVoice(now, now + lengthOf(file), v, must: s.mustPlay)) return _skipped(s, 'voices full');
     _lastAt[s] = now;
     _fire(file, v);
-    if (duckingSounds.contains(s)) music.duck(lengthOf(file)); // the music steps back for the big moment
+    if (duckingSounds.contains(s) && !_demoMix) music.duck(lengthOf(file)); // the music steps back for the big moment (not in the demo)
   }
 
   /// [s]'s file to play now and its volume, or (null, 0) for a silent stand-in.
@@ -410,7 +458,7 @@ class Sounds {
     final loop = _loops[s] = _Loop();
     final file = _found[s]!.first;
     try {
-      unawaited(_looper(file, s.volume * _level.factor).then((stop) {
+      unawaited(_looper(file, s.volume * _level.factor * (_previewUntil.containsKey(s) ? 1 : _mix)).then((stop) {
         if (loop.wanted) {
           loop.stop = stop;
         } else {

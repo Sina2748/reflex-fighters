@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import '../arena.dart';
+import 'folded_country_skies.dart';
 import 'folded_items_art.dart' show newPaint, paperInk;
 
 // Task 7.4: the arenas in the folded style (drawing only: no collision shape,
@@ -44,6 +45,68 @@ const _volcano = ArenaLook(
 const _volcano2 = ArenaLook(
     sky: Color(0xFF120707), far: Color(0xFF2A100D), far2: Color(0xFF361612), light: Color(0xFF8E7A72), mid: Color(0xFF5B4A45), dark: Color(0xFF3A2E2B), edge: _volcanoEdge);
 
+// Task 11.0: the five country themes (their skies: folded_country_skies.dart).
+const _japan = ArenaLook(
+    sky: Color(0xFF1C1424), far: Color(0xFF33263F), far2: Color(0xFF402F4C), light: Color(0xFFD8C9B4), mid: Color(0xFF9A8A78), dark: Color(0xFF5E5248));
+const _egypt = ArenaLook(
+    sky: Color(0xFF1D150E), far: Color(0xFF3A2A1B), far2: Color(0xFF46331F), light: Color(0xFFDDBF8E), mid: Color(0xFFA98754), dark: Color(0xFF6A5232));
+const _brazil = ArenaLook(
+    sky: Color(0xFF0B1F1A), far: Color(0xFF17382C), far2: Color(0xFF1D4434), light: Color(0xFFD9CDA8), mid: Color(0xFF8F9A6A), dark: Color(0xFF4D5A3C));
+const _uk = ArenaLook(
+    sky: Color(0xFF141A1A), far: Color(0xFF26302F), far2: Color(0xFF303C3A), light: Color(0xFFC9C2AE), mid: Color(0xFF85806F), dark: Color(0xFF4C4A42));
+const _romania = ArenaLook(
+    sky: Color(0xFF1A0E14), far: Color(0xFF321C27), far2: Color(0xFF3E2430), light: Color(0xFFB9A9A4), mid: Color(0xFF73635F), dark: Color(0xFF453836));
+const _china = ArenaLook(
+    sky: Color(0xFF14241F), far: Color(0xFF273F37), far2: Color(0xFF2F4C42), light: Color(0xFFD2CBBC), mid: Color(0xFF988E7C), dark: Color(0xFF5D574B));
+const _india = ArenaLook(
+    sky: Color(0xFF1C1424), far: Color(0xFF33273F), far2: Color(0xFF3D2F4C), light: Color(0xFFCCB9D5), mid: Color(0xFF90789B), dark: Color(0xFF584960));
+const _france = ArenaLook(
+    sky: Color(0xFF1A1721), far: Color(0xFF2F2C3A), far2: Color(0xFF393446), light: Color(0xFFD8C7B6), mid: Color(0xFF9F8A75), dark: Color(0xFF625446));
+const _italy = ArenaLook(
+    sky: Color(0xFF241B14), far: Color(0xFF3F3127), far2: Color(0xFF4C3B2F), light: Color(0xFFD7C7B7), mid: Color(0xFF9D8A76), dark: Color(0xFF615447));
+const _us = ArenaLook(
+    sky: Color(0xFF142423), far: Color(0xFF273F3D), far2: Color(0xFF2F4C49), light: Color(0xFFBCD2CB), mid: Color(0xFF7C988E), dark: Color(0xFF4B5D57));
+const _australia = ArenaLook(
+    sky: Color(0xFF122626), far: Color(0xFF254141), far2: Color(0xFF2C4E4E), light: Color(0xFFC1C9CD), mid: Color(0xFF838C91), dark: Color(0xFF505659));
+const _greece = ArenaLook(
+    sky: Color(0xFF151723), far: Color(0xFF292C3D), far2: Color(0xFF313549), light: Color(0xFFC2C7CB), mid: Color(0xFF848A8F), dark: Color(0xFF505458));
+const _mexico = ArenaLook(
+    sky: Color(0xFF201523), far: Color(0xFF38293D), far2: Color(0xFF433149), light: Color(0xFFD5C9B9), mid: Color(0xFF9B8D78), dark: Color(0xFF605649));
+const _peru = ArenaLook(
+    sky: Color(0xFF152317), far: Color(0xFF293D2C), far2: Color(0xFF314935), light: Color(0xFFC7CFBE), mid: Color(0xFF8A947F), dark: Color(0xFF545B4D));
+const _russia = ArenaLook(
+    sky: Color(0xFF23151E), far: Color(0xFF3D2936), far2: Color(0xFF493141), light: Color(0xFFD8C7B6), mid: Color(0xFF9F8A75), dark: Color(0xFF625446));
+const _turkey = ArenaLook(
+    sky: Color(0xFF161A22), far: Color(0xFF2B303B), far2: Color(0xFF333A47), light: Color(0xFFD5C7B9), mid: Color(0xFF9B8A78), dark: Color(0xFF605449));
+const _germany = ArenaLook(
+    sky: Color(0xFF1D1B1B), far: Color(0xFF353131), far2: Color(0xFF403B3B), light: Color(0xFFD7CAB7), mid: Color(0xFF9D8D76), dark: Color(0xFF615647));
+const _spain = ArenaLook(
+    sky: Color(0xFF231519), far: Color(0xFF3D292E), far2: Color(0xFF493137), light: Color(0xFFD8BEB6), mid: Color(0xFF9F7F75), dark: Color(0xFF624D46));
+const _netherlands = ArenaLook(
+    sky: Color(0xFF182018), far: Color(0xFF2D392D), far2: Color(0xFF364536), light: Color(0xFFD5CCB9), mid: Color(0xFF9B9078), dark: Color(0xFF605849));
+const _jordan = ArenaLook(
+    sky: Color(0xFF221816), far: Color(0xFF3C2D2A), far2: Color(0xFF483632), light: Color(0xFFDBBDB3), mid: Color(0xFFA27D71), dark: Color(0xFF644C44));
+const _cambodia = ArenaLook(
+    sky: Color(0xFF172315), far: Color(0xFF2C3D29), far2: Color(0xFF354931), light: Color(0xFFCECBC0), mid: Color(0xFF928F81), dark: Color(0xFF5A584F));
+const _thailand = ArenaLook(
+    sky: Color(0xFF221622), far: Color(0xFF3C2A3C), far2: Color(0xFF483248), light: Color(0xFFD8C7B6), mid: Color(0xFF9F8A75), dark: Color(0xFF625446));
+const _korea = ArenaLook(
+    sky: Color(0xFF15231C), far: Color(0xFF293D33), far2: Color(0xFF31493D), light: Color(0xFFD2BCBF), mid: Color(0xFF987C80), dark: Color(0xFF5D4B4E));
+const _iran = ArenaLook(
+    sky: Color(0xFF1C1523), far: Color(0xFF33293D), far2: Color(0xFF3D3149), light: Color(0xFFD8CAB6), mid: Color(0xFF9F8D75), dark: Color(0xFF625646));
+const _canada = ArenaLook(
+    sky: Color(0xFF142422), far: Color(0xFF273F3B), far2: Color(0xFF2F4C47), light: Color(0xFFCDC7C1), mid: Color(0xFF918A83), dark: Color(0xFF595450));
+const _chile = ArenaLook(
+    sky: Color(0xFF161C22), far: Color(0xFF2B333B), far2: Color(0xFF333D47), light: Color(0xFFCACFBE), mid: Color(0xFF8D947F), dark: Color(0xFF565B4D));
+const _portugal = ArenaLook(
+    sky: Color(0xFF15231E), far: Color(0xFF293D36), far2: Color(0xFF314941), light: Color(0xFFD2CBBC), mid: Color(0xFF988E7C), dark: Color(0xFF5D574B));
+const _norway = ArenaLook(
+    sky: Color(0xFF171E21), far: Color(0xFF2C353A), far2: Color(0xFF344046), light: Color(0xFFD5C5B9), mid: Color(0xFF9B8778), dark: Color(0xFF605249));
+const _morocco = ArenaLook(
+    sky: Color(0xFF231A15), far: Color(0xFF3D3029), far2: Color(0xFF493931), light: Color(0xFFDBC4B3), mid: Color(0xFFA28671), dark: Color(0xFF645144));
+const _southafrica = ArenaLook(
+    sky: Color(0xFF1A1622), far: Color(0xFF302A3C), far2: Color(0xFF3A3248), light: Color(0xFFD2C7BC), mid: Color(0xFF988A7C), dark: Color(0xFF5D544B));
+
 /// The look for an arena of theme [themeId] (Paper Volcano II, [arenaId] 'volcano2', has its own darker sky).
 /// Arenas made in the builder use their theme's look.
 ArenaLook lookForArena(String themeId, {String arenaId = ''}) => switch (themeId) {
@@ -51,6 +114,36 @@ ArenaLook lookForArena(String themeId, {String arenaId = ''}) => switch (themeId
       'temple' => _temple,
       'ship' => _ship,
       'volcano' => arenaId == 'volcano2' ? _volcano2 : _volcano,
+      'japan' => _japan,
+      'egypt' => _egypt,
+      'brazil' => _brazil,
+      'uk' => _uk,
+      'romania' => _romania,
+      'china' => _china,
+      'india' => _india,
+      'france' => _france,
+      'italy' => _italy,
+      'us' => _us,
+      'australia' => _australia,
+      'greece' => _greece,
+      'mexico' => _mexico,
+      'peru' => _peru,
+      'russia' => _russia,
+      'turkey' => _turkey,
+      'germany' => _germany,
+      'spain' => _spain,
+      'netherlands' => _netherlands,
+      'jordan' => _jordan,
+      'cambodia' => _cambodia,
+      'thailand' => _thailand,
+      'korea' => _korea,
+      'iran' => _iran,
+      'canada' => _canada,
+      'chile' => _chile,
+      'portugal' => _portugal,
+      'norway' => _norway,
+      'morocco' => _morocco,
+      'southafrica' => _southafrica,
       _ => _desk,
     };
 
@@ -76,9 +169,12 @@ abstract final class FoldedSky {
   /// Forget every cached sky (the tests).
   static void clear() => _made.clear();
 
-  /// Draw the sky for [themeId] in [look] on a [screen] (screen space), slid by [shift] (the parallax).
-  static void draw(Canvas canvas, ArenaLook look, String themeId, Size screen, Offset shift) {
-    final picture = _made.putIfAbsent((look.sky, look.far, themeId, screen), () {
+  /// Draw the sky for [backdropId] (an arena's backdrop: its theme's id, or its own landmark's, Task 12.0) in [look]
+  /// on a [screen] (screen space), slid by [shift] (the parallax). Cached per backdrop, so two arenas of one country
+  /// keep their own pictures.
+  static void draw(Canvas canvas, ArenaLook look, String backdropId, Size screen, Offset shift) {
+    final themeId = backdropId;
+    final picture = _made.putIfAbsent((look.sky, look.far, backdropId, screen), () {
       rebuilds++;
       final r = PictureRecorder();
       _paintSky(Canvas(r), look, themeId, Size(screen.width + 2 * skyMargin.dx, screen.height + 2 * skyMargin.dy));
@@ -88,6 +184,18 @@ abstract final class FoldedSky {
     canvas.save();
     canvas.translate(-skyMargin.dx + s.dx, -skyMargin.dy + s.dy);
     canvas.drawPicture(picture);
+    canvas.restore();
+  }
+
+  /// Task 11.0: the country themes' small live effect (petals, stars, a cable car, fog, bats) over the sky, at [t]
+  /// seconds of game time, slid with it by [shift] (the same parallax). Nothing for the other themes.
+  static void drawLife(Canvas canvas, ArenaLook look, String backdropId, Size screen, Offset shift, double t) {
+    final themeId = backdropId;
+    if (!countryBackdrops.contains(themeId)) return;
+    final s = Offset(shift.dx.clamp(-skyMargin.dx, skyMargin.dx), shift.dy.clamp(-skyMargin.dy, skyMargin.dy));
+    canvas.save();
+    canvas.translate(-skyMargin.dx + s.dx, -skyMargin.dy + s.dy);
+    paintCountryLife(canvas, look, themeId, Size(screen.width + 2 * skyMargin.dx, screen.height + 2 * skyMargin.dy), t);
     canvas.restore();
   }
 }
@@ -105,6 +213,7 @@ void _paintSky(Canvas c, ArenaLook look, String themeId, Size size) {
     ..color = const Color(0xFF000000).withValues(alpha: 0.18)
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5;
+  if (paintCountrySky(c, look, themeId, size, crease)) return; // (Task 11.0: Japan, Egypt, Brazil, the UK, Romania)
   switch (themeId) {
     case 'dungeon':
       // Stone arches: two short pillars and a round top (a half circle in 7 folded facets), lit on the left.

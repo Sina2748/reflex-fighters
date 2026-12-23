@@ -14,7 +14,6 @@ import 'package:reflex_fighters/game/cpu.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/items.dart';
-import 'package:reflex_fighters/game/follow_camera.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
@@ -845,17 +844,20 @@ void main() {
       expect(mm.p2.facingRight, isTrue);
     });
 
-    test('it stops a little in from the ceiling and the world\'s edges', () {
+    test('it flies right up to the ceiling and the world\'s edges: 4 px in from them (its middle half its width + 4 from a wall)', () {
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
       final r = getIn(m).drone!;
       final room = m.stations.droneEdgeRoom;
-      expect(room, closeTo(FollowCamera.extraRoom / FollowCamera.lowestZoomFor(width, 1350) + Drone.edgeSlack, 1e-9)); // (170 px here)
+      expect(room, Drone.edgeGap);
+      expect(Drone.edgeGap, 4);
       hold(m, 6, up: true);
       expect(r.body.top, closeTo(floor - m.p1.arena.ceiling + room, 0.01));
       hold(m, 3, left: true);
       expect(r.body.left, closeTo(room, 0.01));
+      expect(r.x, closeTo(Drone.width / 2 + 4, 0.01));
       hold(m, 7, right: true);
       expect(r.body.right, closeTo(width - room, 0.01));
+      expect(r.x, closeTo(width - Drone.width / 2 - 4, 0.01));
     });
 
     test('darts: one per press, at most every 0.15 s, the way it faces; 20 a flight, in bursts of 5 with a 3 s reload after each; empty, a press clicks and fires nothing', () {
@@ -969,7 +971,9 @@ void main() {
     double fromVertical(Offset v) => atan2(v.dx, v.dy) * 180 / pi;
 
     test('the numbers', () {
-      expect((Stations.airStrikeMissiles, Stations.airStrikeImpact, Stations.airStrikeAngle, Stations.airStrikeSpread, Stations.airStrikeStagger), (5, 2.5, 30, 150, 0.12));
+      expect((Stations.airStrikeMissiles, Stations.airStrikeImpact, Stations.airStrikeAngle, Stations.airStrikeSpread, Stations.airStrikeStagger), (8, 2.5, 30, 300, 0.28));
+      expect(Stations.airStrikeLastImpact, closeTo(4.46, 1e-9)); // (the 8 land over about 2 s)
+      expect(Stations.strikeBandFade, 0.5);
       expect((StrikeMissile.speed, Stations.strikeTargetSpeed, Stations.useTime, Stations.rechargeTime, Stations.strikesToBreak), (1100, 900, 20, 10, 7));
       expect(fromVertical(Stations.strikeDirection(true)), closeTo(30, 1e-9));
       expect(fromVertical(Stations.strikeDirection(false)), closeTo(-30, 1e-9));
@@ -1215,7 +1219,7 @@ void main() {
           ..dropWeight = 0
           ..reset();
       }
-      for (final (i, x) in [300.0, 1500.0, 2000.0, 2300.0].indexed) {
+      for (final (i, x) in [300.0, 1200.0, 2000.0, 2300.0].indexed) {
         fs[i].position.x = x; // (the caller far off; the second right under it)
       }
       m.stations.labCallStrike(fs[0], fs[1].body.center);
@@ -1228,7 +1232,7 @@ void main() {
 
     test('on every arena with one: the crosshair glides wall to wall and floor to top with no jumps (never over 20 px a frame), and stops only at the arena\'s edges', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
-      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps']);
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera']);
       for (final arena in withStrike) {
         final st = Stations(arena.layout);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
@@ -1238,7 +1242,7 @@ void main() {
         var last = Offset(s.targetX, s.targetY), biggest = 0.0;
         // Down to the floor, over to the left wall, up to the top, across to the right wall, down to the floor, and
         // back across the middle: a full sweep of the arena (its own booth included).
-        for (final (dx, dy, seconds) in [(0, 1, 2.0), (-1, 0, 4.0), (0, -1, 2.0), (1, 0, 4.0), (0, 1, 2.0), (-1, -1, 4.0)]) {
+        for (final (dx, dy, seconds) in [(0, 1, 2.0), (-1, 0, 4.0), (0, -1, 2.0), (1, 0, 4.0), (0, 1, 2.0), (-1, -1, 5.0)]) { // (the diagonal: 5 s to cross the 2600 px Sphinx's Shadow)
           for (var t = 0.0; t < seconds; t += dt) {
             f.input
               ..left = dx < 0
@@ -1291,14 +1295,17 @@ void main() {
       expect(band.skip(2).every((p) => (p.dy - floor).abs() < 1), isTrue); // (open floor: every line ends on it)
       expect(m.stations.cameraTargets.single, m.stations.strikeZoneRect(a));
       expect(m.stations.strikeZoneRect(a).contains(a.target), isTrue);
-      run(m, Stations.airStrikeImpact - 0.1); // (every missile on its way: the crosshair still up, counting down)
+      run(m, Stations.airStrikeImpact - 0.1); // (the crosshair still up, counting down)
       expect(m.stations.airStrikes, [a]);
-      expect(a.allDropped, isTrue);
-      run(m, 0.3); // (the first hit, some still flying)
-      expect(m.stations.airStrikes, isEmpty);
+      run(m, 0.3); // (the first hit, the rest still coming)
+      expect(m.stations.airStrikes, [a]);
+      expect(a.landed, isFalse);
       expect(m.stations.cameraTargets, isNotEmpty);
-      run(m, 2);
+      run(m, Stations.airStrikeLastImpact - Stations.airStrikeImpact); // (the last one has landed: the band fades out)
+      expect(a.landed, isTrue);
       expect(m.stations.cameraTargets, isEmpty);
+      run(m, Stations.strikeBandFade + dt);
+      expect(m.stations.airStrikes, isEmpty);
     });
   });
 
@@ -1323,6 +1330,23 @@ void main() {
           'harbour' => [StationKind.quadcopter],
           'jadesteps' => [StationKind.airStrike],
           'keep' => [StationKind.missile],
+          'sphinx' => [StationKind.airStrike], // (Task 11.0)
+          'chimes' => [StationKind.quadcopter],
+          'dragonwall' => [StationKind.missile],
+          'coathanger' => [StationKind.quadcopter],
+          'serpentsteps' => [StationKind.missile],
+          'cloudcity' => [StationKind.quadcopter],
+          'lanternpalace' => [StationKind.quadcopter],
+          'stonegiants' => [StationKind.airStrike],
+          'longship' => [StationKind.missile],
+          'tabletop' => [StationKind.airStrike],
+          'clayarmy' => [StationKind.missile],
+          'solsticestones' => [StationKind.airStrike],
+          'canyonedge' => [StationKind.airStrike],
+          'whitecaldera' => [StationKind.airStrike],
+          'balloonvalley' => [StationKind.quadcopter],
+          'rooftopcanal' => [StationKind.missile],
+          'needlerock' => [StationKind.quadcopter],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1354,7 +1378,7 @@ void main() {
         expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
         expect(before.toJsonText(), now, reason: game.id);
       }
-      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps']);
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera']);
       expect([for (final g in Arenas.all) g.layout.stations.length].every((n) => n <= 1), isTrue); // (one station per arena, Task 10.5)
     });
 
@@ -1494,7 +1518,7 @@ void main() {
         for (var seed = 1; seed <= 10; seed++) {
           final m = cpuMatch(l, 200, 600, seed: seed); // (the player behind the wall: it can't get to them)
           m.stations.labCallStrike(m.p1, const Offset(600, floor - 60), fromLeft: left);
-          for (var t = 0.0; t < 5 && (m.stations.airStrikes.isNotEmpty || m.stations.strikeMissiles.isNotEmpty); t += dt) {
+          for (var t = 0.0; t < 6 && (m.stations.airStrikes.any((a) => !a.landed) || m.stations.strikeMissiles.isNotEmpty); t += dt) {
             m.update(dt);
           }
           if (m.p2.state == FighterState.defeated) continue;
@@ -1518,7 +1542,7 @@ void main() {
         m.update(dt);
       }
       expect((called!.target.dx - 1700).abs(), lessThanOrEqualTo(CpuBrain.strikeCallRange + 1));
-      for (var t = 0.0; t < 4 && m.phase == MatchPhase.fighting; t += dt) {
+      for (var t = 0.0; t < Stations.airStrikeLastImpact + 0.5 && m.phase == MatchPhase.fighting; t += dt) {
         m.update(dt);
       }
       expect(m.p1.koCause, KoCause.booth);

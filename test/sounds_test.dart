@@ -68,7 +68,11 @@ class CountingBackend implements SoundBackend {
   @override
   Future<Future<void> Function(double)> Function(String, int)? get makePool => null;
   @override
-  Future<MusicHandle?> startMusic(String file, double volume) async => null;
+  Future<MusicHandle?> startMusic(String file, double volume, double from) async => null;
+  @override
+  Future<bool> loadMusic(String file) async => false;
+  @override
+  void dropMusic(String file) {}
 }
 
 void main() {
@@ -408,7 +412,7 @@ void main() {
       player: (file, volume) async => r.played.add((file, volume)),
       loader: (_) async {},
       exists: (f) async => allMp3().contains(f),
-      musicPlayer: (file, volume) async {
+      musicPlayer: (file, volume, from) async {
         started.add(file);
         return null;
       },

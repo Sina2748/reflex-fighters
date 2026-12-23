@@ -168,7 +168,12 @@ class CameraFx {
   /// [e] happened: its trauma ([traumaFor]). At [at] (a blast's centre) with the view's middle at [viewCentre]:
   /// less the further it is, nothing from [blastReach] away; [onScreen]: at least [onScreenShare] of it.
   void event(CameraEvent e, {Offset? at, Offset? viewCentre, bool onScreen = false}) =>
-      addTrauma(traumaFor(e), at: at, viewCentre: viewCentre, onScreen: onScreen, blast: isBlast(e));
+      addTrauma(traumaFor(e), at: at, viewCentre: viewCentre, onScreen: onScreen, blast: isBlast(e), cap: pileCap(e));
+
+  /// Events that come in quick runs (an air strike's 8 blasts in about 2 s): each shakes as much as ever, but they
+  /// never pile up past one's own trauma (null: capped only at 1, as before). Their kicks likewise stop adding up past
+  /// [blastKick] (see [kick]).
+  static double? pileCap(CameraEvent e) => e == CameraEvent.airStrikeBlast ? traumaFor(e) : null;
 
   /// How much of a blast at [at] reaches a view centred at [viewCentre]: less the further it is ([blastReach]), but at
   /// least [onScreenShare] if it is [onScreen].
@@ -179,13 +184,15 @@ class CameraFx {
 
   /// Add [amount] of trauma (times the setting and the demo's share; less far from the view, see [event]); capped at 1.
   /// [blast]: to the slower pool, [blastTrauma].
-  void addTrauma(double amount, {Offset? at, Offset? viewCentre, bool onScreen = false, bool blast = false}) {
+  /// [cap]: added only up to this much (times the setting and the demo's share; what's already there stays).
+  void addTrauma(double amount, {Offset? at, Offset? viewCentre, bool onScreen = false, bool blast = false, double? cap}) {
     var a = amount * _share;
     if (at != null && viewCentre != null) a *= distanceShare(at, viewCentre, onScreen: onScreen);
+    final top = cap == null ? 1.0 : min(1.0, cap * _share);
     if (blast) {
-      blastTrauma = min(1, blastTrauma + a);
+      blastTrauma = max(blastTrauma, min(top, blastTrauma + a));
     } else {
-      trauma = min(1, trauma + a);
+      trauma = max(trauma, min(top, trauma + a));
     }
   }
 
@@ -196,10 +203,12 @@ class CameraFx {
   void holdTrauma(double floor) => trauma = max(trauma, floor * _share);
 
   /// The view pushed [size] screen pixels along [direction] (any length; zero does nothing), springing back.
-  void kick(Offset direction, double size) {
+  /// [cap]: the kick left over plus this one stays within this many pixels (an air strike's run of blasts).
+  void kick(Offset direction, double size, {double? cap}) {
     final d = direction.distance;
     if (d < 1e-9 || level == ShakeLevel.off) return;
     _kick += direction / d * size * (demo ? demoShare : 1) * (level == ShakeLevel.low ? 0.5 : 1);
+    if (cap != null && _kick.distance > cap) _kick = _kick / _kick.distance * cap;
   }
 
   /// A quick zoom in of [amount] (0.04 = 4%) that eases back. Not on LOW or OFF.

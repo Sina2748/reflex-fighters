@@ -2,11 +2,9 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
-import 'arenas.dart' show Arena;
 import 'bomb.dart';
 import 'dart.dart';
 import 'fighter.dart';
-import 'follow_camera.dart';
 import 'hazards.dart';
 import 'pickup.dart';
 
@@ -68,8 +66,8 @@ class Missile {
 /// booth (Task 10.7: [Stations.droneLaunchSide] to the side of its pilot's nearest enemy, at roof height) and flies with
 /// the four directions: sideways at about a fighter's speed (speeding up and drifting to a stop, so it feels like
 /// flying), up and down, and with nothing held it hovers where it is (no gravity). Flying down it stops [hoverAbove] over
-/// whatever is under it. It bumps and stops at the ceiling and the world's edges (a little in from them, see
-/// [Stations.droneEdgeRoom]). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
+/// whatever is under it. It bumps and stops at the ceiling and the world's edges ([Drone.edgeGap] in from them, see
+/// [Stations.droneEdgeRoom]; the camera just stops at the world's edge, as for the fighters). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
 /// ledge, a lift, a wall or block, a booth, the floor. Attack shoots a dart the way it faces: [Stations.quadDarts] per
 /// flight, in bursts of [Stations.quadBurst] with a [Stations.quadReload] wait after each. One hit of a punch, dart,
 /// missile or blast breaks it.
@@ -88,7 +86,7 @@ class Drone {
   static const double shootEvery = 0.15; // one dart per press of attack, at most this often
   static const double windFactor = 1; // a fan pushes it like a thrown dart (Hazards.thrownNudge): a little
   static const double hoverAbove = 50; // flying down, it stops this far over the surface under it (holding Down never crashes it)
-  static const double edgeSlack = 20; // it keeps this much more than the camera's room from the world's top and sides (the camera glides)
+  static const double edgeGap = 4; // it keeps this far from the world's side walls and top (its body: it flies right up to them)
 
   /// The fighter flying it (its darts can't hurt them).
   final Fighter sender;
@@ -175,6 +173,10 @@ class AirStrike {
   /// A point on missile [i]'s line (the crosshair moved by its offset).
   Offset through(int i) => target + Stations.strikeAcross(fromLeft) * offsets[i];
 
+  /// The warning band's strength: it builds up through the warning, stays full until the last missile lands, then fades
+  /// out over [Stations.strikeBandFade].
+  double get bandStrength => landed ? max(0, 1 - sinceLanded / Stations.strikeBandFade) : 1 - warningLeft / Stations.airStrikeImpact;
+
   /// Seconds of the warning left: until the first missile hits (0 from then on).
   double get warningLeft => max(0, Stations.airStrikeImpact - age);
 
@@ -187,6 +189,15 @@ class AirStrike {
 
   /// Every missile has been sent.
   bool get allDropped => !_sent.contains(false);
+
+  /// Its missiles flying now (sent, not yet landed).
+  int flying = 0;
+
+  /// Every missile has landed (sent and blown up or fizzled): it is over; its band fades out ([sinceLanded]).
+  bool get landed => allDropped && flying == 0;
+
+  /// Seconds since its last missile landed (the band's fade).
+  double sinceLanded = 0;
 }
 
 /// One of an air strike's dumb missiles: it flies in on a straight slanted line, fast, and blows up on the first thing
@@ -313,11 +324,15 @@ class Stations {
   static const int missileBlastHits = 3; // a missile's blast is this many hits on a paper or brick wall or floor block (it breaks both)
   static const double exitHoldTime = 0.5; // a player inside holds S / Down this long (while it has nothing to steer) to get out early
   // --- The air strike station (Task 10.4) ---
-  static const int airStrikeMissiles = 5; // one call sends this many dumb missiles...
+  static const int airStrikeMissiles = 8; // one call sends this many dumb missiles...
   static const double airStrikeImpact = 2.5; // ...the first hitting this long after the call (the warning)...
   static const double airStrikeAngle = 30; // ...flying in this many degrees from the vertical, all from one side (picked at the call)...
-  static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
-  static const double airStrikeStagger = 0.12; // ...the others one this long after the other
+  static const double airStrikeSpread = 300; // ...each line up to this far either side of the crosshair (across the lines)...
+  static const double airStrikeStagger = 0.28; // ...the others one this long after the other (8 over about 2 s)...
+  static const double strikeBandFade = 0.5; // ...and the warning band fades out over this long after the last one lands
+
+  /// When a strike's last missile is due to land (seconds after the call): the CPU waits it out until then.
+  static double get airStrikeLastImpact => airStrikeImpact + (airStrikeMissiles - 1) * airStrikeStagger;
   // --- The quadcopter station (Task 10.7) ---
   static const double sideDeadZone = 20; // an enemy less than this to either side of a booth's middle: it keeps the side it faces
   static const double droneLaunchSide = 120; // it takes off this far to the side of its booth's middle, towards the nearest enemy, at roof height
@@ -479,7 +494,8 @@ class Stations {
   List<Rect> get cameraTargets => [
         for (final m in missiles) m.box,
         for (final r in drones) r.hitBox,
-        for (final a in airStrikes) strikeZoneRect(a),
+        for (final a in airStrikes)
+          if (!a.landed) strikeZoneRect(a),
         for (final m in strikeMissiles)
           if (!airStrikes.contains(m.strike)) strikeZoneRect(m.strike), // (its last missiles still falling)
       ];
@@ -875,7 +891,11 @@ class Stations {
     final floorY = caller.floorY;
     final side = random.nextBool();
     fromLeft ??= side;
-    final offsets = [for (var i = 0; i < airStrikeMissiles; i++) (2 * random.nextDouble() - 1) * airStrikeSpread];
+    // Spread evenly over the band: it is cut into [airStrikeMissiles] slices, one missile in each (at a random spot in
+    // it), the slices taken in a random order: no big holes and no clumps.
+    final slices = [for (var i = 0; i < airStrikeMissiles; i++) i]..shuffle(random);
+    final slice = 2 * airStrikeSpread / airStrikeMissiles;
+    final offsets = [for (final k in slices) -airStrikeSpread + (k + random.nextDouble()) * slice];
     final d = strikeDirection(fromLeft), across = strikeAcross(fromLeft);
     final dropAt = [
       for (var i = 0; i < airStrikeMissiles; i++)
@@ -906,11 +926,13 @@ class Stations {
         a.markSent(i);
         final start = strikeStart(a.through(i), a.fromLeft, floorY);
         final m = StrikeMissile(a, start.dx, start.dy);
+        a.flying++;
         strikeMissiles.add(m);
         onStrikeMissileDrop?.call(m);
       }
       a.age += dt;
-      if (a.allDropped && a.warningLeft <= 0) airStrikes.remove(a); // (its crosshair and countdown stay up until the first hit)
+      if (a.landed) a.sinceLanded += dt;
+      if (a.landed && a.sinceLanded >= strikeBandFade) airStrikes.remove(a); // (its band stays until the last one lands, then fades)
     }
     if (strikeMissiles.isEmpty) return;
     final h = hazards;
@@ -935,6 +957,7 @@ class Stations {
         ..x = at.dx
         ..y = at.dy;
       strikeMissiles.remove(m);
+      m.strike.flying--;
       final sea = hit.$2 ? (h != null ? h.seaUnder(at.dx) : layout.seaUnder(at.dx)) : null;
       if (sea != null) {
         onStrikeFizzle?.call(m, lava: sea.lava);
@@ -1122,12 +1145,9 @@ class Stations {
     if (s.user != null) _finish(s);
   }
 
-  /// How far a quadcopter keeps from the top and the sides of the world: enough that the camera, fully zoomed out, can
-  /// still show [FollowCamera.extraRoom] round it (the view can't go past the world's edges).
-  double get droneEdgeRoom {
-    final worldHeight = layout.ceiling.isFinite ? layout.ceiling + Arena.floorFromBottom : FollowCamera.viewHeight;
-    return FollowCamera.extraRoom / FollowCamera.lowestZoomFor(layout.width, worldHeight) + Drone.edgeSlack;
-  }
+  /// How far a quadcopter's body keeps from the side walls and the top of the world: just [Drone.edgeGap] (it flies
+  /// right up to them; the camera stops at the world's edge and still shows it whole). Never from where it took off.
+  double get droneEdgeRoom => Drone.edgeGap;
 
   /// [n] strikes on [s] (a punch, stick, dart, saw: 1; a grenade blast: [blastStrikes]).
   /// At [strikesToBreak] it breaks. Returns true if that broke it.

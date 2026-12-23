@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import 'arena.dart';
+import 'arena_themes.dart';
 import 'arenas.dart';
 import 'cpu.dart';
 import 'env.dart';
@@ -176,6 +177,9 @@ class TestLab {
   bool showHitboxes = false;
   bool showFps = false;
 
+  /// Task 11.7: the country arenas' weather layer (ON at the start; OFF to compare, or for a booth laptop that struggles).
+  bool weatherOn = true;
+
   /// "Demo stats": demo matches played and the component count, in the corner.
   bool showDemoStats = false;
 
@@ -216,6 +220,9 @@ class TestLab {
       for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true)),
       // Task 7.8: the music at the bottom (Enter: 5 s of it, then it fades out).
       for (final t in MusicTrack.values) LabLine(s.music.describe(t), run: (_) => s.music.preview(t)),
+      for (var n = 1; n <= menuSongCount; n++) LabLine(s.music.describeMenuSong(n), run: (_) => s.music.previewMenuSong(n)),
+      // Task 11.1: a song per arena theme (Enter: 5 s of it once loaded; a missing one plays the fight music).
+      for (final theme in ArenaThemes.all) LabLine(s.music.describeSong(theme.id), run: (_) => s.music.previewSong(theme.id)),
     ];
     soundSelected = soundSelected.clamp(0, _soundLines.length - 1);
   }
@@ -543,6 +550,7 @@ class TestLab {
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,
           shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine.toggle('Weather layer', isOn: () => weatherOn, turn: (on) => weatherOn = on), // (Task 11.7; not saved)
       LabLine.toggle('Hazard gallery', isOn: () => showHazardGallery, turn: (on) => showHazardGallery = on),
       LabLine('KO effect preview',
           values: [for (final e in KoEffect.values) e.name],
@@ -582,9 +590,9 @@ class TestLab {
             };
             match.stations.labCallStrike(match.p1, target);
           }),
-      LabLine('Arena',
-          values: ['Normal (rotating)', for (final a in match.arenas) a.name],
-          run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),
+      LabLine('Arena', // (every arena, the retired ones too, so they can still be tried; "Normal" rotates the playable ones)
+          values: ['Normal (rotating)', for (final a in Arenas.all) Arenas.listName(a)],
+          run: (i) => pickArena(i == 0 ? null : Arenas.all[i - 1])),
       LabLine('Arena builder', run: (_) {
         open = false; // (the builder takes over the screen)
         openBuilder?.call();

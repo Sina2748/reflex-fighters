@@ -99,8 +99,8 @@ class WebAudioBackend implements SoundBackend {
   /// Start [file] at [volume]: buffer source -> its own volume -> the master knob.
   web.AudioBufferSourceNode? _start(String file, double volume, {bool loop = false}) => _startOn(_master, file, volume, loop: loop)?.$1;
 
-  /// Start [file] through its own volume into [master]: the source and its volume node.
-  (web.AudioBufferSourceNode, web.GainNode)? _startOn(web.GainNode? master, String file, double volume, {bool loop = false}) {
+  /// Start [file] through its own volume into [master], [from] seconds in: the source and its volume node.
+  (web.AudioBufferSourceNode, web.GainNode)? _startOn(web.GainNode? master, String file, double volume, {bool loop = false, double from = 0}) {
     final ctx = _context;
     final buffer = _buffers[file];
     if (ctx == null || master == null || buffer == null) return null;
@@ -112,16 +112,37 @@ class WebAudioBackend implements SoundBackend {
       ..loop = loop
       ..connect(gain);
     source.onended = ((web.Event _) => gain.disconnect()).toJS;
-    source.start();
+    final length = buffer.duration;
+    source.start(0, from > 0 && length > 0 ? from % length : 0);
     return (source, gain);
   }
 
   @override
-  Future<MusicHandle?> startMusic(String file, double volume) async {
-    final started = _startOn(_musicMaster, file, volume, loop: true);
+  Future<MusicHandle?> startMusic(String file, double volume, double from) async {
+    final started = _startOn(_musicMaster, file, volume, loop: true, from: from);
     if (started == null) return null; // (not decoded yet: the music asks again when it starts next)
     return _WebMusic(_context!, started.$1, started.$2);
   }
+
+  /// Task 11.1: an arena song, loaded and decoded when its arena comes up (not at start-up: it is big). The decoding
+  /// happens off the game's thread; only the copy of the bytes is on it.
+  @override
+  Future<bool> loadMusic(String file) async {
+    if (_buffers.containsKey(file)) return true;
+    if (_context == null) return false; // (before the first key press: no music plays yet anyway)
+    final ByteData bytes;
+    try {
+      bytes = await rootBundle.load('assets/audio/$file');
+    } catch (e) {
+      debugPrint('Could not load $file: $e');
+      return false;
+    }
+    await _decode(file, bytes);
+    return _buffers.containsKey(file);
+  }
+
+  @override
+  void dropMusic(String file) => _buffers.remove(file); // (a source still playing keeps its own hold on it)
 
   @override
   Future<void> play(String file, double volume) async {

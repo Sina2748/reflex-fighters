@@ -160,8 +160,8 @@ class MatchController {
   /// Off in most tests, which keep the layout their fighters were made with.
   bool arenasRotate = false;
 
-  /// The arenas the game loops through, in order: [Arenas.all] (tests may use another list).
-  List<Arena> arenas = Arenas.all;
+  /// The arenas the game loops through, in order: [Arenas.playable], never a retired one (tests may use another list).
+  List<Arena> arenas = Arenas.playable;
 
   /// Where 2 PLAYERS is in [arenas]: each round is in the next one, wrapping
   /// round at the end. It carries on from match to match until the page is
@@ -216,24 +216,35 @@ class MatchController {
   /// one (carrying on across matches).
   /// Survival: opponent 1 in the run's first arena (see [_survivalStart]), then each opponent in the next one
   /// (opponent n in arenas[(start + n - 1) mod the number of arenas]).
-  /// The demo: the first match in a random arena, then each match in the next one.
+  /// The demo: the first round in a random arena, then each round in the next one (across its matches too).
   /// Called once at the start of each round.
   Arena? arenaForRound() {
     if (pinnedArena != null) return pinnedArena;
     if (!arenasRotate) return null;
     final all = arenas;
     if (demo) {
-      // A new demo match: a random arena the first time, then the next one.
-      if (round == 1) _demoArena = _demoArena < 0 ? _rng.nextInt(all.length) : (_demoArena + 1) % all.length;
-      return all[max(0, _demoArena)];
+      // Every demo round (like 2 PLAYERS): a random arena the very first time, then the next one.
+      _demoArena = _demoArena < 0 ? _rng.nextInt(all.length) : (_demoArena + 1) % all.length;
+      return all[max(0, _demoArena) % all.length]; // (a position from a longer list wraps)
     }
     if (mode == GameMode.survival) {
-      _survivalLast = (_survivalStart + survivalPlace - 1) % all.length;
+      _survivalLast = (_survivalStart + survivalPlace - 1) % all.length; // (wraps, whatever the list's length)
       return all[_survivalLast];
     }
     // 2 PLAYERS: the very first round a random arena, then every round the next one.
-    _twoPlayerArena = _twoPlayerArena < 0 ? _rng.nextInt(all.length) : (_twoPlayerArena + 1) % all.length;
+    _twoPlayerArena = _twoPlayerArena < 0 ? _rng.nextInt(all.length) : (_twoPlayerArena + 1) % all.length; // (wraps)
     return all[_twoPlayerArena];
+  }
+
+  /// The arena the next round (or the next Survival opponent) will be in, if it is known now, without moving on to it
+  /// (Task 11.1: its song is loaded during this round). Null in the demo, when the arenas don't rotate, or before the
+  /// first 2 PLAYERS round.
+  Arena? get upcomingArena {
+    if (pinnedArena != null) return pinnedArena;
+    if (!arenasRotate || demo) return null;
+    final all = arenas;
+    if (mode == GameMode.survival) return all[(_survivalStart + survivalPlace) % all.length];
+    return _twoPlayerArena < 0 ? null : all[(_twoPlayerArena + 1) % all.length];
   }
 
   /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
@@ -1490,7 +1501,11 @@ class MatchController {
     p1Cpu.reset();
   }
 
+  /// Counts the matches (and Survival runs) begun, the demo's too (Task 11.1: a new one starts the arena songs over).
+  int matchesBegun = 0;
+
   void _clearScores() {
+    matchesBegun++;
     wins.fillRange(0, wins.length, 0);
     round = 1;
     matchWinner = 0;

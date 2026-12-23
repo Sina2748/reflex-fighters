@@ -385,7 +385,7 @@ void main() {
 
   group('the arenas', () {
     test('Ship: sea but for a deck (both starts on it) and a crate island at each wall; Temple: one side; both Volcanoes: lava both sides', () {
-      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2']);
+      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2', 'carnival', 'chimes', 'marblemoon', 'liberty', 'coathanger', 'bosphorus', 'echoes', 'windmills', 'rootsofstone', 'riverofdawn', 'stonegiants', 'explorer', 'longship', 'tabletop', 'floatinggate', 'abbeyisland', 'devilsthroat', 'twelvestacks', 'rooftopcanal', 'needlerock', 'thirtythreearches', 'trollstongue']);
       for (final a in seaArenas) {
         final solid = a.layout.solidFloor;
         switch (a.id) {
@@ -403,6 +403,13 @@ void main() {
           case 'volcano2':
             expect(a.layout.sea.length, 2);
             expect(a.layout.sea.every((w) => w.lava), isTrue);
+          case 'carnival': // (Task 11.0: the bay between the two hills, a low bridge over it)
+            expect(a.layout.sea.length, 1);
+            expect(a.layout.sea.single.left > 0 && a.layout.sea.single.right < a.width, isTrue);
+            expect(a.p1StartX < a.layout.sea.single.left && a.p2StartX > a.layout.sea.single.right, isTrue);
+          case 'chimes': // (Task 11.0: the river at the far right)
+            expect(a.layout.sea.length, 1);
+            expect(a.layout.sea.single.right, a.width);
         }
       }
       expect(Arena.dungeon.layout.sea, isEmpty);
