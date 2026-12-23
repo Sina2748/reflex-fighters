@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.20.0 (23 Dec 2026)
 - Changed: thumbtack pits are a knockout as soon as either foot is on the tacks (not only once your middle is over them). The CPU keeps both feet off them. Paper Keep's two pits moved 15 px outwards so walking off the ledges beside them stays safe.
 - Changed: while a quadcopter or guided missile is in the air, the other fighters face it (blocking too) instead of the pilot in the booth, and turn back to their enemy once it's gone.
 - Changed: the guided missile steers like the air strike's crosshair: the arrows (or stick) set its direction and it turns there quickly, always moving at its full speed, never stopping. One missile per visit: when it blows up you pop out and the booth recharges. The quadcopter's crash blast is much smaller (50 px) with a lighter shake, and a booth takes just 1 strike from it.
