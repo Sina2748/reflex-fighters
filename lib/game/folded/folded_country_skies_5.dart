@@ -17,7 +17,7 @@ bool _paintSky5(Canvas c, ArenaLook look, String themeId, Size size, Paint creas
     case 'canada':
       _peaceTower(c, look, size, crease);
     default:
-      return false;
+      return _paintSky6(c, look, themeId, size, crease); // (Task 11.6)
   }
   return true;
 }
@@ -327,5 +327,7 @@ void _paintLife5(Canvas c, ArenaLook look, String themeId, Size size, double t) 
         _shape.close();
         c.drawPath(_shape, _life);
       }
+    default:
+      _paintLife6(c, look, themeId, size, t);
   }
 }

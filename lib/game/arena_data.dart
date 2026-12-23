@@ -1184,6 +1184,144 @@ const frozentowerJson = r'''
 }
 ''';
 
+const stonegiantsJson = r'''
+{
+  "id": "stonegiants",
+  "name": "Stone Giants",
+  "theme": "chile",
+  "width": 2600,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1900,"height":0},
+  "itemWeights": {"bomb":1.4},
+  "pieces": [
+    {"kind":"sea","from":0,"to":350},
+    {"kind":"sea","from":2250,"to":2600},
+    {"kind":"airstrike","x":1300,"height":450},
+    {"kind":"ledge","x":1300,"height":150,"width":700},
+    {"kind":"ledge","x":1000,"height":300,"width":200},
+    {"kind":"ledge","x":1600,"height":300,"width":200},
+    {"kind":"ledge","x":1300,"height":450,"width":240},
+    {"kind":"ledge","x":550,"height":150,"width":200},
+    {"kind":"ledge","x":2050,"height":150,"width":200},
+    {"kind":"ledge","x":660,"height":300,"width":200},
+    {"kind":"ledge","x":1940,"height":300,"width":200}
+  ]
+}
+''';
+
+const explorerJson = r'''
+{
+  "id": "explorer",
+  "name": "Explorer's Tower",
+  "theme": "portugal",
+  "width": 2400,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":450,"height":0},
+  "p2": {"x":1950,"height":0},
+  "itemWeights": {"darts":1.4},
+  "pieces": [
+    {"kind":"sea","from":700,"to":900},
+    {"kind":"sea","from":1500,"to":1700},
+    {"kind":"liftH","from":1490,"to":1720,"height":66,"width":200,"speed":120},
+    {"kind":"ledge","x":790,"height":150,"width":340},
+    {"kind":"ledge","x":1200,"height":150,"width":200},
+    {"kind":"ledge","x":1200,"height":300,"width":300},
+    {"kind":"ledge","x":1200,"height":450,"width":200},
+    {"kind":"ledge","x":450,"height":300,"width":240},
+    {"kind":"ledge","x":2050,"height":150,"width":240},
+    {"kind":"ledge","x":2050,"height":300,"width":240}
+  ]
+}
+''';
+
+const longshipJson = r'''
+{
+  "id": "longship",
+  "name": "Longship Hall",
+  "theme": "norway",
+  "width": 2400,
+  "height": 1600,
+  "wind": 1,
+  "p1": {"x":650,"height":0},
+  "p2": {"x":1750,"height":0},
+  "itemWeights": {"stick":1.4},
+  "pieces": [
+    {"kind":"sea","from":900,"to":1500},
+    {"kind":"missile","x":1200,"height":300},
+    {"kind":"liftH","from":890,"to":1510,"height":66,"width":240,"speed":120},
+    {"kind":"ledge","x":1200,"height":300,"width":800},
+    {"kind":"ledge","x":325,"height":300,"width":650},
+    {"kind":"ledge","x":2075,"height":300,"width":650},
+    {"kind":"ledge","x":500,"height":150,"width":240},
+    {"kind":"ledge","x":1900,"height":150,"width":240},
+    {"kind":"ledge","x":200,"height":450,"width":400},
+    {"kind":"ledge","x":150,"height":600,"width":300},
+    {"kind":"ledge","x":110,"height":750,"width":220}
+  ]
+}
+''';
+
+const sandcastleJson = r'''
+{
+  "id": "sandcastle",
+  "name": "Sandcastle Citadel",
+  "theme": "morocco",
+  "width": 2400,
+  "height": 1600,
+  "wind": 1,
+  "p1": {"x":900,"height":0},
+  "p2": {"x":1700,"height":0},
+  "itemWeights": {"gasCan":1.5},
+  "pieces": [
+    {"kind":"ledge","x":140,"height":150,"width":280},
+    {"kind":"ledge","x":420,"height":270,"width":260},
+    {"kind":"ledge","x":140,"height":390,"width":280},
+    {"kind":"ledge","x":420,"height":510,"width":260},
+    {"kind":"ledge","x":140,"height":630,"width":280},
+    {"kind":"ledge","x":420,"height":750,"width":260},
+    {"kind":"ledge","x":650,"height":150,"width":200},
+    {"kind":"ledge","x":2000,"height":150,"width":260},
+    {"kind":"ledge","x":2270,"height":300,"width":260},
+    {"kind":"ledge","x":2000,"height":450,"width":260},
+    {"kind":"ledge","x":2270,"height":600,"width":260},
+    {"kind":"ledge","x":2000,"height":750,"width":260},
+    {"kind":"ledge","x":1300,"height":150,"width":240},
+    {"kind":"ledge","x":1300,"height":300,"width":300}
+  ]
+}
+''';
+
+const tabletopJson = r'''
+{
+  "id": "tabletop",
+  "name": "Tabletop Storm",
+  "theme": "southafrica",
+  "width": 2800,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":2100,"height":0},
+  "itemWeights": {"mine":1.4},
+  "pieces": [
+    {"kind":"sea","from":2450,"to":2800},
+    {"kind":"pit","x":350,"width":130},
+    {"kind":"airstrike","x":1400,"height":0},
+    {"kind":"fan","x":850,"height":600,"direction":"left","alwaysOn":false,"length":400},
+    {"kind":"fan","x":1950,"height":600,"direction":"right","alwaysOn":false,"length":400},
+    {"kind":"ledge","x":1400,"height":600,"width":1200},
+    {"kind":"ledge","x":900,"height":150,"width":240},
+    {"kind":"ledge","x":700,"height":300,"width":240},
+    {"kind":"ledge","x":600,"height":450,"width":240},
+    {"kind":"ledge","x":1900,"height":150,"width":240},
+    {"kind":"ledge","x":2100,"height":300,"width":240},
+    {"kind":"ledge","x":2200,"height":450,"width":240}
+  ]
+}
+''';
+
 const arenaData = [
   deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
   heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
@@ -1207,4 +1345,9 @@ const arenaData = [
   lanternpalaceJson,
   hallofkingsJson,
   frozentowerJson,
+  stonegiantsJson,
+  explorerJson,
+  longshipJson,
+  sandcastleJson,
+  tabletopJson,
 ];

@@ -1228,7 +1228,7 @@ void main() {
 
     test('on every arena with one: the crosshair glides wall to wall and floor to top with no jumps (never over 20 px a frame), and stops only at the arena\'s edges', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
-      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx']);
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop']);
       for (final arena in withStrike) {
         final st = Stations(arena.layout);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
@@ -1330,6 +1330,9 @@ void main() {
           'serpentsteps' => [StationKind.missile],
           'cloudcity' => [StationKind.quadcopter],
           'lanternpalace' => [StationKind.quadcopter],
+          'stonegiants' => [StationKind.airStrike],
+          'longship' => [StationKind.missile],
+          'tabletop' => [StationKind.airStrike],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1361,7 +1364,7 @@ void main() {
         expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
         expect(before.toJsonText(), now, reason: game.id);
       }
-      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx']);
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop']);
       expect([for (final g in Arenas.all) g.layout.stations.length].every((n) => n <= 1), isTrue); // (one station per arena, Task 10.5)
     });
 

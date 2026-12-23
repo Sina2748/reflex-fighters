@@ -74,6 +74,13 @@ class ArenaTheme {
   static const korea = ArenaTheme(id: 'korea', name: 'South Korea', backgroundColour: Color(0xFF15231C), floorColour: Color(0xFF5D4B4E));
   static const iran = ArenaTheme(id: 'iran', name: 'Iran', backgroundColour: Color(0xFF1C1523), floorColour: Color(0xFF625646));
   static const canada = ArenaTheme(id: 'canada', name: 'Canada', backgroundColour: Color(0xFF142422), floorColour: Color(0xFF595450));
+
+  // Task 11.6: five more country themes (the same pattern).
+  static const chile = ArenaTheme(id: 'chile', name: 'Chile', backgroundColour: Color(0xFF161C22), floorColour: Color(0xFF565B4D));
+  static const portugal = ArenaTheme(id: 'portugal', name: 'Portugal', backgroundColour: Color(0xFF15231E), floorColour: Color(0xFF5D574B));
+  static const norway = ArenaTheme(id: 'norway', name: 'Norway', backgroundColour: Color(0xFF171E21), floorColour: Color(0xFF605249));
+  static const morocco = ArenaTheme(id: 'morocco', name: 'Morocco', backgroundColour: Color(0xFF231A15), floorColour: Color(0xFF645144));
+  static const southafrica = ArenaTheme(id: 'southafrica', name: 'South Africa', backgroundColour: Color(0xFF1A1622), floorColour: Color(0xFF5D544B));
 }
 
 /// Every theme. Adding one is one entry here.
@@ -84,7 +91,8 @@ class ArenaThemes {
     ArenaTheme.china, ArenaTheme.india, ArenaTheme.france, ArenaTheme.italy, ArenaTheme.us, //
     ArenaTheme.australia, ArenaTheme.greece, ArenaTheme.mexico, ArenaTheme.peru, ArenaTheme.russia, //
     ArenaTheme.turkey, ArenaTheme.germany, ArenaTheme.spain, ArenaTheme.netherlands, ArenaTheme.jordan, //
-    ArenaTheme.cambodia, ArenaTheme.thailand, ArenaTheme.korea, ArenaTheme.iran, ArenaTheme.canada,
+    ArenaTheme.cambodia, ArenaTheme.thailand, ArenaTheme.korea, ArenaTheme.iran, ArenaTheme.canada, //
+    ArenaTheme.chile, ArenaTheme.portugal, ArenaTheme.norway, ArenaTheme.morocco, ArenaTheme.southafrica,
   ];
 
   /// The theme called [id] (The Desk's if there is none).
