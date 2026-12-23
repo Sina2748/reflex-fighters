@@ -39,6 +39,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - Idle times are now 60 s everywhere: the menus, How to Play, the leaderboard, the pause box and the controls box go back to the title after 60 s with no key or controller press, and a match asks "Still there?" after 60 s (then 10 s to answer).
 - Play with a game controller: DualShock 4 / standard pads, menus too.
 - New How to Play: three pages of cards (moves, items, arena), each with a little looping demo drawn with the real fighters, items and hazards. Left / Right flip the pages; the cards show the keys, or the controller's buttons when one is connected.
+- Release PR: #20
 
 ## 0.19.0 (16 Dec 2026)
 - The folded-paper look ("Folded Light") is now on prod too: the fighters, their knockouts, the items, the hazards, the walls, the stations and the arenas are all drawn in folded paper.
