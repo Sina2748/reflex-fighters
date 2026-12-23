@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena_themes.dart';
+import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/gamepad.dart';
 import 'package:reflex_fighters/game/key_chips.dart';
@@ -261,7 +263,10 @@ void main() {
   FighterGame newGame() {
     plugged.clear();
     musicOn.clear();
-    final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3', ...menuSongs.values};
+    final all = {
+      for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3', ...menuSongs.values,
+      for (final t in ArenaThemes.all) '${songName(t.id)}.mp3', // (every arena has its song here: none may play in the demo)
+    };
     return FighterGame(
       sounds: Sounds(
         player: (_, _) async {},
@@ -387,5 +392,61 @@ void main() {
     game.onKeyEvent(keyDown(LogicalKeyboardKey.keyM), {LogicalKeyboardKey.keyM});
     expect(game.padUsedLast, isFalse);
     expect(game.demoMusicHintParts, [const KeyPart('M'), const KeyPart.text('music off')]);
+  });
+
+  // --- The demo changes arena every round ---
+
+  /// Run the game until [rounds] more demo rounds have started, listing the arena each started in.
+  Future<List<String>> demoRounds(FighterGame game, int rounds, {void Function()? each}) async {
+    final seen = <String>[];
+    var started = game.match.roundsStarted;
+    for (var t = 0.0; seen.length < rounds; t += dt) {
+      expect(t, lessThan(rounds * 90.0), reason: 'the demo should keep going');
+      game.update(dt);
+      each?.call();
+      if (game.match.roundsStarted != started) {
+        started = game.match.roundsStarted;
+        seen.add(game.arena.id);
+      }
+      if ((t * 60).round() % 30 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return seen;
+  }
+
+  testWithGame<FighterGame>('over 10 demo rounds the arena changes every round, never to a retired one; the demo music carries on (never restarted) and no arena song plays', newGame, (game) async {
+    await game.ready();
+    await game.sounds.preload();
+    game.sounds.unlock();
+    await run(game, 2);
+    expect(heard(), demo);
+    final song = musicOn[demo]!;
+    final seen = await demoRounds(game, 10, each: () {
+      expect(game.flow.screen, Screen.title);
+    });
+    expect(seen, hasLength(10));
+    for (var i = 1; i < seen.length; i++) {
+      expect(seen[i], isNot(seen[i - 1]), reason: 'round ${i + 1}: the same arena again');
+      final list = Arenas.playable.map((a) => a.id).toList();
+      expect(list.indexOf(seen[i]), (list.indexOf(seen[i - 1]) + 1) % list.length); // (the next one)
+    }
+    expect(seen.where(Arenas.retired.contains), isEmpty);
+    await Future<void>.delayed(Duration.zero);
+    expect(musicOn[demo], same(song)); // (one start, playing all along)
+    expect(song.stopped, isFalse);
+    expect(musicOn.keys.where((f) => f.startsWith('music_fight')), isEmpty); // (no arena song, no fight music)
+    expect(game.demoPinnedNote, '');
+  });
+
+  testWithGame<FighterGame>('a Test Lab arena pinned: the demo stays there every round, and QA shows "Arena pinned (Test Lab)" under DEMO', newGame, (game) async {
+    await game.ready();
+    game.lab.pickArena(Arenas.byId('carnival'));
+    await run(game, 0.5);
+    expect(game.match.demo, isTrue);
+    expect(game.demoPinnedNote, 'Arena pinned (Test Lab)');
+    final seen = await demoRounds(game, 4);
+    expect(seen.toSet(), {'carnival'});
+    game.lab.pickArena(null); // Normal (rotating)
+    await run(game, 0.5);
+    expect(game.demoPinnedNote, '');
   });
 }

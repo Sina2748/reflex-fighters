@@ -372,6 +372,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
+  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under DEMO
+
+  /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
+  String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
+
   /// A controller was used last (a pad's press after the last key press): the title's demo-music hint shows its
   /// button (Triangle, Y on Xbox, X on Nintendo) instead of M.
   bool padUsedLast = false;
@@ -839,6 +844,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: grey);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
@@ -1193,6 +1199,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
+    _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
@@ -1304,7 +1311,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
     _fightersShown = false;

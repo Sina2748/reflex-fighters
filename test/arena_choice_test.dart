@@ -247,23 +247,20 @@ void main() {
     });
   });
 
-  List<Arena?> demoMatches(MatchController m) {
+  /// The demo's arena at the start of each of its rounds, for [rounds] rounds (across its matches).
+  List<Arena?> demoRounds(MatchController m, int rounds) {
     m.startDemo();
-    final perMatch = <Arena?>[];
-    while (perMatch.length < m.arenas.length + 2) { // every arena, then round again
-      perMatch.add(m.arena);
-      final matches = m.demoMatchesPlayed;
-      for (var t = 0.0; t < 600 && m.demoMatchesPlayed == matches; t += dt) {
-        final before = m.arena;
-        final wasMatch = m.demoMatchesPlayed;
-        m.update(dt);
-        if (m.demoMatchesPlayed == wasMatch && m.round > 1) expect(m.arena, before); // same arena within a match
-      }
-      for (var t = 0.0; t < 5 && m.phase != MatchPhase.countdown; t += dt) {
-        m.update(dt); // the winner banner, then the next match
+    final seen = <Arena?>[m.arena];
+    var started = m.roundsStarted;
+    for (var t = 0.0; seen.length < rounds; t += dt) {
+      expect(t, lessThan(rounds * 120.0), reason: 'the demo should keep going');
+      m.update(dt);
+      if (m.roundsStarted != started) {
+        started = m.roundsStarted;
+        seen.add(m.arena);
       }
     }
-    return perMatch;
+    return seen;
   }
 
   /// [seen] goes through [list] in order from wherever it started, wrapping round.
@@ -272,20 +269,21 @@ void main() {
     expect(seen, [for (var i = 0; i < seen.length; i++) list[(first + i) % list.length]]);
   }
 
-  test('the first demo match after loading is in a random arena (each one can come first)', () {
+  test('the first demo round after loading is in a random arena (each one can come first)', () {
     final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..startDemo()).arena};
     expect(firsts, Arenas.playable.toSet());
   });
 
-  test('then the demo plays each match in the next arena, through all of Arenas.playable (never a retired one) and round again (all the rounds of a match in the same one)', () {
+  test('then every demo round is in the next arena (like 2 PLAYERS), through all of Arenas.playable (never a retired one) and round again', () {
     for (final seed in [1, 2]) {
-      inOrder(demoMatches(rotating(seed: seed)), Arenas.playable);
+      final seen = demoRounds(rotating(seed: seed), Arenas.playable.length + 2);
+      inOrder(seen, Arenas.playable);
+      expect(seen.where((a) => Arenas.retired.contains(a!.id)), isEmpty);
     }
   });
 
   test('with 7 arenas the demo goes through all 7 and round again', () {
-    final seen = demoMatches(rotating(arenas: sevenArenas));
-    expect(seen, hasLength(9));
+    final seen = demoRounds(rotating(arenas: sevenArenas), 9);
     inOrder(seen, sevenArenas);
   });
 

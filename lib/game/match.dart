@@ -216,15 +216,15 @@ class MatchController {
   /// one (carrying on across matches).
   /// Survival: opponent 1 in the run's first arena (see [_survivalStart]), then each opponent in the next one
   /// (opponent n in arenas[(start + n - 1) mod the number of arenas]).
-  /// The demo: the first match in a random arena, then each match in the next one.
+  /// The demo: the first round in a random arena, then each round in the next one (across its matches too).
   /// Called once at the start of each round.
   Arena? arenaForRound() {
     if (pinnedArena != null) return pinnedArena;
     if (!arenasRotate) return null;
     final all = arenas;
     if (demo) {
-      // A new demo match: a random arena the first time, then the next one.
-      if (round == 1) _demoArena = _demoArena < 0 ? _rng.nextInt(all.length) : (_demoArena + 1) % all.length;
+      // Every demo round (like 2 PLAYERS): a random arena the very first time, then the next one.
+      _demoArena = _demoArena < 0 ? _rng.nextInt(all.length) : (_demoArena + 1) % all.length;
       return all[max(0, _demoArena) % all.length]; // (a position from a longer list wraps)
     }
     if (mode == GameMode.survival) {
