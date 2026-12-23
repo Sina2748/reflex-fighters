@@ -76,6 +76,16 @@ const _peru = ArenaLook(
     sky: Color(0xFF152317), far: Color(0xFF293D2C), far2: Color(0xFF314935), light: Color(0xFFC7CFBE), mid: Color(0xFF8A947F), dark: Color(0xFF545B4D));
 const _russia = ArenaLook(
     sky: Color(0xFF23151E), far: Color(0xFF3D2936), far2: Color(0xFF493141), light: Color(0xFFD8C7B6), mid: Color(0xFF9F8A75), dark: Color(0xFF625446));
+const _turkey = ArenaLook(
+    sky: Color(0xFF161A22), far: Color(0xFF2B303B), far2: Color(0xFF333A47), light: Color(0xFFD5C7B9), mid: Color(0xFF9B8A78), dark: Color(0xFF605449));
+const _germany = ArenaLook(
+    sky: Color(0xFF1D1B1B), far: Color(0xFF353131), far2: Color(0xFF403B3B), light: Color(0xFFD7CAB7), mid: Color(0xFF9D8D76), dark: Color(0xFF615647));
+const _spain = ArenaLook(
+    sky: Color(0xFF231519), far: Color(0xFF3D292E), far2: Color(0xFF493137), light: Color(0xFFD8BEB6), mid: Color(0xFF9F7F75), dark: Color(0xFF624D46));
+const _netherlands = ArenaLook(
+    sky: Color(0xFF182018), far: Color(0xFF2D392D), far2: Color(0xFF364536), light: Color(0xFFD5CCB9), mid: Color(0xFF9B9078), dark: Color(0xFF605849));
+const _jordan = ArenaLook(
+    sky: Color(0xFF221816), far: Color(0xFF3C2D2A), far2: Color(0xFF483632), light: Color(0xFFDBBDB3), mid: Color(0xFFA27D71), dark: Color(0xFF644C44));
 
 /// The look for an arena of theme [themeId] (Paper Volcano II, [arenaId] 'volcano2', has its own darker sky).
 /// Arenas made in the builder use their theme's look.
@@ -99,6 +109,11 @@ ArenaLook lookForArena(String themeId, {String arenaId = ''}) => switch (themeId
       'mexico' => _mexico,
       'peru' => _peru,
       'russia' => _russia,
+      'turkey' => _turkey,
+      'germany' => _germany,
+      'spain' => _spain,
+      'netherlands' => _netherlands,
+      'jordan' => _jordan,
       _ => _desk,
     };
 

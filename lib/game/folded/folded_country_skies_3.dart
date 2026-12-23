@@ -16,7 +16,7 @@ bool _paintSky3(Canvas c, ArenaLook look, String themeId, Size size, Paint creas
     case 'russia':
       _stBasil(c, look, size, crease);
     default:
-      return false;
+      return _paintSky4(c, look, themeId, size, crease); // (Task 11.4)
   }
   return true;
 }
@@ -334,5 +334,7 @@ void _paintLife3(Canvas c, ArenaLook look, String themeId, Size size, double t) 
         final x = w * ((i * 0.618 + 0.03) % 1) + sin(t * 0.9 + i) * 24;
         c.drawCircle(Offset(x, y), 2 + (i % 3) * 0.8, _life);
       }
+    default:
+      _paintLife4(c, look, themeId, size, t);
   }
 }

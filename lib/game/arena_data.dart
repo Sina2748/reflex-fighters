@@ -894,6 +894,161 @@ const candydomesJson = r'''
 }
 ''';
 
+const bosphorusJson = r'''
+{
+  "id": "bosphorus",
+  "name": "Bosphorus Watch",
+  "theme": "turkey",
+  "width": 2600,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":800,"height":0},
+  "p2": {"x":1950,"height":0},
+  "itemWeights": {"darts":1.4},
+  "pieces": [
+    {"kind":"sea","from":2250,"to":2600},
+    {"kind":"pit","x":400,"width":130},
+    {"kind":"ledge","x":120,"height":150,"width":240},
+    {"kind":"ledge","x":120,"height":300,"width":240},
+    {"kind":"ledge","x":120,"height":450,"width":240},
+    {"kind":"ledge","x":120,"height":600,"width":240},
+    {"kind":"ledge","x":120,"height":750,"width":240},
+    {"kind":"ledge","x":760,"height":150,"width":220},
+    {"kind":"ledge","x":1000,"height":270,"width":220},
+    {"kind":"ledge","x":1240,"height":180,"width":220},
+    {"kind":"ledge","x":1480,"height":300,"width":220},
+    {"kind":"ledge","x":1720,"height":150,"width":220},
+    {"kind":"ledge","x":1960,"height":270,"width":220},
+    {"kind":"ledge","x":880,"height":420,"width":220},
+    {"kind":"ledge","x":1360,"height":450,"width":240},
+    {"kind":"ledge","x":1840,"height":420,"width":220}
+  ]
+}
+''';
+
+const thundergateJson = r'''
+{
+  "id": "thundergate",
+  "name": "Thunder Gate",
+  "theme": "germany",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":650,"height":0},
+  "p2": {"x":1750,"height":0},
+  "itemWeights": {"saw":1.4},
+  "pieces": [
+    {"kind":"wall","x":450,"base":0,"material":"brick"},
+    {"kind":"wall","x":1950,"base":0,"material":"brick"},
+    {"kind":"barrier","x":920,"width":30,"height":90},
+    {"kind":"barrier","x":1080,"width":30,"height":90},
+    {"kind":"barrier","x":1320,"width":30,"height":90},
+    {"kind":"barrier","x":1480,"width":30,"height":90},
+    {"kind":"fan","x":40,"height":0,"direction":"right","alwaysOn":false,"length":380},
+    {"kind":"fan","x":2360,"height":0,"direction":"left","alwaysOn":false,"length":380},
+    {"kind":"ledge","x":730,"height":150,"width":240},
+    {"kind":"ledge","x":1670,"height":150,"width":240},
+    {"kind":"ledge","x":1200,"height":300,"width":760},
+    {"kind":"ledge","x":760,"height":450,"width":200},
+    {"kind":"ledge","x":1640,"height":450,"width":200},
+    {"kind":"ledge","x":1200,"height":450,"width":300}
+  ]
+}
+''';
+
+const echoesJson = r'''
+{
+  "id": "echoes",
+  "name": "Palace of Echoes",
+  "theme": "spain",
+  "width": 2600,
+  "height": 1450,
+  "wind": 1,
+  "p1": {"x":850,"height":0},
+  "p2": {"x":1700,"height":0},
+  "itemWeights": {"stick":1.4},
+  "pieces": [
+    {"kind":"sea","from":1150,"to":1350},
+    {"kind":"ledge","x":1750,"height":150,"width":1420},
+    {"kind":"ledge","x":1250,"height":320,"width":300},
+    {"kind":"ledge","x":130,"height":150,"width":260},
+    {"kind":"ledge","x":130,"height":300,"width":260},
+    {"kind":"ledge","x":130,"height":450,"width":260},
+    {"kind":"ledge","x":130,"height":600,"width":260},
+    {"kind":"ledge","x":2470,"height":300,"width":260},
+    {"kind":"ledge","x":2470,"height":450,"width":260},
+    {"kind":"ledge","x":2470,"height":600,"width":260},
+    {"kind":"ledge","x":2470,"height":750,"width":260},
+    {"kind":"ledge","x":600,"height":150,"width":240},
+    {"kind":"ledge","x":600,"height":300,"width":200},
+    {"kind":"ledge","x":1850,"height":300,"width":240},
+    {"kind":"ledge","x":1250,"height":470,"width":240}
+  ]
+}
+''';
+
+const windmillsJson = r'''
+{
+  "id": "windmills",
+  "name": "Windmill Row",
+  "theme": "netherlands",
+  "width": 2800,
+  "height": 1300,
+  "wind": 1,
+  "p1": {"x":1090,"height":0},
+  "p2": {"x":1710,"height":0},
+  "itemWeights": {"gasCan":1.5},
+  "pieces": [
+    {"kind":"sea","from":700,"to":860},
+    {"kind":"sea","from":1320,"to":1480},
+    {"kind":"sea","from":1940,"to":2100},
+    {"kind":"floor","x":780,"height":120,"material":"cement"},
+    {"kind":"floor","x":1400,"height":120,"material":"cement"},
+    {"kind":"floor","x":2020,"height":120,"material":"cement"},
+    {"kind":"fan","x":40,"height":0,"direction":"right","alwaysOn":false,"length":600},
+    {"kind":"fan","x":2760,"height":0,"direction":"left","alwaysOn":false,"length":600},
+    {"kind":"ledge","x":780,"height":270,"width":240},
+    {"kind":"ledge","x":1400,"height":270,"width":280},
+    {"kind":"ledge","x":2020,"height":270,"width":240}
+  ]
+}
+''';
+
+const rosecanyonJson = r'''
+{
+  "id": "rosecanyon",
+  "name": "Rose Canyon",
+  "theme": "jordan",
+  "width": 2200,
+  "height": 1700,
+  "wind": 1,
+  "p1": {"x":800,"height":0},
+  "p2": {"x":1400,"height":0},
+  "itemWeights": {"mine":1.4},
+  "pieces": [
+    {"kind":"pit","x":1100,"width":80},
+    {"kind":"floor","x":120,"height":900,"material":"cement"},
+    {"kind":"floor","x":2080,"height":900,"material":"cement"},
+    {"kind":"liftV","x":545,"from":150,"to":380,"width":220,"speed":130},
+    {"kind":"liftV","x":1655,"from":150,"to":380,"width":220,"speed":130},
+    {"kind":"ledge","x":1100,"height":150,"width":300},
+    {"kind":"ledge","x":130,"height":150,"width":260},
+    {"kind":"ledge","x":300,"height":300,"width":260},
+    {"kind":"ledge","x":130,"height":450,"width":260},
+    {"kind":"ledge","x":300,"height":600,"width":260},
+    {"kind":"ledge","x":170,"height":750,"width":340},
+    {"kind":"ledge","x":2070,"height":150,"width":260},
+    {"kind":"ledge","x":1900,"height":300,"width":260},
+    {"kind":"ledge","x":2070,"height":450,"width":260},
+    {"kind":"ledge","x":1900,"height":600,"width":260},
+    {"kind":"ledge","x":2030,"height":750,"width":340},
+    {"kind":"ledge","x":880,"height":300,"width":200},
+    {"kind":"ledge","x":1320,"height":300,"width":200},
+    {"kind":"ledge","x":1100,"height":450,"width":260}
+  ]
+}
+''';
+
 const arenaData = [
   deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
   heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
@@ -907,4 +1062,9 @@ const arenaData = [
   serpentstepsJson,
   cloudcityJson,
   candydomesJson,
+  bosphorusJson,
+  thundergateJson,
+  echoesJson,
+  windmillsJson,
+  rosecanyonJson,
 ];

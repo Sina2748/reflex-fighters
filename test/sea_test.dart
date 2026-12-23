@@ -385,7 +385,7 @@ void main() {
 
   group('the arenas', () {
     test('Ship: sea but for a deck (both starts on it) and a crate island at each wall; Temple: one side; both Volcanoes: lava both sides', () {
-      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2', 'carnival', 'chimes', 'marblemoon', 'liberty', 'coathanger']);
+      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2', 'carnival', 'chimes', 'marblemoon', 'liberty', 'coathanger', 'bosphorus', 'echoes', 'windmills']);
       for (final a in seaArenas) {
         final solid = a.layout.solidFloor;
         switch (a.id) {
