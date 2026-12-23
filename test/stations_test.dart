@@ -815,6 +815,36 @@ void main() {
       expect(m.stations.all[1].strikes, 1);
     });
 
+    test('Task 10.10: while it flies, the other fighter faces it, not the pilot (standing and blocking); when it is gone, the enemy again; a missile the same', () {
+      final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 1200);
+      final s = getIn(m);
+      run(m, dt);
+      final r = s.drone!
+        ..x = 1900 // (on the far side of p2 from the booth, beyond a blocking fighter's threat range)
+        ..y = floor - 400;
+      run(m, dt);
+      expect(m.p2.facingRight, isTrue); // the drone, not the pilot to its left
+      m.p2.input.block = true;
+      run(m, 0.2);
+      expect((m.p2.isBlocking, m.p2.facingRight), (true, true)); // blocking: the drone too
+      m.p2.input.block = false;
+      run(m, 0.2);
+      m.stations.explodeDrone(s); // (far from everyone)
+      run(m, dt);
+      expect(r.gone || m.stations.drones.isEmpty, isTrue);
+      run(m, 0.2);
+      expect(m.p2.facingRight, isFalse); // gone: back to the enemy (the pilot, popped out by the booth)
+      // A missile in the air the same way.
+      final mm = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1200);
+      final ms = getInAndLaunch(mm);
+      ms.missile!
+        ..x = 1900
+        ..y = floor - 500
+        ..angle = -pi / 2; // (flying up, away from everyone)
+      run(mm, dt);
+      expect(mm.p2.facingRight, isTrue);
+    });
+
     test('it stops a little in from the ceiling and the world\'s edges', () {
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
       final r = getIn(m).drone!;

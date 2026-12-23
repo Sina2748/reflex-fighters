@@ -46,6 +46,7 @@ class MatchController {
     for (final f in fighters) {
       f.hazards = hazards; // the fighters (and what they throw) feel the walls, springs, fans and pits
       f.incomingThreatX = () => _incomingThreatX(f);
+      f.stationShotX = () => _stationShotX(f);
     }
     stations
       ..hazards = hazards
@@ -946,6 +947,22 @@ class MatchController {
       if (m.sender != f && m.velocity.dx * to.dx + m.velocity.dy * to.dy > 0) consider(m.x);
     }
     return best;
+  }
+
+  /// Task 10.10: the x of the nearest quadcopter or guided missile in the air that isn't [f]'s own (null: none): while
+  /// one flies, [f] faces it rather than the pilot in its booth.
+  double? _stationShotX(Fighter f) {
+    final c = f.body.center;
+    Offset? best;
+    for (final at in [
+      for (final r in stations.drones)
+        if (r.sender != f) r.body.center,
+      for (final m in stations.missiles)
+        if (m.sender != f) m.centre,
+    ]) {
+      if (best == null || (at - c).distance < (best - c).distance) best = at;
+    }
+    return best?.dx;
   }
 
   /// Missiles from missile stations explode on touching a drone or the

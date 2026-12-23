@@ -411,6 +411,11 @@ class Fighter extends PositionComponent with HasVisibility {
   /// can stop a drone's dart from behind; humans and the CPU alike.
   double? Function()? incomingThreatX;
 
+  /// The x of the nearest station shot in the air (a quadcopter or a guided missile, not its own), or null: none. The
+  /// match sets it (Task 10.10). While one flies the fighter faces it instead of its enemy (see [step]), blocking too
+  /// when nothing nearer comes at it.
+  double? Function()? stationShotX;
+
   /// Called when the stick is used up or knocked away (the game plays a sound).
   void Function()? onStickBreak;
 
@@ -1022,9 +1027,11 @@ class Fighter extends PositionComponent with HasVisibility {
     // Always face the opponent, unless mid-attack or mid-dash, or walking
     // into a breakable wall (then face it, to punch it down). While blocking,
     // face the nearest thing coming at you instead (a dart from behind, a drone).
+    // While a quadcopter or missile flies (Task 10.10), face it, not the pilot in the booth.
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
-    final threatX = isBlocking ? incomingThreatX?.call() : null;
+    final shotX = stationShotX?.call();
+    final threatX = isBlocking ? (incomingThreatX?.call() ?? shotX) : null;
     if (sawRunning) {
       if (dir != 0) facingRight = dir > 0; // a running chainsaw points the way you walk (so it can be got round)
     } else if (threatX != null) {
@@ -1032,6 +1039,8 @@ class Fighter extends PositionComponent with HasVisibility {
     } else if (canAct || state == FighterState.jumping) {
       if (intoWall) {
         facingRight = dir > 0;
+      } else if (shotX != null) {
+        if ((shotX - position.x).abs() > 0.5) facingRight = shotX > position.x;
       } else if (opponent != null) {
         facingRight = opponent.position.x > position.x;
       }
