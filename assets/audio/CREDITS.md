@@ -5,7 +5,7 @@
 
 ## Arena songs (Task 11.1)
 
-Added by Sina, December 2026 (the tool they were made with is still to be written here). 192 kbps stereo MP3 loops, played during a match in an arena of that theme.
+Added by Sina, December 2026 (the tool they were made with is still to be written here). Played during a match in an arena of that theme. All 30 were cut down to loops of about one minute (96 kbps mono MP3) on 23 December 2026; the lengths below are those of the original songs.
 
 - `music_fight_japan.mp3`: 2:03, plays in White Heron Keep.
 - `music_fight_egypt.mp3`: 3:01, plays in Sphinx's Shadow.
