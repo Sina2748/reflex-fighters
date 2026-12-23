@@ -62,11 +62,19 @@ typedef MusicDropper = void Function(String file);
 /// The file name (without its extension) of the song for the arena theme [themeId].
 String songName(String themeId) => '${MusicTrack.fight.name}_$themeId';
 
+/// The menu songs (music_menu_01 to _03): each time the menu music starts, one of them, never the same one twice in a
+/// row. The old single menu track ([MusicTrack.menu]) only plays if none of them can.
+const int menuSongCount = 3;
+
+/// The file name (without its extension) of menu song [n] (1 to [menuSongCount]).
+String menuSongName(int n) => '${MusicTrack.menu.name}_${n.toString().padLeft(2, '0')}';
+
 class Music {
-  Music({MusicStarter? starter, MusicLoader? loader, MusicDropper? dropper})
+  Music({MusicStarter? starter, MusicLoader? loader, MusicDropper? dropper, Random? random})
       : _starter = starter, // ignore: prefer_initializing_formals
         _loader = loader, // ignore: prefer_initializing_formals
-        _dropper = dropper; // ignore: prefer_initializing_formals
+        _dropper = dropper, // ignore: prefer_initializing_formals
+        _random = random ?? Random();
 
   // --- Tuning numbers ---
   static const double fadeTime = 0.8; // the crossfade between the menu and fight music (and any fade in or out)
@@ -81,6 +89,7 @@ class Music {
   final MusicStarter? _starter;
   final MusicLoader? _loader;
   final MusicDropper? _dropper;
+  final Random _random;
 
   // --- The MUSIC setting ---
 
@@ -132,6 +141,17 @@ class Music {
   /// for in the asset list then, loaded when an arena with that theme comes up (see [prepare]).
   final Map<String, String> songs = {};
 
+  /// The menu songs found (song number 1-3 -> file, with its extension), set when the sounds are preloaded: only looked
+  /// for in the asset list then, each loaded when it is about to play (like the arena songs).
+  final Map<int, String> menuSongs = {};
+
+  String? _menuNow; // the menu song playing (or picked) since the menu music last started
+  String? _menuNext; // the one the menu music starts with next time (loaded meanwhile)
+  MusicTrack? _lastWanted; // what the screen wanted last frame (the menu music "starts" when it changes to the menu)
+
+  /// The menu song picked for the menus now (null: none, the old menu track stands in).
+  String? get menuSongNow => _menuNow;
+
   final Map<String, _Track> _tracks = {}; // by file
   final Set<String> _ready = {}; // arena songs loaded and decoded
   final Set<String> _loading = {};
@@ -165,6 +185,22 @@ class Music {
   void _previewFile(String file) {
     _preview = file;
     _previewLeft = previewTime;
+  }
+
+  /// For the sound board: "music_menu_01  music_menu_01.mp3  FOUND", or "missing".
+  String describeMenuSong(int n) {
+    final file = menuSongs[n];
+    if (file == null) return '${menuSongName(n)}  missing';
+    final state = _failed.contains(file) ? ', would not load' : _ready.contains(file) ? ', loaded' : '';
+    return '${menuSongName(n)}  $file  FOUND$state';
+  }
+
+  /// The Test Lab sound board: play menu song [n] for [previewTime] (once it is loaded).
+  void previewMenuSong(int n) {
+    final file = menuSongs[n];
+    if (file == null) return preview(MusicTrack.menu); // (missing: the old menu track stands in)
+    _load(file);
+    _previewFile(file);
   }
 
   /// For the sound board: "music_menu  music_menu.mp3  FOUND", or "missing (silent)".
@@ -209,6 +245,45 @@ class Music {
   }
 
   bool _isSong(String file) => songs.containsValue(file);
+
+  /// An arena song or a menu song: loaded on demand (and dropped again), not at the start.
+  bool _onDemand(String file) => _isSong(file) || menuSongs.containsValue(file);
+
+  /// The menu songs that can still play (found, and not failed to load).
+  List<String> get _menuChoices => [for (final f in menuSongs.values) if (!_failed.contains(f)) f];
+
+  /// A random menu song other than [not] (any, if it is the only one left); null if none can play.
+  String? _pickMenu(String? not) {
+    final choices = _menuChoices;
+    if (choices.isEmpty) return null;
+    final others = choices.where((f) => f != not).toList();
+    final from = others.isEmpty ? choices : others;
+    return from[_random.nextInt(from.length)];
+  }
+
+  /// The menu music starts: the song picked for it ([_menuNext], else a random one), never the one played last; and
+  /// the next time's is picked now (another one), to be loaded meanwhile.
+  void _startMenu() {
+    final last = _menuNow;
+    final next = _menuNext;
+    _menuNow = next != null && next != last && _menuChoices.contains(next) ? next : _pickMenu(last);
+    _menuNext = _pickMenu(_menuNow);
+  }
+
+  /// The file the menus play now: the picked menu song once it is loaded (nothing while it loads: it is loaded ahead,
+  /// so that is rare); if it won't load, another; with none left (or none found), the old menu track.
+  String? _menuFile() {
+    for (var tries = 0; tries <= menuSongCount; tries++) {
+      final f = _menuNow;
+      if (f == null) return found[MusicTrack.menu];
+      _load(f);
+      if (_ready.contains(f)) return f;
+      if (!_failed.contains(f)) return null; // (still loading: a moment's quiet)
+      _menuNow = _pickMenu(f); // (it wouldn't load: another one)
+      if (_menuNext == _menuNow || _menuNext == null || _failed.contains(_menuNext)) _menuNext = _pickMenu(_menuNow);
+    }
+    return found[MusicTrack.menu];
+  }
 
   /// Start loading the song for [themeId] (an arena coming up), unless it is loaded, loading or missing.
   void prepare(String? themeId) {
@@ -266,6 +341,18 @@ class Music {
   void update(double dt, {MusicTrack? want, String? song, String? next, bool dim = false}) {
     _frame++;
     String? wantFile = want == null ? null : found[want];
+    // The menu songs: a new one each time the menu music starts (it keeps playing, looping, while the menus stay).
+    if (menuSongs.isNotEmpty) {
+      if (want == MusicTrack.menu) {
+        if (_lastWanted != MusicTrack.menu || (_menuNow == null && _menuChoices.isNotEmpty)) _startMenu();
+        wantFile = _menuFile();
+      } else {
+        _menuNext ??= _pickMenu(_menuNow);
+        final next = _menuNext;
+        if (next != null) _load(next); // (the next one loaded ahead, in a fight or on the title)
+      }
+    }
+    _lastWanted = want;
     if (want == MusicTrack.fight && song != null) {
       final file = songs[song];
       if (file != null) {
@@ -279,7 +366,9 @@ class Music {
       final p = _preview;
       if (_previewLeft > 0 && p != null) {
         _used[p] = _frame;
-        wantFile = !_isSong(p) || _ready.contains(p) ? p : (_failed.contains(p) ? found[MusicTrack.fight] : null);
+        wantFile = !_onDemand(p) || _ready.contains(p)
+            ? p
+            : (_failed.contains(p) ? found[menuSongs.containsValue(p) ? MusicTrack.menu : MusicTrack.fight] : null);
       } else if (p != wantFile) {
         wantFile = null; // (the preview fades out)
       }
@@ -303,7 +392,7 @@ class Music {
     for (final e in _tracks.entries) {
       final file = e.key, track = e.value;
       final song = _isSong(file);
-      if (!on || (song && !_ready.contains(file))) {
+      if (!on || (_onDemand(file) && !_ready.contains(file))) {
         track.fade = 0; // off at once (M, MUSIC: OFF), or nothing to play (a song dropped)
         _stop(track);
         continue;

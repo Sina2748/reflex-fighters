@@ -10,7 +10,7 @@ import 'music.dart';
 import 'sound_backend.dart';
 import 'sound_list.dart';
 
-export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, musicSettingKey, songName;
+export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, menuSongCount, menuSongName, musicSettingKey, songName;
 export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
@@ -279,6 +279,21 @@ class Sounds {
         } catch (e) {
           debugPrint('Could not preload the music $file: $e');
         }
+        break;
+      }
+    }
+    // The menu songs (music_menu_01 to _03): only looked for in the asset list here; each is loaded just before it
+    // plays (the next one while a fight or the title is on).
+    for (var n = 1; n <= menuSongCount; n++) {
+      for (final file in _candidates(menuSongName(n))) {
+        bool there;
+        try {
+          there = await _exists(file);
+        } catch (e) {
+          there = false;
+        }
+        if (!there) continue;
+        music.menuSongs[n] = file;
         break;
       }
     }

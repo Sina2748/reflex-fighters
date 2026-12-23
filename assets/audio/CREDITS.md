@@ -37,3 +37,11 @@ Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). Played
 - `music_fight_spain.mp3`: 2:52, plays in Palace of Echoes.
 - `music_fight_thailand.mp3`: 2:18, plays in River of Dawn.
 - `music_fight_turkey.mp3`: 3:02, plays in Bosphorus Watch.
+
+## Menu music
+
+Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). One of the three plays each time the menu music starts (never the same one twice in a row); the older `music_menu.mp3` only plays if none of them can.
+
+- `music_menu_01.mp3`: 2:31.
+- `music_menu_02.mp3`: 3:02.
+- `music_menu_03.mp3`: 1:46.

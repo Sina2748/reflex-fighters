@@ -220,6 +220,7 @@ class TestLab {
       for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true)),
       // Task 7.8: the music at the bottom (Enter: 5 s of it, then it fades out).
       for (final t in MusicTrack.values) LabLine(s.music.describe(t), run: (_) => s.music.preview(t)),
+      for (var n = 1; n <= menuSongCount; n++) LabLine(s.music.describeMenuSong(n), run: (_) => s.music.previewMenuSong(n)),
       // Task 11.1: a song per arena theme (Enter: 5 s of it once loaded; a missing one plays the fight music).
       for (final theme in ArenaThemes.all) LabLine(s.music.describeSong(theme.id), run: (_) => s.music.previewSong(theme.id)),
     ];
