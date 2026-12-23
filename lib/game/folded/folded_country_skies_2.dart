@@ -16,7 +16,7 @@ bool _paintSky2(Canvas c, ArenaLook look, String themeId, Size size, Paint creas
     case 'us':
       _liberty(c, look, size, crease);
     default:
-      return false;
+      return _paintSky3(c, look, themeId, size, crease); // (Task 11.3)
   }
   return true;
 }
@@ -417,5 +417,7 @@ void _paintLife2(Canvas c, ArenaLook look, String themeId, Size size, double t) 
         _life.color = skyCream.withValues(alpha: 0.25);
         c.drawRect(Rect.fromLTWH(px + 9, water + 8 + i * 9, 3, 3), _life);
       }
+    default:
+      _paintLife3(c, look, themeId, size, t);
   }
 }

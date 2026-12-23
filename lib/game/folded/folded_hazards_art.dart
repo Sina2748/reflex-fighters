@@ -41,6 +41,11 @@ Color pusherAccent(String themeId) => switch (themeId) {
       'france' => const Color(0xFFC0728C), // rose
       'italy' => const Color(0xFF72C072), // pine green
       'us' => const Color(0xFF72C0A6), // copper green
+      'australia' => const Color(0xFFC072C0), // violet
+      'greece' => const Color(0xFFA6C072), // olive
+      'mexico' => const Color(0xFF72C08C), // jungle green
+      'peru' => const Color(0xFFC07299), // orchid
+      'russia' => const Color(0xFF99C072), // moss
       _ => const Color(0xFF2F7D5B), // the desk's cutting mat
     };
 

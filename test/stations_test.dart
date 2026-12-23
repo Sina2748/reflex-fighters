@@ -1326,6 +1326,9 @@ void main() {
           'sphinx' => [StationKind.airStrike], // (Task 11.0)
           'chimes' => [StationKind.quadcopter],
           'dragonwall' => [StationKind.missile],
+          'coathanger' => [StationKind.quadcopter],
+          'serpentsteps' => [StationKind.missile],
+          'cloudcity' => [StationKind.quadcopter],
           _ => isEmpty,
         }, reason: game.id);
       }

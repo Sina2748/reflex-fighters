@@ -737,6 +737,163 @@ const libertyJson = r'''
 }
 ''';
 
+const coathangerJson = r'''
+{
+  "id": "coathanger",
+  "name": "Coathanger Bay",
+  "theme": "australia",
+  "width": 2800,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":1000,"height":0},
+  "p2": {"x":1800,"height":0},
+  "itemWeights": {"jetpack":1.5},
+  "pieces": [
+    {"kind":"sea","from":300,"to":700},
+    {"kind":"sea","from":2100,"to":2500},
+    {"kind":"quadcopter","x":1400,"height":300},
+    {"kind":"liftH","from":2210,"to":2390,"height":66,"width":220,"speed":120},
+    {"kind":"ledge","x":1400,"height":300,"width":240},
+    {"kind":"ledge","x":500,"height":150,"width":480},
+    {"kind":"ledge","x":1020,"height":150,"width":240},
+    {"kind":"ledge","x":870,"height":300,"width":240},
+    {"kind":"ledge","x":1020,"height":450,"width":240},
+    {"kind":"ledge","x":670,"height":600,"width":1000},
+    {"kind":"ledge","x":1800,"height":150,"width":240},
+    {"kind":"ledge","x":1920,"height":300,"width":200},
+    {"kind":"ledge","x":1800,"height":450,"width":240},
+    {"kind":"ledge","x":2150,"height":600,"width":1000}
+  ]
+}
+''';
+
+const heroeshillJson = r'''
+{
+  "id": "heroeshill",
+  "name": "Hilltop of Heroes",
+  "theme": "greece",
+  "width": 2400,
+  "height": 1600,
+  "wind": 1,
+  "p1": {"x":650,"height":0},
+  "p2": {"x":1800,"height":0},
+  "itemWeights": {"stick":1.4},
+  "pieces": [
+    {"kind":"wall","x":2250,"base":0,"material":"cement"},
+    {"kind":"wall","x":2380,"base":0,"material":"cement"},
+    {"kind":"floor","x":960,"height":150,"material":"cement"},
+    {"kind":"floor","x":1200,"height":150,"material":"cement"},
+    {"kind":"floor","x":1440,"height":150,"material":"cement"},
+    {"kind":"floor","x":1010,"height":300,"material":"cement"},
+    {"kind":"floor","x":1390,"height":300,"material":"cement"},
+    {"kind":"floor","x":1200,"height":450,"material":"cement"},
+    {"kind":"fan","x":420,"height":0,"direction":"up","alwaysOn":false,"length":430},
+    {"kind":"ledge","x":1200,"height":600,"width":500},
+    {"kind":"ledge","x":140,"height":150,"width":280},
+    {"kind":"ledge","x":140,"height":300,"width":280},
+    {"kind":"ledge","x":140,"height":450,"width":280},
+    {"kind":"ledge","x":660,"height":300,"width":180},
+    {"kind":"ledge","x":780,"height":450,"width":240},
+    {"kind":"ledge","x":1950,"height":150,"width":240},
+    {"kind":"ledge","x":2100,"height":300,"width":240},
+    {"kind":"ledge","x":1620,"height":450,"width":240}
+  ]
+}
+''';
+
+const serpentstepsJson = r'''
+{
+  "id": "serpentsteps",
+  "name": "Serpent Steps",
+  "theme": "mexico",
+  "width": 2600,
+  "height": 1500,
+  "wind": 1,
+  "p1": {"x":500,"height":0},
+  "p2": {"x":2100,"height":0},
+  "itemWeights": {"mine":1.4},
+  "pieces": [
+    {"kind":"missile","x":1300,"height":450},
+    {"kind":"pit","x":800,"width":130},
+    {"kind":"pit","x":1800,"width":130},
+    {"kind":"ledge","x":1300,"height":150,"width":600},
+    {"kind":"ledge","x":1300,"height":300,"width":440},
+    {"kind":"ledge","x":1300,"height":450,"width":280},
+    {"kind":"ledge","x":130,"height":150,"width":260},
+    {"kind":"ledge","x":330,"height":300,"width":260},
+    {"kind":"ledge","x":130,"height":450,"width":260},
+    {"kind":"ledge","x":2470,"height":150,"width":260},
+    {"kind":"ledge","x":2270,"height":300,"width":260},
+    {"kind":"ledge","x":2470,"height":450,"width":260}
+  ]
+}
+''';
+
+const cloudcityJson = r'''
+{
+  "id": "cloudcity",
+  "name": "Cloud City",
+  "theme": "peru",
+  "width": 2400,
+  "height": 1700,
+  "wind": 1,
+  "p1": {"x":700,"height":0},
+  "p2": {"x":1700,"height":0},
+  "itemWeights": {"jetpack":1.5},
+  "pieces": [
+    {"kind":"pit","x":430,"width":80},
+    {"kind":"pit","x":1970,"width":80},
+    {"kind":"quadcopter","x":1200,"height":300},
+    {"kind":"liftV","x":960,"from":380,"to":620,"width":180,"speed":150},
+    {"kind":"liftV","x":1440,"from":380,"to":620,"width":180,"speed":150},
+    {"kind":"ledge","x":150,"height":150,"width":300},
+    {"kind":"ledge","x":140,"height":300,"width":280},
+    {"kind":"ledge","x":110,"height":450,"width":220},
+    {"kind":"ledge","x":2250,"height":150,"width":300},
+    {"kind":"ledge","x":2260,"height":300,"width":280},
+    {"kind":"ledge","x":2290,"height":450,"width":220},
+    {"kind":"ledge","x":1200,"height":150,"width":300},
+    {"kind":"ledge","x":1200,"height":300,"width":240},
+    {"kind":"ledge","x":680,"height":600,"width":240},
+    {"kind":"ledge","x":1720,"height":600,"width":240},
+    {"kind":"ledge","x":700,"height":150,"width":200},
+    {"kind":"ledge","x":700,"height":300,"width":200},
+    {"kind":"ledge","x":700,"height":450,"width":200},
+    {"kind":"ledge","x":1700,"height":150,"width":200},
+    {"kind":"ledge","x":1700,"height":300,"width":200},
+    {"kind":"ledge","x":1700,"height":450,"width":200}
+  ]
+}
+''';
+
+const candydomesJson = r'''
+{
+  "id": "candydomes",
+  "name": "Candy Domes",
+  "theme": "russia",
+  "width": 2400,
+  "height": 1400,
+  "wind": 1,
+  "p1": {"x":800,"height":0},
+  "p2": {"x":1600,"height":0},
+  "itemWeights": {"bomb":1.4},
+  "pieces": [
+    {"kind":"wall","x":150,"base":0,"material":"paper"},
+    {"kind":"wall","x":2250,"base":0,"material":"paper"},
+    {"kind":"spring","x":1200,"width":60,"base":0},
+    {"kind":"ledge","x":500,"height":150,"width":320},
+    {"kind":"ledge","x":500,"height":300,"width":220},
+    {"kind":"ledge","x":500,"height":450,"width":180},
+    {"kind":"ledge","x":1200,"height":300,"width":360},
+    {"kind":"ledge","x":1200,"height":450,"width":240},
+    {"kind":"ledge","x":1200,"height":600,"width":180},
+    {"kind":"ledge","x":1900,"height":150,"width":320},
+    {"kind":"ledge","x":1900,"height":300,"width":220},
+    {"kind":"ledge","x":1900,"height":450,"width":180}
+  ]
+}
+''';
+
 const arenaData = [
   deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson, //
   heronKeepJson, sphinxJson, carnivalJson, chimesJson, draculaJson,
@@ -745,4 +902,9 @@ const arenaData = [
   ironlaceJson,
   gladiatorJson,
   libertyJson,
+  coathangerJson,
+  heroeshillJson,
+  serpentstepsJson,
+  cloudcityJson,
+  candydomesJson,
 ];

@@ -94,7 +94,7 @@ void main() {
 
   group('2 PLAYERS', () {
     test('the first round after loading is in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
+      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
       expect(firsts, Arenas.all.toSet());
     });
 
@@ -172,7 +172,7 @@ void main() {
     }
 
     test('the first run after loading starts in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
+      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
       expect(firsts, Arenas.all.toSet());
     });
 
@@ -226,7 +226,7 @@ void main() {
         }
       }
       expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep',
-        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour']);
+        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -273,7 +273,7 @@ void main() {
   }
 
   test('the first demo match after loading is in a random arena (each one can come first)', () {
-    final firsts = {for (var seed = 0; seed < 60; seed++) (rotating(seed: seed)..startDemo()).arena};
+    final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..startDemo()).arena};
     expect(firsts, Arenas.all.toSet());
   });
 

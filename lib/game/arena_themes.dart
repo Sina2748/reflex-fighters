@@ -53,14 +53,22 @@ class ArenaTheme {
   static const france = ArenaTheme(id: 'france', name: 'France', backgroundColour: Color(0xFF1A1721), floorColour: Color(0xFF625446));
   static const italy = ArenaTheme(id: 'italy', name: 'Italy', backgroundColour: Color(0xFF241B14), floorColour: Color(0xFF615447));
   static const us = ArenaTheme(id: 'us', name: 'USA', backgroundColour: Color(0xFF142423), floorColour: Color(0xFF4B5D57));
+
+  // Task 11.3: five more country themes (the same pattern).
+  static const australia = ArenaTheme(id: 'australia', name: 'Australia', backgroundColour: Color(0xFF122626), floorColour: Color(0xFF505659));
+  static const greece = ArenaTheme(id: 'greece', name: 'Greece', backgroundColour: Color(0xFF151723), floorColour: Color(0xFF505458));
+  static const mexico = ArenaTheme(id: 'mexico', name: 'Mexico', backgroundColour: Color(0xFF201523), floorColour: Color(0xFF605649));
+  static const peru = ArenaTheme(id: 'peru', name: 'Peru', backgroundColour: Color(0xFF152317), floorColour: Color(0xFF545B4D));
+  static const russia = ArenaTheme(id: 'russia', name: 'Russia', backgroundColour: Color(0xFF23151E), floorColour: Color(0xFF625446));
 }
 
 /// Every theme. Adding one is one entry here.
 class ArenaThemes {
   static const all = [
     ArenaTheme.desk, ArenaTheme.dungeon, ArenaTheme.temple, ArenaTheme.ship, ArenaTheme.volcano, //
-    ArenaTheme.japan, ArenaTheme.egypt, ArenaTheme.brazil, ArenaTheme.uk, ArenaTheme.romania,
-    ArenaTheme.china, ArenaTheme.india, ArenaTheme.france, ArenaTheme.italy, ArenaTheme.us,
+    ArenaTheme.japan, ArenaTheme.egypt, ArenaTheme.brazil, ArenaTheme.uk, ArenaTheme.romania, //
+    ArenaTheme.china, ArenaTheme.india, ArenaTheme.france, ArenaTheme.italy, ArenaTheme.us, //
+    ArenaTheme.australia, ArenaTheme.greece, ArenaTheme.mexico, ArenaTheme.peru, ArenaTheme.russia,
   ];
 
   /// The theme called [id] (The Desk's if there is none).

@@ -79,7 +79,7 @@ void main() {
   });
 
   test('every arena in the game passes the checks, The Desk included (not the ones added straight from the builder)', () {
-    expect(Arenas.checked.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty']);
+    expect(Arenas.checked.map((a) => a.id), ['desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'harbour', 'jadesteps', 'keep', 'heronkeep', 'sphinx', 'carnival', 'chimes', 'dracula', 'dragonwall', 'marblemoon', 'ironlace', 'gladiator', 'liberty', 'coathanger', 'heroeshill', 'serpentsteps', 'cloudcity', 'candydomes']);
     expect(Arenas.builderMade, {'test001', 'treehouse', 'mall'});
     for (final a in Arenas.checked) {
       expect(ArenaChecks.problems(a), isEmpty, reason: a.id);
