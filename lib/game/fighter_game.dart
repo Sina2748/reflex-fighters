@@ -49,6 +49,7 @@ import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
 import 'folded/folded_items_art.dart';
 import 'folded/folded_arena_art.dart';
+import 'folded/weather.dart';
 
 /// The whole game: the world (arena, two fighters, items), a camera that
 /// follows the fighters, the match rules and the on-screen text. The world is
@@ -998,6 +999,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   ShakeLevel get shakeLevel => fx.level;
+
+  /// Task 11.7: the country arenas' weather is drawn (folded look only, see [_FoldedBackdrop]): unless the Test Lab
+  /// line "Weather layer" is OFF, or SCREEN SHAKE is OFF (motion-sensitive players).
+  bool get weatherShown => lab.weatherOn && fx.level != ShakeLevel.off;
 
   /// Step SCREEN SHAKE: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
   void stepShake(int step) => shakeLevel = ShakeLevel.values[(fx.level.index + step) % ShakeLevel.values.length];
@@ -3879,6 +3884,11 @@ class _FoldedBackdrop extends Component {
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
     FoldedSky.draw(canvas, game.arenaLook, a.themeId, screen, shift);
     FoldedSky.drawLife(canvas, game.arenaLook, a.themeId, screen, shift, _clock); // (behind the play layer: the backdrop)
+    if (game.weatherShown) {
+      // Task 11.7: the weather, between the backdrop and the play layer (its own parallax, halfway between theirs).
+      final drift = Offset(-(cam.x - a.width / 2) * weatherParallax * zoom, -(cam.y - a.height / 2) * weatherParallax * zoom);
+      Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock);
+    }
   }
 }
 

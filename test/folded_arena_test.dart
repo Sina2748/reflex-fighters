@@ -10,6 +10,7 @@ import 'package:reflex_fighters/game/folded/folded_arena_art.dart';
 import 'package:reflex_fighters/game/folded/folded_hazards_art.dart';
 import 'package:reflex_fighters/game/folded/folded_items_art.dart';
 import 'package:reflex_fighters/game/folded/folded_parts.dart';
+import 'package:reflex_fighters/game/folded/weather.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
@@ -160,13 +161,14 @@ void main() {
         record(game.render);
       }
       expect(FoldedSky.rebuilds, 1, reason: id);
-      final paints = paintsMade, facets = Facet.made;
+      final paints = paintsMade, facets = Facet.made, paths = Weather.pathsMade;
       for (var i = 0; i < 120; i++) {
         game.update(dt);
         record(game.render);
       }
       expect(FoldedSky.rebuilds, 1, reason: '$id: the sky was made again');
-      expect(paintsMade, paints, reason: '$id: new Paints per frame (the live effect)');
+      expect(paintsMade, paints, reason: '$id: new Paints per frame (the live effect and the weather, Task 11.7)');
+      expect(Weather.pathsMade, paths, reason: '$id: new Paths per frame (the weather)');
       expect(Facet.made, facets, reason: id);
     }
     // Paused: the effect's clock stands still (the same picture twice).

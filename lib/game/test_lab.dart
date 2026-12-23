@@ -177,6 +177,9 @@ class TestLab {
   bool showHitboxes = false;
   bool showFps = false;
 
+  /// Task 11.7: the country arenas' weather layer (ON at the start; OFF to compare, or for a booth laptop that struggles).
+  bool weatherOn = true;
+
   /// "Demo stats": demo matches played and the component count, in the corner.
   bool showDemoStats = false;
 
@@ -546,6 +549,7 @@ class TestLab {
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,
           shows: () => FoldedArt.useFoldedArt ? 0 : 1),
+      LabLine.toggle('Weather layer', isOn: () => weatherOn, turn: (on) => weatherOn = on), // (Task 11.7; not saved)
       LabLine.toggle('Hazard gallery', isOn: () => showHazardGallery, turn: (on) => showHazardGallery = on),
       LabLine('KO effect preview',
           values: [for (final e in KoEffect.values) e.name],
