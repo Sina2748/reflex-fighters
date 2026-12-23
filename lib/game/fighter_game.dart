@@ -798,6 +798,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _blastFx(at, CameraEvent.missileBlast, [for (final f in fighters) if ((f.body.center - at).distance <= Missile.blastRadius) f], radius: Missile.blastRadius);
       }
       ..onDroneShoot = ((_) => _play(Sfx.dart))
+      ..onDroneEmpty = ((_) => _play(Sfx.droneEmpty))
       ..onDroneBroken = (r) {
         _play(Sfx.wallBreak);
         world.add(_Burst(Vector2(r.x, r.y - Drone.height / 2), radius: FighterGame.puffRadius));
@@ -3515,6 +3516,8 @@ class _StationBooths extends PositionComponent {
       if (s.missileReady) {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
+      } else if (s.drone case final d?) {
+        drawDroneAmmo(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), d); // (and over the booth)
       } else if (s.station.kind == StationKind.missile && s.inUse && s.missile == null && s.missileWait > 0) {
         // Waiting to launch the next: a small ring filling up where READY will show.
         drawRechargeRing(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), s.missileWait / Stations.missileRelaunch);
@@ -3587,6 +3590,7 @@ class _StationShots extends PositionComponent with FightOnly {
         canvas.translate(r.x, r.y);
         drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
         canvas.restore();
+        drawDroneAmmo(canvas, Offset(r.x, r.y - Drone.height - 10), r); // (darts left, over it)
       }
     }
     // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
@@ -3633,6 +3637,28 @@ class _StationShots extends PositionComponent with FightOnly {
     canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
   }
 }
+
+/// Task 10.7: a quadcopter's darts left, centred on [c]: four segments of [Stations.quadBurst], each emptying as its
+/// darts go, and under them a thin line filling up through a reload. (Its paints are made once.)
+void drawDroneAmmo(Canvas canvas, Offset c, Drone r) {
+  const segments = Stations.quadDarts ~/ Stations.quadBurst, w = 11.0, gap = 2.0, h = 4.0;
+  final left = c.dx - (segments * w + (segments - 1) * gap) / 2;
+  for (var i = 0; i < segments; i++) {
+    final full = ((r.dartsLeft - i * Stations.quadBurst) / Stations.quadBurst).clamp(0.0, 1.0);
+    final box = Rect.fromLTWH(left + i * (w + gap), c.dy - h / 2, w, h);
+    canvas.drawRect(box, _ammoBack);
+    if (full > 0) canvas.drawRect(Rect.fromLTWH(box.left, box.top, w * full, h), _ammoFill);
+  }
+  if (r.reloadLeft > 0) {
+    final total = segments * w + (segments - 1) * gap;
+    canvas.drawRect(Rect.fromLTWH(left, c.dy + h / 2 + 2, total, 2), _ammoBack);
+    canvas.drawRect(Rect.fromLTWH(left, c.dy + h / 2 + 2, total * (1 - r.reloadLeft / Stations.quadReload), 2), _ammoReload);
+  }
+}
+
+final Paint _ammoBack = Paint()..color = const Color(0x99000000);
+final Paint _ammoFill = Paint()..color = const Color(0xFFF5EFE0); // (paper cream, like the darts)
+final Paint _ammoReload = Paint()..color = const Color(0xFFFFD23F); // (danger yellow: not yet)
 
 /// Task 10.4: the air strike crosshair, on top of everything (Sina's reference): red rings, four short lines crossing
 /// them with a gap in the middle, and a dot, the same size on screen at any zoom. While someone aims it pulses gently;

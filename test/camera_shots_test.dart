@@ -119,6 +119,11 @@ void main() {
   test('a quadcopter out is framed too', () {
     final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
+    for (var t = 0.0; t < 0.5; t += dt) {
+      m.p1.input.up = true; // up over the other fighter's head first (it blows up on touching anyone)
+      frame(m, cam);
+    }
+    m.p1.input.up = false;
     for (var t = 0.0; t < 3.5; t += dt) {
       m.p1.input.right = true; // drive it right, away from both fighters
       frame(m, cam);

@@ -250,6 +250,8 @@ class CpuBrain {
   static const double droneSameHeight = 20; // it fires once its darts fly within this of that height
   static const double droneFireRange = 700; // ...and the player is this close across
   static const double droneStuckTime = 0.3; // pushing sideways this long without moving (a ledge or wall in the way): it climbs over
+  static const double droneKeepOff = 40; // it stops this far short of an enemy quadcopter at its height (it explodes on contact)
+  static const double droneLookAhead = 0.25; // it looks this many seconds ahead for a ledge, wall or booth it would crash into (Task 10.7)
 
   // --- Swapping items: throwing away what it holds for something better close by ---
   static const double swapReach = 250; // a better item this close (centre to centre, height counts too)...
@@ -495,6 +497,7 @@ class CpuBrain {
     } else {
       _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bombs: [?bomb, ...bombs], darts: darts);
     }
+    _keepOffDrones(me, stations);
     thought = _thoughtNow ??
         (me.input.block
             ? 'block'
@@ -685,8 +688,9 @@ class CpuBrain {
           input.stick = Offset(cos(aim), sin(aim));
         }
       case StationKind.quadcopter:
-        // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire at its
-        // reaction time; stuck against something on the way: up and over it.
+        // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire in its
+        // bursts at its reaction time (waiting out each reload); stuck against something on the way: up and over it.
+        // Out of darts (Task 10.7): straight into them, it explodes on contact. Never into a ledge, wall or booth.
         final r = s.drone;
         if (r == null || opponent.state == FighterState.defeated) return; // (broken: it pops out by itself)
         _droneClock += dt;
@@ -695,8 +699,9 @@ class CpuBrain {
         final edge = opponent.position.x + side * droneKeepAway;
         if (edge > world.maxX || edge < world.minX) side = -side;
         final shotY = opponent.position.y - opponent.size.y * droneAimHeight;
-        final wantX = opponent.position.x + side * droneKeepAway;
-        final wantY = shotY + Drone.height / 2 + droneBob * sin(_droneClock * droneBobSpeed);
+        final kamikaze = r.dartsLeft <= 0;
+        final wantX = kamikaze ? opponent.position.x : opponent.position.x + side * droneKeepAway;
+        final wantY = kamikaze ? opponent.body.center.dy + Drone.height / 2 : shotY + Drone.height / 2 + droneBob * sin(_droneClock * droneBobSpeed);
         // (where it would drift to a stop: so it lets go in time)
         final stopX = r.x + r.vx * r.vx.abs() / (2 * Drone.drag), stopY = r.y + r.vy * r.vy.abs() / (2 * Drone.drag);
         final ex = wantX - stopX;
@@ -707,10 +712,39 @@ class CpuBrain {
         var stickX = ex.abs() > droneSlack ? (ex / 120).clamp(-1.0, 1.0) : 0.0;
         if (stickX != 0 && stickX.abs() <= Drone.stickDeadZone) stickX = Drone.stickDeadZone * 1.5 * stickX.sign;
         if (stickX == 0 && !facing) stickX = Drone.stickDeadZone * 1.5 * (opponent.position.x > r.x ? 1 : -1); // (a nudge to turn round)
-        final stickY = ey.abs() > droneSlack ? (ey / 120).clamp(-1.0, 1.0) : 0.0;
+        var stickY = ey.abs() > droneSlack ? (ey / 120).clamp(-1.0, 1.0) : 0.0;
+        if (kamikaze) {
+          final go = Offset(opponent.body.center.dx - r.x, opponent.body.center.dy - (r.y - Drone.height / 2));
+          if (go.distance > 1) (stickX, stickY) = (go.dx / go.distance, go.dy / go.distance); // (full speed at them)
+        }
+        // Looking a quarter of a second ahead: about to touch a ledge, wall or booth? Sideways: stop and climb; up into
+        // one from below: out to its nearer end.
+        final obstacles = stations.droneObstacles(me.floorY);
+        Rect? ahead(double ax, double ay) {
+          final shifted = r.body.shift(Offset(ax, ay));
+          for (final o in obstacles) {
+            if (shifted.overlaps(o)) return o;
+          }
+          return null;
+        }
+        const look = droneLookAhead;
+        final nextX = (r.vx + stickX * Drone.flySpeed) / 2 * look, nextY = (r.vy + stickY * Drone.climbSpeed) / 2 * look;
+        if (ahead(nextX, 0) != null) {
+          stickX = 0;
+          stickY = -1;
+        }
+        final above = ahead(0, nextY);
+        if (above != null && nextY < 0) {
+          stickY = 0;
+          stickX = r.x < above.center.dx ? -1 : 1;
+        }
         if (stickX != 0 || stickY != 0) input.stick = Offset(stickX, stickY);
+        if (kamikaze) {
+          _stationTapIn = null;
+          return; // (no darts: nothing to fire)
+        }
         final level = (r.y - Drone.height / 2 - shotY).abs() <= droneSameHeight;
-        if (level && facing && (opponent.position.x - r.x).abs() <= droneFireRange) {
+        if (level && facing && r.reloadLeft <= 0 && (opponent.position.x - r.x).abs() <= droneFireRange) {
           if (tap()) input.attackPressed = true;
         } else {
           _stationTapIn = null;
@@ -839,6 +873,23 @@ class CpuBrain {
     _jumpBarrierOnTheWay(me, goal);
     _thoughtNow = 'cover from air strike';
     return true;
+  }
+
+  /// Task 10.7: an enemy quadcopter blows up on touching it: it never walks (or dashes) into one hanging at its height
+  /// just ahead; it stops short (it can still punch one low enough, see [_droneInReach]).
+  void _keepOffDrones(Fighter me, Stations? stations) {
+    if (stations == null) return;
+    final input = me.input;
+    for (final d in stations.drones) {
+      if (identical(d.sender, me)) continue;
+      final b = d.body, body = me.body;
+      if (b.bottom < body.top - 4 || b.top > body.bottom) continue; // (not at its height)
+      final gap = b.center.dx - body.center.dx;
+      if (gap.abs() > (b.width + body.width) / 2 + droneKeepOff) continue;
+      if (gap > 0) input.right = false;
+      if (gap < 0) input.left = false;
+      if ((gap > 0) == me.facingRight) input.dashPressed = false;
+    }
   }
 
   /// A ready station it could walk to now: on its own level, under

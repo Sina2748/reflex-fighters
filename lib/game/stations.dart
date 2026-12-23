@@ -67,12 +67,15 @@ class Missile {
   }
 }
 
-/// A small folded-paper quadcopter from a quadcopter station (Task 8.6: it replaced the robot). It takes off from the
-/// top of the booth and flies with the four directions: sideways at about a fighter's speed (speeding up and drifting
-/// to a stop, so it feels like flying), up and down, and with nothing held it hovers where it is (no gravity). It
-/// bumps and stops at the ceiling and the world's edges (a little in from them, see [Stations.droneEdgeRoom]). Attack shoots a dart the
-/// way it faces. It flies through thin ledges, branches and lifts both ways (Task 8.6 follow-up), but not walls, floor
-/// blocks, trunks or booths. One hit of anything breaks it; so do the sea, lava, tacks and spikes.
+/// A small folded-paper quadcopter from a quadcopter station (Task 8.6: it replaced the robot). It takes off beside the
+/// booth (Task 10.7: [Stations.droneLaunchSide] to the side of its pilot's nearest enemy, at roof height) and flies with
+/// the four directions: sideways at about a fighter's speed (speeding up and drifting to a stop, so it feels like
+/// flying), up and down, and with nothing held it hovers where it is (no gravity). Flying down it stops [hoverAbove] over
+/// whatever is under it. It bumps and stops at the ceiling and the world's edges (a little in from them, see
+/// [Stations.droneEdgeRoom]). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
+/// ledge, a lift, a wall or block, a booth, the floor. Attack shoots a dart the way it faces: [Stations.quadDarts] per
+/// flight, in bursts of [Stations.quadBurst] with a [Stations.quadReload] wait after each. One hit of a punch, dart,
+/// missile or blast breaks it.
 class Drone {
   Drone(this.sender, this.x, this.y, {required this.facingRight}) : takeOff = Offset(x, y);
 
@@ -87,7 +90,7 @@ class Drone {
   static const double maxTilt = 0.25; // it tilts towards the way it flies, up to this (radians, at full speed)
   static const double shootEvery = 0.15; // one dart per press of attack, at most this often
   static const double windFactor = 1; // a fan pushes it like a thrown dart (Hazards.thrownNudge): a little
-  static const double takeOffAbove = 6; // it starts this far over the top of its booth
+  static const double hoverAbove = 50; // flying down, it stops this far over the surface under it (holding Down never crashes it)
   static const double edgeSlack = 20; // it keeps this much more than the camera's room from the world's top and sides (the camera glides)
 
   /// The fighter flying it (its darts can't hurt them).
@@ -102,13 +105,18 @@ class Drone {
   double vx = 0, vy = 0;
   double shootCooldown = 0;
 
+  /// Darts left this flight, darts fired in this burst, and seconds of the reload after a burst still to go.
+  int dartsLeft = Stations.quadDarts;
+  int burstFired = 0;
+  double reloadLeft = 0;
+
   /// Seconds since it took off (for the rotors).
   double age = 0;
 
   /// Its station's time is up (or the round ended): it and its darts are gone.
   bool gone = false;
 
-  /// Resting on a surface (pushed down onto it).
+  /// At its lowest: [hoverAbove] over the surface under it (Down can't take it lower).
   bool resting = false;
 
   /// How far it leans (radians, + clockwise: towards the right when flying right).
@@ -208,10 +216,13 @@ class StrikeMissile {
 /// A strike missile's explosion, for the match to do: a grenade's blast ([Bomb.blastRadius]) at [centre]; it can catch
 /// anyone, its [caller] too.
 class StrikeBlast {
-  const StrikeBlast(this.centre, this.caller);
+  const StrikeBlast(this.centre, this.caller, {this.cause = KoCause.airStrike});
 
   final Offset centre;
   final Fighter caller;
+
+  /// What its KOs count as: an air strike, or a quadcopter crashing (Task 10.7: "drone").
+  final KoCause cause;
 
   /// Does the blast touch the rectangle [r]?
   bool reaches(Rect r) => Bomb.blastAt(centre, r);
@@ -304,6 +315,12 @@ class Stations {
   static const double airStrikeAngle = 30; // ...flying in this many degrees from the vertical, all from one side (picked at the call)...
   static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
   static const double airStrikeStagger = 0.12; // ...the others one this long after the other
+  // --- The quadcopter station (Task 10.7) ---
+  static const double droneLaunchSide = 120; // it takes off this far to the side of its booth's middle, towards the nearest enemy, at roof height
+  static const int quadDarts = 20; // darts per flight...
+  static const int quadBurst = 5; // ...fired in bursts of this many...
+  static const double quadReload = 3.0; // ...each followed by this long before the next can go
+
   static const double strikeAboveTop = 200; // the crosshair goes anywhere, wall to wall, floor to top (no ceiling: up to this far over the highest surface; its own booth too)...
   static const double strikeTargetSpeed = 900; // ...at up to this speed (pixels per second, any way; diagonals the same) with the direction keys or stick...
   static const double strikeSpeedUp = 0.15; // ...getting there over this long when a direction is held...
@@ -359,6 +376,12 @@ class Stations {
   void Function(Fighter f, StationState s)? onBoothKo;
   void Function(Drone r)? onDroneBroken;
   void Function(Drone r)? onDroneShoot;
+
+  /// Attack pressed with no darts left: a dry click.
+  void Function(Drone r)? onDroneEmpty;
+
+  /// The quadcopter crashed into something and blew up (the match does the blast, see [strikeBlasts]).
+  void Function(Drone r)? onDroneCrash;
 
   /// An air strike was called (the warning starts) / one of its missiles starts falling / one fizzled in the sea or
   /// lava (no blast).
@@ -557,8 +580,10 @@ class Stations {
       case StationKind.missile:
         break; // a press of attack launches one (see [update])
       case StationKind.quadcopter:
-        // It takes off from the top of the booth, facing the way its pilot did.
-        s.drone = Drone(f, st.x, st.rect(floorY).top - Drone.takeOffAbove, facingRight: right);
+        // It takes off beside the booth, towards the nearest enemy (or the way its pilot faces), at roof height.
+        final towardsRight = them != null ? them.position.x >= st.x : right;
+        final at = droneLaunchSpot(st, floorY, towardsRight: towardsRight);
+        s.drone = Drone(f, at.dx, at.dy, facingRight: towardsRight);
       case StationKind.airStrike:
         break; // a press of attack calls the strike (see [update])
     }
@@ -952,8 +977,45 @@ class Stations {
     return null;
   }
 
-  /// A quadcopter flown by [r]'s user: fly (speed up, drift, hover), bump into what's solid, shoot; the sea, lava,
-  /// tacks and spikes break it.
+  /// Where a quadcopter from [st] takes off (the middle of its bottom): [droneLaunchSide] to the right of the booth if
+  /// [towardsRight] (else the left), its bottom at the booth's roof. Inside something there: the other side; both: the
+  /// nearest free spot out from the booth either way (higher up, failing that). (A fighter standing there counts as in
+  /// the way too: it would blow up at once.)
+  Offset droneLaunchSpot(Station st, double floorY, {required bool towardsRight}) {
+    final y = st.rect(floorY).top;
+    final obstacles = [...droneObstacles(floorY), for (final f in _fighters) if (f.inStation == null && !f.isOut) f.body];
+    bool free(double x) {
+      final body = Rect.fromLTWH(x - Drone.width / 2, y - Drone.height, Drone.width, Drone.height);
+      return x - Drone.width / 2 > layout.minX && x + Drone.width / 2 < layout.maxX && !obstacles.any(body.overlaps);
+    }
+
+    final first = towardsRight ? 1.0 : -1.0;
+    for (final side in [first, -first]) {
+      if (free(st.x + side * droneLaunchSide)) return Offset(st.x + side * droneLaunchSide, y);
+    }
+    for (var d = droneLaunchSide + 10; d <= layout.width; d += 10) {
+      for (final side in [first, -first]) {
+        if (free(st.x + side * d)) return Offset(st.x + side * d, y);
+      }
+    }
+    return Offset(st.x + first * droneLaunchSide, y - Station.boothHeight); // (nowhere: over it)
+  }
+
+  /// What a quadcopter blows up on touching (besides fighters): walls, blocks, trunks and spike walls standing now,
+  /// ledges, branches, wall tops and lifts (as thin as [ledgeThickness]), and the booths.
+  List<Rect> droneObstacles(double floorY) {
+    final h = hazards, gone = h?.goneLedges ?? const {};
+    return [
+      for (final b in h?.solids ?? layout.fixedSolids) b.rect(floorY),
+      for (final l in [...layout.surfaces, ...?h?.platformLedges])
+        if (!gone.contains(l) && l is! SolidLedge) Rect.fromLTWH(l.left, l.top(floorY), l.width, ledgeThickness),
+      for (final s in all)
+        if (!s.broken) s.station.rect(floorY),
+    ];
+  }
+
+  /// A quadcopter flown by [r]'s user: fly (speed up, drift, hover, never lower than [Drone.hoverAbove] over what is
+  /// under it), blow up on touching anything, shoot in bursts.
   void _driveDrone(StationState s, Drone r, double dt) {
     final input = s.user!.input, floorY = r.sender.floorY, h = hazards;
     r.age += dt;
@@ -969,63 +1031,74 @@ class Stations {
     // A fan pushes it a little (like a thrown dart).
     final mid = Offset(r.x, r.y - Drone.height / 2);
     final windX = (h?.nudgeAt(mid, floorY) ?? 0) * Drone.windFactor, windY = (h?.nudgeUpAt(mid, floorY) ?? 0) * Drone.windFactor;
-    // Fly, one way at a time: whatever is solid stops it at its side (no bounce).
-    final solids = _droneSolids(floorY);
     final room = droneEdgeRoom;
     final top = layout.ceiling.isFinite ? min(floorY - layout.ceiling + room, r.takeOff.dy - Drone.height) : double.negativeInfinity;
+    // Sideways (the world's edges stop it).
     r.x += (r.vx + windX) * dt;
-    for (final b in solids) {
-      if (!r.body.overlaps(b)) continue;
-      r.x = r.vx + windX > 0 ? b.left - Drone.width / 2 : b.right + Drone.width / 2;
-      r.vx = 0;
-    }
     final left = min(room + Drone.width / 2, r.takeOff.dx), right = max(layout.width - room - Drone.width / 2, r.takeOff.dx);
     if (r.x < left || r.x > right) {
       r.x = r.x.clamp(left, right).toDouble();
       r.vx = 0;
     }
-    final dy = (r.vy + windY) * dt;
-    r.y += dy;
-    r.resting = false;
-    for (final b in solids) {
-      if (!r.body.overlaps(b)) continue;
-      if (dy >= 0) {
-        r.y = b.top; // down onto it: it rests there
-        r.resting = true;
-      } else {
-        r.y = b.bottom + Drone.height;
-      }
-      r.vy = 0;
+    // Up and down: never lower than [Drone.hoverAbove] over the surface under it (from where it was: a ledge it is
+    // above stays under it); over a higher one it rises to its hover height at its climbing speed. The ceiling stops it.
+    final ground = surfaceUnder(r.x, r.y, floorY).dy, lowest = ground - Drone.hoverAbove;
+    final wasAbove = r.y <= lowest + 0.5;
+    r.y += (r.vy + windY) * dt;
+    if (r.y >= floorY - 0.001) {
+      explodeDrone(s); // (down on the floor: pushed there, as its hover keeps it off)
+      return;
     }
-    if (r.y >= floorY) {
-      r.y = floorY;
-      r.vy = 0;
-      r.resting = true;
+    if (r.y > lowest) {
+      r.y = wasAbove ? lowest : max(lowest, r.y - (Drone.climbSpeed + max(0, r.vy + windY)) * dt);
+      r.vy = min(0, r.vy);
     }
+    r.resting = r.y >= lowest - 0.5;
     if (r.y - Drone.height < top) {
       r.y = top + Drone.height;
       r.vy = 0;
     }
-    if (r.shootCooldown > 0) r.shootCooldown -= dt;
-    if (input.attackPressed && r.shootCooldown <= 1e-9) {
-      final dx = (r.facingRight ? 1 : -1) * (Drone.width / 2 + Dart.width / 2);
-      shotDarts.add(Dart.shotBy(r.sender, r, r.x + dx, r.y - Drone.height / 2, right: r.facingRight));
-      r.shootCooldown = Drone.shootEvery;
-      onDroneShoot?.call(r);
+    // Touching anything (a fighter but its pilot, a ledge, a lift, a wall or block, a booth, the floor): it blows up.
+    final body = r.body;
+    final hitsFighter = _fighters.any((f) => !identical(f, r.sender) && !f.isOut && f.state != FighterState.defeated && f.inStation == null && body.overlaps(f.body));
+    if (hitsFighter || droneObstacles(floorY).any(body.overlaps)) {
+      explodeDrone(s);
+      return;
     }
-    // Spikes, and down on the sea, lava or tacks, break it.
-    final spiked = (h?.standingSpikeWalls ?? layout.spikeWalls).any((w) => r.body.inflate(1).overlaps(w.rect(floorY)));
-    final onFloor = r.y >= floorY - 0.001;
-    if (spiked || (onFloor && (h?.seaUnder(r.x) != null || h?.pitUnder(r.x) != null))) breakDrone(s);
+    // Darts: one per press, at most every [Drone.shootEvery]; [quadDarts] a flight, in bursts of [quadBurst] with a
+    // [quadReload] wait after each. With none left, a press only clicks.
+    if (r.shootCooldown > 0) r.shootCooldown -= dt;
+    if (r.reloadLeft > 0) r.reloadLeft = max(0, r.reloadLeft - dt);
+    if (input.attackPressed) {
+      if (r.dartsLeft <= 0) {
+        onDroneEmpty?.call(r);
+      } else if (r.reloadLeft <= 0 && r.shootCooldown <= 1e-9) {
+        final dx = (r.facingRight ? 1 : -1) * (Drone.width / 2 + Dart.width / 2);
+        shotDarts.add(Dart.shotBy(r.sender, r, r.x + dx, r.y - Drone.height / 2, right: r.facingRight));
+        r
+          ..shootCooldown = Drone.shootEvery
+          ..dartsLeft -= 1
+          ..burstFired += 1;
+        if (r.burstFired >= quadBurst) {
+          r.burstFired = 0;
+          if (r.dartsLeft > 0) r.reloadLeft = quadReload;
+        }
+        onDroneShoot?.call(r);
+      }
+    }
   }
 
-  /// What a quadcopter can't fly through: walls, screens, trunks, spike walls and floor blocks standing now, and the
-  /// booths. (Thin ledges, branches, lifts and ferries it flies through, up and down, like a fighter jumping up.)
-  List<Rect> _droneSolids(double floorY) => [
-        for (final b in hazards?.solids ?? layout.fixedSolids) b.rect(floorY),
-        for (final s in all)
-          if (!s.broken) s.station.rect(floorY),
-      ];
+  /// [s]'s quadcopter blows up where it is (a grenade's blast: the match does it, see [strikeBlasts]); its pilot pops
+  /// out and the booth recharges (its darts in the air fly on).
+  void explodeDrone(StationState s) {
+    final r = s.drone;
+    if (r == null) return;
+    s.drone = null;
+    s.brokenDrone = r;
+    strikeBlasts.add(StrikeBlast(r.body.center, r.sender, cause: KoCause.drone));
+    onDroneCrash?.call(r);
+    if (s.user != null) _finish(s);
+  }
 
   /// How far a quadcopter keeps from the top and the sides of the world: enough that the camera, fully zoomed out, can
   /// still show [FollowCamera.extraRoom] round it (the view can't go past the world's edges).

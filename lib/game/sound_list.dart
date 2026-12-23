@@ -79,6 +79,7 @@ enum Sfx {
   missile(['missile'], 0.8, StandIn(ShippedSound.dash, _quiet)),
   airStrike(['launcher'], 0.8, StandIn(ShippedSound.dash, _quiet)), // (Task 10.4: calling an air strike; the old launcher's thunk until a siren is made)
   readyDing(['ready_ding'], 0.4, StandIn.silent()),
+  droneEmpty(['ui_move'], 0.5, StandIn.silent(), minGap: 0.12), // (Task 10.7: attack with no darts left; the menu's click until a dry 'empty' sound is made)
 
   // --- Knockouts (layered on the hit, which still plays: so their stand-ins are silent, not a second hit) ---
   koShred(['ko_shred'], 0.9, StandIn.silent(), mustPlay: true),

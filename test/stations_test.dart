@@ -570,12 +570,31 @@ void main() {
         ..right = false;
     }
 
-    test('it takes off from the top of the booth; Up rises, Down goes down, nothing held: it hovers there (no gravity)', () {
+    test('it takes off beside the booth (120 px, towards the nearest enemy, at roof height), never on top of it; blocked: the other side, then the nearest free spot', () {
+      expect(Stations.droneLaunchSide, 120);
+      for (final (enemyX, side) in [(2100.0, 1), (200.0, -1)]) {
+        final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, enemyX);
+        final s = getIn(m);
+        final r = s.drone!;
+        final booth = s.station.rect(floor);
+        expect((r.x, r.y), (600 + side * Stations.droneLaunchSide, booth.top), reason: 'enemy at $enemyX');
+        expect(r.body.overlaps(booth), isFalse);
+        expect(r.facingRight, side > 0);
+      }
+      // A wall where it would go (the enemy to the right): the left.
+      var m = fight(layoutOf([station(Pieces.quadcopter, 600), wall(720, 'cement')]), 600, 2100);
+      expect(getIn(m).drone!.x, 600 - Stations.droneLaunchSide);
+      // Walls both sides: the nearest free spot out from the booth.
+      m = fight(layoutOf([station(Pieces.quadcopter, 600), wall(720, 'cement'), wall(480, 'cement')]), 600, 2100);
+      final r = getIn(m).drone!;
+      expect((r.x - 600).abs(), greaterThan(Stations.droneLaunchSide));
+      expect(m.stations.droneObstacles(floor).any(r.body.overlaps), isFalse);
+    });
+
+    test('Up rises, nothing held: it hovers (no gravity); Down sinks it to 50 px over what is under it and no lower: it never crashes; held 0.5 s more there, the pilot gets out (the drone gone, no blast)', () {
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
       final s = getIn(m);
       final r = s.drone!;
-      expect(r.x, 600);
-      expect(r.y, closeTo(floor - Station.boothHeight - Drone.takeOffAbove, 1e-9));
       final y0 = r.y;
       hold(m, 0.5, up: true);
       expect(r.y, lessThan(y0 - Drone.climbSpeed * 0.3)); // up
@@ -583,9 +602,40 @@ void main() {
       final hover = r.y;
       run(m, 2);
       expect(r.y, closeTo(hover, 1)); // hovers: within 1 px over 2 s
-      hold(m, 0.5, down: true);
-      expect(r.y, greaterThan(hover + Drone.climbSpeed * 0.3)); // down
-      expect((Drone.climbSpeed, Drone.flySpeed), (300, Fighter.walkSpeed));
+      expect((Drone.climbSpeed, Drone.flySpeed, Drone.hoverAbove), (300, Fighter.walkSpeed, 50));
+      var blasts = 0;
+      m.onStrikeBlast = (_, _) => blasts++;
+      m.p1.input.down = false;
+      run(m, dt);
+      // Hold Down from up there: it sinks to its lowest...
+      var t = 0.0;
+      for (; t < 5 && !r.resting; t += dt) {
+        m.p1.input.down = true;
+        m.update(dt);
+      }
+      expect(r.y, closeTo(floor - Drone.hoverAbove, 0.01));
+      expect(s.drone, r);
+      // ...and held on 0.5 s there: out.
+      run(m, Stations.exitHoldTime - 0.1, each: () => m.p1.input.down = true);
+      expect(s.user, m.p1);
+      run(m, 0.1 + dt, each: () => m.p1.input.down = true);
+      expect((s.user, s.drone, blasts), (null, null, 0));
+      expect(s.rechargeLeft, closeTo(Stations.rechargeTime, 3 * dt));
+    });
+
+    test('over a ledge it stops 50 px above the ledge', () {
+      final m = fight(layoutOf([station(Pieces.quadcopter, 600), Piece(Pieces.ledge, {'x': 1000.0, 'height': 200.0, 'width': 300.0})]), 600, 2100);
+      final r = getIn(m).drone!
+        ..x = 1000
+        ..y = floor - 500;
+      m.p1.input.down = false;
+      run(m, dt);
+      for (var t = 0.0; t < 3 && !r.resting; t += dt) {
+        m.p1.input.down = true;
+        m.update(dt);
+      }
+      expect(r.y, closeTo(floor - 200 - Drone.hoverAbove, 0.01));
+      expect(m.stations.drones, [r]); // (no crash)
     });
 
     test('Left / Right fly it sideways at about a fighter\'s speed (speeding up, then drifting to a stop), facing that way; diagonals work', () {
@@ -611,45 +661,52 @@ void main() {
       expect(r.y, lessThan(y2 - 80));
     });
 
-    test('it can\'t fly through a wall, a floor block, a tree trunk or a booth; it stops a little in from the ceiling and the world\'s edges', () {
-      // A cement wall to its right.
-      var m = fight(layoutOf([station(Pieces.quadcopter, 600), wall(800, 'cement')]), 600, 2100);
-      var r = getIn(m).drone!;
-      hold(m, 1.5, right: true);
-      expect(r.body.right, closeTo(800 - ArenaLayout.wallWidth / 2, 0.01));
-      expect(r.vx, 0); // stopped, no bounce
-      // A floor block from the side.
-      m = fight(layoutOf([station(Pieces.quadcopter, 600), Piece(Pieces.floor, {'x': 900.0, 'height': 100.0, 'material': 'cement'})]), 600, 2100);
-      r = getIn(m).drone!;
-      hold(m, 0.25, right: true); // (off its own booth's roof)
-      run(m, 0.4);
-      hold(m, 0.12, down: true); // (down to the block's height)
-      run(m, 0.5);
-      expect(r.body.bottom, greaterThan(floor - 100));
-      expect(r.body.top, lessThan(floor - 100 + SolidLedge.thickness));
-      hold(m, 1.5, right: true);
-      expect(r.body.right, closeTo(900 - SolidLedge.blockWidth / 2, 0.01));
-      // A tree trunk.
-      m = fight(layoutOf([station(Pieces.quadcopter, 600), Piece(Pieces.tree, {'x': 900.0, 'flip': true})]), 600, 2100);
-      r = getIn(m).drone!;
-      hold(m, 1.5, right: true);
-      expect(r.body.right, closeTo(900 - Tree.trunkWidth / 2, 0.01));
-      // Another booth, from the side, and down onto its roof.
-      m = fight(layoutOf([station(Pieces.quadcopter, 600), station(Pieces.missile, 900)]), 600, 2100);
-      r = getIn(m).drone!;
-      hold(m, 0.2, right: true); // (off its own booth's roof)
-      run(m, 0.4);
-      hold(m, 0.12, down: true);
-      run(m, 0.5);
-      hold(m, 1.5, right: true);
-      expect(r.body.right, closeTo(900 - Station.width / 2, 0.01));
-      hold(m, 0.5, up: true);
-      hold(m, 0.15, right: true);
-      hold(m, 1.5, down: true);
-      expect((r.y, r.resting), (floor - Station.boothHeight, true));
-      // The ceiling and the edges: it keeps [Stations.droneEdgeRoom] from them (so the camera can show room round it).
-      m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
-      r = getIn(m).drone!;
+    test('it blows up on touching anything: a fighter, a wall, a ledge from below, a booth, a lift, the floor; a grenade\'s blast; its pilot pops out, the booth recharges', () {
+      // Into the other fighter: a KO ("drone"), blocking or not.
+      for (final block in [false, true]) {
+        final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 1000);
+        m.p2.input.block = block;
+        final s = getIn(m);
+        final r = s.drone!
+          ..y = m.p2.body.center.dy + Drone.height / 2;
+        Offset? at;
+        m.onStrikeBlast = (b, _) => at = b.centre;
+        hold(m, 1.5, right: true);
+        expect(at, isNotNull, reason: 'into the fighter, blocking $block');
+        expect(m.p2.koCause, KoCause.drone, reason: 'blocking $block');
+        expect(m.p2.koBy, m.p1);
+        expect((s.drone, s.user), (null, null));
+        expect(s.rechargeLeft, greaterThan(Stations.rechargeTime - 1.5));
+        expect(m.stations.drones, isEmpty);
+        expect(r.body.overlaps(m.p2.body.inflate(20)), isTrue);
+      }
+      Offset? crash(List<Piece> pieces, void Function(MatchController m, Drone r) fly) {
+        final m = fight(layoutOf([station(Pieces.quadcopter, 600), ...pieces]), 600, 2300);
+        final s = getIn(m);
+        Offset? at;
+        m.onStrikeBlast = (b, _) => at = b.centre;
+        fly(m, s.drone!);
+        expect(s.user, at == null ? m.p1 : isNull);
+        return at;
+      }
+
+      expect(crash([wall(900, 'cement')], (m, r) => hold(m, 1.5, right: true)), isNotNull, reason: 'a wall from the side');
+      expect(crash([Piece(Pieces.ledge, {'x': 720.0, 'height': 300.0, 'width': 240.0})], (m, r) => hold(m, 1.5, up: true)), isNotNull, reason: 'a ledge from below');
+      expect(crash([station(Pieces.missile, 950)], (m, r) {
+        r.y += 10; // (a little under roof height: into its side)
+        hold(m, 1.5, right: true);
+      }), isNotNull, reason: 'another booth');
+      expect(crash([Piece(Pieces.liftV, {'x': 720.0, 'from': 250.0, 'to': 260.0, 'width': 200.0, 'speed': 10.0})], (m, r) => hold(m, 1.5, up: true)), isNotNull, reason: 'a lift');
+      expect(crash(const [], (m, r) {
+        r.y = floor; // (it can't fly there: the floor counts all the same)
+        run(m, dt);
+      }), isNotNull, reason: 'the floor');
+      expect(crash(const [], (m, r) => hold(m, 1, right: true)), isNull); // (nothing in the way: no blast)
+    });
+
+    test('it stops a little in from the ceiling and the world\'s edges', () {
+      final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
+      final r = getIn(m).drone!;
       final room = m.stations.droneEdgeRoom;
       expect(room, closeTo(FollowCamera.extraRoom / FollowCamera.lowestZoomFor(width, 1350) + Drone.edgeSlack, 1e-9)); // (170 px here)
       hold(m, 6, up: true);
@@ -660,102 +717,61 @@ void main() {
       expect(r.body.right, closeTo(width - room, 0.01));
     });
 
-    test('the Mall: from its booth high up near the top of the world down to Ember on the floor and a KO, in under 5 s', () {
-      final arena = Arenas.all.firstWhere((a) => a.id == 'mall');
-      Fighter mk(double x, bool right) =>
-          Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: right, startPosition: Vector2(x, arena.floorY), arena: arena.layout);
-      final m = MatchController(mk(1090, true), mk(1550, false), random: Random(1))
-        ..setArena(arena)
-        ..start(GameMode.twoPlayer);
-      run(m, MatchController.countdownTime + dt);
-      m.items.clear();
-      expect(m.stations.labEnter(m.p1, StationKind.quadcopter), isTrue);
-      final r = m.stations.drones.single;
-      expect(arena.floorY - r.y, greaterThan(1100)); // (up there, by the top of the world)
-      var t = 0.0;
-      void fly(double seconds, {bool right = false, bool down = false}) {
-        for (var k = 0.0; k < seconds - 1e-9; k += dt) {
-          m.p1.input
-            ..right = right
-            ..down = down;
-          m.update(dt);
-          t += dt;
-        }
-      }
-
-      fly(dt);
-      fly(0.35, right: true); // off the booth's roof...
-      fly(2.1, right: true, down: true); // ...down and across, through the ledges and lifts...
-      fly(1.7, down: true); // ...down beside Ember
-      m.p1.input.attackPressed = true;
-      fly(0.5);
-      expect(m.p2.koCause, KoCause.drone);
-      expect(t, lessThan(5));
-    });
-
-    test('it flies through thin ledges, branches and lifts, up and down (like a fighter jumping up through a ledge)', () {
-      final m = fight(
-          layoutOf([
-            station(Pieces.quadcopter, 600),
-            Piece(Pieces.ledge, {'x': 600.0, 'height': 300.0, 'width': 240.0}),
-            Piece(Pieces.tree, {'x': 1200.0, 'flip': false}),
-            Piece(Pieces.liftV, {'x': 1700.0, 'from': 250.0, 'to': 260.0, 'width': 200.0, 'speed': 10.0}),
-          ]),
-          600,
-          2300);
-      final r = getIn(m).drone!;
-      final tree = m.p1.arena.trees.single;
-      for (final (what, x, h) in [('ledge', 600.0, 300.0), ('branch', tree.branches.first.centreX, tree.branches.first.height), ('lift', 1700.0, 250.0)]) {
-        r
-          ..x = x
-          ..y = floor - h + 60 // under it
-          ..vx = 0
-          ..vy = 0;
-        hold(m, 1, up: true);
-        expect(r.body.bottom, lessThan(floor - h - 20), reason: '$what: up through it');
-        hold(m, 1.5, down: true);
-        expect(r.body.top, greaterThan(floor - h + 20), reason: '$what: down through it');
-      }
-    });
-
-    test('one dart per press of attack, at most one every 0.15 s, the way it faces; a hit is a KO ("drone"); darts can be blocked', () {
+    test('darts: one per press, at most every 0.15 s, the way it faces; 20 a flight, in bursts of 5 with a 3 s reload after each; empty, a press clicks and fires nothing', () {
+      expect((Stations.quadDarts, Stations.quadBurst, Stations.quadReload, Drone.shootEvery), (20, 5, 3.0, 0.15));
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2300);
-      getIn(m);
-      var shots = 0;
-      m.stations.onDroneShoot = (_) => shots++;
-      run(m, 0.5, each: () => m.p1.input.attackPressed = true); // pressed every frame: one each 0.15 s
-      expect(shots, 4); // at 0, 0.15, 0.3 and 0.45 s
-      shots = 0;
-      m.p1.input.attack = true; // held, not pressed
+      final r = getIn(m).drone!;
+      final shots = <double>[];
+      var clicks = 0, t = 0.0;
+      m.stations.onDroneShoot = (_) => shots.add(t);
+      m.stations.onDroneEmpty = (_) => clicks++;
+      for (; t < 15; t += dt) {
+        m.p1.input.attackPressed = true; // pressed every frame
+        m.update(dt);
+      }
+      expect(shots.length, Stations.quadDarts);
+      expect(r.dartsLeft, 0);
+      for (var burst = 0; burst < 4; burst++) {
+        final b = shots.sublist(burst * 5, burst * 5 + 5);
+        for (var i = 1; i < 5; i++) {
+          expect(b[i] - b[i - 1], closeTo(Drone.shootEvery, 1.5 * dt)); // inside a burst: 0.15 s apart
+        }
+        if (burst > 0) expect(b.first - shots[burst * 5 - 1], closeTo(Stations.quadReload, 1.5 * dt)); // the reload
+      }
+      expect(clicks, greaterThan(0)); // (pressed on, empty: the click)
+      final darts = m.darts.length;
+      m.p1.input.attackPressed = true;
+      run(m, dt);
+      expect(m.darts.length, darts); // nothing fired
+      m.p1.input.attack = true; // held, not pressed: nothing either
       run(m, 0.5);
-      expect(shots, 0);
-      m.p1.input.attack = false;
-      expect(Drone.shootEvery, 0.15);
-      // Flown down to chest height: a KO, or blocked.
+      expect(m.darts.length, darts);
+      // It still flies (and can be crashed into someone).
+      final x = r.x;
+      hold(m, 0.3, left: true);
+      expect(r.x, lessThan(x));
+    });
+
+    test('a dart at chest height is a KO ("drone"); darts can be blocked', () {
       for (final block in [false, true]) {
-        final m2 = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 1000);
-        m2.p2.input.block = block;
-        final r = getIn(m2).drone!;
-        hold(m2, 0.25, down: true);
-        run(m2, 0.3);
-        expect(r.y - Drone.height / 2, inInclusiveRange(m2.p2.body.top, m2.p2.body.bottom));
-        m2.p1.input.attackPressed = true;
-        run(m2, dt);
-        expect(m2.darts.single.goingRight, isTrue);
-        run(m2, 1);
-        expect(m2.p2.koCause, block ? isNull : KoCause.drone);
+        final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 1100);
+        m.p2.input.block = block;
+        final r = getIn(m).drone!;
+        r.y = m.p2.body.center.dy + Drone.height / 2;
+        m.p1.input.attackPressed = true;
+        run(m, dt);
+        expect(m.darts.single.goingRight, isTrue);
+        run(m, 1);
+        expect(m.p2.koCause, block ? isNull : KoCause.drone);
       }
     });
 
-    test('one punch breaks it when it is low; flying high, a fighter on the floor can\'t punch it; a dart breaks it; then its pilot pops out', () {
-      // Low (down at P2's chest), right in front of P2: one punch.
-      var m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
-      var s = getIn(m);
-      var r = s.drone!;
-      hold(m, 0.25, right: true); // (off its own booth's roof)
-      run(m, 0.4);
-      hold(m, 0.15, down: true);
-      run(m, 0.5);
+    test('one punch breaks it when it is low; a dart breaks it; then its pilot pops out', () {
+      final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
+      final s = getIn(m);
+      final r = s.drone!;
+      hold(m, 1, down: true); // (down to its lowest: within a fist's reach)
+      expect(r.resting, isTrue);
       m.p2.position.x = r.x + Fighter.bodyWidth / 2 + Drone.width / 2 + 10;
       m.p2.facingRight = false;
       run(m, dt);
@@ -764,42 +780,17 @@ void main() {
       expect(s.strikes, 0); // (the quadcopter took it, not the booth)
       expect((s.user, m.p1.inStation), (null, null));
       expect(m.p1.state, isNot(FighterState.defeated));
-      expect(s.rechargeLeft, greaterThan(Stations.rechargeTime - 1));
-      // High over P2's head: the punch can't reach it.
-      m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
-      s = getIn(m);
-      r = s.drone!;
-      m.p2.position.x = r.x + Fighter.bodyWidth / 2 + Drone.width / 2 + 10;
-      m.p2.facingRight = false;
-      run(m, dt);
-      expect(r.body.bottom, lessThan(m.p2.position.y - Fighter.bodyHeight * 0.75)); // (over the fist)
-      punch(m, m.p2, 2);
-      expect(s.drone, r);
-      // A dart breaks it.
-      m.p2.facingRight = true;
-      m.darts.add(Dart.thrownBy(m.p2));
-      r
-        ..x = m.p2.position.x + 200
-        ..y = m.p2.position.y - Fighter.bodyHeight * 0.625 + Drone.height / 2;
-      run(m, 0.5);
-      expect(s.drone, isNull);
-      expect(m.p1.inStation, isNull);
-    });
-
-    test('the sea, lava, tacks and spikes break it (and its pilot pops out)', () {
-      for (final hazard in [
-        Piece(Pieces.sea, {'from': 700.0, 'to': 1000.0}),
-        Piece(Pieces.lava, {'from': 700.0, 'to': 1000.0}),
-        Piece(Pieces.pit, {'x': 850.0, 'width': 150.0}),
-        Piece(Pieces.spikes, {'x': 760.0}),
-      ]) {
-        final m = fight(layoutOf([station(Pieces.quadcopter, 600), hazard]), 600, 2100);
-        final s = getIn(m);
-        hold(m, 0.65, right: true);
-        hold(m, 1.5, down: true);
-        expect(s.drone, isNull, reason: hazard.kind.id);
-        expect(m.p1.inStation, isNull, reason: hazard.kind.id);
-      }
+      final m2 = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
+      final s2 = getIn(m2);
+      final r2 = s2.drone!;
+      m2.p2.facingRight = true;
+      m2.darts.add(Dart.thrownBy(m2.p2));
+      r2
+        ..x = m2.p2.position.x + 200
+        ..y = m2.p2.position.y - Fighter.bodyHeight * 0.625 + Drone.height / 2;
+      run(m2, 0.5);
+      expect(s2.drone, isNull);
+      expect(m2.p1.inStation, isNull);
     });
 
     test('when the 20 s are up it is gone (its darts too) and its pilot pops out', () {
@@ -813,6 +804,7 @@ void main() {
       expect(m.stations.drones, isEmpty);
       expect(r.gone, isTrue);
       expect(m.darts.where((d) => d.drone == r), isEmpty);
+      expect(s.user, isNull);
     });
   });
 

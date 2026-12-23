@@ -1018,7 +1018,7 @@ class MatchController {
         if (!s.broken && b.reaches(s.station.rect(floorY))) stations.strike(s, Stations.blastStrikes);
       }
       for (final f in caught) {
-        f.takeHit(cause: KoCause.airStrike, by: identical(f, b.caller) ? null : b.caller);
+        f.takeHit(cause: b.cause, by: identical(f, b.caller) ? null : b.caller);
       }
       if (caught.isNotEmpty) hitStopLeft = hitStopTime;
       onStrikeBlast?.call(b, caught);
