@@ -573,14 +573,14 @@ class TestLab {
           values: const ['on P2', 'on P1', 'middle', 'left end', 'right end'],
           run: (i) {
             final l = match.stations.layout, floorY = match.p1.floorY;
-            final (x, y) = switch (i) {
-              0 => (match.p2.position.x, match.p2.position.y),
-              1 => (match.p1.position.x, match.p1.position.y),
-              2 => ((l.minX + l.maxX) / 2, floorY),
-              3 => (l.minX + Stations.airStrikeSpread, floorY),
-              _ => (l.maxX - Stations.airStrikeSpread, floorY),
+            final target = switch (i) {
+              0 => match.p2.body.center,
+              1 => match.p1.body.center,
+              2 => Offset((l.minX + l.maxX) / 2, floorY - 60),
+              3 => Offset(l.minX + Stations.airStrikeSpread, floorY - 60),
+              _ => Offset(l.maxX - Stations.airStrikeSpread, floorY - 60),
             };
-            match.stations.labCallStrike(match.p1, x, y);
+            match.stations.labCallStrike(match.p1, target);
           }),
       LabLine('Arena',
           values: ['Normal (rotating)', for (final a in match.arenas) a.name],

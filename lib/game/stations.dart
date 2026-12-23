@@ -129,13 +129,15 @@ class MissileBlast {
   bool reaches(Rect r) => Bomb.blastAt(centre, r, radius: Missile.blastRadius);
 }
 
-/// Task 10.4: an air strike called from an air strike station: [xs].length dumb missiles fall from the top of the
-/// arena, each at its x (picked at the call, within [Stations.airStrikeSpread] of the bullseye) with its slant, the
-/// first hitting [Stations.airStrikeImpact] seconds after the call and the rest one every [Stations.airStrikeStagger]
-/// after it: each starts falling early enough for how far it has to fall ([dropAt]). Once called it comes, even if
-/// the caller is knocked out; only the round's end cancels it.
+/// Task 10.4: an air strike called from an air strike station: [offsets].length dumb missiles fly in on straight lines
+/// [Stations.airStrikeAngle] from the vertical, all from the same side ([fromLeft]), each aimed through the crosshair
+/// [target] moved sideways (across its line) by its offset (within [Stations.airStrikeSpread]). The first hits
+/// [Stations.airStrikeImpact] seconds after the call and the rest one every [Stations.airStrikeStagger] after it: each
+/// starts early enough for how far it has to fly ([dropAt]). Once called it comes, even if the caller is knocked out;
+/// only the round's end cancels it.
 class AirStrike {
-  AirStrike(this.caller, this.station, this.target, this.spot, this.xs, this.slants, this.dropAt) : _sent = List.filled(xs.length, false);
+  AirStrike(this.caller, this.station, this.target, {required this.fromLeft, required this.offsets, required this.dropAt})
+      : _sent = List.filled(offsets.length, false);
 
   /// Who called it (its blasts can catch them too).
   final Fighter caller;
@@ -143,22 +145,31 @@ class AirStrike {
   /// The booth it was called from.
   final StationState station;
 
-  /// The bullseye's point (world) and the surface under it, where the marker sits.
-  final Offset target, spot;
+  /// The crosshair's centre when it was called (world): every missile's line goes through it, give or take its offset.
+  final Offset target;
 
-  /// Each missile's x as it starts falling, its sideways speed (pixels per second), and when (seconds after the call)
-  /// it starts falling, so that it hits on time.
-  final List<double> xs, slants, dropAt;
+  /// The missiles come in from the left (flying down and right), or from the right.
+  final bool fromLeft;
+
+  /// Each missile's offset across its line (pixels; see [Stations.strikeAcross]) and when (seconds after the call) it
+  /// starts flying, so that it hits on time.
+  final List<double> offsets, dropAt;
 
   final List<bool> _sent;
 
   /// Seconds since it was called.
   double age = 0;
 
+  /// The way its missiles fly (length 1).
+  Offset get direction => Stations.strikeDirection(fromLeft);
+
+  /// A point on missile [i]'s line (the crosshair moved by its offset).
+  Offset through(int i) => target + Stations.strikeAcross(fromLeft) * offsets[i];
+
   /// Seconds of the warning left: until the first missile hits (0 from then on).
   double get warningLeft => max(0, Stations.airStrikeImpact - age);
 
-  /// Missile [i] has started falling.
+  /// Missile [i] has started flying.
   bool sent(int i) => _sent[i];
   void markSent(int i) => _sent[i] = true;
 
@@ -169,26 +180,25 @@ class AirStrike {
   bool get allDropped => !_sent.contains(false);
 }
 
-/// One of an air strike's dumb missiles: it falls straight down (a slight slant), fast, and blows up on the first thing
-/// it touches: a fighter (the caller too), a ledge, a lift, a wall or block top, a branch, a booth, a drone or the floor.
-/// Over the sea or lava it splashes and fizzles.
+/// One of an air strike's dumb missiles: it flies in on a straight slanted line, fast, and blows up on the first thing
+/// it touches: a fighter (the caller too), a ledge, a lift, a wall or block, a branch, a booth, a drone or the floor.
+/// Down on the sea or lava it splashes and fizzles.
 class StrikeMissile {
-  StrikeMissile(this.strike, this.x, this.y, this.vx);
+  StrikeMissile(this.strike, this.x, this.y);
 
-  static const double speed = 1100; // pixels per second, falling
+  static const double speed = 1100; // pixels per second, along its line
   static const double radius = 9; // the part that hits (a circle round its nose)
   static const double length = 34; // how long it is drawn
 
   final AirStrike strike;
   double x, y; // its nose
-  final double vx;
   double age = 0;
 
   Offset get nose => Offset(x, y);
   Rect get box => Rect.fromCircle(center: nose, radius: radius);
 
-  /// Which way its nose points (radians: pi / 2 is straight down).
-  double get angle => atan2(speed, vx);
+  /// Which way its nose points (radians, 0 = right, pi / 2 = straight down).
+  double get angle => atan2(strike.direction.dy, strike.direction.dx);
 }
 
 /// A strike missile's explosion, for the match to do: a grenade's blast ([Bomb.blastRadius]) at [centre]; it can catch
@@ -243,12 +253,10 @@ class StationState {
   /// The missile station has someone inside who can launch one now (a press of attack): the booth shows "ready".
   bool get missileReady => station.kind == StationKind.missile && user != null && missile == null && missileWait <= 1e-9;
 
-  /// The air strike station (Task 10.4): its bullseye's point ([targetX], [targetY], world; moved in 2D, the marker
-  /// sits on the surface under it, see [Stations.strikeSpot]), and how long the direction keys have been left alone
-  /// (after [Stations.strikeFollowDelay] the bullseye drifts after the nearest enemy).
+  /// The air strike station (Task 10.4): its crosshair's centre (world; it moves freely in 2D, only while the keys or
+  /// stick push it).
   double targetX = 0;
   double targetY = 0;
-  double targetIdle = 0;
 
   /// S / Down still held from getting in: it doesn't steer until let go once.
   bool downFromEntering = false;
@@ -284,16 +292,14 @@ class Stations {
   // --- The air strike station (Task 10.4) ---
   static const int airStrikeMissiles = 5; // one call sends this many dumb missiles...
   static const double airStrikeImpact = 2.5; // ...the first hitting this long after the call (the warning)...
-  static const double airStrikeSpread = 150; // ...each at a random x up to this far either side of the bullseye...
-  static const double airStrikeStagger = 0.12; // ...the others one this long after the other...
-  static const double airStrikeSlant = 70; // ...each with a sideways speed up to this (pixels per second): a slight slant
-  static const double strikeBoothClear = 8; // the bullseye reaches the whole arena, wall to wall, floor to top, except where a missile's blast could come this close to its own booth...
+  static const double airStrikeAngle = 30; // ...flying in this many degrees from the vertical, all from one side (picked at the call)...
+  static const double airStrikeSpread = 150; // ...each line up to this far either side of the crosshair (across the lines)...
+  static const double airStrikeStagger = 0.12; // ...the others one this long after the other
+  static const double strikeBoothClear = 8; // the crosshair goes anywhere in the arena, wall to wall, floor to top, except where a missile's blast could come this close to its own booth (from either side)...
   static const double strikeAboveTop = 200; // ...(no ceiling: up to this far over the highest surface)...
-  static const double strikeTargetSpeed = 900; // ...moved this fast (pixels per second, any way: up and down too) with the direction keys or stick...
-  static const double strikeFollowDelay = 0.5; // ...and left alone this long, it drifts after the nearest enemy...
-  static const double strikeFollow = 250; // ...this fast (pixels per second; 0: it stays put)
+  static const double strikeTargetSpeed = 900; // ...moved this fast (pixels per second, any way) with the direction keys or stick; never by itself
   static const double strikeStartBelowCeiling = 20; // missiles start this far under a roofed arena's ceiling (no ceiling: the world's top)
-  static const double strikeSampleStep = 15; // the scatter is checked every this many pixels (its own booth, a fighter's cover)
+  static const double strikeSampleStep = 15; // the scatter is checked every this many pixels (its own booth, a fighter's cover, the warning's band)
   static double missileAssist = 0.25; // a missile with no direction held curves towards the other fighter at this part of its turn rate (0: straight; a var so it can be tried off)
   static const double hintTime = 2; // the hint over the booth ("Steer with the arrows"...) shows this long after getting in
   static const double missileStartAbove = 14; // the missile starts this far above the booth's top
@@ -436,9 +442,16 @@ class Stations {
           if (!airStrikes.contains(m.strike)) strikeZoneRect(m.strike), // (its last missiles still falling)
       ];
 
-  /// An air strike's target zone for the camera: the scatter either side of the marker, a blast high.
-  Rect strikeZoneRect(AirStrike a) =>
-      Rect.fromLTRB(a.spot.dx - airStrikeSpread, a.spot.dy - Bomb.blastRadius, a.spot.dx + airStrikeSpread, a.spot.dy);
+  /// An air strike's target zone for the camera: the crosshair and where its outer and middle lines hit now.
+  Rect strikeZoneRect(AirStrike a) {
+    final floorY = a.caller.floorY, across = strikeAcross(a.fromLeft);
+    var r = Rect.fromCircle(center: a.target, radius: 1);
+    for (final o in [-airStrikeSpread, 0.0, airStrikeSpread]) {
+      final through = a.target + across * o;
+      r = r.expandToInclude(Rect.fromCircle(center: strikeHit(strikeStart(through, a.fromLeft, floorY), a.direction, floorY).$2, radius: 1));
+    }
+    return r;
+  }
 
   /// How long [f] has held S / Down in front of a station so far (0: not).
   double enterHeldBy(Fighter f) => _enterHeld[f] ?? 0;
@@ -508,11 +521,9 @@ class Stations {
     s
       ..user = f
       ..usedFor = 0
-      ..targetIdle = 0
       ..downFromEntering = true;
-    // The air strike's bullseye starts on the nearest enemy's feet (as near as it can reach).
-    _floorY = f.floorY;
-    final start = them != null ? Offset(them.position.x, them.position.y) : Offset(s.station.x + (f.facingRight ? 1 : -1) * 500, s.station.surfaceY(f.floorY));
+    // The air strike's crosshair starts on the nearest enemy (as near as it can reach), once.
+    final start = them != null ? them.body.center : Offset(s.station.x + (f.facingRight ? 1 : -1) * 500, s.station.surfaceY(f.floorY) - Fighter.bodyHeight / 2);
     _setTarget(s, clampTarget(s, start, floorY: f.floorY));
     final right = f.facingRight;
     f.enterStation(s.station);
@@ -604,25 +615,13 @@ class Stations {
           final r = s.drone;
           if (r != null) _driveDrone(s, r, dt);
         case StationKind.airStrike:
-          // Move the bullseye (any way: the keys' 8, or the stick's); left alone a moment, it drifts after the nearest
-          // enemy's feet (onto ledges too).
+          // Move the crosshair (any way: the keys' 8, or the stick's), only while they push it.
           final floorY = u.floorY;
           var move = stick ?? Offset(dir.toDouble(), -upDown.toDouble());
           if (stick != null && stick.distance < 0.2) move = Offset.zero;
           if (move.distance > 1) move = move / move.distance; // (diagonals no faster)
           final here = Offset(s.targetX, s.targetY);
-          if (move != Offset.zero) {
-            s.targetIdle = 0;
-            _setTarget(s, clampTarget(s, here + move * strikeTargetSpeed * dt, from: here, floorY: floorY));
-          } else {
-            s.targetIdle += dt;
-            final them = opponentOf(u);
-            if (them != null && strikeFollow > 0 && s.targetIdle >= strikeFollowDelay) {
-              final want = clampTarget(s, Offset(them.position.x, them.position.y), floorY: floorY);
-              final step = strikeFollow * dt, gap = want - here;
-              _setTarget(s, gap.distance <= step ? want : here + gap / gap.distance * step);
-            }
-          }
+          if (move != Offset.zero) _setTarget(s, clampTarget(s, here + move * strikeTargetSpeed * dt, from: here, floorY: floorY));
           if (input.attackPressed && !strikeBlocked(s)) {
             input.attackPressed = false;
             callStrike(s); // (one per visit: they pop out)
@@ -635,13 +634,6 @@ class Stations {
       if (s.usedFor >= useTime - 1e-9) _finish(s);
     }
   }
-
-  /// Where the air strike [s]'s marker sits: on the surface under its bullseye point (the floor, a ledge, a floor
-  /// block, a branch, a wall's top, a lift).
-  Offset strikeSpot(StationState s) => surfaceUnder(s.targetX, s.targetY, s.user?.floorY ?? _floorY);
-
-  /// The floor line the stations were last used with (for a spot when nobody is inside).
-  double _floorY = 0;
 
   /// The first surface at or below ([x], [y]): its top, at [x] (the floor if there is nothing else).
   Offset surfaceUnder(double x, double y, double floorY) =>
@@ -660,69 +652,138 @@ class Stations {
     return top + strikeAboveTop;
   }
 
-  /// Where strike missiles start falling (y): just under a roofed arena's ceiling, or the world's top.
+  /// Where strike missiles start (y): just under a roofed arena's ceiling, or the world's top.
   double strikeTopY(double floorY) => layout.ceiling.isFinite ? floorY - layout.ceiling + strikeStartBelowCeiling : 0;
 
-  /// Where a strike missile falling straight down at [x] would blow up: the first thing it would touch from the top
-  /// (a ledge, a lift, a wall or block top, a branch, a whole booth, or the floor; [body]: a fighter there too).
-  Offset strikeLandingAt(double x, double floorY, {Rect? body}) {
-    var y = layout.groundBelow(x, strikeTopY(floorY), floorY, moving: hazards?.platformLedges ?? const [], gone: hazards?.goneLedges ?? const {});
-    for (final b in hazards?.solids ?? layout.fixedSolids) {
-      final r = b.rect(floorY);
-      if (x >= r.left && x <= r.right && r.top < y) y = r.top;
-    }
-    for (final st in all) {
-      if (st.broken) continue;
-      final r = st.station.rect(floorY);
-      if (x >= r.left && x <= r.right && r.top < y) y = r.top;
-    }
-    if (body != null && x >= body.left && x <= body.right && body.top < y) y = body.top;
-    return Offset(x, y);
+  /// The way a strike's missiles fly (length 1): [airStrikeAngle] from straight down, rightwards if [fromLeft].
+  static Offset strikeDirection(bool fromLeft) {
+    final a = airStrikeAngle * pi / 180;
+    return Offset((fromLeft ? 1 : -1) * sin(a), cos(a));
   }
 
-  /// How far from the bullseye a strike missile can come down: its scatter, plus what its slant carries it sideways on
-  /// the longest fall (from the top to the floor).
-  double strikeReach(double floorY) => airStrikeSpread + airStrikeSlant * (floorY - strikeTopY(floorY)) / StrikeMissile.speed;
+  /// Across a strike's lines (length 1, at right angles to [strikeDirection]): its missiles' offsets go this way.
+  static Offset strikeAcross(bool fromLeft) {
+    final d = strikeDirection(fromLeft);
+    return Offset(d.dy, -d.dx);
+  }
 
-  /// Could any missile of a strike aimed at [x] (anywhere in its reach, see [strikeReach]) blow up where its blast
-  /// reaches [r] ([margin] more)? [body]: [r] is a fighter's body, which the missiles can hit themselves.
-  bool strikeCouldReach(double x, Rect r, double floorY, {double margin = 0, bool body = false}) {
-    final reach = strikeReach(floorY);
-    for (var d = -reach; d <= reach + 1e-9; d += strikeSampleStep) {
-      final at = strikeLandingAt((x + d).clamp(layout.minX + 1, layout.maxX - 1).toDouble(), floorY, body: body ? r : null);
-      if (Bomb.blastAt(at, r, margin: margin)) return true;
+  /// Where a missile whose line goes through [through] starts: back up its line to [strikeTopY].
+  Offset strikeStart(Offset through, bool fromLeft, double floorY) {
+    final d = strikeDirection(fromLeft);
+    return through - d * ((through.dy - strikeTopY(floorY)) / d.dy);
+  }
+
+  /// What a strike missile's nose can hit, as boxes: ledges, lifts and wall tops (as thin as [ledgeThickness]), walls,
+  /// blocks, trunks and spike walls, and whole booths (the solid ones a missile's radius bigger).
+  List<Rect> _strikeObstacles(double floorY) {
+    final h = hazards, gone = h?.goneLedges ?? const {};
+    return [
+      for (final l in [...layout.surfaces, ...?h?.platformLedges])
+        if (!gone.contains(l)) Rect.fromLTWH(l.left, l.top(floorY), l.width, ledgeThickness),
+      for (final b in h?.solids ?? layout.fixedSolids) b.rect(floorY).inflate(StrikeMissile.radius),
+      for (final st in all)
+        if (!st.broken) st.station.rect(floorY).inflate(StrikeMissile.radius),
+    ];
+  }
+
+  /// Where the segment [a]-[b] first enters [r], as a part of the way (0..1); null if it doesn't. (Inside at [a]: 0.)
+  static double? _entry(Offset a, Offset b, Rect r) {
+    var t0 = 0.0, t1 = 1.0;
+    final d = b - a;
+    for (final (p, dp, lo, hi) in [(a.dx, d.dx, r.left, r.right), (a.dy, d.dy, r.top, r.bottom)]) {
+      if (dp.abs() < 1e-12) {
+        if (p < lo || p > hi) return null;
+        continue;
+      }
+      var ta = (lo - p) / dp, tb = (hi - p) / dp;
+      if (ta > tb) (ta, tb) = (tb, ta);
+      t0 = max(t0, ta);
+      t1 = min(t1, tb);
+      if (t0 > t1) return null;
+    }
+    return t0;
+  }
+
+  /// Along the segment [a]-[b], the first thing a strike missile touches (the world's [_strikeObstacles], the boxes in
+  /// [also], or the floor): how far along (0..1), and whether it is the floor. Null: nothing on the way.
+  (double, bool)? _firstOnSegment(Offset a, Offset b, double floorY, List<Rect> obstacles, List<Rect> also) {
+    (double, bool)? best;
+    if (b.dy >= floorY && a.dy < floorY) best = ((floorY - a.dy) / (b.dy - a.dy), true);
+    if (a.dy >= floorY) best = (0, true);
+    for (final r in [...obstacles, ...also]) {
+      final t = _entry(a, b, r);
+      if (t != null && (best == null || t < best.$1)) best = (t, false);
+    }
+    return best;
+  }
+
+  /// A strike missile flying from [start] the way [direction] (length 1): where it first touches something (the floor
+  /// at the latest; [also]: more boxes, a fighter's body say): the distance flown and the point.
+  (double, Offset) strikeHit(Offset start, Offset direction, double floorY, {List<Rect> also = const []}) {
+    final length = (floorY - start.dy) / direction.dy + 1;
+    final end = start + direction * length;
+    final hit = _firstOnSegment(start, end, floorY, _strikeObstacles(floorY), also);
+    final t = hit?.$1 ?? 1;
+    return (length * t, start + (end - start) * t);
+  }
+
+  /// Could any missile of a strike aimed at [target] from the left ([fromLeft] true), the right (false) or either
+  /// (null) blow up where its blast reaches [r] ([margin] more)? [body]: [r] is a fighter's body, which the missiles
+  /// can hit themselves.
+  bool strikeCouldReach(Offset target, Rect r, double floorY, {bool? fromLeft, double margin = 0, bool body = false}) {
+    for (final left in fromLeft == null ? const [true, false] : [fromLeft]) {
+      final d = strikeDirection(left), across = strikeAcross(left);
+      for (var o = -airStrikeSpread; o <= airStrikeSpread + 1e-9; o += strikeSampleStep) {
+        final hit = strikeHit(strikeStart(target + across * o, left, floorY), d, floorY, also: body ? [r.inflate(StrikeMissile.radius)] : const []).$2;
+        if (Bomb.blastAt(hit, r, margin: margin)) return true;
+      }
     }
     return false;
   }
 
-  /// Would a strike aimed at [x] reach [s]'s own booth (with [strikeBoothClear]'s margin)?
-  bool _nearOwnBooth(StationState s, double x, double floorY) => strikeCouldReach(x, s.station.rect(floorY), floorY, margin: strikeBoothClear);
+  /// The warning's band for [a]: where its missiles fly, from the top of the arena along their lines down to the first
+  /// thing each would hit now (so cover shows): the two outer lines' starts, then the hits from one side to the other.
+  List<Offset> strikeBand(AirStrike a) {
+    final floorY = a.caller.floorY, d = a.direction, across = strikeAcross(a.fromLeft);
+    final hits = <Offset>[];
+    for (var o = -airStrikeSpread; o <= airStrikeSpread + 1e-9; o += strikeSampleStep) {
+      hits.add(strikeHit(strikeStart(a.target + across * o, a.fromLeft, floorY), d, floorY).$2);
+    }
+    return [
+      strikeStart(a.target - across * airStrikeSpread, a.fromLeft, floorY),
+      strikeStart(a.target + across * airStrikeSpread, a.fromLeft, floorY),
+      ...hits.reversed,
+    ];
+  }
 
-  /// [p] as a bullseye point for [s]: anywhere in the arena, from wall to wall and from the floor up to
+  /// Would a strike aimed at [p], from either side, reach [s]'s own booth (with [strikeBoothClear]'s margin)?
+  bool _nearOwnBooth(StationState s, Offset p, double floorY) => strikeCouldReach(p, s.station.rect(floorY), floorY, margin: strikeBoothClear);
+
+  /// [p] as a crosshair point for [s]: anywhere in the arena, from wall to wall and from the floor up to
   /// [strikeTargetTop], except where a missile's blast could reach its own booth. Moved towards the booth from
   /// [from], it hops over that zone to the other side.
   Offset clampTarget(StationState s, Offset p, {Offset? from, required double floorY}) {
     var x = p.dx.clamp(layout.minX + 1, layout.maxX - 1).toDouble();
     final y = p.dy.clamp(floorY - strikeTargetTop, floorY).toDouble();
-    if (!_nearOwnBooth(s, x, floorY)) return Offset(x, y);
+    if (!_nearOwnBooth(s, Offset(x, y), floorY)) return Offset(x, y);
     final c = s.station.x;
     var side = (from?.dx ?? x) >= c ? 1.0 : -1.0;
     if (from != null && (x - from.dx) * side < 0) side = -side; // pushed in towards the booth: over to the other side
     for (var tries = 0; tries < 2; tries++, side = -side) {
-      // Out to the nearest x that side where it is clear (in steps: what's under it may change on the way).
+      // Out to the nearest x that side where it is clear (in steps).
       for (var d = 0.0; d <= layout.width; d += 8) {
         final cx = c + side * d;
         if (cx < layout.minX + 1 || cx > layout.maxX - 1) break;
-        if (!_nearOwnBooth(s, cx, floorY)) return Offset(cx, y);
+        if (!_nearOwnBooth(s, Offset(cx, y), floorY)) return Offset(cx, y);
       }
     }
     return Offset(x, y); // (nowhere clear: leave it)
   }
 
-  /// The bullseye of [s] is where a strike could reach its own booth (nowhere clear to put it): attack calls nothing.
+  /// The crosshair of [s] is where a strike could reach its own booth (nowhere clear to put it): attack calls nothing.
   bool strikeBlocked(StationState s) {
     final u = s.user;
-    return u != null && _nearOwnBooth(s, s.targetX, u.floorY);
+    return u != null && _nearOwnBooth(s, Offset(s.targetX, s.targetY), u.floorY);
   }
 
   void _setTarget(StationState s, Offset p) {
@@ -731,119 +792,89 @@ class Stations {
       ..targetY = p.dy;
   }
 
-  /// [s]'s user calls the strike on its bullseye: the missiles' xs and slants are picked now (the match's dice); the
-  /// warning starts; the caller pops out (one per visit) and the booth recharges.
+  /// [s]'s user calls the strike on its crosshair: the side it comes from and the missiles' offsets are picked now (the
+  /// match's dice); the warning starts; the caller pops out (one per visit) and the booth recharges.
   AirStrike callStrike(StationState s) {
-    final a = _newStrike(s.user!, s, s.targetX, s.targetY);
+    final a = _newStrike(s.user!, s, Offset(s.targetX, s.targetY));
     airStrikes.add(a);
     onAirStrikeCalled?.call(a);
     _finish(s);
     return a;
   }
 
-  /// A strike by [caller] from [s] on ([x], [y]): each missile's x and slant (the match's dice), and when it must start
-  /// falling to hit on time: from the top down to where it will come down (its slant counted), at [StrikeMissile.speed].
-  AirStrike _newStrike(Fighter caller, StationState s, double x, double y) {
+  /// A strike by [caller] from [s] on [target]: the side (the match's dice), each missile's offset, and when it must
+  /// start to hit on time: from its start along its line to what it will hit, at [StrikeMissile.speed].
+  AirStrike _newStrike(Fighter caller, StationState s, Offset target, {bool? fromLeft}) {
     final floorY = caller.floorY;
-    final xs = [
-      for (var i = 0; i < airStrikeMissiles; i++)
-        (x + (2 * random.nextDouble() - 1) * airStrikeSpread).clamp(layout.minX + StrikeMissile.radius, layout.maxX - StrikeMissile.radius).toDouble(),
-    ];
-    final slants = [for (var i = 0; i < airStrikeMissiles; i++) (2 * random.nextDouble() - 1) * airStrikeSlant];
-    final top = strikeTopY(floorY);
+    final side = random.nextBool();
+    fromLeft ??= side;
+    final offsets = [for (var i = 0; i < airStrikeMissiles; i++) (2 * random.nextDouble() - 1) * airStrikeSpread];
+    final d = strikeDirection(fromLeft), across = strikeAcross(fromLeft);
     final dropAt = [
-      for (var i = 0; i < airStrikeMissiles; i++) max(0.0, airStrikeImpact + i * airStrikeStagger - _fallTime(xs[i], slants[i], top, floorY)),
+      for (var i = 0; i < airStrikeMissiles; i++)
+        max(0.0, airStrikeImpact + i * airStrikeStagger - strikeHit(strikeStart(target + across * offsets[i], fromLeft, floorY), d, floorY).$1 / StrikeMissile.speed),
     ];
-    return AirStrike(caller, s, Offset(x, y), surfaceUnder(x, y, floorY), xs, slants, dropAt);
+    return AirStrike(caller, s, target, fromLeft: fromLeft, offsets: offsets, dropAt: dropAt);
   }
 
-  /// How long a strike missile starting at ([x], [top]) with sideways speed [vx] takes to come down on what is there
-  /// now (the floor at most). (Steps along its line, as it really falls.)
-  double _fallTime(double x, double vx, double top, double floorY) {
-    const step = 1 / 120;
-    var t = 0.0, px = x, py = top;
-    while (py < floorY) {
-      final land = strikeLandingAt(px, floorY).dy;
-      if (py >= land) break;
-      t += step;
-      px = (px + vx * step).clamp(layout.minX + 1, layout.maxX - 1).toDouble();
-      py += StrikeMissile.speed * step;
-    }
-    return t;
-  }
-
-  /// Test Lab: an air strike on ([x], [y]) now, as if [caller] had called it from the first air strike station (or
-  /// none: from nowhere, the first station's state standing in). False if the arena has no air strike station.
-  bool labCallStrike(Fighter caller, double x, double y) {
+  /// Test Lab: an air strike on [target] now, as if [caller] had called it from the first air strike station
+  /// ([fromLeft]: the side it comes from; null: the dice). False if the arena has none.
+  bool labCallStrike(Fighter caller, Offset target, {bool? fromLeft}) {
     final s = all.where((s) => s.station.kind == StationKind.airStrike).firstOrNull;
     if (s == null) return false;
-    _floorY = caller.floorY;
-    final a = _newStrike(caller, s, x, y);
+    final a = _newStrike(caller, s, target, fromLeft: fromLeft);
     airStrikes.add(a);
     onAirStrikeCalled?.call(a);
     return true;
   }
 
-  /// The air strikes: each warning runs; each missile starts falling at its time; each falling missile moves and
+  /// The air strikes: each warning runs; each missile starts at its time; each flying missile moves along its line and
   /// blows up on the first thing it touches (see [StrikeMissile]).
   void _updateStrikes(double dt) {
     if (airStrikes.isEmpty && strikeMissiles.isEmpty) return;
     for (final a in [...airStrikes]) {
       final floorY = a.caller.floorY;
-      for (var i = 0; i < a.xs.length; i++) {
+      for (var i = 0; i < a.offsets.length; i++) {
         if (a.sent(i) || a.age < a.dropAt[i] - 1e-9) continue;
         a.markSent(i);
-        final m = StrikeMissile(a, a.xs[i], strikeTopY(floorY), a.slants[i]);
+        final start = strikeStart(a.through(i), a.fromLeft, floorY);
+        final m = StrikeMissile(a, start.dx, start.dy);
         strikeMissiles.add(m);
         onStrikeMissileDrop?.call(m);
       }
       a.age += dt;
-      if (a.allDropped) airStrikes.remove(a);
+      if (a.allDropped && a.warningLeft <= 0) airStrikes.remove(a); // (its crosshair and countdown stay up until the first hit)
     }
+    if (strikeMissiles.isEmpty) return;
+    final h = hazards;
     for (final m in [...strikeMissiles]) {
       final floorY = m.strike.caller.floorY;
-      // Two half steps a frame (18 px each at 60 fps): it never skips a thin ledge.
-      for (var k = 0; k < 2; k++) {
+      final from = m.nose, to = from + m.strike.direction * (StrikeMissile.speed * dt);
+      final also = [
+        for (final f in _fighters)
+          if (!f.isOut && f.state != FighterState.defeated && f.inStation == null) f.body.inflate(StrikeMissile.radius),
+        for (final r in drones) r.hitBox.inflate(StrikeMissile.radius),
+      ];
+      final hit = _firstOnSegment(from, to, floorY, _strikeObstacles(floorY), also);
+      m.age += dt;
+      if (hit == null) {
         m
-          ..x = (m.x + m.vx * dt / 2).clamp(layout.minX + 1, layout.maxX - 1).toDouble()
-          ..y += StrikeMissile.speed * dt / 2
-          ..age += dt / 2;
-        if (_strikeMissileTouches(m, floorY)) break;
+          ..x = to.dx
+          ..y = to.dy;
+        continue;
+      }
+      final at = from + (to - from) * hit.$1;
+      m
+        ..x = at.dx
+        ..y = at.dy;
+      strikeMissiles.remove(m);
+      final sea = hit.$2 ? (h != null ? h.seaUnder(at.dx) : layout.seaUnder(at.dx)) : null;
+      if (sea != null) {
+        onStrikeFizzle?.call(m, lava: sea.lava);
+      } else {
+        strikeBlasts.add(StrikeBlast(Offset(at.dx, min(at.dy, floorY)), m.strike.caller));
       }
     }
-  }
-
-  /// Does [m] touch something now? Then it blows up there ([strikeBlasts]) or, down on the sea or lava, fizzles; it is gone.
-  bool _strikeMissileTouches(StrikeMissile m, double floorY) {
-    final box = m.box;
-    final h = hazards;
-    var hit = m.y >= floorY; // the floor (or the sea)
-    if (!hit) {
-      hit = _fighters.any((f) => !f.isOut && f.state != FighterState.defeated && f.inStation == null && box.overlaps(f.body)) ||
-          boothTouching(box, floorY, fromX: m.x) != null ||
-          droneTouching(box) != null ||
-          (h?.solids ?? layout.fixedSolids).any((b) => box.overlaps(b.rect(floorY)));
-    }
-    if (!hit) {
-      final gone = h?.goneLedges ?? const {};
-      for (final l in [...layout.surfaces, ...?h?.platformLedges]) {
-        if (gone.contains(l) || !l.isOver(m.x)) continue;
-        final top = l.top(floorY);
-        if (m.y >= top && m.y - StrikeMissile.speed / 60 <= top + ledgeThickness) {
-          hit = true;
-          break;
-        }
-      }
-    }
-    if (!hit) return false;
-    strikeMissiles.remove(m);
-    final sea = m.y >= floorY ? (h?.seaUnder(m.x) ?? (h == null ? layout.seaUnder(m.x) : null)) : null;
-    if (sea != null) {
-      onStrikeFizzle?.call(m, lava: sea.lava);
-      return true;
-    }
-    strikeBlasts.add(StrikeBlast(Offset(m.x, min(m.y, floorY)), m.strike.caller));
-    return true;
   }
 
   /// Does [m] touch something solid: the world's edges, the floor, a wall or

@@ -103,11 +103,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   // --- The thrown bomb and its burst ---
   // --- The air strike (Task 10.4) ---
-  static const Color strikeRed = Color(0xFFE53935); // the locked bullseye pulses between this and danger yellow...
-  static const double strikePulse = 14; // ...this fast (radians per second)
-  static const double strikeRingMin = 14, strikeRingGrow = 110; // the warning's ring: this big at the end, this much bigger at the call
-  static const double strikeAreaAlpha = 0.18; // the column the missiles fall through: this see-through (stronger as they come)
-  static const double strikeStreak = 40; // the white speed streak behind a falling missile
+  static const Color crosshairRed = Color(0xFFE8362A); // the air strike crosshair...
+  static const double crosshairSize = 70; // ...this many screen pixels across (its outer ring), at any zoom...
+  static const double crosshairAimPulse = 0.05, crosshairAimSpeed = 4; // ...pulsing gently while aimed (size, radians per second)...
+  static const double crosshairLockPulse = 0.09, crosshairLockSpeed = 14; // ...faster once called...
+  static const double crosshairRingGrow = 2.5; // ...the countdown ring this many radii further out at the call, shrinking to it
+  static const double strikeAreaAlpha = 0.18; // the band the missiles fly along: this see-through (stronger as they come)
+  static const double strikeStreak = 40; // the white speed streak behind a flying missile
 
   static const double dangerCircleTime = 0.5; // a grenade this close to landing shows its blast circle where it will come down
   static const double bombSpin = 4; // radians per second while a grenade flies (a slow spin)
@@ -769,6 +771,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_StationBooths(this));
     world.add(_StationFronts(this));
     world.add(_StationShots(this));
+    world.add(_StrikeCrosshairs(this));
     match.stations
       ..onEnter = ((_, _) => _play(Sfx.stationEnter))
       ..onMissileLaunch = ((_) => _play(Sfx.missile))
@@ -3576,49 +3579,19 @@ class _StationShots extends PositionComponent with FightOnly {
         drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
         canvas.restore();
       }
-      final u = s.user;
-      if (u != null && s.station.kind == StationKind.airStrike) {
-        // Aiming (both players see it): the scatter zone faintly, a bullseye on the surface under the point (what the
-        // keys steer), and, with the point up in the air over it, a small ring there and dots down to it.
-        final colour = _colour(u);
-        final spot = stations.strikeSpot(s), point = Offset(s.targetX, s.targetY);
-        Offset at(double x) => stations.surfaceUnder(x.clamp(game.arena.layout.minX + 1, game.arena.layout.maxX - 1).toDouble(), s.targetY, game.floorY);
-        const up = Offset(0, -BombPickup.size / 2); // (drawZone takes where a grenade's middle would be)
-        FighterGame.drawZone(canvas, at(spot.dx - Stations.airStrikeSpread) + up, at(spot.dx + Stations.airStrikeSpread) + up, game.zoneColour(u));
-        _bullseye(canvas, spot, colour.withValues(alpha: 0.9), 1);
-        if (spot.dy - point.dy > FighterGame.aimCrossSize * 2) {
-          _ring
-            ..color = colour.withValues(alpha: 0.6)
-            ..strokeWidth = 2;
-          canvas.drawCircle(point, FighterGame.aimCrossSize * 0.7, _ring);
-          _dot.color = colour.withValues(alpha: 0.35);
-          for (var y = point.dy + FighterGame.aimCrossSize * 2; y < spot.dy - FighterGame.aimCrossSize; y += FighterGame.missileAimGap) {
-            canvas.drawCircle(Offset(point.dx, y), FighterGame.aimDotSize * 0.6, _dot);
-          }
-        }
-      }
     }
-    // Called air strikes (Task 10.4), seen by everyone: the scatter area the missiles fall through down to whatever
-    // they will hit first, and the locked bullseye pulsing danger red / yellow with a ring shrinking over the 3 s.
+    // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
+    // each would hit (so you can see which side a ledge covers you from), stronger as they come. (The crosshair: see
+    // [_StrikeCrosshairs], on top of everything.)
     for (final a in stations.airStrikes) {
-      final left = a.warningLeft;
-      _strikeArea(canvas, stations, a, strength: 1 - left / Stations.airStrikeImpact);
-      final pulse = 0.5 + 0.5 * sin(a.age * FighterGame.strikePulse);
-      final hot = Color.lerp(FighterGame.strikeRed, dangerYellow, pulse)!;
-      _bullseye(canvas, a.spot, hot, 1.15);
-      if (left > 0) {
-        _ring
-          ..color = hot.withValues(alpha: 0.85)
-          ..strokeWidth = 3;
-        canvas.drawCircle(a.spot, FighterGame.strikeRingMin + FighterGame.strikeRingGrow * left / Stations.airStrikeImpact, _ring);
-      }
+      _strikeBand(canvas, stations, a, strength: 1 - a.warningLeft / Stations.airStrikeImpact);
     }
     for (final m in stations.strikeMissiles) {
-      if (!stations.airStrikes.contains(m.strike)) _strikeArea(canvas, stations, m.strike, strength: 1);
+      if (!stations.airStrikes.contains(m.strike)) _strikeBand(canvas, stations, m.strike, strength: 1);
     }
-    // The missiles: folded paper rockets falling nose first, a short white speed streak behind each.
+    // The missiles: folded paper rockets flying in nose first along their lines, a short white speed streak behind each.
     for (final m in stations.strikeMissiles) {
-      final back = Offset(-cos(m.angle), -sin(m.angle));
+      final back = -m.strike.direction;
       final tail = m.nose + back * StrikeMissile.length;
       _streak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
       canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _streak);
@@ -3630,40 +3603,78 @@ class _StationShots extends PositionComponent with FightOnly {
     }
   }
 
-  static final Paint _ring = Paint()..style = PaintingStyle.stroke;
-  static final Paint _dot = Paint();
   static final Paint _fill = Paint();
   static final Paint _streak = Paint()
     ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
   static final Path _area = Path();
 
-  /// A bullseye on the ground at [c]: two rings and a dot ([k]: its size).
-  void _bullseye(Canvas canvas, Offset c, Color colour, double k) {
-    _ring
-      ..color = colour
-      ..strokeWidth = 2.5;
-    canvas.drawOval(Rect.fromCenter(center: c, width: 44 * k, height: 16 * k), _ring);
-    canvas.drawOval(Rect.fromCenter(center: c, width: 22 * k, height: 8 * k), _ring);
-    canvas.drawOval(Rect.fromCenter(center: c, width: 7 * k, height: 3.5 * k), _fill..color = colour);
-  }
-
-  /// The column an air strike's missiles fall through, [Stations.airStrikeSpread] either side of its bullseye, from
-  /// the top down to the first thing each would hit (so a ledge over you shows as cover): see-through danger yellow
-  /// in the folded look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
-  void _strikeArea(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
-    final floorY = game.floorY, top = stations.strikeTopY(floorY);
-    final x0 = a.target.dx - Stations.airStrikeSpread, x1 = a.target.dx + Stations.airStrikeSpread;
+  /// The band an air strike's missiles fly along (see [Stations.strikeBand]): see-through danger yellow in the folded
+  /// look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
+  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
+    final band = stations.strikeBand(a);
     _area
       ..reset()
-      ..moveTo(x0, top)
-      ..lineTo(x1, top);
-    for (var x = x1; x >= x0 - 1e-9; x -= Stations.strikeSampleStep) {
-      _area.lineTo(x, stations.strikeLandingAt(x, floorY).dy);
+      ..moveTo(band.first.dx, band.first.dy);
+    for (final p in band.skip(1)) {
+      _area.lineTo(p.dx, p.dy);
     }
     _area.close();
     final colour = ArtStyle.folded ? FighterGame.grenadeZoneColour : _colour(a.caller);
     canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+  }
+}
+
+/// Task 10.4: the air strike crosshair, on top of everything (Sina's reference): red rings, four short lines crossing
+/// them with a gap in the middle, and a dot, the same size on screen at any zoom. While someone aims it pulses gently;
+/// once called it locks there, pulses faster, and a ring shrinks round it over the 2.5 s to the first hit.
+class _StrikeCrosshairs extends PositionComponent with FightOnly {
+  _StrikeCrosshairs(this.game) : super(priority: 60); // over the fighters, the effects and the shots
+  @override
+  final FighterGame game;
+  double _clock = 0;
+
+  static final Paint _line = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  static final Paint _dot = Paint();
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final stations = game.match.stations;
+    final z = game.camera.viewfinder.zoom;
+    for (final s in stations.all) {
+      if (s.user == null || s.station.kind != StationKind.airStrike) continue;
+      drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
+    }
+    for (final a in stations.airStrikes) {
+      drawCrosshair(canvas, a.target, 1 / z,
+          pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
+          countdown: a.warningLeft / Stations.airStrikeImpact);
+    }
+  }
+
+  /// One crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the call, 0 at
+  /// the first hit): the shrinking ring round it.
+  static void drawCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
+    final r = FighterGame.crosshairSize / 2 * k * pulse;
+    _line
+      ..color = FighterGame.crosshairRed
+      ..strokeWidth = 3 * k;
+    _dot.color = FighterGame.crosshairRed;
+    canvas.drawCircle(c, r, _line);
+    canvas.drawCircle(c, r * 0.55, _line);
+    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+      canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _line); // (across both rings, a gap in the middle)
+    }
+    canvas.drawCircle(c, r * 0.12, _dot);
+    if (countdown != null && countdown > 0) {
+      _line.strokeWidth = 2.5 * k;
+      canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _line);
+    }
   }
 }
 

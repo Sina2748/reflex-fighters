@@ -240,6 +240,7 @@ class CpuBrain {
   static const double strikeMisjudgeChance = 0.3; // ...and misjudged this often (decided once per strike, like noticing a mine): only the bullseye's spread counts, no blast, no cover
   static const double strikeCoverStep = 30; // looking for somewhere a marked air strike can't reach: every this many pixels...
   static const double strikeCoverReach = 900; // ...up to this far either way on its own level
+  static const double strikeHoldMargin = 120; // safe, but within this much of where a strike could reach: it stays put until it's over
   static const double dronePunchRange = 40; // punches a drone this close past its fist's reach (and low enough to reach)
   static const double droneKeepAway = 250; // flies its quadcopter this far to the side of the player...
   static const double droneAimHeight = 0.87; // ...its darts at this part of the player's height (the head: over the fist's reach)...
@@ -736,25 +737,26 @@ class CpuBrain {
       _enemyMotion[e] = (e.position.x, vx + (now - vx) * strikeVelocityEase);
     }
     final floorY = me.floorY;
-    Offset feet(Fighter e) => Offset(e.position.x, e.position.y);
     final candidates = <Offset>[
       for (final e in enemies)
-        if (e.inStation case final st?) Offset(st.x, st.surfaceY(floorY)), // (in a booth: the booth)
+        if (e.inStation case final st?) st.rect(floorY).center, // (in a booth: the booth)
       for (final e in enemies)
-        if (e.inStation == null && (e.state == FighterState.stunned || e.isPouring || e.isWindingUp)) feet(e),
+        if (e.inStation == null && (e.state == FighterState.stunned || e.isPouring || e.isWindingUp)) e.body.center,
       for (final e in enemies)
-        if (e.inStation == null && !e.isAirborne && e.standingLedge != null && stations.strikeCouldReach(e.position.x, e.body, floorY, body: true)) feet(e),
+        if (e.inStation == null && !e.isAirborne && e.standingLedge != null && stations.strikeCouldReach(e.body.center, e.body, floorY, body: true)) e.body.center,
       for (final e in enemies)
-        if (e.inStation == null)
-          Offset(e.position.x + ((_enemyMotion[e]?.$2 ?? 0) * strikeLead).clamp(-strikeLeadMax, strikeLeadMax).toDouble(), e.position.y),
+        if (e.inStation == null) e.body.center + Offset(((_enemyMotion[e]?.$2 ?? 0) * strikeLead).clamp(-strikeLeadMax, strikeLeadMax).toDouble(), 0),
     ];
     for (final c in candidates) {
       final aim = c + Offset(_stationAim, 0);
       final want = stations.clampTarget(s, aim, floorY: floorY);
-      if ((want.dx - aim.dx).abs() <= strikeCallRange) return want;
+      if ((want - aim).distance <= strikeCallRange) return want;
     }
     return null;
   }
+
+  /// Where the middle line of [a]'s band crosses height [y] (x).
+  static double _bandMiddleAt(AirStrike a, double y) => a.target.dx + (y - a.target.dy) * a.direction.dx / a.direction.dy;
 
   /// Task 10.4: a marked air strike (its warning, or its missiles falling) could catch [me] where it stands (its
   /// zone: [Stations.airStrikeSpread] either side of the bullseye, a blast round each landing, and [dangerMargin]): it
@@ -781,11 +783,22 @@ class CpuBrain {
     bool safeAt(double x) {
       final body = me.body.shift(Offset(x - me.position.x, 0));
       return !strikes.any((a) => _strikeNotice[a]!.$2
-          ? (x - a.target.dx).abs() <= Stations.airStrikeSpread // (misjudged: just the spread)
-          : stations.strikeCouldReach(a.target.dx, body, floorY, margin: dangerMargin, body: true));
+          ? (x - _bandMiddleAt(a, body.center.dy)).abs() <= Stations.airStrikeSpread / cos(Stations.airStrikeAngle * pi / 180) // (misjudged: just the band)
+          : stations.strikeCouldReach(a.target, body, floorY, fromLeft: a.fromLeft, margin: dangerMargin, body: true));
     }
 
-    if (safeAt(me.position.x)) return false;
+    if (safeAt(me.position.x)) {
+      // Safe, but right next to someone else's: stay put until it's over (walking on, it would wander back into it).
+      // (Its own it knows well enough to keep clear of while it gets on with the fight.)
+      if (strikes.every((a) => identical(a.caller, me)) || (safeAt(me.position.x - strikeHoldMargin) && safeAt(me.position.x + strikeHoldMargin))) return false;
+      me.input
+        ..left = false
+        ..right = false
+        ..block = false;
+      _plan = _Plan.wait;
+      _thoughtNow = 'wait out air strike';
+      return true;
+    }
     final ledge = me.standingLedge;
     final lo = ledge == null ? me.arena.minX + edgeMargin : ledge.left + ledgeEdgeKeep;
     final hi = ledge == null ? me.arena.maxX - edgeMargin : ledge.right - ledgeEdgeKeep;
@@ -805,7 +818,7 @@ class CpuBrain {
     _blockLeft = 0;
     final strike = strikes.first;
     if (goal == null) {
-      _flee(me, strike.target.dx, awayIfLevel: me.position.x >= strike.target.dx, catchesMe: true, landingIn: strike.warningLeft);
+      _flee(me, _bandMiddleAt(strike, me.body.center.dy), awayIfLevel: me.position.x >= _bandMiddleAt(strike, me.body.center.dy), catchesMe: true, landingIn: strike.warningLeft);
       _thoughtNow = 'flee air strike';
       return true;
     }

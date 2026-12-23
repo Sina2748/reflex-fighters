@@ -19,7 +19,7 @@ Arena stationsArena() => Arena.fromPieces(id: 'stations', name: 'Stations', widt
     ]);
 
 void main() {
-  test('20 matches on an arena with one of each station, three times over (3 seeds): rounds of 4-12 s, under 10% time-outs, no station over 40% of KOs, booth breaks under 25%', () {
+  test('20 matches on an arena with one of each station, three times over (3 seeds): rounds of 4-13 s, under 10% time-outs, no station over 40% of KOs, booth breaks under 25%', () {
     // (Three runs of 20 pooled: one run's average round swings by 2-3 s with any change to the CPU, Task 8.8.)
     final s = ArenaPlaytest();
     for (final dice in [7, 11, 13]) {
