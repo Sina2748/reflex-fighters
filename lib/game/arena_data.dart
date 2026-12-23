@@ -384,7 +384,9 @@ const jadeStepsJson = r'''
 
 // Task 8.7: a launcher and a missile station (Task 10.4: the launcher became an air strike station, and the missile
 // station moved from x 1950 to 1300, as far from both starts; the lift's lowest stop went from 100 to 160 px to clear
-// its booth and the missiles it launches. Task 10.5: one station per arena, the missile stayed).
+// its booth and the missiles it launches. Task 10.5: one station per arena, the missile stayed. Task 10.11: its pits
+// moved 15 px out, 450 -> 435 and 2250 -> 2265, so walking off the ledges beside them lands with room to spare now
+// that a foot on the tacks is a KO).
 const keepJson = r'''
 {
   "id": "keep",
@@ -402,8 +404,8 @@ const keepJson = r'''
     {"kind":"floor","x":1150,"height":150,"material":"cement"},
     {"kind":"missile","x":1300,"height":0},
     {"kind":"fan","x":2560,"height":0,"direction":"left","alwaysOn":false,"length":600},
-    {"kind":"pit","x":450,"width":130},
-    {"kind":"pit","x":2250,"width":130},
+    {"kind":"pit","x":435,"width":130},
+    {"kind":"pit","x":2265,"width":130},
     {"kind":"liftV","x":1400,"from":160,"to":600,"width":200,"speed":120},
     {"kind":"ledge","x":1650,"height":150,"width":200},
     {"kind":"ledge","x":850,"height":300,"width":240},

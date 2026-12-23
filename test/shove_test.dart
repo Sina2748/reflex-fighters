@@ -216,7 +216,8 @@ void main() {
     test('shoves even a player who isn\'t blocking with a pit right behind them', () {
       const layout = ArenaLayout(pits: [Pit(centreX: 920)]);
       // (the CPU needs the pits switched on in its hazards to see them)
-      final me = make(600, layout: layout), player = make(750, facingRight: false, layout: layout);
+      // (Task 10.11: the CPU a little further back: with a foot on the tacks a KO, its own dash guard keeps 18 px more off them)
+      final me = make(560, layout: layout), player = make(750, facingRight: false, layout: layout);
       final m = MatchController(me, player, random: Random(1))..start(GameMode.twoPlayer);
       run(m, MatchController.countdownTime + dt);
       final brain = CpuBrain(shover, random: Random(4));

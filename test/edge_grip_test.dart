@@ -75,14 +75,42 @@ void main() {
     expect((make(500 - 19, layout: lava)..step(dt, nobody(lava))).fellInSea, isTrue);
   });
 
-  test('a pit of tacks too: 17 px in from its edge is safe, 19 px is a knockout', () {
+  test('Task 10.11: a pit of tacks has no grip: a foot on it is a knockout (each foot Fighter.footReach from the middle)', () {
     const pit = Pit(centreX: 640, width: 150); // 565-715
     const layout = ArenaLayout(pits: [pit]);
-    for (final (inside, falls) in [(17.0, false), (19.0, true)]) {
-      final f = make(pit.left + inside, layout: layout);
+    expect(Fighter.footReach, 18);
+    for (final (out, falls) in [
+      (Fighter.footReach + 1, false), // both feet just outside its left edge: safe
+      (Fighter.footReach - 1, true), // the front foot just over it: KO
+      (-5.0, true), // (the middle over it)
+    ]) {
+      final f = make(pit.left - out, layout: layout);
       step(f, nobody(layout), frames: 5);
-      expect(f.fellInPit, falls, reason: '$inside px in');
+      expect(f.fellInPit, falls, reason: 'the middle $out px outside its left edge');
     }
+    for (final (out, falls) in [(Fighter.footReach + 1, false), (Fighter.footReach - 1, true)]) {
+      final f = make(pit.right + out, layout: layout); // (the right edge: the back foot)
+      step(f, nobody(layout), frames: 5);
+      expect(f.fellInPit, falls, reason: 'the middle $out px outside its right edge');
+    }
+  });
+
+  test('Task 10.11: landing with one foot on a pit is a knockout; up on a ledge over it, or held up by a steady updraft, it isn\'t', () {
+    const pit = Pit(centreX: 640, width: 150); // 565-715
+    const layout = ArenaLayout(pits: [pit]);
+    final f = make(pit.left - Fighter.footReach + 5, layout: layout)..position.y = 500; // (up in the air: one foot will come down on it)
+    f.state = FighterState.jumping;
+    var t = 0;
+    while (!f.fellInPit && t++ < 120) {
+      step(f, nobody(layout));
+    }
+    expect(f.fellInPit, isTrue);
+    // Over it on a ledge: safe.
+    const ledge = Ledge(centreX: 640, width: 240, height: 100);
+    const above = ArenaLayout(pits: [pit], ledges: [ledge]);
+    final g = make(640, layout: above)..position.y = 600 - 100;
+    step(g, nobody(above), frames: 10);
+    expect(g.fellInPit, isFalse);
   });
 
   /// Walk [f] right off [ledge]'s end, until coyote time starts.

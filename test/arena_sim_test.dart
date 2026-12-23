@@ -19,6 +19,14 @@ const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'grenade', 'dart', 'saw',
 /// once fighters could block in the air (Task 5.9). Agreed limit: 13 s.
 const longerRounds = {'ship': 13.0};
 
+/// Arenas allowed more than 40% of rounds ending one way: with a foot on the tacks a KO (Task 10.11), Paper Harbour's
+/// and Jade Steps' pits, in the middle of the floor where fighters get shoved, blown and knocked, end about 47% and 42%
+/// of rounds. Agreed: pits may go higher there (these caps leave room for the dice).
+const higherShares = {
+  'harbour': {'pit': 0.55},
+  'jadesteps': {'pit': 0.50},
+};
+
 /// [ArenaChecks.winMatches] demo matches in [arena], three times over (three dice): one run's averages swing by a second
 /// or 10% of the wins with any change to the CPU or the dice (Task 9.0), so the limits hold for the three pooled.
 ArenaPlaytest pooled(Arena arena) {
@@ -61,7 +69,7 @@ void main() {
       expect(stats.averageRound, inInclusiveRange(ArenaChecks.shortestRound, longerRounds[arena.id] ?? ArenaChecks.longestRound));
       expect(stats.timeOuts / stats.rounds, lessThan(0.05));
       for (final way in limited) {
-        expect(stats.share(way), lessThanOrEqualTo(0.40), reason: '$way ends ${(100 * stats.share(way)).round()}% of rounds');
+        expect(stats.share(way), lessThanOrEqualTo(higherShares[arena.id]?[way] ?? 0.40), reason: '$way ends ${(100 * stats.share(way)).round()}% of rounds');
       }
     });
   }

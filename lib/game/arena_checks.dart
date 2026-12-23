@@ -24,6 +24,14 @@ class ArenaChecks {
   static const double walkOffClearance = 30; // walking off a ledge end lands at least this far from where you'd fall in a pit
   // (the pit's or the water's edge plus Fighter.edgeGrip: the feet hold that far past it, Task 8.2)
   static const double _deadly = walkOffClearance - Fighter.edgeGrip;
+  // (Task 10.11: a pit is a KO with a foot on its tacks, Fighter.footReach from the middle and no grip: the same slack
+  // past that.)
+  static const double _pitDeadly = Fighter.footReach + _deadly;
+
+  /// Arenas whose walk-off landings may come closer to a pit than the usual slack, as long as both feet stay off its
+  /// tacks (agreed, Task 10.11): Paper Temple's two right-hand ledge ends land with the front foot 6-9 px short of the
+  /// pit at x 2060.
+  static const tightPitLandings = {'temple'};
   static const double jumpTime = 4; // a real fighter (the CPU) must make each jump in this long...
   static const double springTime = 5; // ...and each spring or updraft move in this long
 
@@ -349,7 +357,7 @@ class ArenaChecks {
           final below = world.ledges.any((l) => l.height < stop.height && l.isOver(x));
           if (below) continue;
           for (final pit in world.pits) {
-            if (x > pit.left - _deadly && x < pit.right + _deadly) {
+            if (x > pit.left - _pitDeadly && x < pit.right + _pitDeadly) {
               out.add('getting off the $name at its ${atEnd ? 'far end' : 'start'} lands by the pit at ${pit.centreX}');
             }
           }
@@ -393,8 +401,9 @@ class ArenaChecks {
       for (final left in [true, false]) {
         if (!graph.canWalkOff(l, left: left) || !graph.isFloor(graph.landingAfterWalkOff(l, left: left))) continue;
         final x = LedgeGraph.walkOffX(l, left: left);
+        final margin = tightPitLandings.contains(arena.id) ? Fighter.footReach : _pitDeadly; // (feet off it, no slack)
         for (final p in world.pits) {
-          if (x > p.left - _deadly && x < p.right + _deadly) {
+          if (x > p.left - margin && x < p.right + margin) {
             out.add('walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} lands on the pit at ${p.centreX}');
           }
         }

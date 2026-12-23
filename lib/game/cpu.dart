@@ -1793,8 +1793,8 @@ class CpuBrain {
     }
   }
 
-  /// What to keep its feet off: each pit's tacks (on the floor) and each of
-  /// the player's mines it noticed (on the floor or a ledge), as the range the
+  /// What to keep its feet off: each pit's tacks (on the floor; Task 10.11: widened by Fighter.footReach each side, as
+  /// a foot on them is a KO) and each of the player's mines it noticed (on the floor or a ledge), as the range the
   /// middle of its body must stay out of, and the ledge they lie on (null: the floor).
   /// What to keep out of: (left, right, on which ledge, can it be jumped).
   /// Pits can be jumped; the player's mines (armed or arming) can't: their
@@ -1811,7 +1811,7 @@ class CpuBrain {
             // (A pit under an updraft that blows all the time is safe: the wind floats you over it.
             // Under a down fan that is blowing, or about to, it can't be jumped: wait for the calm.)
             if (!me.hazards!.steadyUpdraftOver(pit.centreX))
-              (pit.left, pit.right, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
+              (pit.left - Fighter.footReach, pit.right + Fighter.footReach, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
         for (final m in _mines)
           if (m.owner != me && (_minesNoticed[m] ?? false))
             (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),

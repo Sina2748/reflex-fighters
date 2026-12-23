@@ -72,7 +72,8 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double gravity = 4250 * fighterScale; // pixels per second, per second: ~0.70 s in the air, ~195 px high
   static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
   // Edge grip (Task 8.2): surfaces hold a fighter a little past their ends, so nobody drops off sooner than they expect.
-  static const double edgeGrip = 18; // standing: still on a surface while the body's middle is within this past its end
+  static const double edgeGrip = 18; // standing: still on a surface while the body's middle is within this past its end (not a pit's: see [footReach])
+  static const double footReach = 18; // each foot is about this far from the body's middle (the drawn guard stance: front ~15, back ~20); a pit's tacks under either foot is a KO
   // (ledges, branches, floor blocks, wall tops, lifts and ferries; and the floor at the sea, lava or tacks' edge)
   static const double coyoteTime = 0.10; // walked off an edge: a jump still works this long, and the fall starts after it
   static const double landingGrip = 12; // falling onto a surface: lands with the middle up to this far past its end
@@ -1502,7 +1503,7 @@ class Fighter extends PositionComponent with HasVisibility {
       onSea?.call();
       return;
     }
-    if (h.pitUnder(position.x, grip: edgeGrip) != null) {
+    if (pitUnderFeet(h)) { // (Task 10.11: either foot on the tacks, no grip)
       takeHit(cause: KoCause.pit);
       fellInPit = true;
       onPit?.call();
@@ -1510,6 +1511,9 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     _trySpring(h, 0);
   }
+
+  /// A pit's tacks under either foot (each [footReach] from the middle of the body; no edge grip), on the floor.
+  bool pitUnderFeet(Hazards h) => h.pitUnder(position.x - footReach) != null || h.pitUnder(position.x + footReach) != null;
 
   /// Standing on a spring (its plate [feetHeight] above the floor) and free
   /// to act: thrown straight up, as high above it as from the floor.
