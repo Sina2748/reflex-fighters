@@ -1,6 +1,8 @@
 import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/arena_themes.dart';
+import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/gas.dart';
@@ -47,13 +49,13 @@ class SoundTestGame extends FighterGame {
   }
 }
 
-/// A game whose sounds record what plays, with every file of the list there.
-FighterGame newGame() {
+/// A game whose sounds record what plays, with every file of the list there (and the arena songs in [songs]).
+FighterGame newGame({Set<String> songs = const {}}) {
   played.clear();
   looping.clear();
   musicStarted.clear();
   soundTime = 0;
-  final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3'};
+  final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3', ...songs};
   return SoundTestGame(
       sounds: Sounds(
     clock: () => soundTime,
@@ -64,7 +66,8 @@ FighterGame newGame() {
       looping.add(file);
       return () => looping.remove(file);
     },
-    musicPlayer: (file, volume) async {
+    musicLoader: (file) async => songs.contains(file),
+    musicPlayer: (file, volume, from) async {
       final m = FakeMusic(file, volume);
       musicStarted.add(m);
       return m;
@@ -312,8 +315,9 @@ void main() {
     lab.selected = board;
     lab.lines[board].change(1); // (Enter on a switch)
     expect(lab.showSoundBoard, isTrue);
-    expect(lab.shownList.length, Sfx.values.length + 2); // (the two music tracks at the bottom)
-    expect(lab.shownList.last.text, 'music_fight  music_fight.mp3  FOUND');
+    expect(lab.shownList.length, Sfx.values.length + 2 + ArenaThemes.all.length); // (the two music tracks, then a song per theme)
+    expect(lab.shownList[Sfx.values.length + 1].text, 'music_fight  music_fight.mp3  FOUND');
+    expect(lab.shownList.last.text, 'music_fight_romania  missing (plays the fight music)'); // (this test game has no songs)
     expect(lab.shownList.first.text, startsWith('swing  swing_1.mp3, swing_2.mp3  FOUND'));
     lab.soundSelected = Sfx.punch.index;
     lab.shownList[lab.soundSelected].run(0);
@@ -352,6 +356,25 @@ void main() {
     expect(game.flow.screen, Screen.playing);
     expect(musicOn.keys, ['music_fight.mp3']);
     expect(menu!.stopped, isTrue);
+  });
+
+  testWithGame<FighterGame>('Task 11.1: a match in White Heron Keep plays the Japan song; the next arena\'s song is known and a new match is counted',
+      () => newGame(songs: {'music_fight_japan.mp3'}), (game) async {
+    await ready(game);
+    expect(game.sounds.music.songs, {'japan': 'music_fight_japan.mp3'});
+    game.match.pinnedArena = Arenas.byId('heronkeep'); // (as the Test Lab's Arena line: from the next round)
+    final begun = game.match.matchesBegun;
+    game.flow.handleKey(FlowKey.choose); // the main menu
+    run(game, 0.5);
+    game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
+    for (var i = 0; i < 6; i++) {
+      run(game, 0.5);
+      await pumpEventQueue();
+    }
+    expect(game.flow.screen, Screen.playing);
+    expect(game.match.matchesBegun, greaterThan(begun)); // (the 2 PLAYERS match, after the title's demo)
+    expect(game.match.upcomingArena?.id, 'heronkeep'); // (pinned: the same one next)
+    expect(musicOn.keys, ['music_fight_japan.mp3']);
   });
 
   testWithGame<FighterGame>('the crossfade: the old track fades out while the new fades in over 0.8 s', newGame, (game) async {

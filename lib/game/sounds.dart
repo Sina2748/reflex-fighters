@@ -4,12 +4,13 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 
+import 'arena_themes.dart';
 import 'leaderboard.dart' show ScoreStore;
 import 'music.dart';
 import 'sound_backend.dart';
 import 'sound_list.dart';
 
-export 'music.dart' show Music, MusicHandle, MusicLevel, MusicTrack, musicSettingKey;
+export 'music.dart' show Music, MusicDropper, MusicHandle, MusicLevel, MusicLoader, MusicTrack, musicSettingKey, songName;
 export 'sound_backend.dart' show SoundBackend;
 export 'sound_list.dart' show Sfx, ShippedSound, soundSettingKey;
 
@@ -64,6 +65,8 @@ class Sounds {
     void Function(String line)? log,
     SoundBackend Function()? backend,
     MusicStarter? musicPlayer,
+    MusicLoader? musicLoader,
+    MusicDropper? musicDropper,
   })  : _exists = exists ?? _inAssets,
         _clock = clock ?? _stopwatchClock(),
         _random = random ?? Random(),
@@ -76,7 +79,7 @@ class Sounds {
     _pools = pools ?? engine?.makePool;
     _looper = looper ?? engine?.loop ?? _fakeLoop(player!);
     // Task 7.8: the music, through the same engine (a test hands in its own, or gets none).
-    music = Music(starter: musicPlayer ?? engine?.startMusic);
+    music = Music(starter: musicPlayer ?? engine?.startMusic, loader: musicLoader ?? engine?.loadMusic, dropper: musicDropper ?? engine?.dropMusic);
   }
 
   // --- Tuning numbers ---
@@ -276,6 +279,21 @@ class Sounds {
         } catch (e) {
           debugPrint('Could not preload the music $file: $e');
         }
+        break;
+      }
+    }
+    // Task 11.1: the arena songs, one per theme that has a music_fight_<theme id> file. Only looked for in the asset
+    // list here (no 404s for the missing ones); each is loaded when an arena with that theme comes up.
+    for (final theme in ArenaThemes.all) {
+      for (final file in _candidates(songName(theme.id))) {
+        bool there;
+        try {
+          there = await _exists(file);
+        } catch (e) {
+          there = false;
+        }
+        if (!there) continue;
+        music.songs[theme.id] = file;
         break;
       }
     }

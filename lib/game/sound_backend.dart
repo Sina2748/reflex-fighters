@@ -34,8 +34,16 @@ abstract class SoundBackend {
   /// Makes a pool of [size] ready players for [file], or null when this engine needs none.
   Future<BackendPool> Function(String file, int size)? get makePool;
 
-  /// Start [file] looping as music at [volume], on the music's own volume knob; null if it can't.
-  Future<MusicHandle?> startMusic(String file, double volume);
+  /// Start [file] looping as music at [volume], [from] seconds in (wrapped round its length), on the music's own
+  /// volume knob; null if it can't.
+  Future<MusicHandle?> startMusic(String file, double volume, double from);
+
+  /// Load (and on the web decode) the music [file] now (Task 11.1: an arena song, loaded when its arena comes up):
+  /// true once it can start at once.
+  Future<bool> loadMusic(String file);
+
+  /// Forget the loaded music [file] (its decoded sound takes a lot of memory).
+  void dropMusic(String file);
 }
 
 /// flame_audio (audioplayers): the engine away from the web.
@@ -61,8 +69,28 @@ class FlameAudioBackend implements SoundBackend {
   Future<BackendPool> Function(String file, int size)? get makePool => _pool;
 
   @override
-  Future<MusicHandle?> startMusic(String file, double volume) async =>
-      _PlayerMusic(await FlameAudio.loop(file, volume: volume), file);
+  Future<MusicHandle?> startMusic(String file, double volume, double from) async {
+    final player = await FlameAudio.loop(file, volume: volume);
+    if (from > 0) {
+      try {
+        final length = await player.getDuration();
+        final ms = (from * 1000).round();
+        await player.seek(Duration(milliseconds: length == null || length.inMilliseconds <= 0 ? ms : ms % length.inMilliseconds));
+      } catch (e) {
+        debugPrint('Could not move $file to $from s: $e');
+      }
+    }
+    return _PlayerMusic(player, file);
+  }
+
+  @override
+  Future<bool> loadMusic(String file) async {
+    await FlameAudio.audioCache.load(file);
+    return true;
+  }
+
+  @override
+  void dropMusic(String file) => unawaited(FlameAudio.audioCache.clear(file).catchError((Object e) => debugPrint('Could not drop $file: $e')));
 
   static Future<BackendPool> _pool(String file, int size) async {
     final pool = await FlameAudio.createPool(file, maxPlayers: size);

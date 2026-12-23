@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import 'arena.dart';
+import 'arena_themes.dart';
 import 'arenas.dart';
 import 'cpu.dart';
 import 'env.dart';
@@ -216,6 +217,8 @@ class TestLab {
       for (final sfx in Sfx.values) LabLine(s.describe(sfx), run: (_) => s.play(sfx, force: true)),
       // Task 7.8: the music at the bottom (Enter: 5 s of it, then it fades out).
       for (final t in MusicTrack.values) LabLine(s.music.describe(t), run: (_) => s.music.preview(t)),
+      // Task 11.1: a song per arena theme (Enter: 5 s of it once loaded; a missing one plays the fight music).
+      for (final theme in ArenaThemes.all) LabLine(s.music.describeSong(theme.id), run: (_) => s.music.previewSong(theme.id)),
     ];
     soundSelected = soundSelected.clamp(0, _soundLines.length - 1);
   }

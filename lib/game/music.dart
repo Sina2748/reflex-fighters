@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'leaderboard.dart' show ScoreStore;
 
 // Task 7.8: background music, one track for the menus and one for the fights.
+// Task 11.1: and a song for each arena theme that has one (music_fight_<theme id>): during a match the arena's song
+// plays instead of the fight music, once it is loaded.
 //
 // The game says every frame which track the screen wants (and whether the
 // match is paused); this works out each track's volume from that and tells
@@ -47,11 +49,24 @@ abstract class MusicHandle {
   void stop();
 }
 
-/// Starts [file] looping at [volume]; null if it can't (no file, no audio).
-typedef MusicStarter = Future<MusicHandle?> Function(String file, double volume);
+/// Starts [file] looping at [volume], [from] seconds in (wrapped round its length); null if it can't (no file, no
+/// audio, not loaded yet).
+typedef MusicStarter = Future<MusicHandle?> Function(String file, double volume, double from);
+
+/// Loads (and decodes) an arena song: true once it is ready to start at once, false if it can't be.
+typedef MusicLoader = Future<bool> Function(String file);
+
+/// Drops a loaded arena song (its decoded sound takes a lot of memory).
+typedef MusicDropper = void Function(String file);
+
+/// The file name (without its extension) of the song for the arena theme [themeId].
+String songName(String themeId) => '${MusicTrack.fight.name}_$themeId';
 
 class Music {
-  Music({MusicStarter? starter}) : _starter = starter; // ignore: prefer_initializing_formals
+  Music({MusicStarter? starter, MusicLoader? loader, MusicDropper? dropper})
+      : _starter = starter, // ignore: prefer_initializing_formals
+        _loader = loader, // ignore: prefer_initializing_formals
+        _dropper = dropper; // ignore: prefer_initializing_formals
 
   // --- Tuning numbers ---
   static const double fadeTime = 0.8; // the crossfade between the menu and fight music (and any fade in or out)
@@ -60,9 +75,12 @@ class Music {
   static const double duckFactor = 0.4; // while a win, round won, run over or record sound plays
   static const double duckBackTime = 0.3; // ...then back up over this long
   static const double previewTime = 5; // the Test Lab sound board plays a track this long, then fades it out
+  static const int maxSongs = 3; // arena songs kept decoded (or being loaded) at once: each takes 15-70 MB
   static const String storeKey = musicSettingKey;
 
   final MusicStarter? _starter;
+  final MusicLoader? _loader;
+  final MusicDropper? _dropper;
 
   // --- The MUSIC setting ---
 
@@ -107,14 +125,24 @@ class Music {
   /// The player has pressed a key: music may play from now on.
   bool unlocked = false;
 
-  /// The files found for each track (with their extension), set when the sounds are preloaded.
+  /// The files found for each track (with their extension), set when the sounds are preloaded (and loaded then).
   final Map<MusicTrack, String> found = {};
 
-  final Map<MusicTrack, _Track> _tracks = {for (final t in MusicTrack.values) t: _Track()};
+  /// The arena songs found (theme id -> file, with its extension), set when the sounds are preloaded: only looked
+  /// for in the asset list then, loaded when an arena with that theme comes up (see [prepare]).
+  final Map<String, String> songs = {};
+
+  final Map<String, _Track> _tracks = {}; // by file
+  final Set<String> _ready = {}; // arena songs loaded and decoded
+  final Set<String> _loading = {};
+  final Set<String> _failed = {}; // a song that would not load: the fight music stands in for it
+  final Map<String, int> _used = {}; // when each song was last wanted (a count of frames), to drop the oldest
+  int _frame = 0;
+  String? _want; // the file playing (or fading in) now
   double _dim = 1;
   double _duck = 1;
   double _duckLeft = 0;
-  MusicTrack? _preview;
+  String? _preview;
   double _previewLeft = 0;
 
   /// Lower the music for [seconds] (a big moment's sound is playing), then bring it back.
@@ -122,29 +150,143 @@ class Music {
 
   /// The Test Lab sound board: play [track] for [previewTime], then fade it out.
   void preview(MusicTrack track) {
-    _preview = track;
+    final file = found[track];
+    if (file != null) _previewFile(file);
+  }
+
+  /// The Test Lab sound board: play the song of the theme [themeId] for [previewTime] (once it is loaded).
+  void previewSong(String themeId) {
+    final file = songs[themeId];
+    if (file == null) return preview(MusicTrack.fight); // (missing: the fight music stands in, as in a match)
+    _load(file);
+    _previewFile(file);
+  }
+
+  void _previewFile(String file) {
+    _preview = file;
     _previewLeft = previewTime;
   }
 
   /// For the sound board: "music_menu  music_menu.mp3  FOUND", or "missing (silent)".
   String describe(MusicTrack t) => found[t] != null ? '${t.name}  ${found[t]}  FOUND' : '${t.name}  missing (silent)';
 
+  /// For the sound board: "music_fight_japan  music_fight_japan.mp3  FOUND", or "missing (plays the fight music)".
+  String describeSong(String themeId) {
+    final file = songs[themeId];
+    if (file == null) return '${songName(themeId)}  missing (plays the fight music)';
+    final state = _failed.contains(file) ? ', would not load' : _ready.contains(file) ? ', loaded' : '';
+    return '${songName(themeId)}  $file  FOUND$state';
+  }
+
   /// [t]'s volume now (0 to 1, all fades and the level included).
-  double volumeOf(MusicTrack t) => _volume(t);
+  double volumeOf(MusicTrack t) => found[t] == null ? 0 : volumeOfFile(found[t]!);
 
   /// Is [t] playing (or starting) in the engine?
-  bool isPlaying(MusicTrack t) => _tracks[t]!.playing;
+  bool isPlaying(MusicTrack t) => found[t] != null && isFilePlaying(found[t]!);
 
-  double _volume(MusicTrack t) => _level.factor * _tracks[t]!.fade * _dim * _duck;
+  /// The volume of the track or song in [file] now.
+  double volumeOfFile(String file) => _tracks[file] == null ? 0 : _volume(_tracks[file]!);
 
-  /// Every frame: [want] is the track the screen wants (null: none, the other
-  /// fades out over [fadeTime]), [dim] the pause / "Still there?" / controls box.
-  void update(double dt, {MusicTrack? want, bool dim = false}) {
+  /// Is the track or song in [file] playing (or starting) in the engine?
+  bool isFilePlaying(String file) => _tracks[file]?.playing ?? false;
+
+  /// The song for [themeId], loaded and ready to start at once?
+  bool songReady(String themeId) => _ready.contains(songs[themeId]);
+
+  /// The arena songs decoded or being decoded now.
+  Set<String> get songsHeld => {..._ready, ..._loading};
+
+  /// How far into [file] it is (or will carry on from), in seconds.
+  double positionOf(String file) => _tracks[file]?.position ?? 0;
+
+  double _volume(_Track t) => _level.factor * t.fade * _dim * _duck;
+
+  /// A new match: the arena songs start from the beginning again (within a match they carry on where they were).
+  void newMatch() {
+    for (final e in _tracks.entries) {
+      if (_isSong(e.key)) e.value.position = 0; // (one still fading out from the last match counts from 0: it is going)
+    }
+  }
+
+  bool _isSong(String file) => songs.containsValue(file);
+
+  /// Start loading the song for [themeId] (an arena coming up), unless it is loaded, loading or missing.
+  void prepare(String? themeId) {
+    final file = themeId == null ? null : songs[themeId];
+    if (file != null) _load(file);
+  }
+
+  void _load(String file) {
+    _used[file] = _frame;
+    final loader = _loader;
+    if (loader == null || _ready.contains(file) || _loading.contains(file) || _failed.contains(file)) return;
+    if (!_makeRoom()) return; // (every song held is playing or fading: tried again later)
+    _loading.add(file);
+    try {
+      unawaited(loader(file).then((ok) {
+        if (!_loading.remove(file)) return; // dropped meanwhile
+        if (ok) {
+          _ready.add(file);
+        } else {
+          _failed.add(file);
+        }
+      }).catchError((Object e) {
+        _loading.remove(file);
+        _failed.add(file);
+        debugPrint('Could not load the music $file: $e');
+      }));
+    } catch (e) {
+      _loading.remove(file);
+      _failed.add(file);
+      debugPrint('Could not load the music $file: $e');
+    }
+  }
+
+  /// Room for one more song in [maxSongs]: drop the one wanted longest ago that isn't playing, fading or wanted now.
+  bool _makeRoom() {
+    while (_ready.length + _loading.length >= maxSongs) {
+      final free = _ready.where((f) => f != _want && f != _preview && !(_tracks[f]?.playing ?? false) && (_tracks[f]?.fade ?? 0) <= 0).toList()
+        ..sort((a, b) => (_used[a] ?? -1).compareTo(_used[b] ?? -1));
+      if (free.isEmpty) return false;
+      final drop = free.first;
+      _ready.remove(drop);
+      try {
+        _dropper?.call(drop);
+      } catch (e) {
+        debugPrint('Could not drop the music $drop: $e');
+      }
+    }
+    return true;
+  }
+
+  /// Every frame: [want] is the track the screen wants (null: none, the other fades out over [fadeTime]); with the
+  /// fight music, [song] is the arena's theme (its song plays instead once loaded, the fight music until then) and
+  /// [next] the next arena's theme, if known (its song is loaded meanwhile). [dim]: the pause / "Still there?" /
+  /// controls box.
+  void update(double dt, {MusicTrack? want, String? song, String? next, bool dim = false}) {
+    _frame++;
+    String? wantFile = want == null ? null : found[want];
+    if (want == MusicTrack.fight && song != null) {
+      final file = songs[song];
+      if (file != null) {
+        _load(file);
+        if (_ready.contains(file)) wantFile = file;
+        if (_ready.contains(file) || _failed.contains(file)) prepare(next); // (the next arena's, once this one is in)
+      }
+    }
     if (_previewLeft > 0) {
       _previewLeft -= dt;
-      want = _previewLeft > 0 ? _preview : (_preview == want ? want : null);
+      final p = _preview;
+      if (_previewLeft > 0 && p != null) {
+        _used[p] = _frame;
+        wantFile = !_isSong(p) || _ready.contains(p) ? p : (_failed.contains(p) ? found[MusicTrack.fight] : null);
+      } else if (p != wantFile) {
+        wantFile = null; // (the preview fades out)
+      }
       if (_previewLeft <= 0) _preview = null;
     }
+    _want = wantFile;
+    if (wantFile != null) _tracks.putIfAbsent(wantFile, _Track.new);
 
     // The pause dim and the duck move smoothly toward where they should be.
     final dimTarget = dim ? dimFactor : 1.0;
@@ -158,33 +300,37 @@ class Music {
     }
 
     final on = unlocked && _level != MusicLevel.off;
-    for (final t in MusicTrack.values) {
-      final track = _tracks[t]!;
-      if (!on || found[t] == null) {
-        track.fade = 0; // off at once (M, MUSIC: OFF), or nothing to play
+    for (final e in _tracks.entries) {
+      final file = e.key, track = e.value;
+      final song = _isSong(file);
+      if (!on || (song && !_ready.contains(file))) {
+        track.fade = 0; // off at once (M, MUSIC: OFF), or nothing to play (a song dropped)
         _stop(track);
         continue;
       }
-      final target = want == t ? 1.0 : 0.0;
+      if (song && track.playing && track.handle != null) {
+        track.position += dt; // (where it is, to carry on from there next time in this match)
+        _used[file] = _frame;
+      }
+      final target = wantFile == file ? 1.0 : 0.0;
       track.fade = track.fade < target ? min(target, track.fade + dt / fadeTime) : max(target, track.fade - dt / fadeTime);
       if (track.fade <= 0) {
         _stop(track);
         continue;
       }
-      if (!track.playing) _start(t, track);
-      track.setVolume(_volume(t));
+      if (!track.playing) _start(file, track, from: song ? track.position : 0);
+      track.setVolume(_volume(track));
     }
   }
 
-  void _start(MusicTrack t, _Track track) {
+  void _start(String file, _Track track, {double from = 0}) {
     final starter = _starter;
-    final file = found[t];
-    if (starter == null || file == null) return;
+    if (starter == null) return;
     track.playing = true;
     final start = ++track.starts;
-    final volume = _volume(t);
+    final volume = _volume(track);
     try {
-      unawaited(starter(file, volume).then((handle) {
+      unawaited(starter(file, volume, from).then((handle) {
         if (!track.playing || track.starts != start) {
           handle?.stop(); // stopped before it had even started
           return;
@@ -194,11 +340,13 @@ class Music {
           return;
         }
         track.handle = handle;
-        handle.setVolume(_volume(t));
+        handle.setVolume(_volume(track));
       }).catchError((Object e) {
+        track.playing = false;
         debugPrint('Could not play the music $file: $e');
       }));
     } catch (e) {
+      track.playing = false;
       debugPrint('Could not play the music $file: $e');
     }
   }
@@ -217,7 +365,7 @@ class Music {
     }
   }
 
-  /// Stop both tracks now (no fade).
+  /// Stop every track now (no fade).
   void stopAll() {
     for (final track in _tracks.values) {
       track.fade = 0;
@@ -233,6 +381,7 @@ class _Track {
   MusicHandle? handle;
   int starts = 0; // counts the starts, so a late one that was stopped meanwhile is stopped too
   double lastVolume = -1;
+  double position = 0; // an arena song: seconds played so far in this match (it carries on from here)
 
   void setVolume(double v) {
     if ((v - lastVolume).abs() < 1e-4) return;

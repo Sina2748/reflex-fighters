@@ -236,6 +236,17 @@ class MatchController {
     return all[_twoPlayerArena];
   }
 
+  /// The arena the next round (or the next Survival opponent) will be in, if it is known now, without moving on to it
+  /// (Task 11.1: its song is loaded during this round). Null in the demo, when the arenas don't rotate, or before the
+  /// first 2 PLAYERS round.
+  Arena? get upcomingArena {
+    if (pinnedArena != null) return pinnedArena;
+    if (!arenasRotate || demo) return null;
+    final all = arenas;
+    if (mode == GameMode.survival) return all[(_survivalStart + survivalPlace) % all.length];
+    return _twoPlayerArena < 0 ? null : all[(_twoPlayerArena + 1) % all.length];
+  }
+
   /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
   static const double arenaNameTime = 1.5;
 
@@ -1490,7 +1501,11 @@ class MatchController {
     p1Cpu.reset();
   }
 
+  /// Counts the matches (and Survival runs) begun, the demo's too (Task 11.1: a new one starts the arena songs over).
+  int matchesBegun = 0;
+
   void _clearScores() {
+    matchesBegun++;
     wins.fillRange(0, wins.length, 0);
     round = 1;
     matchWinner = 0;

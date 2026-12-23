@@ -421,6 +421,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// Where the camera looks and how far it zooms (see follow_camera.dart).
   late final followCamera = FollowCamera(worldWidth: _arena.width, worldHeight: _arena.height);
+  int _musicMatch = -1; // the match the arena songs' places belong to (see Music.newMatch)
   late final _backdrop = _FoldedBackdrop(this); // (the folded sky and the country skies' live effects)
   int _roundsSeen = -1; // the camera snaps when a new round starts
 
@@ -1096,8 +1097,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateLoops(frozen || gameDt == 0);
+    if (match.matchesBegun != _musicMatch) {
+      _musicMatch = match.matchesBegun;
+      sounds.music.newMatch(); // (the arena songs start over in a new match; within one they carry on)
+    }
     sounds.music.update(dt, // (real time: the fades go on under the Test Lab panel too)
         want: musicFor(flow.screen),
+        song: match.arena?.themeId, // Task 11.1: the arena's own song, if its theme has one
+        next: match.upcomingArena?.themeId,
         dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
     for (final f in fighters) {
