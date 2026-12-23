@@ -19,15 +19,17 @@ import 'pickup.dart';
 // rules here; the game draws them (the match does the hits on fighters).
 
 /// A guided paper missile from a missile station, launched by a press of
-/// attack. It flies at a steady [speed]; it turns towards the screen direction held (the keys' 8 ways, or a stick's
-/// any way), and with nothing held curves gently towards the other fighter (see [Stations.missileAssist]). It explodes
-/// on touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
+/// attack. It flies at a steady [speed], straight on by itself (Task 10.5: no homing). A direction held (the keys' 8
+/// ways, or a stick's any way) nudges it towards that direction at [turnRate], but only one within 90 degrees of where
+/// it is heading ([nudgeCone]): flying right, up or down bend it; left does nothing (no U-turns). It explodes on
+/// touching anything (see [Stations.explodeMissile]): a shield doesn't stop it.
 class Missile {
   Missile(this.sender, this.x, this.y, this.angle);
 
   // --- Tuning numbers ---
   static const double speed = 350; // pixels per second, always
-  static const double turnRate = pi; // radians per second (180°) while it turns towards the direction held
+  static const double turnRate = 70 * pi / 180; // radians per second (70 degrees) while a held direction nudges it...
+  static const double nudgeCone = pi / 2; // ...one at most this far (90 degrees) from its heading; further: nothing
   static const double blastRadius = 150; // its blast: bigger than a grenade's (Bomb.blastRadius, 112.5)
   static const double radius = 9; // the part that hits (a circle round its middle)
   static const double length = 34; // how long it is drawn
@@ -49,13 +51,15 @@ class Missile {
   /// Which way it is flying, at its speed.
   Offset get velocity => Offset(cos(angle), sin(angle)) * speed;
 
-  /// Turn towards the heading [towards] (radians; null: straight on) at [rate] radians a second, the shorter way
-  /// round and never past it (Task 8.5: you point it where you want it to go), and fly for [dt].
-  void fly(double dt, {double? towards, double rate = turnRate}) {
+  /// The direction held [towards] (radians; null: none) nudges it, if it is within [nudgeCone] of its heading: at
+  /// [turnRate], the shorter way round and never past it. Then it flies for [dt].
+  void fly(double dt, {double? towards}) {
     if (towards != null) {
       final off = (towards - angle + pi) % (2 * pi) - pi; // -pi..pi (+: clockwise)
-      final step = rate * dt;
-      angle += off.abs() <= step ? off : step * off.sign;
+      if (off.abs() <= nudgeCone + 1e-9) {
+        final step = turnRate * dt;
+        angle += off.abs() <= step ? off : step * off.sign;
+      }
     }
     x += cos(angle) * speed * dt;
     y += sin(angle) * speed * dt;
@@ -300,7 +304,6 @@ class Stations {
   static const double strikeTargetSpeed = 900; // ...moved this fast (pixels per second, any way) with the direction keys or stick; never by itself
   static const double strikeStartBelowCeiling = 20; // missiles start this far under a roofed arena's ceiling (no ceiling: the world's top)
   static const double strikeSampleStep = 15; // the scatter is checked every this many pixels (its own booth, a fighter's cover, the warning's band)
-  static double missileAssist = 0.25; // a missile with no direction held curves towards the other fighter at this part of its turn rate (0: straight; a var so it can be tried off)
   static const double hintTime = 2; // the hint over the booth ("Steer with the arrows"...) shows this long after getting in
   static const double missileStartAbove = 14; // the missile starts this far above the booth's top
   static const double ledgeThickness = 20; // a missile pops on a ledge this thick (its drawn top and face)
@@ -594,18 +597,10 @@ class Stations {
         case StationKind.missile:
           final m = s.missile;
           if (m != null) {
-            // Point it where you want it to go: the direction held (a stick's, or the keys' 8 ways). Nothing held: a
-            // gentle curve towards the other fighter.
-            final held = stick ?? (dir != 0 || upDown != 0 ? Offset(dir.toDouble(), -upDown.toDouble()) : null);
-            final them = opponentOf(u);
-            if (held != null) {
-              m.fly(dt, towards: atan2(held.dy, held.dx));
-            } else if (them != null && missileAssist > 0) {
-              final c = them.body.center;
-              m.fly(dt, towards: atan2(c.dy - m.y, c.dx - m.x), rate: Missile.turnRate * missileAssist);
-            } else {
-              m.fly(dt);
-            }
+            // Small nudges only (Task 10.5): the direction held (a stick's, or the keys' 8 ways) bends it if it is within
+            // 90 degrees of where it heads; nothing held: straight on.
+            final held = stick != null ? (stick.distance < 0.2 ? null : stick) : (dir != 0 || upDown != 0 ? Offset(dir.toDouble(), -upDown.toDouble()) : null);
+            m.fly(dt, towards: held == null ? null : atan2(held.dy, held.dx));
             if (_missileHitsWorld(m)) explodeMissile(s);
           } else {
             if (s.missileWait > 0) s.missileWait = max(0, s.missileWait - dt);

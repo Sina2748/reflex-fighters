@@ -314,7 +314,7 @@ const mallJson = r'''
 }
 ''';
 
-// Task 8.7: a missile and a quadcopter station.
+// Task 8.7: a missile and a quadcopter station (Task 10.5: one station per arena; the quadcopter stayed).
 const harbourJson = r'''
 {
   "id": "harbour",
@@ -332,7 +332,6 @@ const harbourJson = r'''
     {"kind":"wall","x":660,"base":0,"material":"paper"},
     {"kind":"floor","x":2050,"height":150,"material":"brick"},
     {"kind":"floor","x":700,"height":600,"material":"brick"},
-    {"kind":"missile","x":590,"height":0},
     {"kind":"quadcopter","x":2050,"height":150},
     {"kind":"spring","x":2200,"width":60,"base":0},
     {"kind":"pit","x":1250,"width":130},
@@ -350,7 +349,8 @@ const harbourJson = r'''
 }
 ''';
 
-// Task 8.7: a quadcopter and a launcher station (Task 10.4: now an air strike station).
+// Task 8.7: a quadcopter and a launcher station (Task 10.4: now an air strike station; Task 10.5: one station per
+// arena, the air strike stayed).
 const jadeStepsJson = r'''
 {
   "id": "jadesteps",
@@ -368,7 +368,6 @@ const jadeStepsJson = r'''
     {"kind":"floor","x":580,"height":150,"material":"brick"},
     {"kind":"floor","x":1740,"height":150,"material":"cement"},
     {"kind":"tree","x":2200,"flip":false},
-    {"kind":"quadcopter","x":580,"height":150},
     {"kind":"airstrike","x":1740,"height":150},
     {"kind":"pit","x":1200,"width":130},
     {"kind":"ledge","x":1750,"height":300,"width":200},
@@ -383,9 +382,9 @@ const jadeStepsJson = r'''
 }
 ''';
 
-// Task 8.7: a launcher and a missile station (Task 10.4: the launcher is now an air strike station, and the missile
+// Task 8.7: a launcher and a missile station (Task 10.4: the launcher became an air strike station, and the missile
 // station moved from x 1950 to 1300, as far from both starts; the lift's lowest stop went from 100 to 160 px to clear
-// its booth and the missiles it launches).
+// its booth and the missiles it launches. Task 10.5: one station per arena, the missile stayed).
 const keepJson = r'''
 {
   "id": "keep",
@@ -401,7 +400,6 @@ const keepJson = r'''
     {"kind":"wall","x":150,"base":0,"material":"brick"},
     {"kind":"wall","x":700,"base":0,"material":"paper"},
     {"kind":"floor","x":1150,"height":150,"material":"cement"},
-    {"kind":"airstrike","x":1150,"height":150},
     {"kind":"missile","x":1300,"height":0},
     {"kind":"fan","x":2560,"height":0,"direction":"left","alwaysOn":false,"length":600},
     {"kind":"pit","x":450,"width":130},

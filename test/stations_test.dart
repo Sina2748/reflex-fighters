@@ -304,87 +304,55 @@ void main() {
       expect(m.stations.missiles, [missile]);
     });
 
-    test('it flies at a steady 350 px/s, straight on with nothing held (assist off)', () {
-      Stations.missileAssist = 0;
-      addTearDown(() => Stations.missileAssist = 0.25);
-      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
-      final s = getInAndLaunch(m);
-      final missile = s.missile!;
-      final x0 = missile.x, y0 = missile.y;
-      run(m, 0.3);
-      expect(missile.x - x0, closeTo(Missile.speed * 0.3, 4));
-      expect(missile.y, y0);
-      expect(missile.velocity.distance, closeTo(Missile.speed, 1e-6));
-      expect((Missile.speed, Missile.turnRate, Missile.blastRadius), (350, pi, 150));
-    });
-
-    test('point it where you want it to go: holding Up turns it till it flies straight up, then it keeps flying up', () {
-      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
-      final s = getInAndLaunch(m);
-      final missile = s.missile!..y = floor - 250; // (room to climb without reaching the top of the world)
-      m.p1.input.up = true;
-      run(m, 0.25);
-      expect(missile.angle, closeTo(-pi / 4, 0.05)); // turning up at 180° a second (from heading right)...
-      run(m, 0.35);
-      expect(missile.angle, closeTo(-pi / 2, 1e-9)); // ...till it points up: no further
-      final x = missile.x;
-      run(m, 0.3);
-      expect(missile.angle, closeTo(-pi / 2, 1e-9));
-      expect(missile.x, closeTo(x, 1e-6)); // flying straight up
-      // Up + Right: the diagonal (45° away: 0.25 s).
-      m.p1.input.right = true;
-      run(m, 0.3);
-      expect(s.missile, same(missile));
-      expect(missile.angle, closeTo(-pi / 4, 1e-9));
-    });
-
-    test('Left from heading up-right turns it the short way round (over the top) to head left', () {
-      final mi = Missile(make(ArenaLayout.empty, 600), 1000, 500, -pi / 4);
-      var passedUp = false;
-      for (var t = 0.0; t < 1; t += dt) {
-        mi.fly(dt, towards: pi);
-        if ((mi.angle + pi / 2).abs() < 0.06) passedUp = true;
-      }
-      expect(cos(mi.angle), closeTo(-1, 1e-6)); // heading left
-      expect(passedUp, isTrue); // the short way: anticlockwise through straight up, not round underneath
-      // (135° at 180° a second: 0.75 s)
-      final m2 = Missile(make(ArenaLayout.empty, 600), 1000, 500, -pi / 4);
-      for (var i = 0; i < 40; i++) { // 0.67 s: 120° of the 135°
-        m2.fly(dt, towards: pi);
-      }
-      expect(cos(m2.angle), greaterThan(-0.999)); // not there yet just before
-    });
-
-    test('a stick points it any way (not just 8)', () {
-      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
-      final s = getInAndLaunch(m);
-      final missile = s.missile!..y = floor - 900;
-      final want = atan2(-1.0, 3.0); // a shallow climb to the right
-      run(m, 0.6, each: () => m.p1.input.stick = Offset(cos(want), sin(want)));
-      expect(missile.angle, closeTo(want, 1e-9));
-    });
-
-    test('with nothing held it curves gently towards the other fighter (a quarter of the turn rate); assist off: straight', () {
-      expect(Stations.missileAssist, 0.25);
+    test('it flies at a steady 350 px/s, straight on with nothing held: no homing, even with the other fighter well below it (Task 10.5)', () {
       final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1700);
       final s = getInAndLaunch(m);
-      final missile = s.missile!..y = floor - 700; // (they are well below it: it has a long way to turn)
-      final a0 = missile.angle;
-      run(m, 0.2);
-      expect(missile.angle - a0, closeTo(Missile.turnRate * Stations.missileAssist * 0.2, 0.02)); // down towards them (clockwise)
-      // Holding a direction overrides it.
-      missile.angle = 0;
-      m.p1.input.up = true;
-      run(m, 0.1);
-      expect(missile.angle, lessThan(0));
-      m.p1.input.up = false;
+      final missile = s.missile!..y = floor - 700; // (the other fighter far below: it doesn't curve towards them)
+      final x0 = missile.x, y0 = missile.y;
+      run(m, 0.6);
+      expect(missile.x - x0, closeTo(Missile.speed * 0.6, 4));
+      expect((missile.y, missile.angle), (y0, 0));
+      expect(missile.velocity.distance, closeTo(Missile.speed, 1e-6));
+      expect((Missile.speed, Missile.blastRadius), (350, 150));
+      expect(Missile.turnRate, closeTo(70 * pi / 180, 1e-12));
+      expect(Missile.nudgeCone, closeTo(pi / 2, 1e-12));
+    });
 
-      Stations.missileAssist = 0;
-      addTearDown(() => Stations.missileAssist = 0.25);
-      final m2 = fight(layoutOf([station(Pieces.missile, 600)]), 600, 1700);
-      final s2 = getInAndLaunch(m2);
-      run(m2, 0.3);
-      expect(s2.missile!.angle, 0); // straight on
+    test('a held direction nudges it at 70 degrees a second, until it points that way; letting go: straight on', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      final s = getInAndLaunch(m);
+      final missile = s.missile!..y = floor - 500; // (room to climb without reaching the top of the world)
+      m.p1.input.up = true; // Up from heading right: 90 degrees off, so it counts
+      run(m, 0.5);
+      expect(missile.angle, closeTo(-Missile.turnRate * 0.5, 0.03)); // 35 degrees up in 0.5 s
+      m.p1.input.up = false;
+      final a = missile.angle;
+      run(m, 0.3);
+      expect(missile.angle, a); // let go: straight on, never straightening itself out
+      m.p1.input.up = true;
+      run(m, 1.0); // (55 more degrees: there, no further)
+      expect(missile.angle, closeTo(-pi / 2, 1e-9));
+    });
+
+    test('a direction behind it (more than 90 degrees off) does nothing: no U-turns; diagonals on the stick count the same way', () {
+      final m = fight(layoutOf([station(Pieces.missile, 600)]), 600, 2300);
+      final s = getInAndLaunch(m);
+      final missile = s.missile!..y = floor - 600;
+      m.p1.input.left = true; // flying right, Left: straight behind
+      run(m, 0.5);
+      expect(missile.angle, 0);
+      m.p1.input.left = false;
+      for (final (behind, counts) in [(atan2(1.0, -1.0), false), (atan2(-1.0, -0.2), false), (atan2(1.0, 0.2), true), (atan2(-1.0, 1.0), true)]) {
+        missile.angle = 0;
+        run(m, 0.2, each: () => m.p1.input.stick = Offset(cos(behind), sin(behind)));
+        expect(missile.angle != 0, counts, reason: 'stick at ${(behind * 180 / pi).round()} degrees');
+      }
+      // (A bare Missile too: towards pi from 0 never turns.)
+      final mi = Missile(make(ArenaLayout.empty, 600), 1000, 500, 0);
+      for (var t = 0.0; t < 1; t += dt) {
+        mi.fly(dt, towards: pi);
+      }
+      expect(mi.angle, 0);
     });
 
     test('touching the other fighter it explodes and knocks them out ("missile"): a shield doesn\'t stop it', () {
@@ -1026,7 +994,7 @@ void main() {
 
     test('on every arena with one: 25 strikes at random crosshairs; none ever reaches its own booth, from either side', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
-      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'keep']);
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps']);
       for (final arena in withStrike) {
         final st = Stations(arena.layout)..random = Random(5);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
@@ -1105,15 +1073,16 @@ void main() {
       expect(back.toJsonText(), a.toJsonText());
       for (final game in Arenas.all) {
         final kinds = [for (final s in Arena.parse(game.toJsonText()).layout.stations) s.kind];
-        // The arenas added from the builder have one station each: test 001 a missile one, Tree House a launcher, the Mall a
-        // quadcopter one (it was a robot one); Task 8.7's three have two each, every pair once.
+        // One station per arena (Task 10.5): test 001 a missile one, Tree House an air strike (it was a launcher), the Mall
+        // a quadcopter one (it was a robot one); Task 8.7's three had two each, now one: Harbour the quadcopter, Jade Steps
+        // the air strike, Paper Keep the missile.
         expect(kinds, switch (game.id) {
           'test001' => [StationKind.missile],
           'treehouse' => [StationKind.airStrike],
           'mall' => [StationKind.quadcopter],
-          'harbour' => [StationKind.missile, StationKind.quadcopter],
-          'jadesteps' => [StationKind.quadcopter, StationKind.airStrike],
-          'keep' => [StationKind.airStrike, StationKind.missile],
+          'harbour' => [StationKind.quadcopter],
+          'jadesteps' => [StationKind.airStrike],
+          'keep' => [StationKind.missile],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1145,7 +1114,8 @@ void main() {
         expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
         expect(before.toJsonText(), now, reason: game.id);
       }
-      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'keep']);
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps']);
+      expect([for (final g in Arenas.all) g.layout.stations.length].every((n) => n <= 1), isTrue); // (one station per arena, Task 10.5)
     });
 
     test('the builder sits a station on top of what it is dropped on (floor, ledge, floor block, branch)', () {

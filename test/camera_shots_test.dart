@@ -85,8 +85,6 @@ void main() {
   });
 
   test('a missile far from both fighters: the view takes in it and both fighters (or is all the way out); after it explodes, back to the two within about 1 s', () {
-    Stations.missileAssist = 0; // (flying straight on across the arena, not curving back to the other fighter)
-    addTearDown(() => Stations.missileAssist = 0.25);
     final (m, cam) = setUp(arenaWith([Piece(Pieces.missile, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     m.p1.input.attackPressed = true;

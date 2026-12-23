@@ -675,10 +675,15 @@ class CpuBrain {
           if (s.missileReady && inRange) input.attackPressed = true;
           return;
         }
-        // Point it at the player (give or take its aim error), as a player would with the stick (Task 8.5).
+        // Nudge it towards the player (give or take its aim error), as a player would with the stick. Task 10.5: a
+        // direction more than 90 degrees off its heading does nothing, so for a target behind it, it holds the stick
+        // square to the side it wants to turn to and comes round in a wide curve.
         final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
         final diff = (want - m.angle + pi) % (2 * pi) - pi; // -pi..pi
-        if (diff.abs() > missileDeadband) input.stick = Offset(cos(want), sin(want));
+        if (diff.abs() > missileDeadband) {
+          final aim = diff.abs() <= Missile.nudgeCone - 0.05 ? want : m.angle + diff.sign * (Missile.nudgeCone - 0.05);
+          input.stick = Offset(cos(aim), sin(aim));
+        }
       case StationKind.quadcopter:
         // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire at its
         // reaction time; stuck against something on the way: up and over it.
