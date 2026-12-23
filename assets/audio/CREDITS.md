@@ -5,16 +5,35 @@
 
 ## Arena songs (Task 11.1)
 
-Added by Sina, December 2026 (the tool they were made with is still to be written here). Played during a match in an arena of that theme. All 30 were cut down to loops of about one minute (96 kbps mono MP3) on 23 December 2026; the lengths below are those of the original songs.
+Added by Sina, December 2026, made with Google Lyria 3.5 (text to music). Played during a match in an arena of that theme. All 30 were cut down to loops of about one minute (96 kbps mono MP3) on 23 December 2026; the lengths below are those of the original songs.
 
 - `music_fight_japan.mp3`: 2:03, plays in White Heron Keep.
 - `music_fight_egypt.mp3`: 3:01, plays in Sphinx's Shadow.
 - `music_fight_brazil.mp3`: 3:01, plays in Carnival Peak.
 - `music_fight_uk.mp3`: 2:57, plays in Midnight Chimes.
 - `music_fight_romania.mp3`: 3:02, plays in Dracula's Doorstep.
-- `music_fight_australia.mp3`: 2:05, no arena with this theme yet: not played.
-- `music_fight_china.mp3`: 2:55, no arena with this theme yet: not played.
-- `music_fight_france.mp3`: 3:01, no arena with this theme yet: not played.
-- `music_fight_india.mp3`: 2:58, no arena with this theme yet: not played.
-- `music_fight_italy.mp3`: 3:01, no arena with this theme yet: not played.
-- `music_fight_us.mp3`: 1:07, no arena with this theme yet: not played.
+- `music_fight_australia.mp3`: 2:05, plays in Coathanger Bay.
+- `music_fight_china.mp3`: 2:55, plays in Dragon Wall.
+- `music_fight_france.mp3`: 3:01, plays in Iron Lace.
+- `music_fight_india.mp3`: 2:58, plays in Marble Moon.
+- `music_fight_italy.mp3`: 3:01, plays in Gladiator's Ring.
+- `music_fight_us.mp3`: 1:07, plays in Liberty Harbour.
+- `music_fight_cambodia.mp3`: 3:01, plays in Roots of Stone.
+- `music_fight_canada.mp3`: 2:55, plays in Frozen Tower.
+- `music_fight_chile.mp3`: 2:53, plays in Stone Giants.
+- `music_fight_germany.mp3`: 2:46, plays in Thunder Gate.
+- `music_fight_greece.mp3`: 2:01, plays in Hilltop of Heroes.
+- `music_fight_iran.mp3`: 2:54, plays in Hall of Kings.
+- `music_fight_jordan.mp3`: 2:57, plays in Rose Canyon.
+- `music_fight_korea.mp3`: 2:52, plays in Lantern Palace.
+- `music_fight_mexico.mp3`: 3:02, plays in Serpent Steps.
+- `music_fight_morocco.mp3`: 3:01, plays in Sandcastle Citadel.
+- `music_fight_netherlands.mp3`: 3:03, plays in Windmill Row.
+- `music_fight_norway.mp3`: 2:51, plays in Longship Hall.
+- `music_fight_peru.mp3`: 2:52, plays in Cloud City.
+- `music_fight_portugal.mp3`: 2:56, plays in Explorer's Tower.
+- `music_fight_russia.mp3`: 2:58, plays in Candy Domes.
+- `music_fight_southafrica.mp3`: 2:48, plays in Tabletop Storm.
+- `music_fight_spain.mp3`: 2:52, plays in Palace of Echoes.
+- `music_fight_thailand.mp3`: 2:18, plays in River of Dawn.
+- `music_fight_turkey.mp3`: 3:02, plays in Bosphorus Watch.
