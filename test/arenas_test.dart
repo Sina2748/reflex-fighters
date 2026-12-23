@@ -144,14 +144,17 @@ void main() {
             var wasAirborne = false;
             for (var t = 0.0; t < 3; t += dt) {
               me.step(dt, other);
-              if (me.isAirborne) {
+              if (me.isAirborne || me.inCoyoteTime) {
                 wasAirborne = true;
-                me.input.left = me.input.right = false; // drop straight down
+                me.input.left = me.input.right = false; // off the edge: let go and drop straight down
               } else if (wasAirborne) {
                 break;
               }
             }
-            expect(graph.levelAt(me.standingLedge, me.position.x), graph.landingAfterWalkOff(l, left: left));
+            final expected = graph.landingAfterWalkOff(l, left: left);
+            if (!(me.standingLedge is PlatformLedge && graph.isFloor(expected))) { // (a lift or ferry passing below may catch you: it moves on)
+              expect(graph.levelAt(me.standingLedge, me.position.x), expected);
+            }
             expect(me.fellInPit, isFalse, reason: 'walking off the ${left ? 'left' : 'right'} end of x ${l.centreX} lands in a pit');
           }
         }
@@ -162,7 +165,7 @@ void main() {
         final item = StickPickup(random: Random(5));
         var seen = 0;
         for (var t = 0.0; seen < 300 && t < 3000; t += dt) {
-          item.update(dt, p1, p2, arena: world);
+          item.update(dt, [p1, p2], arena: world);
           if (!item.onFloor) continue;
           seen++;
           final x = item.x!, half = item.width / 2;
@@ -250,6 +253,11 @@ void main() {
             if (right && s.left > edge) outer = min(outer, s.left - 40);
             if (!right && s.right < edge) outer = max(outer, s.right + 40);
           }
+          for (final t in world.trees) {
+            final trunk = t.trunk; // (solid: nobody stands inside it)
+            if (right && trunk.left > edge) outer = min(outer, trunk.left - 40);
+            if (!right && trunk.right < edge) outer = max(outer, trunk.right + 40);
+          }
           return right ? (edge, max(edge, outer)) : (min(edge, outer), edge);
         }
 
@@ -327,7 +335,7 @@ void main() {
         ..dropWeight = 0
         ..reset();
       for (var t = 0.0; t < 60; t += dt) {
-        never.update(dt, a, b);
+        never.update(dt, [a, b]);
         expect(never.onFloor, isFalse);
       }
       final normal = StickPickup(random: Random(1))..reset(); // (the same dice rolls as below)

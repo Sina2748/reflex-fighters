@@ -423,7 +423,7 @@ void main() {
       f.input.left = true;
       run(f, h, 1);
       expect((f.state, f.fellInPit, popped), (FighterState.defeated, true, 1));
-      expect(f.position.x, lessThanOrEqualTo(leftPit.right));
+      expect(f.position.x, lessThanOrEqualTo(leftPit.right + Fighter.footReach)); // (Task 10.11: out as its front foot touches the tacks)
     });
 
     test('landing in one is a KO', () {
@@ -481,7 +481,7 @@ void main() {
       final p1 = make(Arena.desk.p1StartX, null), p2 = make(Arena.desk.p2StartX, null);
       for (var seed = 0; seed < 400; seed++) {
         final s = StickPickup(random: Random(seed));
-        final x = s.spawnX(p1.position.x, p2.position.x,
+        final x = s.spawnX([p1.position.x, p2.position.x],
             from: world.minX, to: world.maxX, barriers: world.walls, pits: world.pits)!;
         for (final pit in world.pits) {
           expect(x < pit.left - StickPickup.stickWidth / 2 || x > pit.right + StickPickup.stickWidth / 2, isTrue);
@@ -491,6 +491,26 @@ void main() {
   });
 
   group('the CPU', () {
+    test('Task 10.11: walking about near a pit (to the player, past it, back), it never puts a foot on the tacks', () {
+      for (final seed in [1, 2, 3, 4, 5]) {
+        const pit = Pit(centreX: 900, width: 150);
+        const layout = ArenaLayout(pits: [pit]);
+        final m = fight(500, 1400, layout: layout);
+        final brain = CpuBrain(CpuLevel.forOpponent(5), random: Random(seed));
+        var footOn = false;
+        for (var t = 0.0; t < 10 && m.phase == MatchPhase.fighting; t += dt) {
+          m.p2.position.x = 1300 + 200 * sin(t); // (the player wandering on the far side)
+          brain.think(dt, m.p1, m.p2);
+          m.update(dt);
+          if (!m.p1.isAirborne && m.p1.heightAboveFloor < 0.5) {
+            final x = m.p1.position.x;
+            footOn |= (x + Fighter.footReach > pit.left && x - Fighter.footReach < pit.right);
+          }
+        }
+        expect((footOn, m.p1.fellInPit), (false, false), reason: 'seed $seed');
+      }
+    });
+
     test('a standing wall in its way: it punches through', () {
       final m = fight(Arena.desk.p1StartX, Arena.desk.p2StartX);
       final brain = CpuBrain(CpuLevel.easy, random: Random(4));

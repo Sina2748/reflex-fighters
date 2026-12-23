@@ -393,22 +393,22 @@ void main() {
       final can = GasCanPickup(random: Random(3));
       expect(can.waitLeft, inInclusiveRange(GasCanPickup.minWait, GasCanPickup.maxWait));
       while (!can.onFloor) {
-        can.update(dt, a, b);
+        can.update(dt, [a, b]);
       }
       a.position.x = can.x!; // walks over it
-      can.update(dt, a, b);
+      can.update(dt, [a, b]);
       expect(a.holdsGasCan, isTrue);
       a
         ..holdsGasCan = false
         ..pourLeft = 1; // pouring: still "out"
       for (var t = 0.0; t < 15; t += dt) {
-        can.update(dt, a, b, inUse: true); // ...and while its trail is on the ground
+        can.update(dt, [a, b], inUse: true); // ...and while its trail is on the ground
         expect(can.onFloor, isFalse);
       }
       a.pourLeft = 0;
       var wait = 0.0;
       while (!can.onFloor) {
-        can.update(dt, a, b);
+        can.update(dt, [a, b]);
         wait += dt;
       }
       expect(wait, inInclusiveRange(GasCanPickup.laterMinWait, GasCanPickup.laterMaxWait + dt));

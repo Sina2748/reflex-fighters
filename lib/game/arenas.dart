@@ -23,6 +23,8 @@ class Arena {
     required this.p2StartX,
     this.p1StartHeight = 0,
     this.p2StartHeight = 0,
+    this.p3Start,
+    this.p4Start,
     this.itemWeights = const {},
     this.themeId = 'desk',
   });
@@ -53,6 +55,9 @@ class Arena {
   final double p1StartHeight;
   final double p2StartHeight;
 
+  /// Task 10.0: hand-placed starts for players 3 and 4, if any (null: picked automatically, see starts.dart).
+  final StartSpot? p3Start, p4Start;
+
   /// How often each kind of item drops here: 1.0 normal (the default for a
   /// kind not listed), 2.0 twice as often, 0 never.
   final Map<ItemKind, double> itemWeights;
@@ -71,7 +76,7 @@ class Arena {
 
   /// Its pieces (see arena_pieces.dart): everything in its layout, kind by kind, and the two starts.
   List<Piece> get pieces =>
-      Pieces.fromLayout(layout, p1x: p1StartX, p1h: p1StartHeight, p2x: p2StartX, p2h: p2StartHeight);
+      Pieces.fromLayout(layout, p1x: p1StartX, p1h: p1StartHeight, p2x: p2StartX, p2h: p2StartHeight, p3: p3Start, p4: p4Start);
 
   // --- The game's built-in arenas (from arena_data.dart) ---
   static Arena get desk => Arenas.byId('desk');
@@ -110,6 +115,12 @@ class Arena {
     final pieces = <Piece>[];
     for (final key in ['p1', 'p2']) {
       final s = j[key];
+      if (s is! Map || s['x'] is! num) throw FormatException('"$key" (the start) is missing its x');
+      pieces.add(Piece(Pieces.byId(key)!, {'x': (s['x'] as num).toDouble(), 'height': ((s['height'] ?? 0) as num).toDouble()}));
+    }
+    for (final key in ['p3', 'p4']) {
+      final s = j[key]; // (optional, Task 10.0: older arenas have none)
+      if (s == null) continue;
       if (s is! Map || s['x'] is! num) throw FormatException('"$key" (the start) is missing its x');
       pieces.add(Piece(Pieces.byId(key)!, {'x': (s['x'] as num).toDouble(), 'height': ((s['height'] ?? 0) as num).toDouble()}));
     }
@@ -177,6 +188,8 @@ class Arena {
       p1StartHeight: p.p1h ?? 0,
       p2StartX: p.p2x ?? width * 0.65,
       p2StartHeight: p.p2h ?? 0,
+      p3Start: p.p3x == null ? null : StartSpot(p.p3x!, p.p3h ?? 0),
+      p4Start: p.p4x == null ? null : StartSpot(p.p4x!, p.p4h ?? 0),
       itemWeights: itemWeights,
       layout: ArenaLayout(
         width: width,

@@ -63,6 +63,10 @@ final FoldedPose stickFollowPose = FoldedPose.of(lean: 20, hip: 12, head: 4, uaF
 /// Knocked out into the sea: soaked through, the head and arms hang, the knees give.
 final FoldedPose soggyPose = FoldedPose.of(lean: 8, hip: 12, head: 32, uaF: -4, faF: 4, uaB: -8, faB: -2, thF: 14, shF: -6, thB: -10, shB: -18);
 
+/// Floating on its back in the sea after a knockout there (Task 8.10; drawn turned a quarter, front up): arms and
+/// legs a little spread, limp.
+final FoldedPose floatPose = FoldedPose.of(lean: 0, hip: 0, head: 6, uaF: 55, faF: 70, uaB: -45, faB: -60, thF: 20, shF: 8, thB: -20, shB: -10);
+
 /// Flying the jetpack at [time]: legs dangling and swinging, arms out for balance (one forward, one back: side on, both forward looked like a sleepwalker).
 FoldedPose jetpackPose(double time) {
   final a = sin(time * 2 * pi * 0.9), b = sin(time * 2 * pi * 0.9 + 0.8);

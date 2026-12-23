@@ -1,5 +1,6 @@
-/// The name of each side, used in on-screen text (side 1 = P1, side 2 = P2).
-const Map<int, String> fighterNames = {1: 'PRISM', 2: 'EMBER'};
+import 'roster.dart' show fighterNames;
+
+export 'roster.dart' show fighterNames; // (the names live in the roster now, Task 10.0)
 
 /// "King of the Booth": how many matches in a row one side has won, and the
 /// best run this session. No drawing code, so it is easy to test.

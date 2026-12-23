@@ -245,7 +245,7 @@ const treeHouseJson = r'''
   "pieces": [
     {"kind":"floor","x":1050,"height":810,"material":"cement"},
     {"kind":"tree","x":2010,"flip":false},
-    {"kind":"launcher","x":1060,"height":810},
+    {"kind":"airstrike","x":1060,"height":810},
     {"kind":"spring","x":70,"width":60,"base":0},
     {"kind":"ledge","x":490,"height":260,"width":320},
     {"kind":"ledge","x":1550,"height":240,"width":320},
@@ -282,7 +282,7 @@ const mallJson = r'''
     {"kind":"floor","x":1100,"height":440,"material":"paper"},
     {"kind":"floor","x":680,"height":260,"material":"paper"},
     {"kind":"spikes","x":670,"base":0},
-    {"kind":"robot","x":310,"height":1040},
+    {"kind":"quadcopter","x":310,"height":1040},
     {"kind":"spring","x":50,"width":60,"base":0},
     {"kind":"spring","x":550,"width":60,"base":0},
     {"kind":"sea","from":1630,"to":2400},
@@ -314,4 +314,110 @@ const mallJson = r'''
 }
 ''';
 
-const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson];
+// Task 8.7: a missile and a quadcopter station (Task 10.5: one station per arena; the quadcopter stayed).
+const harbourJson = r'''
+{
+  "id": "harbour",
+  "name": "Paper Harbour",
+  "theme": "ship",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":850,"height":0},
+  "p2": {"x":1650,"height":0},
+  "itemWeights": {"bomb":0.7},
+  "pieces": [
+    {"kind":"wall","x":120,"base":0,"material":"brick"},
+    {"kind":"wall","x":2330,"base":0,"material":"cement"},
+    {"kind":"wall","x":660,"base":0,"material":"paper"},
+    {"kind":"floor","x":2050,"height":150,"material":"brick"},
+    {"kind":"floor","x":700,"height":600,"material":"brick"},
+    {"kind":"quadcopter","x":2050,"height":150},
+    {"kind":"spring","x":2200,"width":60,"base":0},
+    {"kind":"pit","x":1250,"width":130},
+    {"kind":"ledge","x":1000,"height":150,"width":240},
+    {"kind":"ledge","x":1500,"height":150,"width":240},
+    {"kind":"ledge","x":750,"height":300,"width":240},
+    {"kind":"ledge","x":1250,"height":300,"width":240},
+    {"kind":"ledge","x":1750,"height":300,"width":200},
+    {"kind":"ledge","x":560,"height":450,"width":240},
+    {"kind":"ledge","x":1000,"height":450,"width":240},
+    {"kind":"ledge","x":1500,"height":450,"width":240},
+    {"kind":"ledge","x":1900,"height":450,"width":200},
+    {"kind":"ledge","x":1250,"height":600,"width":320}
+  ]
+}
+''';
+
+// Task 8.7: a quadcopter and a launcher station (Task 10.4: now an air strike station; Task 10.5: one station per
+// arena, the air strike stayed).
+const jadeStepsJson = r'''
+{
+  "id": "jadesteps",
+  "name": "Jade Steps",
+  "theme": "temple",
+  "width": 2400,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":850,"height":0},
+  "p2": {"x":1500,"height":0},
+  "itemWeights": {"bomb":0.7},
+  "pieces": [
+    {"kind":"wall","x":150,"base":0,"material":"brick"},
+    {"kind":"wall","x":300,"base":0,"material":"paper"},
+    {"kind":"floor","x":580,"height":150,"material":"brick"},
+    {"kind":"floor","x":1740,"height":150,"material":"cement"},
+    {"kind":"tree","x":2200,"flip":false},
+    {"kind":"airstrike","x":1740,"height":150},
+    {"kind":"pit","x":1200,"width":130},
+    {"kind":"ledge","x":1750,"height":300,"width":200},
+    {"kind":"ledge","x":550,"height":300,"width":200},
+    {"kind":"ledge","x":920,"height":300,"width":240},
+    {"kind":"ledge","x":760,"height":450,"width":200},
+    {"kind":"ledge","x":1480,"height":450,"width":240},
+    {"kind":"ledge","x":1900,"height":450,"width":200},
+    {"kind":"ledge","x":950,"height":550,"width":240},
+    {"kind":"ledge","x":1870,"height":600,"width":240}
+  ]
+}
+''';
+
+// Task 8.7: a launcher and a missile station (Task 10.4: the launcher became an air strike station, and the missile
+// station moved from x 1950 to 1300, as far from both starts; the lift's lowest stop went from 100 to 160 px to clear
+// its booth and the missiles it launches. Task 10.5: one station per arena, the missile stayed. Task 10.11: its pits
+// moved 15 px out, 450 -> 435 and 2250 -> 2265, so walking off the ledges beside them lands with room to spare now
+// that a foot on the tacks is a KO).
+const keepJson = r'''
+{
+  "id": "keep",
+  "name": "Paper Keep",
+  "theme": "dungeon",
+  "width": 2600,
+  "height": 1350,
+  "wind": 1,
+  "p1": {"x":900,"height":0},
+  "p2": {"x":1700,"height":0},
+  "itemWeights": {"bomb":0.7},
+  "pieces": [
+    {"kind":"wall","x":150,"base":0,"material":"brick"},
+    {"kind":"wall","x":700,"base":0,"material":"paper"},
+    {"kind":"floor","x":1150,"height":150,"material":"cement"},
+    {"kind":"missile","x":1300,"height":0},
+    {"kind":"fan","x":2560,"height":0,"direction":"left","alwaysOn":false,"length":600},
+    {"kind":"pit","x":435,"width":130},
+    {"kind":"pit","x":2265,"width":130},
+    {"kind":"liftV","x":1400,"from":160,"to":600,"width":200,"speed":120},
+    {"kind":"ledge","x":1650,"height":150,"width":200},
+    {"kind":"ledge","x":850,"height":300,"width":240},
+    {"kind":"ledge","x":1630,"height":300,"width":240},
+    {"kind":"ledge","x":2020,"height":300,"width":240},
+    {"kind":"ledge","x":680,"height":450,"width":240},
+    {"kind":"ledge","x":1150,"height":450,"width":240},
+    {"kind":"ledge","x":1800,"height":450,"width":240},
+    {"kind":"ledge","x":850,"height":600,"width":240},
+    {"kind":"ledge","x":1980,"height":600,"width":240}
+  ]
+}
+''';
+
+const arenaData = [deskJson, dungeonJson, templeJson, shipJson, volcanoJson, volcano2Json, test001Json, treeHouseJson, mallJson, harbourJson, jadeStepsJson, keepJson];

@@ -120,6 +120,7 @@ void drawHeldItemShape(Canvas canvas, HeldItem item, Fighter f, {required double
 /// Darts or mines left, as dots: how many to show.
 int pipsFor(HeldItem item, Fighter f) => switch (item) {
       HeldItem.darts => f.dartsLeft,
+      HeldItem.grenade => f.bombsLeft,
       HeldItem.mines => f.minesLeft,
       _ => 0,
     };

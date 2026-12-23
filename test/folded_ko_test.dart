@@ -50,11 +50,12 @@ void main() {
       KoCause.punch: KoEffect.shred,
       KoCause.stick: KoEffect.shred,
       KoCause.dart: KoEffect.shred,
-      KoCause.robot: KoEffect.shred,
+      KoCause.drone: KoEffect.shred,
       KoCause.booth: KoEffect.shred,
       KoCause.bomb: KoEffect.blast,
       KoCause.mine: KoEffect.blast,
       KoCause.missile: KoEffect.blast,
+      KoCause.airStrike: KoEffect.blast,
       KoCause.fire: KoEffect.burn,
       KoCause.sea: KoEffect.soggy,
       KoCause.pit: KoEffect.shred, // (bursting up from the tacks)

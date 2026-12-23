@@ -22,11 +22,13 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
-import 'folded/folded_prism_art.dart';
 import 'follow_camera.dart';
+import 'gamepad.dart';
 import 'gas.dart';
 import 'hazards.dart';
+import 'how_to_play.dart';
 import 'items.dart';
+import 'key_chips.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
@@ -37,6 +39,11 @@ import 'sounds.dart';
 import 'station_art.dart';
 import 'stations.dart';
 import 'test_lab.dart';
+import 'camera_fx.dart';
+import 'rumble.dart';
+import 'roster.dart';
+import 'party.dart';
+import 'starts.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
@@ -48,16 +55,21 @@ import 'folded/folded_arena_art.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds, Arena? arena})
+  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads, Rumble? rumble})
       : sounds = sounds ?? Sounds(),
+        rumble = rumble ?? Rumble(),
+        pads = gamepads ?? Gamepads(),
         _arena = arena ?? Arena.desk,
         super(camera: CameraComponent.withFixedResolution(width: arenaWidth, height: arenaHeight));
 
   static const double arenaWidth = 1280; // the screen (the world is bigger, see arena.dart)
   static const double arenaHeight = 720;
 
-  static const Color blue = Color(0xFF29B6F6);
-  static const Color orange = Color(0xFFFF7043);
+  static const Color blue = prismColour; // (Prism's and Ember's colours: the roster's, see roster.dart)
+  static const Color orange = emberColour;
+
+  /// [f]'s colour (the roster's, by player number).
+  Color colourOf(Fighter f) => rosterFor(match.playerOf(f)).colour;
   static const Color grey = Color(0xFFB0BEC5);
   static const Color white = Color(0xFFFFFFFF);
   static const double menuFontSize = 38;
@@ -81,13 +93,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
 
   // --- Hit feedback tuning ("game feel") ---
-  static const double hitShakeStrength = 8; // pixels
-  static const double hitShakeTime = 0.2; // seconds
-  static const double blockShakeStrength = 3;
-  static const double blockShakeTime = 0.1;
   static const double sparkTime = 0.12;
-  static const double blastShakeStrength = 12; // a bomb catching someone shakes harder than a punch
-  static const double blastShakeTime = 0.3;
 
   // --- The stick lying on the floor ---
   static const double stickBobHeight = 5; // pixels it floats up and down
@@ -96,11 +102,24 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double stickBlinksPerSecond = 8; // while about to disappear (the bomb too)
 
   // --- The thrown bomb and its burst ---
+  // --- The air strike (Task 10.4) ---
+  static const Color crosshairRed = Color(0xFFE8362A); // the air strike crosshair...
+  static const double crosshairSize = 70; // ...this many screen pixels across (its outer ring), at any zoom...
+  static const double crosshairAimPulse = 0.05, crosshairAimSpeed = 4; // ...pulsing gently while aimed (size, radians per second)...
+  static const double crosshairLockPulse = 0.09, crosshairLockSpeed = 14; // ...faster once called...
+  static const double crosshairRingGrow = 2.5; // ...the countdown ring this many radii further out at the call, shrinking to it
+  static const double strikeAreaAlpha = 0.18; // the band the missiles fly along: this see-through (stronger as they come)
+  static const double strikeStreak = 40; // the white speed streak behind a flying missile
+
   static const double dangerCircleTime = 0.5; // a grenade this close to landing shows its blast circle where it will come down
   static const double bombSpin = 4; // radians per second while a grenade flies (a slow spin)
   static const double aimDotGap = 4; // the aiming arc: a dot every this many steps of the flight...
   static const double aimDotSize = 2.5; // ...this big...
   static const double aimCrossSize = 9; // ...ending in a cross this big where it first touches the ground
+  static const double droneRotorSpin = 40; // a quadcopter's rotors spin this fast (radians per second, as drawn)...
+  static const double droneShadowFade = 600; // ...and its shadow fades out by this high over the ground
+  static const double missileAimLine = 150; // a station's missile: a faint dotted line this far ahead of it...
+  static const double missileAimGap = 16; // ...a dot every this many pixels
   static const double ringTime = 0.25; // the splash ring grows to the blast radius in this time
   static const int scrapCount = 10; // paper scraps flying out of a burst
   static const double scrapTime = 0.6; // seconds they fall and fade
@@ -185,10 +204,99 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double waveBobSpeed = 2.2; // ...this fast (radians per second)
   static const double lavaBubbleEvery = 160; // one bubble for every this many pixels of lava
   static const double splashTime = 0.8; // the "SPLASH!" and its ripples last this long
+  // --- Grenade landing zones (Task 9.0): never the exact spot ---
+  static const double zoneHeight = 16; // the zone is drawn lying flat on the surface, this tall...
+  static const double zoneFill = 0.16; // ...filled this see-through (more as a grenade comes down)...
+  static const int zoneDashes = 28; // ...with a dashed outline of this many dashes
+  static const double zoneLevelSlack = 20; // the two ends landing this close in height count as one surface
+  static const double arcBandAlpha = 0.4; // the shortest, middle and longest arcs, this faint...
+  static const Color arcPaper = Color(0x66EDE3CC); // ...(folded style: pale paper dots)
+  static final Paint _zoneFill = Paint(), _zoneLine = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round;
+
+  /// A grenade's landing zone from [a] to [b] (the grenade's middle where it would come down at each end): a soft,
+  /// see-through ellipse lying flat on the surface with a dashed outline, in [colour]; stronger by [strength] (0..1:
+  /// it is coming down). Ends on different surfaces: one at each.
+  static void drawZone(Canvas canvas, Offset a, Offset b, Color colour, {double strength = 0}) {
+    const down = Offset(0, BombPickup.size / 2); // (the ground under the grenade's middle)
+    final ga = a + down, gb = b + down;
+    if ((ga.dy - gb.dy).abs() <= zoneLevelSlack) {
+      _zoneEllipse(canvas, Rect.fromLTRB(min(ga.dx, gb.dx) - 6, (ga.dy + gb.dy) / 2 - zoneHeight / 2, max(ga.dx, gb.dx) + 6, (ga.dy + gb.dy) / 2 + zoneHeight / 2), colour, strength);
+      return;
+    }
+    final half = max(30.0, (ga.dx - gb.dx).abs() / 2);
+    for (final g in [ga, gb]) {
+      _zoneEllipse(canvas, Rect.fromCenter(center: g, width: half, height: zoneHeight), colour, strength);
+    }
+  }
+
+  static void _zoneEllipse(Canvas canvas, Rect r, Color colour, double strength) {
+    canvas.drawOval(r, _zoneFill..color = colour.withValues(alpha: zoneFill + 0.2 * strength));
+    _zoneLine.color = colour.withValues(alpha: 0.6 + 0.4 * strength);
+    final c = r.center, rx = r.width / 2, ry = r.height / 2;
+    for (var i = 0; i < zoneDashes; i += 2) {
+      final t0 = 2 * pi * i / zoneDashes, t1 = 2 * pi * (i + 1) / zoneDashes;
+      canvas.drawLine(c + Offset(cos(t0) * rx, sin(t0) * ry), c + Offset(cos(t1) * rx, sin(t1) * ry), _zoneLine);
+    }
+  }
+
+  // --- The thrown grenade's area (folded look): the space between its shortest and longest arcs ---
+  static const Color grenadeZoneColour = Color(0xFFC9A227); // dark yellow...
+  static const double grenadeZoneAlpha = 0.35; // ...this see-through...
+  static const double grenadeZoneLanding = 0.25; // ...and this much stronger in its last half second in the air
+  static final Paint _areaFill = Paint();
+  static final Path _area = Path();
+
+  /// The area a thrown grenade could fly through and land in: the shortest arc [short], then the longest [long] back
+  /// (both from the hand), filled [grenadeZoneColour], no outline; stronger by [strength] (0..1). With [aheadX], only
+  /// the part still ahead of the grenade there (going right if [right]). One Path and Paint, reused every frame.
+  static void drawGrenadeArea(Canvas canvas, List<Offset> short, List<Offset> long, {double strength = 0, double? aheadX, bool right = true}) {
+    if (short.isEmpty || long.isEmpty) return;
+    _area
+      ..reset()
+      ..moveTo(short.first.dx, short.first.dy);
+    for (var i = 1; i < short.length; i++) {
+      _area.lineTo(short[i].dx, short[i].dy);
+    }
+    for (var i = long.length - 1; i >= 0; i--) {
+      _area.lineTo(long[i].dx, long[i].dy);
+    }
+    _area.close();
+    _areaFill.color = grenadeZoneColour.withValues(alpha: grenadeZoneAlpha + grenadeZoneLanding * strength);
+    if (aheadX == null) {
+      canvas.drawPath(_area, _areaFill);
+      return;
+    }
+    canvas.save();
+    canvas.clipRect(right ? Rect.fromLTRB(aheadX, -1e5, 1e5, 1e5) : Rect.fromLTRB(-1e5, -1e5, aheadX, 1e5));
+    canvas.drawPath(_area, _areaFill);
+    canvas.restore();
+  }
+
+  /// The colour a fighter's grenade zone is drawn in: the danger yellow (folded style), or the thrower's own.
+  Color zoneColour(Fighter thrower) => ArtStyle.folded ? dangerYellow : colourOf(thrower);
+
+  /// A fighter floating in the sea, with its ripples (How to Play's sea card draws it too).
+  static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) => _SeaWater.drawFloater(canvas, f, surface, clock);
+
+  static const Color lavaRippleColour = Color(0xFFFFB066); // ...(on lava, orange)
+  static const int scorchFlames = 4; // on lava: this many little flames along it...
+  static const double scorchFlameHeight = 22; // ...this tall at most...
+  static const double smokeTime = 1.1; // ...smoke wisps rising for this long each...
+  static const Color smokeGrey = Color(0xFF6E6A66);
+  static const int burnFlakes = 16; // ...and as it burns away, this many flakes and embers...
+  static const double flakeLife = 0.9; // ...drifting up and fading over this long
+  static const Color ashDark = Color(0xFF2B2622);
+  static const double floatRippleTime = 1.6; // a fighter floating in the sea: each ripple ring spreads out over this long...
+  static const int floatRipples = 2; // ...this many at once...
+  static const Color floatRippleColour = Color(0xFFDCEFF7); // ...pale on the water
+  static const double floatBubbleEvery = 2.3; // ...and a little bubble comes up this often (seconds)
   static const double sinkSpeed = 160; // a fighter who fell in sinks out of sight at this speed (pixels per second)
 
   // --- Stations (rules in stations.dart, drawings in station_art.dart) ---
-  static const double puffRadius = 24; // a missile popping or a robot breaking: a little puff this big
+  static const double puffRadius = 24; // a missile popping or a drone breaking: a little puff this big
   static const double rechargeFade = 0.45; // a recharging booth is drawn this faint
   static const double rechargeRingAbove = 48; // its countdown ring is this far above the booth's top
 
@@ -196,10 +304,52 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double dartTrailLength = 34; // faint streak behind a dart while it flies level
 
   final Sounds sounds;
+
+  /// The game controllers (Task 8.0), read once per frame.
+  final Gamepads pads;
+
+  /// How to Play's pages of cards and their little looping demos (Task 8.1).
+  final howTo = HowToPlay();
+
+  /// How to Play shows the controller's buttons (one is connected), not the keys; it switches live.
+  bool get howToShowsPad => pads.connected > 0;
+  FlowKey? _keyRepeat; // How to Play: the Left or Right key held now (it repeats like a held controller direction)
+  double _keyRepeatLeft = 0;
+  Set<LogicalKeyboardKey> _keysHeld = const {}; // the keys held now (from the last key event)
+  bool _padsSeen = false; // a controller has shown up: until then the keys work exactly as before
+  bool _padsListening = false; // the fighters took the controllers last frame
+  late final List<HeldButtons> _padHeld = List.filled(inputs.length, HeldButtons.none); // what each player's controllers held last frame
+
   final p1Input = PlayerInput();
   final p2Input = PlayerInput();
+
+  /// Each fighter's buttons, in player order (Task 10.0: one input per fighter; the keys and controllers write here).
+  late final List<PlayerInput> inputs = [p1Input, p2Input, PlayerInput(), PlayerInput()]; // (Moss and Violet: 4 PLAYERS)
   late final Fighter p1;
   late final Fighter p2;
+
+  /// The JOIN screen's four fighters standing in guard on their cards (Task 10.1: only drawn there).
+  late final List<Fighter> joinFighters = [
+    for (var i = 0; i < roster.length; i++)
+      Fighter(
+          color: roster[i].colour,
+          art: roster[i].makeArt(),
+          input: PlayerInput(),
+          facingRight: true,
+          startPosition: Vector2(_Screens.joinCardX(i), _Screens.joinFeetY),
+          arena: ArenaLayout.empty),
+  ];
+
+  /// The fighters playing, in player order (the match's: Prism and Ember, or 4 PLAYERS' joined slots).
+  List<Fighter> get fighters => match.fighters;
+
+  /// The fight is on screen (the fighters are shown: a match or the demo; not the menus or the initials).
+  bool get fightersShown => _fightersShown;
+  bool _fightersShown = true;
+
+  /// A fighter out of the round (Task 10.0) is still drawn this long after it went out (its knockout), then not.
+  static const double outShownTime = 1.5;
+  final Map<Fighter, double> _outFor = {}; // how long each has been out
   late final MatchController match;
 
   /// The screens: title, menus, the match, pause, results.
@@ -218,8 +368,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _arenaLabel; // the arena's name under the banner at the start of a round
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
-  late final TextComponent _p1Corner; // "PRISM"
-  late final TextComponent _p2Corner; // "EMBER" or "EMBER (CPU)"
+  late final List<TextComponent> _corners;
+  final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
@@ -239,12 +389,16 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
-  // Screen shake: how hard, how long it lasts in total, and how long is left.
-  final _random = Random();
-  double _shakeStrength = 0;
-  double _shakeTime = 0;
-  double _shakeLeft = 0;
-  Vector2 _shakeOffset = Vector2.zero(); // added on top of where the camera follows
+  /// Task 9.1: the camera's shake, kick, zoom punches, slow motion, flash and dark edge (see camera_fx.dart).
+  final fx = CameraFx();
+
+  /// Task 9.1: controller rumble on big moments (see rumble.dart).
+  final Rumble rumble;
+
+  ScoreStore? _store; // where SCREEN SHAKE is kept (rf_shake)
+  MatchPhase _phaseSeen = MatchPhase.title; // (a round's deciding knockout: fighting -> roundOver)
+  int _tickSeen = 0; // the last whole second of the final seconds that ticked
+  bool _timerYellow = false; // (its text paint changes only when this does)
 
   /// The arena being played (see arenas.dart and [setArena]).
   Arena _arena;
@@ -295,24 +449,47 @@ class FighterGame extends FlameGame with KeyboardEvents {
     sounds.play(s);
   }
 
+  /// The one-line hint over a booth for its first [Stations.hintTime] inside (Task 8.5), or null: in the words of
+  /// the keys of the [player] inside (1: W A S D, 2: the arrows), or the stick if [pad] (they have a controller), with
+  /// how to get out early (hold S / Down / down).
+  static String? stationHint(StationState s, {required bool pad, required int player}) {
+    if (s.usedFor >= Stations.hintTime) return null;
+    final keys = pad ? 'the stick' : (player == 1 ? 'W A S D' : 'the arrows');
+    final down = pad ? 'down' : (player == 1 ? 'S' : 'Down');
+    final use = switch (s.station.kind) {
+      StationKind.missile => 'Steer with $keys',
+      StationKind.airStrike => 'Aim with $keys, attack to call the strike',
+      StationKind.quadcopter => 'Fly with $keys, attack to shoot',
+    };
+    return '$use, hold $down: get out';
+  }
+
+  /// Where [attacker]'s stick meets [defender] (feet space of the attacker: forward, up negative), for the impact star:
+  /// the near edge of their body along the stick, at the stick's height (Task 8.4).
+  static Offset stickContact(Fighter attacker, Fighter defender) {
+    final box = attacker.stickBox, body = defender.body;
+    final x = (attacker.facingRight ? body.left : body.right).clamp(box.left, box.right);
+    return Offset((x - attacker.position.x).abs() / fighterScale, (box.center.dy - attacker.position.y) / fighterScale);
+  }
+
   /// Not played in the title's demo: its wins belong to nobody (real matches keep them).
-  static const demoQuiet = {Sfx.win, Sfx.roundWin};
+  static const demoQuiet = {Sfx.win, Sfx.roundWin, Sfx.tick};
 
   /// The knockout sound for [f] knocked out by [cause] (Task 7.7), played over the hit's own sound.
   Sfx _koSound(Fighter f, KoCause cause) => switch (cause) {
-        KoCause.bomb || KoCause.mine || KoCause.missile => Sfx.koBlast,
+        KoCause.bomb || KoCause.mine || KoCause.missile || KoCause.airStrike => Sfx.koBlast,
         KoCause.fire => Sfx.koBurn,
         KoCause.sea => (arena.layout.seaUnder(f.position.x)?.lava ?? false) ? Sfx.sizzle : Sfx.splash,
         KoCause.pit || KoCause.spikes => Sfx.koPin,
         KoCause.saw => Sfx.koCut,
-        KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth => Sfx.koShred,
+        KoCause.punch || KoCause.stick || KoCause.dart || KoCause.drone || KoCause.booth => Sfx.koShred,
       };
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
   /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
   static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
-        Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results => MusicTrack.menu,
+        Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
         Screen.title => null,
       };
 
@@ -322,8 +499,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _updateLoops(bool stopped) {
     final live = !stopped && (flow.screen == Screen.playing || flow.demoRunning) && match.phase == MatchPhase.fighting;
     sounds.setLoops({
-      if (live && (p1.sawRunning || p2.sawRunning)) Sfx.saw,
-      if (live && (p1.thrusting || p2.thrusting)) Sfx.jetpack,
+      if (live && fighters.any((f) => f.sawRunning)) Sfx.saw,
+      if (live && fighters.any((f) => f.thrusting)) Sfx.jetpack,
       if (live && match.trails.any((t) => t.isBurningAnywhere)) Sfx.fire,
     });
   }
@@ -374,34 +551,48 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_FoldedFloor(this));
     camera.backdrop.add(_FoldedBackdrop(this)); // the folded sky, behind the world (screen space, parallax)
 
-    p1 = Fighter(
-      color: blue,
-      art: FoldedSwitchArt(), // the new folded art, or the classic one (Test Lab "Art style")
-      input: p1Input,
-      facingRight: true,
-      startPosition: Vector2(_arena.p1StartX, floorY),
-      arena: _arena.layout,
-    );
-    p2 = Fighter(
-      color: orange,
-      art: FoldedSwitchArt.ember(), // the folded Ember, or the classic one (Test Lab "Art style")
-      input: p2Input,
-      facingRight: false,
-      startPosition: Vector2(_arena.p2StartX, floorY),
-      arena: _arena.layout,
-    );
-    p1.onDash = p2.onDash = () => _play(Sfx.dash);
-    p1.onShove = p2.onShove = (shoved) {
-      _play(Sfx.shove); // a body bump (the dash sound already played)
-      shoved.flash();
-      (shoved == p1 ? p2 : p1).art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
-    };
-    p1.onSpring = p2.onSpring = () => _play(Sfx.spring);
-    p1.onJump = p2.onJump = () => _play(Sfx.jump);
-    for (final f in [p1, p2]) {
+    // The fighters, from the roster (their colour and art) at the arena's starts, player 1 facing right.
+    final starts = startsFor(_arena, inputs.length);
+    final made = [
+      for (var i = 0; i < inputs.length; i++)
+        Fighter(
+          color: roster[i].colour,
+          art: roster[i].makeArt(), // the folded art, or the classic one (Test Lab "Art style")
+          input: inputs[i],
+          facingRight: i.isEven,
+          startPosition: Vector2(starts[i].x, floorY),
+          arena: _arena.layout,
+        ),
+    ];
+    p1 = made[0];
+    p2 = made[1];
+    for (final f in made) {
+      f.onDash = () => _play(Sfx.dash);
+      f.onShove = (shoved) {
+        _play(Sfx.shove); // a body bump (the dash sound already played)
+        shoved.flash();
+        fx.event(CameraEvent.shove);
+        fx.kick(Offset(shoved.position.x - f.position.x, 0), CameraFx.punchKick);
+        f.art.shoveLanded(); // (drawing only: the folded art's shoulder charge)
+      };
+      f.onSpring = () {
+        _play(Sfx.spring);
+        fx.event(CameraEvent.spring);
+      };
+      f.onDashIntoWall = () => fx.event(CameraEvent.dashIntoWall);
+      f.onJump = () => _play(Sfx.jump);
+    }
+    for (final f in made) {
       f.onSwing = () => _play(Sfx.swing);
-      f.onLand = () => _play(Sfx.land);
-      f.onKo = (cause) => _play(_koSound(f, cause)); // (layered on the hit's own sound)
+      f.onLand = () {
+        _play(Sfx.land);
+        if (f.lastFallDrop > CameraFx.highFall) fx.event(CameraEvent.highLanding);
+      };
+      f.onKo = (cause) {
+        _play(_koSound(f, cause)); // (layered on the hit's own sound)
+        // (No zoom punch: every knockout ends the round, and the slow motion's gentler zoom does it, see [_updateFx].)
+        rumble.play(_padsOf(f), Rumble.ko);
+      };
       f.onStickBreak = f.onFanBreak = () {
         _play(Sfx.stickBreak);
         f.art.crumpleStick(); // (a used-up fan crumples the same way)
@@ -421,34 +612,48 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_BinnedItem(f, kind)); // it drops from the hand, crumples into a ball and fades (only a drawing)
       };
     }
-    world.addAll([p1, p2]);
+    world.addAll(made);
     camera.viewport.add(_TitleBand(this)); // fixed on screen, under the title text
-    match = MatchController(p1, p2)
+    camera.viewport.add(_CameraFxOverlay(this)); // Task 9.1: the white flash and the dark screen edge, over the world, under the text
+    match = MatchController(p1, p2, more: made.sublist(2))
+      ..classicFighters = [p1, p2] // (2 PLAYERS, Survival and the demo: Prism and Ember; 4 PLAYERS: whoever joined)
+      ..useFighters([p1, p2])
       ..onHit = (defender) {
-        final attacker = defender == p1 ? p2 : p1;
-        if (attacker.state == FighterState.attacking) attacker.art.impact(landed: true); // (drawing only: the folded art's impact star and hit-stop)
+        final attacker = defender.koBy ?? match.nearestEnemy(defender) ?? defender; // (who did it; with two fighters, the other)
+        if (attacker.state == FighterState.attacking) {
+          attacker.art.impact(landed: true, at: attacker.isStickSwing ? stickContact(attacker, defender) : null); // (drawing only: the impact star and hit-stop)
+        }
         _play(defender.koCause == KoCause.stick ? Sfx.stickHit : Sfx.punch);
         defender.flash();
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        if (defender.state == FighterState.defeated) fx.event(CameraEvent.koHit);
+        fx.kick(Offset(defender.position.x - attacker.position.x, 0), CameraFx.punchKick);
+        rumble.play(_padsOf(defender), Rumble.hit);
+        rumble.play(_padsOf(attacker), Rumble.landed);
       }
       ..onBlock = (contact) {
-        for (final f in [p1, p2]) {
+        for (final f in fighters) {
           if (f.state == FighterState.attacking) f.art.impact(); // (drawing only)
           if (f.isBlocking) f.art.blocked(); // (drawing only: the folded shield lights up)
         }
         _play(Sfx.block);
         world.add(_Spark(Vector2(contact.dx, contact.dy)));
-        _shake(blockShakeStrength, blockShakeTime);
+        fx.event(CameraEvent.block);
+        for (final f in fighters) {
+          if (f.isBlocking) rumble.play(_padsOf(f), Rumble.block);
+        }
       }
       ..onPickup = ((_) => _play(Sfx.pickup))
       ..onThrow = ((_) => _play(Sfx.grenadeThrow))
       ..onDartThrow = ((_) => _play(Sfx.dart))
       ..onFanHit = (blown) {
         _play(Sfx.wind); // a gust
-        _shake(blockShakeStrength, blockShakeTime);
+        fx.event(CameraEvent.shove);
+        final from = match.nearestEnemy(blown) ?? blown; // (the fan's swinger: with two fighters, the other)
+        fx.kick(Offset(blown.position.x - from.position.x, 0), CameraFx.punchKick);
       }
       ..onFanSwing = (swinger, what) {
-        if (!isProd) debugPrint('[fan] ${swinger == match.p1 ? 'P1' : 'P2'} swing: $what'); // QA/dev only
+        if (!isProd && lab.logFanSwings) debugPrint('[fan] P${match.playerOf(swinger)} swing: $what'); // (Test Lab "Log fan swings")
       }
       ..onMineFizzle = (mine) {
         _play(Sfx.fizzle);
@@ -460,7 +665,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+        _blastFx(Offset(mine.x, mine.surfaceY - Mine.height), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught, radius: Mine.blastRadius);
       }
       ..onBurst = (bomb, caught) {
         _play(Sfx.blast);
@@ -468,40 +673,61 @@ class FighterGame extends FlameGame with KeyboardEvents {
         for (final f in caught) {
           f.flash();
         }
-        // A strong shake if it caught someone, a small one if it missed.
-        _shake(caught.isEmpty ? blockShakeStrength : blastShakeStrength, blastShakeTime);
+        // A strong shake if it caught someone, a smaller one if it missed.
+        _blastFx(Offset(bomb.x, bomb.y), caught.isEmpty ? CameraEvent.blastMiss : CameraEvent.blast, caught, radius: Bomb.blastRadius);
       }
-      ..onIgnite = ((_) => _play(Sfx.ignite))
+      ..onStrikeBlast = (b, caught) {
+        // Task 10.4: an air strike missile (a grenade's blast, the big blast effects); Task 10.9: a quadcopter crashing
+        // (a small one, about half the shake).
+        final drone = b.cause == KoCause.drone;
+        _play(Sfx.blast);
+        world.add(_Burst(Vector2(b.centre.dx, b.centre.dy), radius: b.radius));
+        for (final f in caught) {
+          f.flash();
+        }
+        _blastFx(b.centre, drone ? CameraEvent.droneBlast : CameraEvent.airStrikeBlast, caught, radius: b.radius);
+      }
+      ..onIgnite = ((_) {
+        _play(Sfx.ignite);
+        fx.event(CameraEvent.fireCatches);
+      })
       ..onBurn = (burned) {
         _play(Sfx.punch);
         burned.flash();
         world.add(_Whoosh(Vector2(burned.position.x, burned.position.y - 10)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.fireCatches);
+        fx.event(CameraEvent.koHit);
       }
       ..onFight = (() => _play(Sfx.fight))
       ..onCountdownStart = (() => _play(Sfx.ready))
-      ..onRoundWon = ((_) => _play(Sfx.roundWin))
-      ..onOpponentBeaten = (() => _play(Sfx.streak))
+      ..onRoundWon = ((_) {
+        if (!match.matchDecided) _play(Sfx.roundWin); // (the round that takes the match: only the match-win sound, round_win.mp3 once)
+      })
       ..onTimeUp = (() => _play(Sfx.timeUp))
       ..onMineSet = ((_) => _play(Sfx.mineSet))
       ..onPour = ((_) => _play(Sfx.pour))
       ..onMatchWon = () {
-        // A Survival run ending is silent for now: Sfx.runOver (and run_over.mp3) stay in the list, to come back later.
+        // (A Survival run ends silently.)
         if (match.mode != GameMode.survival) _play(Sfx.win);
       };
     final store = createBrowserStore();
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     sounds.useStore(store); // the SOUND setting is remembered (rf_sound)
+    _store = store;
+    _readShakeSetting(); // ...and SCREEN SHAKE (rf_shake)
     flow = ScreenFlow(match,
         soundLabel: () => sounds.level.label,
         changeSound: sounds.stepLevel,
         musicLabel: () => sounds.music.level.label,
         changeMusic: sounds.music.stepLevel,
+        shakeLabel: () => fx.level.label,
+        changeShake: stepShake,
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
-    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds);
+    lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds,
+        cameraFx: _labCameraFx, trauma: () => fx.trauma);
     arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
@@ -517,31 +743,40 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_Flames(this));
     world.add(_Wind(this));
     world.add(_SeaWater(this));
-    match.hazards.onWallHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
-    match.hazards.onBlockHit = (_, broke) => _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
-    for (final f in [p1, p2]) {
+    void wallHit(bool broke) {
+      _play(broke ? Sfx.wallBreak : (match.hazards.sawing ? Sfx.sawCut : Sfx.wallHit));
+      fx.event(broke ? CameraEvent.wallBreak : CameraEvent.wallHit);
+      if (match.hazards.sawing) _sawCutAt = _clock; // (a chainsaw cutting a wall: the light rumble, see [_updateFx])
+    }
+
+    match.hazards.onWallHit = (_, broke) => wallHit(broke);
+    match.hazards.onBlockHit = (_, broke) => wallHit(broke);
+    for (final f in fighters) {
       f.onSpikes = () {
         _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, f.position.y - f.size.y / 2)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
       };
       f.onPit = () {
         _play(Sfx.punch);
         f.flash();
         world.add(_Pop(Vector2(f.position.x, floorY - Pit.tackHeight)));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
       };
       f.onSea = () {
         _play(Sfx.punch);
         world.add(_Splash(Vector2(f.position.x, floorY + Sea.surfaceDrop), lava: arena.layout.seaUnder(f.position.x)?.lava ?? false));
-        _shake(hitShakeStrength, hitShakeTime);
+        fx.event(CameraEvent.splash);
       };
       f.onMineRefused = () => _play(Sfx.nope);
     }
     world.add(_StationBooths(this));
     world.add(_StationFronts(this));
     world.add(_StationShots(this));
+    world.add(_StrikeCrosshairs(this));
     match.stations
       ..onEnter = ((_, _) => _play(Sfx.stationEnter))
       ..onMissileLaunch = ((_) => _play(Sfx.missile))
@@ -550,7 +785,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onStrike = (s, broke) {
         if (broke) {
           _play(Sfx.wallBreak);
-          _shake(blockShakeStrength, blockShakeTime);
+          final box = s.station.rect(floorY);
+          _blastFx(box.center, CameraEvent.boothBreak, const [], radius: max(box.width, box.height) / 2); // (one inside: its own KO, see onBoothKo)
+          final inside = s.user;
+          if (inside != null) rumble.play(_padsOf(inside), Rumble.booth);
         } else {
           _play(Sfx.wallHit);
         }
@@ -558,21 +796,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..onMissileBlast = (m) {
         _play(Sfx.blast);
         world.add(_Burst(Vector2(m.x, m.y), radius: Missile.blastRadius)); // a blast bigger than a grenade's
-        _shake(blastShakeStrength, blastShakeTime);
+        final at = Offset(m.x, m.y);
+        _blastFx(at, CameraEvent.missileBlast, [for (final f in fighters) if ((f.body.center - at).distance <= Missile.blastRadius) f], radius: Missile.blastRadius);
       }
-      ..onRobotShoot = ((_) => _play(Sfx.dart))
-      ..onRobotBroken = (r) {
+      ..onDroneShoot = ((_) => _play(Sfx.dart))
+      ..onDroneEmpty = ((_) => _play(Sfx.droneEmpty))
+      ..onDroneBroken = (r) {
         _play(Sfx.wallBreak);
-        world.add(_Burst(Vector2(r.x, r.y - Robot.height / 2), radius: FighterGame.puffRadius));
+        world.add(_Burst(Vector2(r.x, r.y - Drone.height / 2), radius: FighterGame.puffRadius));
       }
-      ..onLaunch = ((_) => _play(Sfx.launcher));
+      ..onAirStrikeCalled = ((_) => _play(Sfx.airStrike)) // (the warning starts)
+      ..onStrikeFizzle = (m, {required lava}) {
+        _play(Sfx.fizzle);
+        world.add(_Splash(Vector2(m.x, floorY + Sea.surfaceDrop), lava: lava)); // (down in the sea or lava: no blast)
+      };
     world.add(_FloorItems(this));
     world.add(_ThrownBomb(this));
     world.add(_AimArcs(this));
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
-    _p1Corner = _text(Vector2(40, 40), 30, color: blue);
-    _p2Corner = _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: orange);
+    _corners = [for (var i = 0; i < match.all.length; i++) _cornerText(roster[i])];
     _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
@@ -607,42 +850,203 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// round, the menus and the initials snap straight to the fighters instead
   /// of gliding, so a round always starts from its start view.
   void _updateCamera(double dt) {
-    final a = p1.body, b = p2.body;
+    // Every fighter still in the round (Task 10.0): the first one, and a box round all the others (two fighters:
+    // exactly player 1's and player 2's bodies, as always).
+    final framed = match.inRound;
+    final a = framed.first.body, b = framed.length == 1 ? a : framed.skip(1).map((f) => f.body).reduce((x, y) => x.expandToInclude(y));
     if (builderOpen) return _builderCamera();
-    final extras = match.stations.cameraTargets; // a missile, robot or launcher grenade out: framed too
-    if (!p1.isVisible || match.roundsStarted != _roundsSeen) {
+    final extras = match.stations.cameraTargets; // a missile, a drone or an air strike's target zone: framed too
+    if (!fightersShown || match.roundsStarted != _roundsSeen) {
       _roundsSeen = match.roundsStarted;
       followCamera.snap(a, b, extras);
+      fx.clear(); // (and nothing left over from the last round's knockout: no slow-motion pull, zoom punch or shake)
     } else {
       followCamera.follow(dt, a, b, extras);
     }
-    final at = followCamera.shaken(Offset(_shakeOffset.x, _shakeOffset.y)); // never past the world's edges
+    // Task 9.1: the effects on top of the followed view (see camera_fx.dart).
+    var c = followCamera.centre, z = followCamera.zoom;
+    {
+      final spot = fx.slowSpot;
+      if (spot != null) {
+        // Towards the knockout, but not so far that the other fighter (or a shot) leaves the view: less if it would.
+        var pull = CameraFx.slowPull * fx.slowWeight;
+        for (var i = 0; i < 5; i++) {
+          if (CameraFx.zoomKeeping(followCamera.clampedFor(Offset.lerp(c, spot, pull)!, z), [a, b, ...extras], 0) >= z - 1e-9) break;
+          pull /= 2;
+        }
+        c = Offset.lerp(c, spot, pull)!;
+      }
+      final closer = fx.punchNow + CameraFx.slowZoom * fx.slowWeight + (_finalSeconds && !match.demo ? CameraFx.creepFor(match.roundTimeLeft) : 0);
+      if (closer > 0 || spot != null) {
+        // Closer, but never hiding a fighter or a shot: checked from where the view really ends up (kept inside the
+        // world at that zoom), twice, as moving it back in can bring a fighter nearer the edge.
+        final keep = [a, b, ...extras], base = z;
+        for (var i = 0; i < 2; i++) {
+          z = min(base * (1 + closer), CameraFx.zoomKeeping(followCamera.clampedFor(c, z), keep, base));
+        }
+        c = followCamera.clampedFor(c, z);
+        if (CameraFx.zoomKeeping(c, keep, base) < z) z = CameraFx.zoomKeeping(c, keep, base);
+      }
+    }
+    // The shake and the kick (screen pixels: world pixels at this zoom), and the tilt; never past the world's edges.
+    final tiltReach = fx.level == ShakeLevel.full ? fx.shake * fx.shake * CameraFx.maxTilt : 0.0;
+    final (at, zz) = followCamera.shakenView((fx.shakeOffset + fx.kickOffset) / z,
+        tilt: fx.tilt, reach: (fx.shakeSize + fx.kickOffset.distance) / z, tiltReach: tiltReach, at: c, z: z);
     camera.viewfinder
-      ..zoom = followCamera.zoom
+      ..zoom = zz
+      ..angle = fx.tilt
       ..position = Vector2(at.dx, at.dy);
   }
 
   /// Every component in the world and on the screen (Test Lab's "Demo stats" and the soak test).
   int get componentCount => world.descendants().length + camera.viewport.descendants().length;
 
-  /// Start a screen shake, unless a stronger one is already running.
-  void _shake(double strength, double time) {
-    if (_shakeLeft > 0 && _shakeStrength > strength) return;
-    _shakeStrength = strength;
-    _shakeTime = _shakeLeft = time;
+  /// The pads of the controllers playing [f] (none for a keyboard player, a CPU or in the demo), for the rumble.
+  List<int> _padsOf(Fighter f) {
+    if (match.demo || match.isCpu(f)) return const [];
+    return [for (final p in _padFramesOf(match.playerOf(f))) p.index];
   }
 
-  void _updateShake(double dt) {
-    if (_shakeLeft <= 0) return;
-    _shakeLeft -= dt;
-    if (_shakeLeft <= 0) {
-      _shakeOffset = Vector2.zero(); // back to normal
-      return;
-    }
-    // Jump to a random offset each frame, getting gentler as the shake ends.
-    final s = _shakeStrength * (_shakeLeft / _shakeTime);
-    _shakeOffset = Vector2((_random.nextDouble() * 2 - 1) * s, (_random.nextDouble() * 2 - 1) * s);
+  /// 4 PLAYERS (Task 10.1): what joined player [player]'s slot (null: nobody, or not 4 PLAYERS).
+  InputSource? _sourceOf(int player) =>
+      match.mode == GameMode.party && player <= flow.party.slots.length ? flow.party.slots[player - 1].source : null;
+
+  /// The controllers driving player [player] this frame: in 4 PLAYERS the one that joined its slot; otherwise
+  /// 2 PLAYERS' and Survival's fixed wiring (see Gamepads.padsFor).
+  List<PadFrame> _padFramesOf(int player) {
+    if (match.mode != GameMode.party) return pads.padsFor(player, match.mode);
+    final src = _sourceOf(player);
+    return src != null && src.isPad ? pads.framesOf(src.pad) : const [];
   }
+
+  /// The key set driving player [player]: in 4 PLAYERS the set that joined its slot (A or B); otherwise the fixed one.
+  KeyMap? _keysOf(int player) {
+    if (match.mode != GameMode.party) return keysFor(match.mode, player);
+    return switch (_sourceOf(player)?.kind) { SourceKind.keysA => player1Keys, SourceKind.keysB => player2Keys, _ => null };
+  }
+
+  /// [at] is inside what the camera shows now.
+  bool _onScreen(Offset at) => followCamera.visible.contains(at);
+
+  /// A blast at [at] ([e]: what kind, [radius]: its blast circle) that caught [caught] (Task 10.3): the shockwave
+  /// ring; the shake (less far from the view, at least half its full amount on screen) and a kick away from it; on
+  /// screen a zoom punch, the flash and the dark edge, and a short hit stop; the rumble on the pads of every fighter on
+  /// screen (full if caught, weaker further away).
+  void _blastFx(Offset at, CameraEvent e, List<Fighter> caught, {required double radius}) {
+    world.add(_Shockwave(Vector2(at.dx, at.dy), radius * CameraFx.ringScale));
+    final view = followCamera.centre, onScreen = _onScreen(at);
+    fx.event(e, at: at, viewCentre: view, onScreen: onScreen);
+    fx.kick(view - at, CameraFx.blastKick * CameraFx.distanceShare(at, view, onScreen: onScreen));
+    if (onScreen || caught.isNotEmpty) {
+      fx.punch(CameraFx.blastPunch);
+      fx.flash(peak: caught.isNotEmpty ? CameraFx.flashPeak : CameraFx.blastFlash);
+      final stop = fx.blastHitStop(caught: caught.isNotEmpty);
+      if (stop > 0 && match.phase == MatchPhase.fighting) match.hitStopLeft = max(match.hitStopLeft, stop);
+    }
+    for (final f in fighters) {
+      if (!caught.contains(f) && !_onScreen(f.body.center)) continue;
+      rumble.blastNear(_padsOf(f), (f.body.center - at).distance, caught: caught.contains(f));
+    }
+  }
+
+  double _sawCutAt = -1; // when a chainsaw last cut a wall or a block (the clock)
+
+  /// Every frame: the camera effects move on ([dt] game time, [realDt] real), a chainsaw cutting keeps its rumble,
+  /// a round's deciding knockout starts the slow motion and the flash, the final seconds tick, and the rumble is only
+  /// allowed while people fight a round.
+  void _updateFx(double dt, double realDt, {required bool frozen}) {
+    fx
+      ..demo = match.demo
+      ..update(frozen ? 0 : dt, realDt: realDt);
+    final fighting = match.phase == MatchPhase.fighting;
+    final playing = flow.screen == Screen.playing && !frozen && !match.demo;
+    for (final f in fighters) {
+      if (fighting && f.sawCutting && (_clock - _sawCutAt < 0.15 || match.hazards.sawing)) fx.holdTrauma(CameraFx.sawRumble);
+      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f));
+    }
+    // A round's deciding knockout (not a time-out): slow motion towards it, the flash and the dark edge.
+    if (_phaseSeen == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
+      final down = fighters.where((f) => f.state == FighterState.defeated).toList();
+      if (down.isNotEmpty) {
+        fx.slowMotion(down.map((f) => f.body.center).reduce((a, b) => (a + b) / 2));
+        fx.flash(peak: CameraFx.koFlash);
+      }
+    }
+    _phaseSeen = match.phase;
+    // The final seconds: a quiet tick at each of the last [CameraFx.ticks].
+    final whole = match.roundTimeLeft.ceil();
+    if (fighting && whole <= CameraFx.ticks && whole >= 1 && whole != _tickSeen && match.roundTimeLeft < whole) _play(Sfx.tick);
+    _tickSeen = fighting ? whole : 0;
+    // Rumble: only while people fight a round; a pause, a menu, the demo or the round's end stops it (one already
+    // going at the round's deciding knockout runs out, the round's end screen starts none).
+    rumble
+      ..allowed = playing && fighting
+      ..update(realDt);
+    if (!playing || !(fighting || match.phase == MatchPhase.roundOver)) rumble.stopAll();
+  }
+
+  /// The SCREEN SHAKE setting: [level] for the camera and the rumble, remembered in the browser (rf_shake).
+  set shakeLevel(ShakeLevel level) {
+    fx.level = rumble.level = level;
+    if (level == ShakeLevel.off) {
+      fx.clear(); // (nothing left shaking)
+      rumble.stopAll();
+    }
+    _store?.write(shakeSettingKey, level.name);
+  }
+
+  ShakeLevel get shakeLevel => fx.level;
+
+  /// Step SCREEN SHAKE: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
+  void stepShake(int step) => shakeLevel = ShakeLevel.values[(fx.level.index + step) % ShakeLevel.values.length];
+
+  void _readShakeSetting() {
+    final saved = _store?.read(shakeSettingKey);
+    fx.level = rumble.level = ShakeLevel.values.where((l) => l.name == saved).firstOrNull ?? ShakeLevel.full;
+  }
+
+  /// Test Lab "Camera FX": play [TestLab.cameraFxNames]' effect [which] now, between or on the fighters.
+  void _labCameraFx(int which) {
+    switch (TestLab.cameraFxNames[which]) {
+      case 'punch':
+        fx.event(CameraEvent.hit);
+        fx.event(CameraEvent.koHit);
+        fx.kick(Offset(p2.position.x - p1.position.x, 0), CameraFx.punchKick);
+        fx.punch(CameraFx.koPunch);
+      case 'block':
+        fx.event(CameraEvent.block);
+      case 'grenade blast':
+        _blastFx(p2.body.center, CameraEvent.blast, [p2], radius: Bomb.blastRadius);
+      case 'grenade miss':
+        _blastFx(Offset((p1.position.x + p2.position.x) / 2, p2.body.center.dy), CameraEvent.blastMiss, const [], radius: Bomb.blastRadius);
+      case 'mine blast':
+        _blastFx(p2.body.center, CameraEvent.blast, [p2], radius: Mine.blastRadius);
+      case 'air strike':
+        _blastFx(p2.body.center, CameraEvent.airStrikeBlast, [p2], radius: Bomb.blastRadius);
+      case 'missile blast':
+        _blastFx(p2.body.center, CameraEvent.missileBlast, [p2], radius: Missile.blastRadius);
+      case 'booth breaks':
+        _blastFx(p2.body.center, CameraEvent.boothBreak, const [], radius: Bomb.blastRadius);
+      case 'fire catches':
+        fx.event(CameraEvent.fireCatches);
+      case 'wall breaks':
+        fx.event(CameraEvent.wallBreak);
+      case 'KO slow-mo':
+        fx.slowMotion(p2.body.center);
+        fx.flash();
+    }
+  }
+
+  /// The final seconds are on: the creep-in (not in the demo), the faint dark edge, the timer's pulse.
+  bool get _finalSeconds => match.phase == MatchPhase.fighting && match.roundTimeLeft < CameraFx.finalTime;
+
+  /// A fighter's name in its corner of the screen during a match (see RosterEntry.corner), in its colour.
+  TextComponent _cornerText(RosterEntry r) => switch (r.corner) {
+        HudCorner.topLeft => _text(Vector2(40, 40), 30, color: r.colour),
+        HudCorner.topRight => _text(Vector2(arenaWidth - 40, 40), 30, anchor: Anchor.topRight, color: r.colour),
+        HudCorner.bottomLeft => _text(Vector2(40, arenaHeight - 60), 30, anchor: Anchor.bottomLeft, color: r.colour),
+        HudCorner.bottomRight => _text(Vector2(arenaWidth - 40, arenaHeight - 60), 30, anchor: Anchor.bottomRight, color: r.colour),
+      };
 
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
@@ -661,8 +1065,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void update(double dt) {
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
-    final gameDt = isProd ? dt : lab.gameTime(dt);
+    // (Task 9.1: a round's deciding knockout runs in slow motion for a moment, see CameraFx.timeScale.)
+    final gameDt = (isProd ? dt : lab.gameTime(dt)) * fx.timeScale;
     if (!isProd) lab.update(gameDt);
+    _readPads(dt);
+    _repeatHeldKeys(dt);
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
@@ -671,7 +1078,20 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
       sounds.stopLoops(); // a new screen: no loop carries over
-      if (_soundScreen == Screen.title) sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+      if (_soundScreen == Screen.title) {
+        sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
+        _readShakeSetting(); // (...and SCREEN SHAKE back to FULL)
+      }
+    }
+    if (flow.screen == Screen.join) {
+      for (final f in joinFighters) {
+        f.update(gameDt); // (their guard: breathing, as in a match)
+      }
+    }
+    if (flow.screen == Screen.howToPlay) {
+      howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
+    } else if (howTo.running) {
+      howTo.close(); // left the screen: nothing of the demos is kept
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateLoops(frozen || gameDt == 0);
@@ -679,11 +1099,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
         want: musicFor(flow.screen),
         dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
-    for (final f in [p1, p2]) {
-      if (f.fellInSea) f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the water, out of sight
+    for (final f in fighters) {
+      if (f.floats) {
+        f.floatT += frozen ? 0 : gameDt; // in the sea: it floats (drawn by the sea, see _SeaWater)
+      } else if (f.fellInSea) {
+        f.sunk = min(f.sunk + sinkSpeed * (frozen ? 0 : gameDt), f.size.y + 40); // into the lava, out of sight
+      }
     }
     _clock += dt;
-    _updateShake(frozen ? 0 : gameDt);
+    _updateFx(gameDt, dt, frozen: frozen);
     _showFlatSkyAndFloor(!ArtStyle.folded); // (the folded style draws its own: _FoldedBackdrop, _FoldedFloor)
 
     final screen = flow.screen;
@@ -694,7 +1118,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final demo = flow.demoRunning;
     flow.reportLive(_live, DateTime.now());
     // No fighters on the menus and the initials; on the title only in the demo.
-    p1.isVisible = p2.isVisible = (demo || !flow.onMenus) && !onEntry;
+    _fightersShown = (demo || !flow.onMenus) && !onEntry;
+    for (final f in match.all) {
+      // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime]. Not playing: hidden.)
+      _outFor[f] = f.isOut ? (_outFor[f] ?? 0) + (frozen ? 0 : gameDt) : 0;
+      f.isVisible = _fightersShown && fighters.contains(f) && _outFor[f]! < outShownTime;
+    }
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
     _updateCamera(frozen ? 0 : gameDt);
@@ -706,12 +1135,29 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Only the match itself shows the timer and the corner labels.
     final inPlay = !flow.onMenus && !onWinner && !onEntry;
     _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
+    // The final seconds (Task 9.1): the timer grows at each second and is danger yellow for the first half of it.
+    final finalSecs = inPlay && _finalSeconds;
+    _timer.scale.setAll(finalSecs ? CameraFx.timerScaleFor(match.roundTimeLeft) : 1);
+    final yellow = finalSecs && CameraFx.timerYellowFor(match.roundTimeLeft);
+    if (yellow != _timerYellow) {
+      _timerYellow = yellow;
+      _timer.textRenderer = UiText.paint(44, yellow ? dangerYellow : const Color(0xFFFFFFFF));
+    }
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
     // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
-    _p1Corner.text = inPlay ? 'PRISM' : '';
-    _p2Corner.text = inPlay ? (match.p2IsCpu ? 'EMBER (CPU)' : 'EMBER') : '';
+    for (var i = 0; i < _corners.length; i++) {
+      // (Player 2 says when the CPU plays it, as always; player 1's label never did. Only the fighters playing.)
+      final f = match.all[i];
+      _corners[i].text = !inPlay || !fighters.contains(f) ? '' : (i > 0 && match.isCpu(f) ? '${roster[i].name} (CPU)' : roster[i].name);
+      // (4 PLAYERS: out of the round, the name dims; see _ScorePips for its X.)
+      final dim = f.isOut && match.mode == GameMode.party;
+      if (dim != _cornerDim[i]) {
+        _cornerDim[i] = dim;
+        _corners[i].textRenderer = UiText.paint(30, dim ? roster[i].colour.withValues(alpha: 0.4) : roster[i].colour);
+      }
+    }
     _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
@@ -736,7 +1182,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (onWinner && _winnerColorFor != colourSide) {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
-      final colour = _winnerColorFor == 1 ? blue : orange;
+      final colour = rosterFor(max(1, _winnerColorFor)).colour;
       _winner.textRenderer = UiText.paint(88, colour, title: true);
       _streakLine.textRenderer = UiText.paint(32, colour);
     }
@@ -753,8 +1199,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// go at once, so nothing from the demo shows on the menu.
   void _clearEffects() {
     world.removeAll(world.children.where(_isEffect).toList());
-    _shakeLeft = 0;
-    _shakeOffset = Vector2.zero();
+    fx.clear();
+    rumble.stopAll();
   }
 
   // --- The arena builder (Test Lab, QA and dev only; see arena_builder.dart and arena_builder_ui.dart) ---
@@ -827,10 +1273,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, _p1Corner, _p2Corner, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
-    p1.isVisible = p2.isVisible = false;
+    _fightersShown = false;
+    for (final f in match.all) {
+      f.isVisible = false;
+    }
     _followArena();
     _builderCamera();
     super.update(dt);
@@ -867,13 +1316,117 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static bool _isEffect(Component c) =>
       c is _Spark || c is _Burst || c is _Pop || c is _DroppedPack || c is _BinnedItem || c is _Splash || c is _Whoosh;
 
-  /// Send the keys to the fighters (not while the CPU plays both of them).
+  /// Send the keys to the fighters (not while the CPU plays both of them), with what their controllers hold.
   void _applyHeldKeys(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
-    if (!match.cpuVsCpu) applyKeys(match.mode, event, keysPressed, p1Input, p2Input);
+    if (!match.cpuVsCpu) {
+      if (match.mode == GameMode.party) {
+        // 4 PLAYERS: each slot's own key set (if a key set joined it), with its own controller's buttons.
+        for (var i = 0; i < inputs.length; i++) {
+          if (!fighters.contains(match.all[i])) continue;
+          final keys = _keysOf(i + 1), held = Gamepads.heldOf(_padFramesOf(i + 1));
+          keys != null ? keys.apply(event, keysPressed, inputs[i], also: held) : held.writeTo(inputs[i]);
+        }
+      } else {
+        applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
+      }
+    }
+  }
+
+  // --- Game controllers (Task 8.0; the rules are in gamepad.dart) ---
+
+  /// The screens where a held direction repeats (never in a fight).
+  static const _repeatScreens = {
+    Screen.mainMenu, Screen.howToPlay, Screen.leaderboard, Screen.initials, Screen.paused, Screen.results, //
+  };
+
+  /// Once per frame: read the controllers, send their screen keys the way the keyboard's go, and their
+  /// buttons to the fighters. Ignored completely while the Test Lab panel or the arena builder is open.
+  void _readPads(double dt) {
+    pads.update(dt,
+        ignore: builderOpen || (!isProd && lab.open),
+        repeat: _repeatScreens.contains(flow.screen),
+        hintShowing: flow.screen == Screen.mainMenu);
+    KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
+    if (pads.frames.isNotEmpty) _padsSeen = true;
+    if (!_padsSeen) return;
+    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+    if (flow.screen == Screen.join) {
+      // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
+      // leaves (or with nobody in, goes back to the menu).
+      for (final f in pads.frames) {
+        final src = InputSource.pad(f.index), p = f.pressed;
+        if (p.contains(PadAction.attack) || p.contains(PadAction.jump)) flow.joinPress(src);
+        if (p.contains(PadAction.block)) flow.joinLeave(src);
+        if (p.contains(PadAction.pause)) {
+          flow.joinStart(src); // (Options also means "back" elsewhere: not here)
+        } else if (p.contains(PadAction.back)) {
+          flow.joinLeave(src, back: true);
+        }
+      }
+      return;
+    }
+    var used = false;
+    final screen = flow.screen;
+    for (final key in pads.flowKeys(inFight: flow.fightersListen)) {
+      if (flow.handleKey(key)) used = true; // the same path as the keys: the guards, the idle timers, "Still there?"
+      if (flow.screen != screen) break; // one screen change a frame (Circle and Square together: resume, not resume-and-pause)
+    }
+    _padsToFighters(pressesCount: !used);
+  }
+
+  /// How to Play: a held Left or Right key flips on through the pages, with the menus' repeat timing.
+  void _repeatHeldKeys(double dt) {
+    FlowKey? key;
+    if (flow.screen == Screen.howToPlay && !(!isProd && lab.open)) {
+      final left = _keysHeld.contains(LogicalKeyboardKey.keyA) || _keysHeld.contains(LogicalKeyboardKey.arrowLeft);
+      final right = _keysHeld.contains(LogicalKeyboardKey.keyD) || _keysHeld.contains(LogicalKeyboardKey.arrowRight);
+      if (left != right) key = left ? FlowKey.left : FlowKey.right;
+    }
+    if (key != _keyRepeat) {
+      _keyRepeat = key; // (just pressed: the key's own press flipped once already)
+      _keyRepeatLeft = Gamepads.repeatDelay;
+      return;
+    }
+    if (key == null) return;
+    _keyRepeatLeft -= dt;
+    if (_keyRepeatLeft > 0) return;
+    _keyRepeatLeft += Gamepads.repeatEvery;
+    flow.handleKey(key);
+  }
+
+  /// The controllers' buttons to the fighters: held buttons are the keyboard's OR the controller's,
+  /// written whenever the controller's change (so neither cancels the other out). [pressesCount] false:
+  /// a press this frame was for the screens (pause, resume...), not for the fighters.
+  void _padsToFighters({required bool pressesCount}) {
+    if (!flow.fightersListen) {
+      _padsListening = false;
+      return;
+    }
+    final starting = !_padsListening; // just started or resumed: catch up with what is held now
+    _padsListening = true;
+    for (var player = 1; player <= inputs.length; player++) {
+      final f = match.all[player - 1];
+      if (!fighters.contains(f) || match.isCpu(f)) continue; // (not playing; the CPU presses its own buttons, both in CPU vs CPU)
+      final input = inputs[player - 1];
+      final mine = _padFramesOf(player);
+      final held = Gamepads.heldOf(mine);
+      input.stick = Gamepads.stickOf(mine); // (the missile station points the missile anywhere with it)
+      if (starting || held != _padHeld[player - 1]) {
+        ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
+      }
+      _padHeld[player - 1] = held;
+      if (!pressesCount) continue;
+      final pressed = Gamepads.pressedOf(mine);
+      if (pressed.contains(PadAction.attack)) input.attackPressed = true;
+      if (pressed.contains(PadAction.dash)) input.dashPressed = true;
+      if (pressed.contains(PadAction.jump)) input.jumpPressed = true;
+      if (pressed.contains(PadAction.down)) input.throwAwayPressed = true;
+    }
   }
 
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
+    _keysHeld = Set.of(keysPressed);
     if (_builderTest && event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape && !lab.open) {
       endBuilderTest(); // a test match from the arena builder: Esc goes back to the builder
       return KeyEventResult.handled;
@@ -886,6 +1439,21 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (used && !lab.open && flow.fightersListen) _applyHeldKeys(event, keysPressed); // catch up with keys let go meanwhile
       if (used || lab.open) return KeyEventResult.handled;
     }
+    if (event is KeyDownEvent && flow.screen == Screen.join) {
+      // JOIN (Task 10.1): set A's attack (F) or set B's (, or 1) joins; their block (G, . or 2) leaves; Enter is START
+      // (if a key set has joined).
+      final k = event.logicalKey;
+      if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+        if (!flow.joinStart(const InputSource.keysA())) flow.joinStart(const InputSource.keysB());
+      }
+      if (player1Keys.attack.contains(k)) flow.joinPress(const InputSource.keysA());
+      if (player2Keys.attack.contains(k)) flow.joinPress(const InputSource.keysB());
+      if (player1Keys.block.contains(k)) flow.joinLeave(const InputSource.keysA());
+      if (player2Keys.block.contains(k)) flow.joinLeave(const InputSource.keysB());
+      if (k == LogicalKeyboardKey.keyM) sounds.toggleMute();
+      if (k == LogicalKeyboardKey.escape) flow.handleKey(FlowKey.back);
+      return KeyEventResult.handled;
+    }
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
@@ -893,7 +1461,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
         if (flow.fightersListen) {
           _applyHeldKeys(event, keysPressed);
-          for (final input in [p1Input, p2Input]) {
+          for (final input in inputs) {
             input.attackPressed = input.dashPressed = input.jumpPressed = false;
           }
         }
@@ -914,20 +1482,24 @@ class _Screens extends PositionComponent {
 
   static const Color dim = Color(0x99000000); // laid over the frozen match
   static const Color boxColour = Color(0xF00E1A2B);
-  static const double howToPlayLeft = 110; // the moves column...
-  static const double howToPlayRight = 690; // ...and the items column
-  static const double stickDrawScale = 1.2; // items are drawn bigger than in the arena (the small ones more so)...
-  static const double smallItemDrawScale = 1.6; // ...but small enough that all seven fit one under another
-  static const double itemRowTop = 196; // the first item's row...
-  static const double itemRowGap = 54; // ...and the gap between rows (seven items)
-  static const double itemTextSize = 20;
-  static const double itemLineGap = 24; // between the two lines of an item's description
   static const double initialsY = 420; // the three big letters...
   static const double initialsGap = 120; // ...this far apart
 
   static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
+  static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
+  static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
+
+  /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
+  /// The initials screen's controller hint, with the button chips.
+  static const padInitialsHint = <KeyPart>[
+    KeyPart.text('Controller:  Up/Down letter  ·  Left/Right move  ·'),
+    KeyPart('Cross'),
+    KeyPart.text('OK  ·'),
+    KeyPart('Circle'),
+    KeyPart.text('back'),
+  ];
 
   static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
 
@@ -974,8 +1546,11 @@ class _Screens extends PositionComponent {
       case Screen.mainMenu:
         _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
             FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
+        final padHint = game.pads.hint; // "Controller 1 connected", for a few seconds (bottom middle: clear of the corners)
+        if (padHint.isNotEmpty) _write(canvas, padHint, cx, padHintY, hintSize, colour: FighterGame.grey);
       case Screen.howToPlay:
-        _howToPlay(canvas);
+        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad); // (Task 8.1: pages of cards)
+        _backHint(canvas);
       case Screen.leaderboard:
         drawBoard(canvas, game.leaderboard.entries, streakLine: game.match.streak.bestText);
         _backHint(canvas);
@@ -998,50 +1573,163 @@ class _Screens extends PositionComponent {
         _write(canvas, 'Press any key to keep playing', cx, 320, 28);
         _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
-        _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
-            FighterGame.resultsChoicesY, 44, 30);
+        if (game.match.mode == GameMode.party) {
+          _write(canvas, 'Press attack for the next match   Esc  menu', cx, FighterGame.resultsChoicesY, 26, colour: FighterGame.grey);
+        } else {
+          _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
+              FighterGame.resultsChoicesY, 44, 30);
+        }
+      case Screen.join:
+        _join(canvas);
     }
   }
 
-  /// How to Play's line about the stations (see stations.dart).
-  static const stationsLine = 'Stations: hold S / Down to get in, 10 s inside. Break a booth to KO whoever is in it.';
+  // --- 4 PLAYERS' JOIN screen (Task 10.1) ---
+  static const double joinCardWidth = 270, joinCardGap = 30, joinCardTop = 150, joinCardBottom = 600, joinFeetY = 470;
 
-  /// Each move with player 1's and player 2's keys (How to Play and the Tab box).
-  static const moves = [
-    ('Move', 'A  D', 'Arrows'),
-    ('Jump', 'W', 'Up'),
-    ('Attack', 'F', ',  or  1'),
-    ('Block', 'G', '.  or  2'),
-    ('Dash: shove!', 'H', '/  or  3'),
-    ('Throw item away', 'S', 'Down'),
-    ('Pause', 'Esc', 'Esc'),
-    ('Controls', 'Tab', 'Tab'),
-  ];
+  /// The middle of slot [i]'s card.
+  static double joinCardX(int i) =>
+      (FighterGame.arenaWidth - (4 * joinCardWidth + 3 * joinCardGap)) / 2 + joinCardWidth / 2 + i * (joinCardWidth + joinCardGap);
+
+  static final Paint _cardFill = Paint(), _cardEdge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+
+  void _join(Canvas canvas) {
+    final party = game.flow.party;
+    const cx = FighterGame.arenaWidth / 2;
+    _write(canvas, '4 PLAYERS', cx, 70, 56);
+    if (party.canStart) {
+      // "Press START to fight", then the chips of everything that joined: Enter (if a key set joined) and each
+      // distinct controller type's own start button (OPTIONS / Menu / +).
+      final keys = party.slots.any((s) => s.source != null && !s.source!.isPad);
+      final starts = {
+        for (final sl in party.slots)
+          if (sl.source != null && sl.source!.isPad) KeyChips.label('Options', game.pads.styleOf(sl.source!.pad)),
+      };
+      final parts = <KeyPart>[
+        const KeyPart.text('Press START to fight'),
+        if (keys) const KeyPart('Enter'),
+        for (final b in starts) KeyPart(b),
+      ];
+      final before = KeyChips.style;
+      KeyChips.style = PadStyle.playStation; // (the labels above are already each pad's own)
+      KeyChips.draw(canvas, [(parts, FighterGame.white)], cx, 118, 30);
+      KeyChips.style = before;
+    } else {
+      _write(canvas, 'Press attack to join  2-4 players', cx, 118, 26, colour: FighterGame.grey);
+    }
+    for (var i = 0; i < party.slots.length; i++) {
+      final slot = party.slots[i], r = roster[i], x = joinCardX(i);
+      final card = RRect.fromRectAndRadius(Rect.fromLTRB(x - joinCardWidth / 2, joinCardTop, x + joinCardWidth / 2, joinCardBottom), const Radius.circular(14));
+      canvas.drawRRect(card, _cardFill..color = slot.joined ? r.colour.withValues(alpha: 0.16) : const Color(0x33000000));
+      canvas.drawRRect(card, _cardEdge..color = slot.joined ? r.colour : r.colour.withValues(alpha: 0.3));
+      _write(canvas, r.name, x, joinCardTop + 36, 34, colour: slot.joined ? r.colour : r.colour.withValues(alpha: 0.45));
+      final f = game.joinFighters[i];
+      if (slot.joined) {
+        canvas.save();
+        canvas.translate(f.position.x - f.size.x / 2, f.position.y - f.size.y);
+        f.render(canvas);
+        canvas.restore();
+      } else {
+        _write(canvas, '?', x, joinFeetY - 70, 90, colour: r.colour.withValues(alpha: 0.25));
+      }
+      final src = slot.source;
+      if (src != null) {
+        if (src.isPad) {
+          // The controller's own button labels (a PlayStation, Xbox or Nintendo pad).
+          final before = KeyChips.style;
+          KeyChips.style = game.pads.styleOf(src.pad);
+          KeyChips.draw(canvas, [(KeyChips.chips(['Square', 'Cross']), r.colour)], x, joinFeetY + 50, 20);
+          KeyChips.style = before;
+          _write(canvas, 'Controller', x, joinFeetY + 82, 18, colour: FighterGame.grey);
+        } else {
+          final a = src.kind == SourceKind.keysA;
+          KeyChips.draw(canvas, [(KeyChips.chips(a ? ['W', 'A', 'S', 'D'] : ['Arrows']), r.colour), (KeyChips.chips(a ? ['F', 'G', 'H'] : [',', '.', '/']), r.colour)], x,
+              joinFeetY + 50, 20);
+          _write(canvas, a ? 'Keys A' : 'Keys B', x, joinFeetY + 82, 18, colour: FighterGame.grey);
+        }
+      }
+      if (src != null) {
+        // "Start: [its start button]  Block: leave", in this player's own button names.
+        final before = KeyChips.style;
+        if (src.isPad) KeyChips.style = game.pads.styleOf(src.pad);
+        KeyChips.draw(canvas, [
+          ([const KeyPart.text('Start:'), KeyPart(src.isPad ? 'Options' : 'Enter')], FighterGame.grey),
+          ([const KeyPart.text('Block: leave')], FighterGame.grey),
+        ], x, joinCardBottom - 22, 17);
+        KeyChips.style = before;
+      } else {
+        _write(canvas, 'Press attack to join', x, joinCardBottom - 16, 17, colour: FighterGame.grey);
+      }
+    }
+    final countdown = party.countdownText;
+    if (countdown.isNotEmpty) {
+      _write(canvas, countdown, cx, 655, 48, colour: dangerYellow);
+    } else if (party.joinedCount == 1) {
+      _write(canvas, 'Waiting for a second player...', cx, 655, 24, colour: FighterGame.grey);
+    }
+    _backHint(canvas);
+  }
 
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
-  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival}) {
-    final p1X = left + 205, p2X = left + 335; // (room for "Throw item away")
+  void _movesTable(Canvas canvas, double left, double topY, double gap, {required bool survival, bool pad = false}) {
+    final p1X = left + 205, p2X = left + 335, padX = left + 465; // (room for "Throw item away")
     _write(canvas, 'MOVES', left, topY - 55, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'KEYS' : 'P1', p1X, topY - 55, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
     _write(canvas, survival ? 'OR' : 'P2', p2X, topY - 55, 26,
         colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
-    for (var i = 0; i < moves.length; i++) {
-      final (move, p1, p2) = moves[i];
+    if (pad) _write(canvas, 'PAD', padX, topY - 55, 26, anchor: Anchor.centerLeft);
+    for (var i = 0; i < Move.values.length; i++) {
+      final Move(label: move, :p1, :p2) = Move.values[i];
       final y = topY + i * gap;
       _write(canvas, move, left, y, 26, anchor: Anchor.centerLeft);
-      _write(canvas, p1, p1X, y, 26, colour: FighterGame.blue, anchor: Anchor.centerLeft);
-      _write(canvas, p2, p2X, y, 26, colour: survival ? FighterGame.blue : FighterGame.orange, anchor: Anchor.centerLeft);
+      KeyChips.draw(canvas, [(KeyChips.chips(p1), FighterGame.blue)], p1X, y, 22, centred: false); // (the same chips as How to Play)
+      KeyChips.draw(canvas, [(KeyChips.chips(p2), survival ? FighterGame.blue : FighterGame.orange)], p2X, y, 22, centred: false);
+      if (pad) KeyChips.draw(canvas, [(KeyChips.chips(Move.values[i].padButtons), FighterGame.white)], padX, y, 22, centred: false);
     }
   }
 
   /// Tab during a match: the keys in a box over the frozen fight.
   void _controlsBox(Canvas canvas) {
     const cx = FighterGame.arenaWidth / 2;
-    _box(canvas, 560, 520);
-    _write(canvas, 'CONTROLS', cx, 150, 44, colour: FighterGame.white);
-    _movesTable(canvas, cx - 210, 245, 42, survival: game.match.mode == GameMode.survival);
-    _write(canvas, 'Tab or Esc  back to the fight', cx, 596, 20, colour: FighterGame.grey);
+    if (game.match.mode == GameMode.party) return _partyControlsBox(canvas);
+    final pad = game.howToShowsPad; // a controller connected: its column of button chips too
+    _box(canvas, pad ? controlsBoxPadWidth : 700, 600);
+    _write(canvas, 'CONTROLS', cx, 120, 44, colour: FighterGame.white);
+    _movesTable(canvas, cx - (pad ? 275 : 210), 225, 42, survival: game.match.mode == GameMode.survival, pad: pad);
+    if (pad) {
+      KeyChips.draw(canvas, [([const KeyPart.text('Tab or Esc,  or'), KeyPart(Move.controls.pad), const KeyPart.text('back to the fight')], FighterGame.grey)], cx, 624, 20);
+    } else {
+      _write(canvas, 'Tab or Esc  back to the fight', cx, 624, 20, colour: FighterGame.grey);
+    }
+  }
+
+  /// 4 PLAYERS (Task 10.1): each slot playing and what drives it (a key set or a controller, with its own labels).
+  void _partyControlsBox(Canvas canvas) {
+    const cx = FighterGame.arenaWidth / 2;
+    _box(canvas, 1080, 560);
+    _write(canvas, 'CONTROLS', cx, 140, 44);
+    var y = 230.0;
+    for (final f in game.match.fighters) {
+      final i = game.match.playerOf(f) - 1, src = game.flow.party.slots[i].source;
+      final r = roster[i];
+      _write(canvas, r.name, 160, y, 30, colour: r.colour, anchor: Anchor.centerLeft);
+      final style = src != null && src.isPad ? game.pads.styleOf(src.pad) : null;
+      String b(String button) => KeyChips.label(button, style);
+      final what = switch (src?.kind) {
+        SourceKind.keysA => 'Keys A:  A D move   W jump   F attack   G block   H dash   S drop item',
+        SourceKind.keysB => 'Keys B:  Arrows move   Up jump   , attack   . block   / dash   Down drop item',
+        SourceKind.pad => 'Controller:  stick move   ${b('Cross')} jump   ${b('Square')} attack   ${b('R1')} block   ${b('Circle')} dash   Down drop item',
+        null => '(nobody: it stands still)',
+      };
+      _write(canvas, what, 330, y, 22, anchor: Anchor.centerLeft);
+      y += 70;
+    }
+    _write(canvas, 'Everyone vs everyone, last one standing wins the round. First to ${MatchController.partyRoundsToWin}.', cx, 560, 22,
+        colour: FighterGame.grey);
+    _write(canvas, 'Tab or Esc  back to the fight', cx, 610, 20, colour: FighterGame.grey);
   }
 
   /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
@@ -1067,47 +1755,7 @@ class _Screens extends PositionComponent {
       }
     }
     _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
-  }
-
-  void _howToPlay(Canvas canvas) {
-    const cx = FighterGame.arenaWidth / 2, left = howToPlayLeft, right = howToPlayRight;
-    _write(canvas, 'HOW TO PLAY', cx, 70, 56);
-
-    // Left: the moves, with each player's keys.
-    _movesTable(canvas, left, 205, 42, survival: false);
-    _write(canvas, 'Works in the air too: attack, block, grab.', left, 205 + moves.length * 42 - 6, itemTextSize,
-        colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    _write(canvas, stationsLine, left, 205 + moves.length * 42 + 22, itemTextSize, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-
-    // Right: every item, each with its real shape.
-    _write(canvas, 'ITEMS', right, 150, 28, colour: FighterGame.grey, anchor: Anchor.centerLeft);
-    final items = <(void Function(Canvas), double, List<String>)>[
-      (drawPaperStick, stickDrawScale, ['Stick: longer reach, ${Fighter.stickUsesPerPickup} swings']),
-      (drawPaperBomb, smallItemDrawScale, ['Grenade: hold attack to aim,', "bursts where it lands, can't be blocked"]),
-      (drawDartBundle, smallItemDrawScale, ['Darts: ${Fighter.dartsPerBundle} throws, blockable']),
-      (drawJetpack, smallItemDrawScale, ['Jetpack: hold attack to fly']),
-      (drawMinePack, smallItemDrawScale, ['Mines: ${Fighter.minesPerPack} per pack, drop them,', 'they walk in, boom']),
-      (drawGasCan, smallItemDrawScale, ['Gas can: pour a trail, it catches fire']),
-      (drawPaperSaw, smallItemDrawScale, ["Chainsaw: hold attack to cut. Can't be blocked: run!"]),
-    ];
-    for (var i = 0; i < items.length; i++) {
-      final (draw, size, lines) = items[i];
-      final y = itemRowTop + i * itemRowGap;
-      canvas.save();
-      canvas.translate(right + 50, y);
-      canvas.scale(fighterScale * size); // the arena's size, bigger
-      draw(canvas);
-      canvas.restore();
-      for (var l = 0; l < lines.length; l++) {
-        _write(canvas, lines[l], right + 120, y - (lines.length - 1) * itemLineGap / 2 + l * itemLineGap, itemTextSize,
-            anchor: Anchor.centerLeft);
-      }
-    }
-
-    // Bottom: how to win, and the way back.
-    _write(canvas, 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.', cx, 592,
-        22);
-    _backHint(canvas);
+    KeyChips.draw(canvas, [(padInitialsHint, FighterGame.grey)], cx, 576, 22);
   }
 }
 
@@ -1160,7 +1808,7 @@ class _LabHitboxes extends PositionComponent {
     for (final item in match.items) {
       if (item.onFloor) canvas.drawRect(item.rect(floor), outline(itemColour));
     }
-    for (final f in [match.p1, match.p2]) {
+    for (final f in match.fighters) {
       canvas.drawRect(f.body, outline(bodyColour));
       // The attack box: faint while winding up or recovering, solid while it can hit.
       if (f.state == FighterState.attacking) canvas.drawRect(f.attackBox, outline(attackColour, alpha: f.isAttackActive ? 1 : 0.35));
@@ -1179,8 +1827,7 @@ class _LabHitboxes extends PositionComponent {
         canvas.drawRect(t.isBurning(s) ? t.fireRect(s) : t.rect(s), outline(attackColour, alpha: t.isBurning(s) ? 1 : 0.35));
       }
     }
-    final bomb = match.bomb;
-    if (bomb != null) {
+    for (final bomb in match.bombs) {
       canvas.drawCircle(bomb.centre, Bomb.blastRadius, outline(attackColour));
       canvas.drawRect(Rect.fromCenter(center: bomb.centre, width: BombPickup.size, height: BombPickup.size), outline(itemColour));
     }
@@ -1572,8 +2219,12 @@ class _ThrownBomb extends PositionComponent with FightOnly {
 
   @override
   void render(Canvas canvas) {
-    final bomb = game.match.bomb;
-    if (bomb == null) return;
+    for (final bomb in game.match.bombs) {
+      _draw(canvas, bomb);
+    }
+  }
+
+  void _draw(Canvas canvas, Bomb bomb) {
     // Leaving the hand: slide from the hand onto the real arc during the throw.
     var at = bomb.centre;
     final leaving = (bomb.age / Fighter.throwTime).clamp(0.0, 1.0);
@@ -1589,22 +2240,15 @@ class _ThrownBomb extends PositionComponent with FightOnly {
       canvas.restore();
       return;
     }
-    final left = bomb.timeToLand;
-    if (left <= FighterGame.dangerCircleTime && !bomb.landsInSea) {
-      final k = 1 - left / FighterGame.dangerCircleTime; // 0 -> 1: stronger as it comes down
-      final spot = bomb.landingSpot;
-      if (ArtStyle.folded) {
-        foldedBlastCircle(canvas, spot, Bomb.blastRadius, k); // (the same circle: the blast's real reach)
-      } else {
-      canvas.drawCircle(spot, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
-      canvas.drawCircle(
-          spot,
-          Bomb.blastRadius,
-          Paint()
-            ..color = bombFuseRed.withValues(alpha: 0.25 + 0.25 * k)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2);
-      }
+    // Its landing zone stays up until it lands (Task 9.0: never where it will really come down), stronger in its last
+    // half second in the air.
+    final near = bomb.zoneNear, far = bomb.zoneFar, short = bomb.zoneShortPath, long = bomb.zoneLongPath;
+    final k = (1 - bomb.timeToLand / FighterGame.dangerCircleTime).clamp(0.0, 1.0);
+    if (ArtStyle.folded && short != null && long != null) {
+      // (Folded look: the area between its shortest and longest arcs, only the part still ahead of it.)
+      FighterGame.drawGrenadeArea(canvas, short, long, strength: k, aheadX: at.dx, right: bomb.goingRight);
+    } else if (near != null && far != null) {
+      FighterGame.drawZone(canvas, near, far, game.zoneColour(bomb.thrower), strength: k);
     }
     canvas.save();
     canvas.translate(at.dx, at.dy);
@@ -1623,33 +2267,26 @@ class _AimArcs extends PositionComponent with FightOnly {
   @override
   final FighterGame game;
 
+  static final Paint _dot = Paint();
+
   @override
   void render(Canvas canvas) {
-    if (!game.p1.isVisible) return;
-    for (final f in [game.p1, game.p2]) {
+    if (!game.fightersShown) return;
+    for (final f in game.fighters) {
       if (!f.isWindingUp) continue;
+      // Task 9.0: the shortest, middle and longest arcs it could fly, faint, and the zone it could land in; never one spot.
       final aim = Bomb.preview(f, f.throwHold);
-      final colour = (f == game.p1 ? FighterGame.blue : FighterGame.orange).withValues(alpha: 0.85);
-      final dot = Paint()..color = colour;
-      final at = aim.landing + const Offset(0, BombPickup.size / 2); // on the ground under it
       if (ArtStyle.folded) {
-        // Small paper dots, and the landing cross in danger yellow with ink.
-        for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-          foldedDot(canvas, aim.path[i], FighterGame.aimDotSize + 0.5);
-        }
-        foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
+        FighterGame.drawGrenadeArea(canvas, aim.shortPath, aim.longPath); // (folded look: one filled area, the only marker)
         continue;
       }
-      for (var i = FighterGame.aimDotGap.toInt(); i < aim.path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-        canvas.drawCircle(aim.path[i], FighterGame.aimDotSize, dot);
+      final colour = game.colourOf(f).withValues(alpha: 0.85 * FighterGame.arcBandAlpha);
+      for (final path in [aim.shortPath, aim.path, aim.longPath]) {
+        for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
+          canvas.drawCircle(path[i], FighterGame.aimDotSize * 0.8, _dot..color = ArtStyle.folded ? FighterGame.arcPaper : colour);
+        }
       }
-      const c = FighterGame.aimCrossSize;
-      final line = Paint()
-        ..color = colour
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
-      canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
+      FighterGame.drawZone(canvas, aim.shortLanding, aim.longLanding, game.zoneColour(f));
     }
   }
 }
@@ -2116,6 +2753,35 @@ class _Pop extends PositionComponent {
 
 /// A bomb bursting: a splash ring grows to the blast radius and fades, and
 /// paper scraps fly out and fall.
+/// Task 10.3: a blast's shockwave: a thin, crisp paper-white ring that races out from the blast to [reach] in
+/// CameraFx.ringTime, fading as it goes. (One Paint for them all; nothing made each frame.)
+class _Shockwave extends PositionComponent {
+  _Shockwave(Vector2 position, this.reach) : super(position: position, priority: 11);
+
+  static final Paint _paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..isAntiAlias = true;
+  final double reach;
+  double _age = 0;
+
+  @override
+  void update(double dt) {
+    _age += dt;
+    if (_age >= CameraFx.ringTime) removeFromParent();
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final k = (_age / CameraFx.ringTime).clamp(0.0, 1.0);
+    if (k >= 1) return;
+    final grow = 1 - (1 - k) * (1 - k) * (1 - k); // very fast, then slowing
+    _paint
+      ..color = bombPaper.withValues(alpha: 0.8 * (1 - k))
+      ..strokeWidth = 5 * (1 - k) + 1.5;
+    canvas.drawCircle(Offset.zero, reach * grow, _paint);
+  }
+}
+
 class _Burst extends PositionComponent {
   _Burst(Vector2 position, {this.radius = Bomb.blastRadius}) : super(position: position, priority: 10) {
     final r = Random();
@@ -2186,7 +2852,7 @@ class _ItemArrows extends PositionComponent with FightOnly {
   @override
   void render(Canvas canvas) {
     final match = game.match;
-    if (!game.p1.isVisible) return; // only while the fight is on screen (the match or the demo)
+    if (!game.fightersShown) return; // only while the fight is on screen (the match or the demo)
     final kinds = <(FloorPickup, Color, Color, void Function(Canvas))>[
       (match.stick, stickPaper, stickLines, drawPaperStick),
       (match.bombPickup, bombPaper, bombFolds, drawPaperBomb),
@@ -2307,8 +2973,15 @@ class _BinnedItem extends PositionComponent {
   _BinnedItem(Fighter f, this.kind)
       : _floorY = f.position.y,
         _startY = f.position.y - f.size.y * 0.6,
-        super(position: Vector2(f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12), f.position.y - f.size.y * 0.6),
-            priority: 4);
+        super(position: Vector2(_landingX(f), f.position.y - f.size.y * 0.6), priority: 4);
+
+  /// In front of the hand, but kept on the ledge stood on (near its end, or with the feet past it: not over nothing).
+  static double _landingX(Fighter f) {
+    final x = f.position.x + (f.facingRight ? 1 : -1) * (f.size.x / 2 + 12);
+    final ledge = f.standingLedge;
+    if (ledge == null || ledge.right - ledge.left < 2 * ballRadius) return x;
+    return x.clamp(ledge.left + ballRadius, ledge.right - ballRadius).toDouble();
+  }
   final ItemKind kind;
   final double _floorY; // the feet: the ball lands here...
   final double _startY; // ...falling from the hand
@@ -2370,6 +3043,7 @@ class _ScorePips extends PositionComponent {
     final phase = game.match.phase;
     if (phase == MatchPhase.title || phase == MatchPhase.matchOver || game.match.mode == GameMode.survival) return;
     if (game.match.demo) return; // the demo keeps the title screen clean
+    if (game.match.mode == GameMode.party) return _partyPips(canvas);
 
     void pip(double x, bool won, Color c) {
       final paint = Paint()
@@ -2383,6 +3057,40 @@ class _ScorePips extends PositionComponent {
       pip(-40 - i * 30, game.match.p1Wins > i, FighterGame.blue);
       pip(40 + i * 30, game.match.p2Wins > i, FighterGame.orange);
     }
+  }
+
+  static final Paint _dot = Paint()..strokeWidth = 2.5, _cross = Paint()
+    ..strokeWidth = 4
+    ..strokeCap = StrokeCap.round;
+
+  /// 4 PLAYERS (Task 10.1): beside each fighter's name in its corner, a row of round-win dots (first to 3); a fighter
+  /// out of the round gets a small X (its name is dimmed, see FighterGame.update).
+  void _partyPips(Canvas canvas) {
+    final m = game.match;
+    canvas.save();
+    canvas.translate(-position.x, -position.y); // (the corners are in screen coordinates)
+    for (final f in m.fighters) {
+      final i = m.playerOf(f) - 1, label = game._corners[i], r = roster[i];
+      final left = r.corner == HudCorner.topLeft || r.corner == HudCorner.bottomLeft;
+      final top = r.corner == HudCorner.topLeft || r.corner == HudCorner.topRight;
+      final y = top ? label.position.y + label.size.y / 2 : label.position.y - label.size.y / 2;
+      final dir = left ? 1.0 : -1.0;
+      var x = label.position.x + dir * (label.size.x + 20);
+      for (var w = 0; w < m.winsNeeded; w++) {
+        final won = m.wins[i] > w;
+        canvas.drawCircle(Offset(x, y), 8, _dot
+          ..color = f.isOut ? r.colour.withValues(alpha: 0.4) : r.colour
+          ..style = won ? PaintingStyle.fill : PaintingStyle.stroke);
+        x += dir * 24;
+      }
+      if (f.isOut) {
+        _cross.color = const Color(0xFFE0E0E0);
+        final c = Offset(x + dir * 6, y);
+        canvas.drawLine(c + const Offset(-8, -8), c + const Offset(8, 8), _cross);
+        canvas.drawLine(c + const Offset(-8, 8), c + const Offset(8, -8), _cross);
+      }
+    }
+    canvas.restore();
   }
 }
 
@@ -2544,24 +3252,128 @@ class _SeaWater extends PositionComponent {
   void render(Canvas canvas) {
     final layout = game.arena.layout;
     if (layout.sea.isEmpty || (!game.builderOpen && (game.match.phase == MatchPhase.title || game.flow.screen == Screen.initials))) return;
-    final floor = game.floorY, bottom = game.arena.height;
-    for (final w in layout.sea) {
-      final lava = w.lava; // (each stretch is water or lava)
-      final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
-      final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
-      final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
-      // No floor band here: the arena's background down to the water.
-      canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
-      canvas.save();
-      canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
-      final surface = floor + Sea.surfaceDrop;
-      if (ArtStyle.folded) {
-        foldedSea(canvas, w, surface, bottom, _clock); // flat folded wave facets, slowly moving
-      } else {
-        _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
-        _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
-        if (lava) _bubbles(canvas, w, surface);
+    final floor = game.floorY, bottom = game.arena.height, surface = floor + Sea.surfaceDrop;
+    // The water in two layers (Task 8.10): the back row of waves, then anyone floating in the sea, then the front rows
+    // in front of them, so they lie in the water.
+    for (final front in [false, true]) {
+      if (front) {
+        for (final f in game.fighters) {
+          if (f.floats) drawFloater(canvas, f, surface, _clock);
+        }
       }
+      for (final w in layout.sea) {
+        final lava = w.lava; // (each stretch is water or lava)
+        final deep = lava ? FighterGame.lavaDeep : FighterGame.seaDeep;
+        final light = lava ? FighterGame.lavaLight : FighterGame.seaLight;
+        final fold = lava ? FighterGame.lavaFold : FighterGame.seaFold;
+        // No floor band here: the arena's background down to the water.
+        if (!front) {
+          canvas.drawRect(Rect.fromLTRB(w.left, floor, w.right, bottom), ArtStyle.folded ? (_SeaWater._back..color = game.arenaLook.sky) : (Paint()..color = game.arena.backgroundColour));
+        }
+        canvas.save();
+        canvas.clipRect(Rect.fromLTRB(w.left, floor - 40, w.right, bottom));
+        if (ArtStyle.folded) {
+          foldedSea(canvas, w, surface, bottom, _clock, back: !front, front: front); // flat folded wave facets, slowly moving
+        } else if (!front) {
+          _waves(canvas, w, surface - 7, bottom, light, phase: 1.3); // a lighter row behind...
+        } else {
+          _waves(canvas, w, surface, bottom, deep, phase: 0, fold: fold); // ...and the main one in front, creased
+          if (lava) _bubbles(canvas, w, surface);
+        }
+        canvas.restore();
+      }
+    }
+  }
+
+  /// A fighter floating in the sea after a knockout (Task 8.10): ripple rings spreading round it on the water, the
+  /// fighter itself (soaked: the art's darker tint) lying on its back, a soft wet sheen along it, and now and then a
+  /// little bubble. Between the sea's back and front waves.
+  static void drawFloater(Canvas canvas, Fighter f, double surface, double clock) {
+    final (centre, angle) = f.floatPlacement;
+    final flat = f.floatingFlat ? 1.0 : ((f.floatT - Fighter.floatSinkTime) / Fighter.floatRiseTime).clamp(0.0, 1.0);
+    if (flat > 0) {
+      // Ripples: rings growing out over the surface and fading, one after another.
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2;
+      for (var i = 0; i < FighterGame.floatRipples; i++) {
+        final k = ((clock / FighterGame.floatRippleTime) + i / FighterGame.floatRipples) % 1;
+        final r = f.size.y * (0.45 + 0.5 * k);
+        canvas.drawOval(Rect.fromCenter(center: Offset(centre.dx, surface + 2), width: 2 * r, height: r * 0.18),
+            ring..color = (f.inLava ? FighterGame.lavaRippleColour : FighterGame.floatRippleColour).withValues(alpha: 0.55 * (1 - k) * flat));
+      }
+    }
+    f.renderFloating(canvas);
+    if (f.inLava) return _drawScorch(canvas, f, centre, clock);
+    if (flat <= 0) return;
+    // A soft wet sheen along its top side, and a little bubble now and then.
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.rotate(angle);
+    final side = f.size.x / 2 - 8; // (its front, turned up)
+    canvas.drawLine(Offset(f.facingRight ? side : -side, -f.size.y * 0.3), Offset(f.facingRight ? side : -side, f.size.y * 0.25),
+        Paint()
+          ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.18 * flat)
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+    canvas.restore();
+    final b = (clock / FighterGame.floatBubbleEvery) % 1; // 0 -> 1: up and gone
+    if (b < 0.35) {
+      final k = b / 0.35;
+      canvas.drawCircle(Offset(centre.dx + f.size.y * 0.25, surface - 4 - 14 * k), 2.5 + 2 * k,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = FighterGame.floatRippleColour.withValues(alpha: (1 - k) * flat));
+    }
+  }
+
+  /// On lava (Task 8.11): small flames and smoke wisps rising off the scorching paper, then, as it burns away, dark
+  /// flakes and orange embers drifting up and fading.
+  static void _drawScorch(Canvas canvas, Fighter f, Offset centre, double clock) {
+    final k = f.scorch, b = f.burned, len = f.size.y;
+    if (!f.burnedAway && k > 0.15) {
+      // Flames along it (its length lies flat), growing as it scorches, dying down as it burns away.
+      final folded = ArtStyle.folded;
+      if (folded) beginFlames();
+      final flamePaint = Paint()..color = flameOrange;
+      for (var i = 0; i < FighterGame.scorchFlames; i++) {
+        final x = centre.dx + (i / (FighterGame.scorchFlames - 1) - 0.5) * len * 0.8;
+        final flicker = 0.7 + 0.3 * sin(clock * FighterGame.flameFlickerSpeed + i * 1.7);
+        final h = FighterGame.scorchFlameHeight * ((k - 0.15) / 0.85) * (1 - b) * flicker;
+        if (h < 1) continue;
+        final y = centre.dy - 14;
+        if (folded) {
+          addFlame(x, y, h);
+        } else {
+          canvas.drawPath(_Flames._tongue(x, y, 6, h), flamePaint);
+        }
+      }
+      if (folded) flushFlames(canvas);
+      // Smoke: grey wisps rising and fading, one after another.
+      for (var i = 0; i < 3; i++) {
+        final t = (clock / FighterGame.smokeTime + i / 3) % 1;
+        canvas.drawCircle(Offset(centre.dx + (i - 1) * len * 0.25 + 8 * sin(clock * 2 + i), centre.dy - 20 - 50 * t), 5 + 8 * t,
+            Paint()..color = FighterGame.smokeGrey.withValues(alpha: 0.35 * (1 - t) * k * (1 - b)));
+      }
+    }
+    final since = f.burnT;
+    if (since < 0 || since > FighterGame.flakeLife) return;
+    // Burning away: flakes of ash and embers from all along it, drifting up and fading.
+    final t = since / FighterGame.flakeLife;
+    for (var i = 0; i < FighterGame.burnFlakes; i++) {
+      final x0 = centre.dx + (i / (FighterGame.burnFlakes - 1) - 0.5) * len * 0.9;
+      final rise = (30 + 25 * ((i * 7) % 5) / 4) * since, drift = 10 * sin(since * 3 + i * 1.3);
+      final p = Offset(x0 + drift, centre.dy - 6 - rise);
+      final fade = (1 - t).clamp(0.0, 1.0);
+      if (i % 3 == 0) {
+        canvas.drawCircle(p, 2, Paint()..color = flameOrange.withValues(alpha: fade)); // an ember
+        continue;
+      }
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(i * 0.8 + since * 4);
+      canvas.drawRect(const Rect.fromLTWH(-3, -2, 6, 4), Paint()..color = FighterGame.ashDark.withValues(alpha: fade)); // a flake of ash
       canvas.restore();
     }
   }
@@ -2676,6 +3488,7 @@ class _StationBooths extends PositionComponent {
 
   static final _number = UiText.paint(15, FighterGame.white, title: true);
   static final _ready = UiText.paint(13, chargeGreen, title: true);
+  static final _hint = UiText.paint(14, FighterGame.white);
 
   @override
   void render(Canvas canvas) {
@@ -2691,21 +3504,30 @@ class _StationBooths extends PositionComponent {
       }
       final recharging = s.rechargeLeft > 0;
       if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
-      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
+      drawBoothBack(canvas, r, s.station.kind, trim, counter: !s.inUse, strikes: s.strikes, facingRight: s.station.kind != StationKind.missile || s.facingRight);
       if (recharging) {
         canvas.restore();
         final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (above the head of someone standing in front)
         drawRechargeRing(canvas, c, s.rechargeLeft / Stations.rechargeTime);
         _number.render(canvas, '${s.rechargeLeft.ceil()}', Vector2(c.dx, c.dy), anchor: Anchor.center);
       }
-      if (s.inUse) drawChargeBar(canvas, r, s.useLeft / Stations.useTime);
+      if (s.inUse) {
+        // The time left; while they hold S / Down to get out early, that bar filling up instead.
+        drawChargeBar(canvas, r, s.exitHeld > 0 ? s.exitHeld / Stations.exitHoldTime : s.useLeft / Stations.useTime);
+      }
       if (s.missileReady) {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
+      } else if (s.drone case final d?) {
+        drawDroneAmmo(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), d); // (and over the booth)
       }
+      final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
+      final human = u != null && !game.match.isCpu(u); // (no hint over the CPU's booth)
+      final hint = human ? FighterGame.stationHint(s, pad: game._padFramesOf(player).isNotEmpty, player: player) : null;
+      if (hint != null) _hint.render(canvas, hint, Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove - 24), anchor: Anchor.center);
     }
     // Holding S / Down in front of one: its bar fills up.
-    for (final f in [game.p1, game.p2]) {
+    for (final f in game.fighters) {
       final held = stations.enterHeldBy(f);
       final s = held > 0 ? stations.at(f) : null;
       if (s != null) drawChargeBar(canvas, s.station.rect(floor), held / Stations.enterHoldTime);
@@ -2723,32 +3545,20 @@ class _StationFronts extends PositionComponent with FightOnly {
   void render(Canvas canvas) {
     for (final s in game.match.stations.all) {
       if (s.inUse && !s.broken) {
-        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes, facingRight: s.station.kind != StationKind.launcher || s.facingRight);
+        drawBoothFront(canvas, s.station.rect(game.floorY), s.station.kind, strikes: s.strikes, facingRight: s.station.kind != StationKind.missile || s.facingRight);
       }
     }
   }
 }
 
-/// What the stations send out: missiles, robots, and the launcher's
-/// grenades with their dotted arcs and landing crosses (both players see
-/// them), plus a faint cross where the launcher's next grenade will go.
+/// What the stations send out: missiles, drones, and air strikes (Task 10.4): the bullseye being aimed, a called
+/// strike's warning (its area and its pulsing bullseye) and its falling missiles. Everyone sees them all.
 class _StationShots extends PositionComponent with FightOnly {
   _StationShots(this.game) : super(priority: 5); // in front of the fighters
   @override
   final FighterGame game;
 
-  Color _colour(Fighter f) => f == game.p1 ? FighterGame.blue : FighterGame.orange;
-
-  void _cross(Canvas canvas, Offset at, Color colour) {
-    if (ArtStyle.folded) return foldedLandingCross(canvas, at, FighterGame.aimCrossSize);
-    const c = FighterGame.aimCrossSize;
-    final line = Paint()
-      ..color = colour
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(at + const Offset(-c, -c), at + const Offset(c, c), line);
-    canvas.drawLine(at + const Offset(-c, c), at + const Offset(c, -c), line);
-  }
+  Color _colour(Fighter f) => game.colourOf(f);
 
   @override
   void render(Canvas canvas) {
@@ -2756,61 +3566,148 @@ class _StationShots extends PositionComponent with FightOnly {
     for (final s in stations.all) {
       final m = s.missile;
       if (m != null) {
+        // A faint dotted line ahead of it, the way it flies (Task 8.5: you can see where it's heading).
+        final aim = Paint()..color = _colour(m.sender).withValues(alpha: 0.4);
+        for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
+          canvas.drawCircle(m.centre + Offset(cos(m.angle), sin(m.angle)) * d, FighterGame.aimDotSize, aim);
+        }
         canvas.save();
         canvas.translate(m.x, m.y);
         drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
         canvas.restore();
       }
-      final r = s.robot;
+      final r = s.drone;
       if (r != null) {
+        // A soft shadow on whatever is under it, fainter the higher it flies.
+        final ground = stations.surfaceUnder(r.x, r.y, game.floorY).dy, up = ground - r.y;
+        final k = (1 - up / FighterGame.droneShadowFade).clamp(0.0, 1.0);
+        if (k > 0) {
+          canvas.drawOval(Rect.fromCenter(center: Offset(r.x, ground), width: Drone.width * (0.6 + 0.4 * k), height: 6),
+              Paint()..color = const Color(0xFF000000).withValues(alpha: 0.22 * k));
+        }
         canvas.save();
         canvas.translate(r.x, r.y);
-        drawRobot(canvas, facingRight: r.facingRight, step: r.walking && !r.airborne ? r.age * 14 : 0);
+        drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
         canvas.restore();
-      }
-      final u = s.user;
-      if (u != null && s.station.kind == StationKind.launcher) {
-        // Where the next one goes (both players see it): its dotted arc and cross (up / down: distance, left / right: the way it faces).
-        final path = stations.launchFor(s).pathAhead;
-        final colour = _colour(u).withValues(alpha: 0.45);
-        final dot = Paint()..color = colour;
-        for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-          canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
-        }
-        if (path.isNotEmpty) _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
+        drawDroneAmmo(canvas, Offset(r.x, r.y - Drone.height - 10), r); // (darts left, over it)
       }
     }
-    for (final b in stations.bombs) {
-      final colour = _colour(b.thrower).withValues(alpha: 0.85);
-      if (b.inSea) {
-        canvas.save();
-        canvas.translate(b.x, b.y + Sea.surfaceDrop + b.sunk * 20);
-        canvas.scale(fighterScale);
-        canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, 1 - b.sunk));
-        drawPaperBomb(canvas, pin: false);
-        canvas.restore();
-        canvas.restore();
-        continue;
-      }
-      final path = b.pathAhead;
-      final dot = Paint()..color = colour;
-      for (var i = FighterGame.aimDotGap.toInt(); i < path.length - 1; i += FighterGame.aimDotGap.toInt()) {
-        canvas.drawCircle(path[i], FighterGame.aimDotSize, dot);
-      }
-      if (!b.landsInSea) {
-        _cross(canvas, path.last + const Offset(0, BombPickup.size / 2), colour);
-        final left = b.timeToLand;
-        if (left <= FighterGame.dangerCircleTime) {
-          final k = 1 - left / FighterGame.dangerCircleTime;
-          canvas.drawCircle(path.last, Bomb.blastRadius, Paint()..color = bombFuseRed.withValues(alpha: 0.06 + 0.06 * k));
-        }
-      }
+    // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
+    // each would hit (so you can see which side a ledge covers you from), stronger as they come. (The crosshair: see
+    // [_StrikeCrosshairs], on top of everything.)
+    for (final a in stations.airStrikes) {
+      _strikeBand(canvas, stations, a, strength: 1 - a.warningLeft / Stations.airStrikeImpact);
+    }
+    for (final m in stations.strikeMissiles) {
+      if (!stations.airStrikes.contains(m.strike)) _strikeBand(canvas, stations, m.strike, strength: 1);
+    }
+    // The missiles: folded paper rockets flying in nose first along their lines, a short white speed streak behind each.
+    for (final m in stations.strikeMissiles) {
+      final back = -m.strike.direction;
+      final tail = m.nose + back * StrikeMissile.length;
+      _streak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
+      canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _streak);
       canvas.save();
-      canvas.translate(b.x, b.y);
-      canvas.rotate(FighterGame.bombSpin * b.age * (b.goingRight ? 1 : -1));
-      canvas.scale(fighterScale);
-      drawPaperBomb(canvas, pin: false);
+      final mid = m.nose + back * (StrikeMissile.length / 2);
+      canvas.translate(mid.dx, mid.dy);
+      drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
       canvas.restore();
+    }
+  }
+
+  static final Paint _fill = Paint();
+  static final Paint _streak = Paint()
+    ..strokeWidth = 3
+    ..strokeCap = StrokeCap.round;
+  static final Path _area = Path();
+
+  /// The band an air strike's missiles fly along (see [Stations.strikeBand]): see-through danger yellow in the folded
+  /// look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
+  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
+    final band = stations.strikeBand(a);
+    _area
+      ..reset()
+      ..moveTo(band.first.dx, band.first.dy);
+    for (final p in band.skip(1)) {
+      _area.lineTo(p.dx, p.dy);
+    }
+    _area.close();
+    final colour = ArtStyle.folded ? FighterGame.grenadeZoneColour : _colour(a.caller);
+    canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+  }
+}
+
+/// Task 10.7: a quadcopter's darts left, centred on [c]: four segments of [Stations.quadBurst], each emptying as its
+/// darts go, and under them a thin line filling up through a reload. (Its paints are made once.)
+void drawDroneAmmo(Canvas canvas, Offset c, Drone r) {
+  const segments = Stations.quadDarts ~/ Stations.quadBurst, w = 11.0, gap = 2.0, h = 4.0;
+  final left = c.dx - (segments * w + (segments - 1) * gap) / 2;
+  for (var i = 0; i < segments; i++) {
+    final full = ((r.dartsLeft - i * Stations.quadBurst) / Stations.quadBurst).clamp(0.0, 1.0);
+    final box = Rect.fromLTWH(left + i * (w + gap), c.dy - h / 2, w, h);
+    canvas.drawRect(box, _ammoBack);
+    if (full > 0) canvas.drawRect(Rect.fromLTWH(box.left, box.top, w * full, h), _ammoFill);
+  }
+  if (r.reloadLeft > 0) {
+    final total = segments * w + (segments - 1) * gap;
+    canvas.drawRect(Rect.fromLTWH(left, c.dy + h / 2 + 2, total, 2), _ammoBack);
+    canvas.drawRect(Rect.fromLTWH(left, c.dy + h / 2 + 2, total * (1 - r.reloadLeft / Stations.quadReload), 2), _ammoReload);
+  }
+}
+
+final Paint _ammoBack = Paint()..color = const Color(0x99000000);
+final Paint _ammoFill = Paint()..color = const Color(0xFFF5EFE0); // (paper cream, like the darts)
+final Paint _ammoReload = Paint()..color = const Color(0xFFFFD23F); // (danger yellow: not yet)
+
+/// Task 10.4: the air strike crosshair, on top of everything (Sina's reference): red rings, four short lines crossing
+/// them with a gap in the middle, and a dot, the same size on screen at any zoom. While someone aims it pulses gently;
+/// once called it locks there, pulses faster, and a ring shrinks round it over the 2.5 s to the first hit.
+class _StrikeCrosshairs extends PositionComponent with FightOnly {
+  _StrikeCrosshairs(this.game) : super(priority: 60); // over the fighters, the effects and the shots
+  @override
+  final FighterGame game;
+  double _clock = 0;
+
+  static final Paint _line = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  static final Paint _dot = Paint();
+
+  @override
+  void update(double dt) => _clock += dt;
+
+  @override
+  void render(Canvas canvas) {
+    final stations = game.match.stations;
+    final z = game.camera.viewfinder.zoom;
+    for (final s in stations.all) {
+      if (s.user == null || s.station.kind != StationKind.airStrike) continue;
+      drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
+    }
+    for (final a in stations.airStrikes) {
+      drawCrosshair(canvas, a.target, 1 / z,
+          pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
+          countdown: a.warningLeft / Stations.airStrikeImpact);
+    }
+  }
+
+  /// One crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the call, 0 at
+  /// the first hit): the shrinking ring round it.
+  static void drawCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
+    final r = FighterGame.crosshairSize / 2 * k * pulse;
+    _line
+      ..color = FighterGame.crosshairRed
+      ..strokeWidth = 3 * k;
+    _dot.color = FighterGame.crosshairRed;
+    canvas.drawCircle(c, r, _line);
+    canvas.drawCircle(c, r * 0.55, _line);
+    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+      canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _line); // (across both rings, a gap in the middle)
+    }
+    canvas.drawCircle(c, r * 0.12, _dot);
+    if (countdown != null && countdown > 0) {
+      _line.strokeWidth = 2.5 * k;
+      canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _line);
     }
   }
 }
@@ -2921,9 +3818,9 @@ class HazardGallery extends PositionComponent {
       for (final kind in StationKind.values)
         ('${kind.name} booth', (c) => drawBoothBack(c, const Rect.fromLTWH(-40, -60, 80, 120), kind, boothTrim(const Color(0xFF1F3A5F)), counter: true)),
       ('missile', (c) => drawMissile(c, 0, flame: 0.5 + 0.5 * sin(clock * 40))),
-      ('robot', (c) {
+      ('drone', (c) {
         c.translate(0, 40);
-        drawRobot(c, facingRight: true, step: clock * 14);
+        drawDrone(c, facingRight: true, spin: clock * FighterGame.droneRotorSpin);
       }),
     ];
     for (var i = 0; i < cells.length; i++) {
@@ -2971,9 +3868,30 @@ class _FoldedFloor extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    if (!ArtStyle.folded || (!game.p1.isVisible && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
+    if (!ArtStyle.folded || (!game.fightersShown && !game.builderOpen)) return; // (no fighters on screen: the menus' own look only)
     final a = game.arena;
     FoldedPlay.drawFloor(canvas, a.layout, game.arenaLook, a.width, a.floorY, a.height);
   }
 }
 
+
+/// Task 9.1: the white flash and the dark screen edge (a big blast near a fighter, a round's deciding knockout; a faint
+/// edge through a round's final seconds). One Paint each, the edge's gradient made once: nothing new each frame.
+class _CameraFxOverlay extends PositionComponent {
+  _CameraFxOverlay(this.game) : super(priority: -1); // (over the world, under the on-screen text)
+  final FighterGame game;
+
+  static const _screen = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+  static final Paint _flash = Paint();
+  static final Paint _edge = Paint()
+    ..shader = ui.Gradient.radial(_screen.center, _screen.longestSide * 0.6, const [Color(0x00000000), Color(0x00000000), Color(0xFF000000)], const [0, 0.55, 1]);
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.fightOnScreen) return;
+    final edge = max(game.fx.vignetteNow, game._finalSeconds ? CameraFx.finalVignette : 0.0);
+    if (edge > 0) canvas.drawRect(_screen, _edge..color = Color.fromRGBO(0, 0, 0, edge.clamp(0.0, 1.0)));
+    final white = game.fx.flashAlpha;
+    if (white > 0) canvas.drawRect(_screen, _flash..color = Color.fromRGBO(255, 255, 255, white));
+  }
+}

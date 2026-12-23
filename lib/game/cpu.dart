@@ -153,6 +153,12 @@ class CpuBrain {
   static const double standJitter = 0.1; // how close it stops varies by up to this part, each decision
   static const double routeTie = 40; // two take-off spots within this many px of each other: it picks either
   static const double repeatHopRoom = 300; // a hop to the side instead of a repeat: only where nothing dangerous is this close that way
+  static const double underReach = 800; // the player on another level this close across: it keeps climbing even when not keen (Task 8.8)
+  static const double stuckTime = 1.5; // travelling somewhere, its distance there by route hasn't shrunk for this long: it changes plan (Task 8.8)...
+  static const double stuckRethink = 2.5; // ...going another way, or else waiting a little way off, this long...
+  static const double stuckBackOff = 200; // ...(this far to the side of where it was going)
+  static const int stuckJumps = 3; // never the same jump from the same spot more than this many times in a row...
+  static const double stuckSpot = 40; // ...(the same spot: within this much)
   static const double takeoffWaitMax = 0.2; // at a take-off spot it waits a random moment up to this before jumping (never in step with the other)
   static const double threatRange = 160 * fighterScale; // the player's attack counts as "in reach" this close (120)
   static const double blockHoldTime = 0.4; // how long it holds the shield up
@@ -163,7 +169,7 @@ class CpuBrain {
   static const double shoveRange = Fighter.bodyWidth + 150; // shoves from this close (centre to centre): the dash reaches them early
   static const double shoveBlockTime = 0.4; // the player has held the shield this long: worth a shove
   static const double throwMinDistance = 220; // throws a grenade when the player is this far (closer, it would be in its own blast)...
-  static const double throwMaxDistance = Bomb.maxDistance; // ...up to this far (a full hold)
+  static const double throwMaxDistance = 650; // ...up to this far (people can throw up to Bomb.maxDistance, 1000; from further the CPU misses too often and rounds drag)
   static const double jumpAttackAbove = 140; // jumps to punch a player standing on a ledge up to this much higher (a punch from the ground reaches ~90)...
   static const double jumpAttackRange = 140; // ...or blocking on its own level, from this close (centre to centre)
   static const double sawRunRange = 40; // runs its chainsaw when the player is within its cutting reach plus this much
@@ -219,17 +225,34 @@ class CpuBrain {
   static const double missileJumpLead = 0.3; // over one coming level it jumps only this long before it would hit
   static const double missileLevelSlope = 0.5; // a missile is "coming level" when it climbs or dives slower than this part of its speed
   static const double dodgeHold = 0.25; // ...and keeps dodging this long after the missile's path stops threatening it (a steered missile flickers)
-  static const double stationThreatBonus = 0.5; // notices a station's missile or a robot's dart at its block chance plus this (they are easy to see coming)
-  static const double robotDartJumpRange = 110; // a robot's dart it won't block, this close: it jumps over it
+  static const double stationThreatBonus = 0.5; // notices a station's missile or a drone's dart at its block chance plus this (they are easy to see coming)
+  static const double droneDartJumpRange = 110; // a drone's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
+  static const double missileLeadShare = 0.5, missileLeadMax = 0.6; // it leads a moving player by where they will be in half the flight time left, at most this many seconds on
   static const double missileLaunchRange = 1800; // launches a missile with the player this close across (about 5 s of flight)
   static const double stationRushChance = 0.25; // about 1 round in 4 (in an arena with a station) it heads for one at the start...
   static const double stationRushWindow = 1.5; // ...deciding within this many seconds of "FIGHT!"
   static const double stationGiveUp = 8; // walking to a station this long without getting in: it gives up
-  static const double launcherSafeDistance = Bomb.blastRadius + Station.width / 2 + 30; // never throws its launcher's grenade closer than this (it would hit its own booth)
-  static const double launcherDistanceSlack = 25; // throws once its distance is within this of what it wants
-  static const double robotPunchRange = 40; // punches a robot this close past its fist's reach
-  static const double robotSameHeight = 30; // its robot shoots when its feet are within this of the player's
+  static const double strikeCallRange = 60; // calls its air strike once the bullseye is this close to where it wants it (Task 10.4)...
+  static const double strikeLead = 0.6; // ...leading a moving target by where it will be this many seconds on...
+  static const double strikeLeadMax = 300; // ...but never more than this far ahead...
+  static const double strikeVelocityEase = 0.15; // ...(each enemy's speed, smoothed this much a frame)
+  static const double strikeNoticeMin = 0.4, strikeNoticeMax = 0.9; // a marked air strike is noticed this long after the call (random in between)...
+  static const double strikeMisjudgeChance = 0.3; // ...and misjudged this often (decided once per strike, like noticing a mine): only the bullseye's spread counts, no blast, no cover
+  static const double strikeCoverStep = 30; // looking for somewhere a marked air strike can't reach: every this many pixels...
+  static const double strikeCoverReach = 900; // ...up to this far either way on its own level
+  static const double strikeHoldMargin = 120; // safe, but within this much of where a strike could reach: it stays put until it's over
+  static const double dronePunchRange = 40; // punches a drone this close past its fist's reach (and low enough to reach)
+  static const double droneKeepAway = 250; // flies its quadcopter this far to the side of the player...
+  static const double droneAimHeight = 0.87; // ...its darts at this part of the player's height (the head: over the fist's reach)...
+  static const double droneBob = 35; // ...bobbing up and down this much...
+  static const double droneBobSpeed = 2.2; // ...this fast (radians per second), so it isn't a sitting target
+  static const double droneSlack = 15; // close enough to where it wants to be (pixels)
+  static const double droneSameHeight = 20; // it fires once its darts fly within this of that height
+  static const double droneFireRange = 700; // ...and the player is this close across
+  static const double droneStuckTime = 0.3; // pushing sideways this long without moving (a ledge or wall in the way): it climbs over
+  static const double droneKeepOff = 40; // it stops this far short of an enemy quadcopter at its height (it explodes on contact)
+  static const double droneLookAhead = 0.25; // it looks this many seconds ahead for a ledge, wall or booth it would crash into (Task 10.7)
 
   // --- Swapping items: throwing away what it holds for something better close by ---
   static const double swapReach = 250; // a better item this close (centre to centre, height counts too)...
@@ -273,6 +296,7 @@ class CpuBrain {
   bool _sawAttack = false; // already reacted to the player's current attack
   final _sawDarts = <Dart>{}; // incoming darts it already decided about
   double? _airGoal; // where it aimed to land when it jumped onto a ledge
+  double? _stepOffGoal; // stepping off a lift or ferry's end towards here (it carries on once past the end)
   LevelMove? _rideMove; // the lift or ferry ride it got on for (null: none)
 
   /// The arena checks: make this move (a ride) instead of finding the way, so that move itself is tested.
@@ -281,6 +305,21 @@ class CpuBrain {
   /// It has stood on a lift or ferry since it was made (the checks: the ride really happened).
   bool rodeOnce = false;
   double? _goalX; // where it is walking to this frame (null: nowhere in particular)
+  // The stuck detector (Task 8.8): where it is travelling to, the best progress there so far (moves left by route, then
+  // the distance to the next spot), how long since that last got better, how long it is still going another way, and
+  // the same jump from the same spot in a row.
+  Ledge? _stuckTo;
+  bool _stuckToSet = false;
+  int _bestLeft = 1 << 30; // the fewest moves left (by route) so far...
+  double _bestDist = double.infinity; // ...and, with that many left, the closest it has been to where it walks to...
+  double? _distGoal; // ...(that spot)
+  double _noProgress = 0;
+  double _stuckLeft = 0;
+  bool _stuckRides = true;
+  double? _jumpSpotX;
+  Object? _jumpFor;
+  int _jumpsHere = 0;
+  double? _backOffFrom; // stuck: the spot a little way off where it waits (see [_checkStuck])
   List<Mine> _mines = const []; // mines on the ground (the player's armed ones are avoided like pits)
   List<GasTrail> _trails = const []; // gasoline on the ground
   final _gasNoticed = <GasTrail, bool>{}; // for each trail: did it notice it? (decided once)
@@ -295,7 +334,9 @@ class CpuBrain {
   bool _burnJet = false; // keeps attack held to burn off a jetpack it has no use for
   double _roundTime = 0; // seconds of fighting this round (for [CpuLevel.firstAttackDelay])
   double? _holdGoal; // winding a grenade throw up: let go of attack once it has been held this long
-  double _bombHeld = 0; // seconds it has been holding a grenade
+  double _bombHeld = 0; // seconds it has been holding a grenade (this one of the pickup)
+  List<Fighter> _enemies = const []; // every enemy still in the round (this frame)
+  int _bombsLeftSeen = 0;
   double _sawSeenFor = 0;
   double _sawHeld = 0; // seconds it has been holding a chainsaw // seconds the player has been holding a chainsaw near it (it reacts after its reaction time)
   /// What it is doing right now, in a few words (the Test Lab's "CPU thoughts"), e.g. "dodge missile", "block dart", "chase".
@@ -307,13 +348,16 @@ class CpuBrain {
   double _stationGoalFor = 0; // seconds it has been on its way to it
   double _stationAim = 0; // how far off it aims with the station it is in (picked when it decides to use one)
   bool? _rushStation; // this round it heads for a station at the start (decided once, only in an arena with one; null: not yet)
-  double? _stationTapIn; // inside a robot or launcher station: seconds until its next press of attack (its reaction time)
+  double? _stationTapIn; // inside a drone or air strike station: seconds until its next press of attack (its reaction time)
+  final _enemyMotion = <Fighter, (double, double)>{}; // inside an air strike station: each enemy's last x and smoothed speed (to lead them)
+  final _strikeNotice = <AirStrike, (double, bool)>{}; // each marked air strike: when it notices it (seconds after the call) and whether it misjudges it
   final _missileSeenFor = <Missile, double>{}; // missiles threatening it, and for how long (it reacts after its reaction time)
   _Dodge _dodgeMove = _Dodge.stay; // its way out of a missile's path right now...
   double _dodgeLeft = 0; // ...kept up this much longer
   final _missileLastAngle = <Missile, double>{}; // each missile's heading last frame (how fast it is turning: see [_missileHitAhead])
-  final _jumpDarts = <Object>{}; // robot darts it decided not to block: it jumps over them instead
-  double? _robotLastX; // where its robot was last frame (stuck against a wall: it hops)
+  final _jumpDarts = <Object>{}; // drone darts it decided not to block: it jumps over them instead
+  double _droneClock = 0; // flying its quadcopter: the clock its bobbing goes by...
+  double _droneStuckFor = 0; // ...and how long it has pushed sideways without moving
   bool _jumpAttack = false; // it jumped to punch the player from the air (presses attack when the punch would land)
 
   /// Not attacking yet: too early in the round (see [CpuLevel.firstAttackDelay]).
@@ -333,6 +377,10 @@ class CpuBrain {
     _sawDarts.clear();
     _airGoal = null;
     _rideMove = null;
+    _stepOffGoal = null;
+    _forgetStuck();
+    _stuckToSet = false;
+    _stuckLeft = 0;
     _mineHeld = 0;
     _minesLeftSeen = 0;
     _sinceSwap = double.infinity;
@@ -350,7 +398,7 @@ class CpuBrain {
     _dodgeLeft = 0;
     _missileLastAngle.clear();
     _jumpDarts.clear();
-    _robotLastX = null;
+    _droneClock = _droneStuckFor = 0;
     _gasHeld = 0;
     _gasNoticed.clear();
     _minesNoticed.clear();
@@ -404,17 +452,22 @@ class CpuBrain {
   /// each item lying on a ledge is on (by its x); [bomb] is a thrown bomb, if any; [darts] are thrown darts.
   /// [mines] are the mines on the ground. [itemKinds] says what kind each
   /// item is (by its x), to decide whether to swap its own for it.
+  /// [opponent] is the enemy it goes for (the nearest one); [enemies] every enemy still in the round, whose threats it
+  /// avoids too (Task 10.0; default: just [opponent]).
   void think(double dt, Fighter me, Fighter opponent,
-      {List<double> items = const [],
+      {List<Fighter>? enemies,
+      List<double> items = const [],
       Map<double, ItemKind> itemKinds = const {},
       Map<double, Ledge> ledgeItems = const {},
       Bomb? bomb,
+      List<Bomb> bombs = const [],
       List<Dart> darts = const [],
       List<Mine> mines = const [],
       List<GasTrail> trails = const [],
       Stations? stations}) {
     _goalX = null;
     _dt = dt;
+    _enemies = enemies ?? [opponent];
     final started = _moveStarted(me); // (before this frame's keys change: last frame's keys say which way a jump went)
     if (started != null) _record(started);
     me.input.down = false; // held only to get into a station
@@ -427,6 +480,8 @@ class CpuBrain {
     _minesLeftSeen = me.minesLeft;
     _mineHeld = me.holdsMine ? _mineHeld + dt : 0;
     _gasHeld = me.holdsGasCan ? _gasHeld + dt : 0;
+    if (me.bombsLeft < _bombsLeftSeen) _bombHeld = 0; // one thrown: the next one has its own time
+    _bombsLeftSeen = me.bombsLeft;
     _bombHeld = me.holdsBomb ? _bombHeld + dt : 0;
     _sawHeld = me.holdsSaw ? _sawHeld + dt : 0;
     _playerBlocking = opponent.isBlocking ? _playerBlocking + dt : 0;
@@ -441,8 +496,9 @@ class CpuBrain {
     if (_dodgeMissiles(dt, me, stations)) {
       // (top priority, every frame: a missile's path; nothing else this frame)
     } else {
-      _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bomb: bomb, darts: darts);
+      _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bombs: [?bomb, ...bombs], darts: darts);
     }
+    _keepOffDrones(me, stations);
     thought = _thoughtNow ??
         (me.input.block
             ? 'block'
@@ -511,7 +567,7 @@ class CpuBrain {
   /// flight from danger is never held back.)
   bool _noRepeats(double dt, Fighter me, Fighter opponent) {
     final input = me.input;
-    final emergency = const {'dodge missile', 'flee grenade', 'punch robot', 'jump dart'}.contains(_thoughtNow);
+    final emergency = const {'dodge missile', 'flee grenade', 'punch drone', 'jump dart'}.contains(_thoughtNow);
     final move = _moveNow(me);
     if (move == null) return false;
     final n = _moves.length;
@@ -591,15 +647,16 @@ class CpuBrain {
   Stations? _stations; // the arena's stations this frame (null: none)
 
   /// Inside a station: steer the missile at the player with up / down (give
-  /// or take its aim error) to explode near them, drive the robot at them and
+  /// or take its aim error) to explode near them, drive the drone at them and
   /// tap attack once level with them (at its reaction time), or turn the
-  /// launcher towards them, set its distance and throw (never so close that
-  /// it would hit its own booth).
+  /// air strike's bullseye onto them (leading a moving one a little) and call it (never where it would reach its own booth).
   void _driveStation(Fighter me, Fighter opponent, StationState s, Stations stations, double dt) {
     final input = me.input
       ..left = false
       ..right = false
       ..up = false
+      ..down = false
+      ..stick = null
       ..block = false;
     _plan = _Plan.wait;
     _stationGoal = null;
@@ -622,52 +679,219 @@ class CpuBrain {
           if (s.missileReady && inRange) input.attackPressed = true;
           return;
         }
-        final want = atan2(target.dy - m.y, target.dx + _stationAim - m.x);
-        final diff = (want - m.angle + pi) % (2 * pi) - pi; // the shorter way round, -pi..pi (+: clockwise)
-        if (diff > missileDeadband) {
-          input.down = true; // down: clockwise
-        } else if (diff < -missileDeadband) {
-          input.up = true; // up: anticlockwise
-        }
-      case StationKind.robot:
-        final r = s.robot;
-        if (r == null) return; // (broken: it pops out by itself)
-        final dx = opponent.position.x + _stationAim * 0.3 - r.x;
-        input
-          ..right = dx > 30
-          ..left = dx < -30;
-        final stuck = _robotLastX != null && (input.left || input.right) && (r.x - _robotLastX!).abs() < 0.5 && !r.airborne;
-        if (stuck || (opponent.position.y < r.y - robotSameHeight && (dx.abs() < 200) && !r.airborne)) input.jumpPressed = true;
-        _robotLastX = r.x;
-        final level = (r.y - opponent.position.y).abs() <= robotSameHeight;
+        // Point it at the player (give or take its aim error) with the stick, as a player would (Task 10.9: the stick
+        // sets where it heads), a little ahead of a moving one: where they will be in part of its flight time.
+        final (lastX, vx) = _enemyMotion[opponent] ?? (opponent.position.x, 0.0);
+        final now = dt > 0 ? (opponent.position.x - lastX) / dt : 0.0;
+        final speed = vx + (now - vx) * strikeVelocityEase;
+        _enemyMotion[opponent] = (opponent.position.x, speed);
+        final flight = (target - m.centre).distance / Missile.speed;
+        final lead = (speed * min(missileLeadMax, flight * missileLeadShare)).clamp(-strikeLeadMax, strikeLeadMax).toDouble();
+        final want = atan2(target.dy - m.y, target.dx + lead + _stationAim - m.x);
+        final diff = (want - m.angle + pi) % (2 * pi) - pi; // -pi..pi
+        if (diff.abs() > missileDeadband) input.stick = Offset(cos(want), sin(want));
+      case StationKind.quadcopter:
+        // Fly to the player's head height, [droneKeepAway] to the side (bobbing a little), face them, and fire in its
+        // bursts at its reaction time (waiting out each reload); stuck against something on the way: up and over it.
+        // Out of darts (Task 10.7): straight into them, it explodes on contact. Never into a ledge, wall or booth.
+        final r = s.drone;
+        if (r == null || opponent.state == FighterState.defeated) return; // (broken: it pops out by itself)
+        _droneClock += dt;
+        final world = opponent.arena;
+        var side = r.x >= opponent.position.x ? 1.0 : -1.0;
+        final edge = opponent.position.x + side * droneKeepAway;
+        if (edge > world.maxX || edge < world.minX) side = -side;
+        final shotY = opponent.position.y - opponent.size.y * droneAimHeight;
+        final kamikaze = r.dartsLeft <= 0;
+        final wantX = kamikaze ? opponent.position.x : opponent.position.x + side * droneKeepAway;
+        final wantY = kamikaze ? opponent.body.center.dy + Drone.height / 2 : shotY + Drone.height / 2 + droneBob * sin(_droneClock * droneBobSpeed);
+        // (where it would drift to a stop: so it lets go in time)
+        final stopX = r.x + r.vx * r.vx.abs() / (2 * Drone.drag), stopY = r.y + r.vy * r.vy.abs() / (2 * Drone.drag);
+        final ex = wantX - stopX;
+        var ey = wantY - stopY;
+        _droneStuckFor = ex.abs() > droneSlack && r.vx.abs() < 5 ? _droneStuckFor + dt : 0;
+        if (_droneStuckFor > droneStuckTime) ey = -Drone.climbSpeed; // (up and over)
         final facing = r.facingRight == (opponent.position.x > r.x);
-        if (level && facing && opponent.state != FighterState.defeated) {
+        var stickX = ex.abs() > droneSlack ? (ex / 120).clamp(-1.0, 1.0) : 0.0;
+        if (stickX != 0 && stickX.abs() <= Drone.stickDeadZone) stickX = Drone.stickDeadZone * 1.5 * stickX.sign;
+        if (stickX == 0 && !facing) stickX = Drone.stickDeadZone * 1.5 * (opponent.position.x > r.x ? 1 : -1); // (a nudge to turn round)
+        var stickY = ey.abs() > droneSlack ? (ey / 120).clamp(-1.0, 1.0) : 0.0;
+        if (kamikaze) {
+          final go = Offset(opponent.body.center.dx - r.x, opponent.body.center.dy - (r.y - Drone.height / 2));
+          if (go.distance > 1) (stickX, stickY) = (go.dx / go.distance, go.dy / go.distance); // (full speed at them)
+        }
+        // Looking a quarter of a second ahead: about to touch a ledge, wall or booth? Sideways: stop and climb; up into
+        // one from below: out to its nearer end.
+        final obstacles = stations.droneObstacles(me.floorY);
+        Rect? ahead(double ax, double ay) {
+          final shifted = r.body.shift(Offset(ax, ay));
+          for (final o in obstacles) {
+            if (shifted.overlaps(o)) return o;
+          }
+          return null;
+        }
+        const look = droneLookAhead;
+        final nextX = (r.vx + stickX * Drone.flySpeed) / 2 * look, nextY = (r.vy + stickY * Drone.climbSpeed) / 2 * look;
+        if (ahead(nextX, 0) != null) {
+          stickX = 0;
+          stickY = -1;
+        }
+        final above = ahead(0, nextY);
+        if (above != null && nextY < 0) {
+          stickY = 0;
+          stickX = r.x < above.center.dx ? -1 : 1;
+        }
+        if (stickX != 0 || stickY != 0) input.stick = Offset(stickX, stickY);
+        if (kamikaze) {
+          _stationTapIn = null;
+          return; // (no darts: nothing to fire)
+        }
+        final level = (r.y - Drone.height / 2 - shotY).abs() <= droneSameHeight;
+        if (level && facing && r.reloadLeft <= 0 && (opponent.position.x - r.x).abs() <= droneFireRange) {
           if (tap()) input.attackPressed = true;
         } else {
           _stationTapIn = null;
         }
-      case StationKind.launcher:
-        final st = s.station;
-        final toThem = opponent.position.x + _stationAim - st.x;
-        final right = toThem > 0;
-        if (right != s.facingRight) {
-          input.right = right; // turn the booth to face them
-          input.left = !right;
-          return;
-        }
-        final want = toThem.abs().clamp(Stations.launcherMinDistance, Stations.launcherMaxDistance).toDouble();
-        if (want < launcherSafeDistance || opponent.state == FighterState.defeated) return; // too close: its own booth would take the blast
-        final off = want - s.throwDistance;
-        if (off.abs() > launcherDistanceSlack) {
-          if (off > 0) {
-            input.up = true;
-          } else {
-            input.down = true;
-          }
-          _stationTapIn = null;
-        } else if (tap()) {
+      case StationKind.airStrike:
+        // Pick who to strike (one who can't easily get away first, see [_strikeAim]), move the bullseye there (give or
+        // take its aim error; up onto ledges too), then call it (at its reaction time).
+        final want = _strikeAim(me, s, stations, dt);
+        if (want == null) return; // (nobody left to strike)
+        final off = want - Offset(s.targetX, s.targetY), d = off.distance;
+        if (d > strikeCallRange / 2) input.stick = off / d; // (any way, like a controller's stick; on a moving target it keeps following)
+        if (d > 2 * strikeCallRange) {
+          _stationTapIn = null; // (well off: its reaction time starts again once it's back on)
+        } else if (d <= strikeCallRange && tap()) {
           input.attackPressed = true;
         }
+    }
+  }
+
+  /// Task 10.4: where to put the air strike's bullseye (null: nowhere it can reach right now). It prefers an enemy who
+  /// can't easily get away: one inside a booth (its blasts break it: a KO), one stunned, pouring gasoline or aiming a
+  /// grenade, or one on a ledge with nothing over it to hide under; otherwise the nearest, led by where they will be
+  /// [strikeLead] seconds on. Each give or take its aim error; it would rather not pick one whose strike could reach its own booth.
+  Offset? _strikeAim(Fighter me, StationState s, Stations stations, double dt) {
+    final enemies = [for (final e in _enemies) if (!e.isOut && e.state != FighterState.defeated) e];
+    for (final e in enemies) {
+      final (last, vx) = _enemyMotion[e] ?? (e.position.x, 0.0);
+      final now = dt > 0 ? (e.position.x - last) / dt : 0.0;
+      _enemyMotion[e] = (e.position.x, vx + (now - vx) * strikeVelocityEase);
+    }
+    final floorY = me.floorY;
+    final candidates = <Offset>[
+      for (final e in enemies)
+        if (e.inStation case final st?) st.rect(floorY).center, // (in a booth: the booth)
+      for (final e in enemies)
+        if (e.inStation == null && (e.state == FighterState.stunned || e.isPouring || e.isWindingUp)) e.body.center,
+      for (final e in enemies)
+        if (e.inStation == null && !e.isAirborne && e.standingLedge != null && stations.strikeCouldReach(e.body.center, e.body, floorY, body: true)) e.body.center,
+      for (final e in enemies)
+        if (e.inStation == null) e.body.center + Offset(((_enemyMotion[e]?.$2 ?? 0) * strikeLead).clamp(-strikeLeadMax, strikeLeadMax).toDouble(), 0),
+    ];
+    // (Its own booth can take the blasts, and it is still inside until it calls: it would rather not, so it skips a target
+    // whose strike could reach it while there is another; with none, it strikes anyway, popping out as it calls.)
+    final booth = s.station.rect(floorY);
+    Offset? fallback;
+    for (final c in candidates) {
+      final want = stations.clampTarget(s, c + Offset(_stationAim, 0), floorY: floorY);
+      if (!stations.strikeCouldReach(want, booth, floorY)) return want;
+      fallback ??= want;
+    }
+    return fallback;
+  }
+
+  /// Where the middle line of [a]'s band crosses height [y] (x).
+  static double _bandMiddleAt(AirStrike a, double y) => a.target.dx + (y - a.target.dy) * a.direction.dx / a.direction.dy;
+
+  /// Task 10.4: a marked air strike (its warning, or its missiles falling) could catch [me] where it stands (its
+  /// zone: [Stations.airStrikeSpread] either side of the bullseye, a blast round each landing, and [dangerMargin]): it
+  /// walks to the nearest spot on its own level the strike can't reach (out of the zone, or under a ledge that takes
+  /// the missiles), or, with none, runs away from the bullseye. Never stands still inside it. True if it is dodging.
+  /// Like a person, it notices someone else's strike only [strikeNoticeMin]-[strikeNoticeMax] s after the call, and
+  /// misjudges one in [strikeMisjudgeChance]: then only the bullseye's spread counts (it runs the short way out of
+  /// that, even if the blasts still reach; it doesn't think of cover). Its own it knows at once.
+  bool _dodgeAirStrike(Fighter me) {
+    final stations = _stations;
+    if (stations == null) return false;
+    final all = {...stations.airStrikes, for (final m in stations.strikeMissiles) m.strike};
+    _strikeNotice.removeWhere((a, _) => !all.contains(a));
+    for (final a in all) {
+      _strikeNotice.putIfAbsent(
+          a,
+          () => identical(a.caller, me)
+              ? (0.0, false) // (its own: it knows at once, and where)
+              : (strikeNoticeMin + (strikeNoticeMax - strikeNoticeMin) * _random.nextDouble(), _random.nextDouble() < strikeMisjudgeChance));
+    }
+    final strikes = [for (final a in all) if (a.age >= _strikeNotice[a]!.$1) a];
+    if (strikes.isEmpty || me.isAirborne) return false;
+    final floorY = me.floorY;
+    bool safeAt(double x) {
+      final body = me.body.shift(Offset(x - me.position.x, 0));
+      return !strikes.any((a) => _strikeNotice[a]!.$2
+          ? (x - _bandMiddleAt(a, body.center.dy)).abs() <= Stations.airStrikeSpread / cos(Stations.airStrikeAngle * pi / 180) // (misjudged: just the band)
+          : stations.strikeCouldReach(a.target, body, floorY, fromLeft: a.fromLeft, margin: dangerMargin, body: true));
+    }
+
+    if (safeAt(me.position.x)) {
+      // Safe, but right next to someone else's: stay put until it's over (walking on, it would wander back into it).
+      // (Its own it knows well enough to keep clear of while it gets on with the fight.)
+      if (strikes.every((a) => identical(a.caller, me)) || (safeAt(me.position.x - strikeHoldMargin) && safeAt(me.position.x + strikeHoldMargin))) return false;
+      me.input
+        ..left = false
+        ..right = false
+        ..block = false;
+      _plan = _Plan.wait;
+      _thoughtNow = 'wait out air strike';
+      return true;
+    }
+    final ledge = me.standingLedge;
+    final lo = ledge == null ? me.arena.minX + edgeMargin : ledge.left + ledgeEdgeKeep;
+    final hi = ledge == null ? me.arena.maxX - edgeMargin : ledge.right - ledgeEdgeKeep;
+    double? goal;
+    for (var d = strikeCoverStep; d <= strikeCoverReach && goal == null; d += strikeCoverStep) {
+      for (final x in [me.position.x - d, me.position.x + d]) {
+        if (x < lo || x > hi || me.hazards?.wallBetween(me.position.x, x, feetHeight: me.heightAboveFloor) != null) continue;
+        if (me.arena.seaUnder(x) != null && ledge == null) continue;
+        if (safeAt(x)) {
+          goal = x;
+          break;
+        }
+      }
+    }
+    _plan = _Plan.wait; // decide afresh once it's over
+    _blockIn = null;
+    _blockLeft = 0;
+    final strike = strikes.first;
+    if (goal == null) {
+      _flee(me, _bandMiddleAt(strike, me.body.center.dy), awayIfLevel: me.position.x >= _bandMiddleAt(strike, me.body.center.dy), catchesMe: true, landingIn: strike.warningLeft);
+      _thoughtNow = 'flee air strike';
+      return true;
+    }
+    final input = me.input..block = false;
+    input
+      ..right = goal > me.position.x
+      ..left = goal < me.position.x;
+    _goalX = goal;
+    _jumpBarrierOnTheWay(me, goal);
+    _thoughtNow = 'cover from air strike';
+    return true;
+  }
+
+  /// Task 10.7: an enemy quadcopter blows up on touching it: it never walks (or dashes) into one hanging at its height
+  /// just ahead; it stops short (it can still punch one low enough, see [_droneInReach]).
+  void _keepOffDrones(Fighter me, Stations? stations) {
+    if (stations == null) return;
+    final input = me.input;
+    for (final d in stations.drones) {
+      if (identical(d.sender, me)) continue;
+      final b = d.body, body = me.body;
+      if (b.bottom < body.top - 4 || b.top > body.bottom) continue; // (not at its height)
+      final gap = b.center.dx - body.center.dx;
+      if (gap.abs() > (b.width + body.width) / 2 + droneKeepOff) continue;
+      if (gap > 0) input.right = false;
+      if (gap < 0) input.left = false;
+      if ((gap > 0) == me.facingRight) input.dashPressed = false;
     }
   }
 
@@ -729,6 +953,7 @@ class CpuBrain {
     _stationGoal = s;
     _stationGoalFor = 0;
     _stationAim = (2 * _random.nextDouble() - 1) * level.aimError;
+    _enemyMotion.clear();
   }
 
   /// The nearest ready station it has a way to get to (on any level), or null.
@@ -747,22 +972,24 @@ class CpuBrain {
     return best;
   }
 
-  /// A robot (not its own) close in front, on its level: punch it.
-  bool _robotInReach(Fighter me) {
+  /// A quadcopter (not its own) close in front, low enough for its fist: punch it.
+  bool _droneInReach(Fighter me) {
     final stations = _stations;
     if (stations == null) return false;
-    for (final r in stations.robots) {
+    for (final r in stations.drones) {
       if (r.sender == me) continue;
       final dx = r.x - me.position.x;
-      if (dx.abs() > me.size.x / 2 + Robot.width / 2 + Fighter.attackReach + robotPunchRange - 20) continue;
-      if ((dx > 0) != me.facingRight || (r.y - me.position.y).abs() > 30) continue;
+      if (dx.abs() > me.size.x / 2 + Drone.width / 2 + Fighter.attackReach + dronePunchRange - 20) continue;
+      if ((dx > 0) != me.facingRight) continue;
+      final top = me.position.y - me.size.y * 0.75, bottom = me.position.y - me.size.y * 0.5; // (the fist's height: see Fighter.attackBox)
+      if (r.hitBox.bottom < top || r.hitBox.top > bottom) continue; // flying too high (or too low) to punch
       return true;
     }
     return false;
   }
 
   void _think(double dt, Fighter me, Fighter opponent,
-      {required List<double> items, required Map<double, Ledge> ledgeItems, Bomb? bomb, required List<Dart> darts}) {
+      {required List<double> items, required Map<double, Ledge> ledgeItems, List<Bomb> bombs = const [], required List<Dart> darts}) {
     final input = me.input;
     final opponentOnRight = opponent.position.x > me.position.x;
     final distance = (opponent.position.x - me.position.x).abs();
@@ -773,33 +1000,43 @@ class CpuBrain {
       input
         ..left = false
         ..right = false
-        ..attack = me.throwHold < (_holdGoal ?? 0) - 1e-6;
+        ..attack = me.throwHold < min(_holdGoal ?? 0, Bomb.fullHoldTime) - 1e-6; // (lets go on the way out, never later than the far end)
       return;
     }
     _holdGoal = null;
 
     // 0. A grenade in the air coming down near it (its own too): get away from where it will land (nothing else matters).
-    // (A launcher's grenades too, but not its own launcher's: they can't hurt it.)
-    for (final b in [?bomb, ...?_stations?.bombs]) {
-      if (b.landed || b.landsInSea || (b.fromStation && b.thrower == me)) continue;
-      final spot = b.landingSpot; // (one coming down in the sea just fizzles)
-      if (Bomb.blastAt(spot, me.body, margin: dangerMargin)) {
-        _flee(me, spot.dx, awayIfLevel: !b.goingRight, catchesMe: Bomb.blastAt(spot, me.body), landingIn: b.timeToLand);
+    // (Task 9.0: it doesn't know where one will really come down, only its zone, as the player sees it: the whole zone
+    // and the blast round it is dangerous; it gets out by the nearer end.)
+    for (final b in bombs) {
+      final near = b.zoneNear, far = b.zoneFar;
+      if (b.landed || near == null || far == null) continue;
+      if (_zoneInSea(me, near, far)) continue; // (the whole zone over the sea: it would just fizzle)
+      // (The zone and the blast round it, and a margin too, so it doesn't stop right at the edge.)
+      if (Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) {
+        _flee(me, _zoneMiddle(me, near, far), awayIfLevel: !b.goingRight, catchesMe: Bomb.zoneCatches(near, far, me.body), landingIn: b.timeToLand);
         _thoughtNow = 'flee grenade';
         return;
       }
     }
+    // ...and an air strike marked (or falling) anywhere its missiles could reach it (Task 10.4): to the nearest spot on
+    // its level they can't (out of the zone, or under a ledge that covers it); none: away from the bullseye.
+    if (_dodgeAirStrike(me)) return;
     // ...and a player holding a chainsaw on its level, its blade towards it: keep 200 px away (after its
     // reaction time; never blocking it). One whose blade points away can be punched from behind.
-    final sawPointsAtMe = opponent.facingRight == (me.position.x > opponent.position.x);
-    if (opponent.holdsSaw && canPunchAcross(me, opponent) && distance < sawKeepAway + 60) {
+    // (Any enemy's chainsaw: the first one close enough, or else the one it goes for, as with a single opponent.)
+    final sawFoe = _enemies.firstWhere((e) => e.holdsSaw && canPunchAcross(me, e) && (e.position.x - me.position.x).abs() < sawKeepAway + 60,
+        orElse: () => opponent);
+    final sawDistance = (sawFoe.position.x - me.position.x).abs();
+    final sawPointsAtMe = sawFoe.facingRight == (me.position.x > sawFoe.position.x);
+    if (sawFoe.holdsSaw && canPunchAcross(me, sawFoe) && sawDistance < sawKeepAway + 60) {
       _sawSeenFor += dt;
     } else {
       _sawSeenFor = 0;
     }
-    if (_sawSeenFor >= level.reactionTime && distance < sawKeepAway && sawPointsAtMe) {
-      final close = distance <= me.size.x + Fighter.sawReach + 10;
-      _flee(me, opponent.position.x, awayIfLevel: opponent.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
+    if (_sawSeenFor >= level.reactionTime && sawDistance < sawKeepAway && sawPointsAtMe) {
+      final close = sawDistance <= me.size.x + Fighter.sawReach + 10;
+      _flee(me, sawFoe.position.x, awayIfLevel: sawFoe.facingRight, catchesMe: close, landingIn: 0); // (trapped: it jumps)
       return;
     }
 
@@ -807,13 +1044,15 @@ class CpuBrain {
     // they still hold, the cross keeps moving away from them (faster than it can
     // walk), so it steps towards them and lets it pass over; once it is at full
     // distance, it just gets out of the way.
-    if (opponent.isWindingUp) {
-      final aim = Bomb.preview(opponent, opponent.throwHold);
-      if (!aim.inSea && Bomb.blastAt(aim.landing, me.body, margin: dangerMargin)) {
-        final growing = opponent.throwHold < Bomb.fullHoldTime;
-        final towardsThem = me.position.x + (opponent.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
-        _flee(me, growing ? towardsThem : aim.landing.dx,
-            awayIfLevel: !opponent.facingRight, catchesMe: false, landingIn: double.infinity);
+    for (final aimer in _enemies) { // (any enemy winding one up; with one opponent, just them)
+      if (!aimer.isWindingUp) continue;
+      final aim = Bomb.preview(aimer, aimer.throwHold); // (its zone, as on screen: Task 9.0)
+      final near = aim.shortLanding, far = aim.longLanding;
+      if (!_zoneInSea(me, near, far) && Bomb.zoneCatches(near, far, me.body, margin: dangerMargin)) { // (while they aim: the zone, its blast and a margin)
+        final growing = Bomb.aimGrowing(aimer.throwHold); // (the aim slides out and back: Task 10.2)
+        final towardsThem = me.position.x + (aimer.position.x > me.position.x ? -1 : 1); // a "spot" just behind it
+        _flee(me, growing ? towardsThem : _zoneMiddle(me, near, far),
+            awayIfLevel: !aimer.facingRight, catchesMe: false, landingIn: double.infinity);
         return;
       }
     }
@@ -834,11 +1073,11 @@ class CpuBrain {
           dart.goingRight == (dart.x < me.position.x) &&
           (dart.box.bottom > me.body.top && dart.box.top < me.body.bottom); // (not one flying under or over it)
       if (!comingAtMe || (dart.x - me.position.x).abs() > dartThreatRange || !_sawDarts.add(dart)) continue;
-      final fromRobot = dart.robot != null; // (a robot's darts are easy to see coming: see [stationThreatBonus])
-      if (_random.nextDouble() < (fromRobot ? min(1.0, level.blockChance + stationThreatBonus) : level.blockChance)) {
+      final fromDrone = dart.drone != null; // (a drone's darts are easy to see coming: see [stationThreatBonus])
+      if (_random.nextDouble() < (fromDrone ? min(1.0, level.blockChance + stationThreatBonus) : level.blockChance)) {
         _blockIn ??= level.reactionTime;
         _blockingDart = true;
-      } else if (fromRobot) {
+      } else if (fromDrone) {
         _jumpDarts.add(dart); // it won't block this one: it jumps over it when it gets close (out of its line)
       } else {
         _thoughtNow = 'missed dart';
@@ -847,7 +1086,7 @@ class CpuBrain {
     _jumpDarts.removeWhere((d) => !darts.contains(d));
     for (final d in darts) {
       if (!_jumpDarts.contains(d) || _blockIn != null || _blockLeft > 0) continue;
-      if ((d.x - me.position.x).abs() < robotDartJumpRange && !me.isAirborne && me.canAct) {
+      if ((d.x - me.position.x).abs() < droneDartJumpRange && !me.isAirborne && me.canAct) {
         input.jumpPressed = true;
         _jumpDarts.remove(d);
         _thoughtNow = 'jump dart';
@@ -888,9 +1127,9 @@ class CpuBrain {
       }
     }
 
-    // A robot (not its own) right in front: punch it now, whatever the plan (robots are quick; one hit breaks it).
-    if (me.canAct && !me.isAirborne && !_holdingFire && _robotInReach(me)) {
-      _thoughtNow = 'punch robot';
+    // A drone (not its own) right in front: punch it now, whatever the plan (drones are quick; one hit breaks it).
+    if (me.canAct && !me.isAirborne && !_holdingFire && _droneInReach(me)) {
+      _thoughtNow = 'punch drone';
       input.attackPressed = true;
       input.left = input.right = false;
       _plan = _Plan.wait;
@@ -1146,6 +1385,19 @@ class CpuBrain {
       if (!me.isAirborne && !input.attack) _jumpBarrierOnTheWay(me, aim);
       return;
     }
+    if (!_stuckToSet || _stuckTo != target) {
+      _stuckTo = target; // (somewhere new to go: start afresh)
+      _stuckToSet = true;
+      _forgetStuck();
+      _stuckLeft = 0;
+    }
+    if (_stuckLeft > 0) {
+      _stuckLeft = max(0, _stuckLeft - _dt);
+      if (_stuckLeft == 0) {
+        _forgetStuck(); // (tried another way, or waited: now afresh)
+        _backOffFrom = null;
+      }
+    }
     if (me.isAirborne) {
       final aim = _airGoal ?? targetX;
       input.left = aim < x - airSteerSlack;
@@ -1164,16 +1416,26 @@ class CpuBrain {
       return;
     }
     _rideMove = null; // (off any platform)
+    _stepOffGoal = null;
     final mine = graph.levelAt(standing, x); // (with sea, the floor is islands: see LedgeGraph.islands)
     var goal = targetX;
     final skipSprings = {
       for (final s in me.arena.springs)
         if (hazards == null || !hazards.springsOn || hazards.wallBetween(x, s.centreX) != null) s, // off, or walled off
     };
+    // Which way to head: towards the target, unless the way there starts by walking off this ledge and then goes on
+    // up somewhere else: then towards that (Task 8.8: off a low ledge's far end, not back the way it came).
+    var towards = targetX;
+    if (onlyMove == null && mine != to && !graph.isFloor(mine)) {
+      final r = graph.route(mine, to, towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: hazards != null);
+      final next = r != null && r.length >= 2 && r.first.walkOffLeft != null ? r[1].to : null;
+      if (next != null) towards = next.centreX;
+    }
+    // Stuck (see [_checkStuck]): for a while, the way there with rides switched (on if they were off, off if on).
+    final rides = hazards != null && (_stuckLeft > 0 ? !_stuckRides : true);
     final move = onlyMove != null && mine != to && graph.levelAt(onlyMove!.to, targetX) != mine
         ? onlyMove
-        : graph.nextMove(mine, to,
-            towardsX: targetX, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: hazards != null);
+        : graph.nextMove(mine, to, towardsX: towards, skipSprings: skipSprings, updrafts: hazards?.fansOn ?? false, rides: rides);
     if (move != null && move.isRide) {
       // A lift or ferry: wait where it stops, jump on while it waits there, and ride (see [_rideOn]).
       final p = move.platform!, stop = p.ledgeAt(move.boardAtEnd);
@@ -1210,6 +1472,7 @@ class CpuBrain {
         goal = goal.clamp(mine.left + keep, mine.right - keep);
       }
       goal = goal.clamp(me.arena.minX, me.arena.maxX);
+      if (_checkStuck(me, graph, mine, to, towards, goal, rides, move)) return;
       if ((x - goal).abs() <= ledgeSpotSize) {
         // At the take-off spot: a moment's random wait first (so two CPUs never jump in step), then up.
         // (Not when moved by the arena checks' simulations, which call this without [think].)
@@ -1220,6 +1483,7 @@ class CpuBrain {
           return;
         }
         _takeoffWait = null;
+        if (!_mayJump(me, step, x)) return; // (the same jump from here 3 times already: stuck, see [_checkStuck])
         input.jumpPressed = true; // up, and steer onto the ledge while in the air
         _airGoal = aim.clamp(step.left + ledgeEdgeKeep, step.right - ledgeEdgeKeep);
         input.left = _airGoal! < x;
@@ -1246,11 +1510,102 @@ class CpuBrain {
       // Down: walk off that end of its ledge.
       goal = move.walkOffLeft! ? mine!.left - ledgeJumpGap : mine!.right + ledgeJumpGap;
     }
+    if (!(move != null && move.isJump) && _checkStuck(me, graph, mine, to, towards, goal, rides, move)) return;
     _goalX = goal;
     input.left = goal < x - airSteerSlack;
     input.right = goal > x + airSteerSlack;
     _jumpBarrierOnTheWay(me, goal);
     _punchWallOnTheWay(me, goal);
+  }
+
+  /// The stuck detector's memory, cleared (somewhere new to go, or a new round).
+  void _forgetStuck() {
+    _bestLeft = 1 << 30;
+    _bestDist = double.infinity;
+    _distGoal = null;
+    _noProgress = 0;
+    _jumpSpotX = null;
+    _jumpFor = null;
+    _jumpsHere = 0;
+  }
+
+  /// May it jump at [what] (a ledge, a barrier) from [x]? Not a [stuckJumps]+1th time in a row from the same spot:
+  /// that counts as stuck at once (Task 8.8).
+  bool _mayJump(Fighter me, Object what, double x) {
+    if (!me.canAct || me.isAirborne) return true; // (the press won't make a jump yet: not counted)
+    final same = _jumpFor == what && _jumpSpotX != null && (x - _jumpSpotX!).abs() <= stuckSpot;
+    if (same && _jumpsHere >= stuckJumps) {
+      _noProgress = stuckTime; // (stuck: [_checkStuck] changes plan on the next frame)
+      return false;
+    }
+    _jumpsHere = same ? _jumpsHere + 1 : 1;
+    _jumpFor = what;
+    _jumpSpotX = same ? _jumpSpotX : x;
+    return true;
+  }
+
+  /// The stuck detector (Task 8.8): on the ground, how far it still is from [to] by route (the moves left, then the
+  /// distance to where it was walking). When that hasn't got better for [stuckTime] (or the same jump failed
+  /// [stuckJumps] times), it goes another way for [stuckRethink] (rides switched); if that way starts the same, it
+  /// waits a little way off instead ([stuckBackOff] to the side, no jumping) and lets the player come to it. Returns
+  /// true if it took over this frame.
+  bool _checkStuck(Fighter me, LedgeGraph graph, Ledge? mine, Ledge? to, double towards, double goal, bool rides, LevelMove? move) {
+    if (_dt <= 0) return false; // (moved by the arena checks' simulations: no clock, no detector)
+    final x = me.position.x;
+    final waitingForRide = move != null && move.isRide && (x - goal).abs() <= ledgeSpotSize + 2;
+    final left = mine == to ? 0 : (graph.route(mine, to, towardsX: towards, rides: rides)?.length ?? 99);
+    final dist = (x - goal).abs();
+    if (left < _bestLeft) {
+      _bestLeft = left; // a level nearer: progress, and a new spot to jump from
+      _bestDist = dist;
+      _distGoal = goal;
+      _noProgress = 0;
+      _jumpsHere = 0;
+      _jumpFor = null;
+    } else {
+      if (left > _bestLeft) {
+        _bestLeft = left; // (knocked or walked back down a level: measured afresh from here, the clock running on)
+        _distGoal = null;
+      }
+      if (left == _bestLeft && (_distGoal == null || (goal - _distGoal!).abs() > stuckSpot)) {
+        _distGoal = goal; // (walking somewhere else on this level now: measured from here)
+        _bestDist = dist;
+        if (left == 0) _noProgress = 0; // (on the target's level, a target that moves (a player running off) is a fresh chase)
+      }
+      if (left == _bestLeft && dist < _bestDist - 5) {
+        _bestDist = dist; // closer than it has been: progress
+        _noProgress = 0;
+      } else if (!waitingForRide && _stuckLeft <= 0) {
+        _noProgress += _dt; // (waiting where a lift or ferry stops, or off to the side after getting stuck, isn't getting stuck)
+      }
+    }
+    if (_noProgress >= stuckTime) {
+      _stuckRides = rides; // (next: the other way, rides switched)
+      _stuckLeft = stuckRethink;
+      _noProgress = 0;
+      _jumpsHere = 0;
+      _jumpFor = null;
+      final from = goal; // (where it was going: it waits to the side of it, away from it)
+      var side = x + (x <= from ? -stuckBackOff : stuckBackOff);
+      // (Kept on its surface; one too narrow for the keep: its middle.)
+      double keepOn(double v, double lo, double hi) => lo <= hi ? v.clamp(lo, hi) : (lo + hi) / 2;
+      if (mine != null) side = keepOn(side, mine.left + ledgeEdgeKeep + 20, mine.right - ledgeEdgeKeep - 20);
+      if (mine != null && graph.isFloor(mine)) side = keepOn(side, mine.left + LedgeGraph.islandEdgeKeep, mine.right - LedgeGraph.islandEdgeKeep);
+      _backOffFrom = side.clamp(me.arena.minX, me.arena.maxX).toDouble();
+      _thoughtNow = 'stuck: another way';
+    }
+    if (_stuckLeft <= 0 || _backOffFrom == null) return false;
+    // Going another way: if it starts with the same move as the way that failed, wait a little way off instead.
+    final other = graph.nextMove(mine, to, towardsX: towards, rides: !_stuckRides && me.hazards != null);
+    final failed = graph.nextMove(mine, to, towardsX: towards, rides: _stuckRides && me.hazards != null);
+    if (other != null && failed != null && (other.to != failed.to || other.isRide != failed.isRide)) return false;
+    final spot = _backOffFrom!;
+    me.input
+      ..left = spot < x - ledgeSpotSize
+      ..right = spot > x + ledgeSpotSize
+      ..jumpPressed = false;
+    _thoughtNow = 'stuck: wait off to the side';
+    return true;
   }
 
   /// Jumping onto a floor block from beside it: go straight up until the feet
@@ -1288,6 +1643,17 @@ class CpuBrain {
     final input = me.input, x = me.position.x, p = on.platform;
     final ride = _rideMove?.platform == p ? _rideMove : null;
     double goal = on.centreX; // (the middle: the wind and the ends can't push it off)
+    // Already past the end, stepping off (the feet hold a little past it, Fighter.edgeGrip): carry on, even if the
+    // platform has stopped waiting meanwhile.
+    final stepping = _stepOffGoal;
+    final pastEnd = x > on.right ? 1 : (x < on.left ? -1 : 0);
+    if (stepping != null && pastEnd != 0 && (stepping - on.centreX).sign == pastEnd) {
+      _goalX = _airGoal = stepping;
+      input.left = stepping < x - airSteerSlack;
+      input.right = stepping > x + airSteerSlack;
+      return;
+    }
+    _stepOffGoal = null;
     for (final atEnd in [false, true]) {
       if (!p.waitingAt(atEnd, clock, left: exitTime)) continue;
       if (ride != null && ride.boardAtEnd == atEnd) continue; // (just got on here)
@@ -1303,6 +1669,7 @@ class CpuBrain {
       if (drop > 0 && past > 0 && past <= LedgeGraph.stepOffReach(drop) - stepOffMargin) {
         goal = aim;
         _airGoal = aim;
+        _stepOffGoal = aim;
         break;
       }
       // Otherwise jump from the end nearest it (or from right under it), steering there.
@@ -1426,8 +1793,8 @@ class CpuBrain {
     }
   }
 
-  /// What to keep its feet off: each pit's tacks (on the floor) and each of
-  /// the player's mines it noticed (on the floor or a ledge), as the range the
+  /// What to keep its feet off: each pit's tacks (on the floor; Task 10.11: widened by Fighter.footReach each side, as
+  /// a foot on them is a KO) and each of the player's mines it noticed (on the floor or a ledge), as the range the
   /// middle of its body must stay out of, and the ledge they lie on (null: the floor).
   /// What to keep out of: (left, right, on which ledge, can it be jumped).
   /// Pits can be jumped; the player's mines (armed or arming) can't: their
@@ -1444,7 +1811,7 @@ class CpuBrain {
             // (A pit under an updraft that blows all the time is safe: the wind floats you over it.
             // Under a down fan that is blowing, or about to, it can't be jumped: wait for the calm.)
             if (!me.hazards!.steadyUpdraftOver(pit.centreX))
-              (pit.left, pit.right, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
+              (pit.left - Fighter.footReach, pit.right + Fighter.footReach, null, !me.hazards!.downDraftOver(pit.centreX, me.floorY)),
         for (final m in _mines)
           if (m.owner != me && (_minesNoticed[m] ?? false))
             (m.x - Mine.triggerHalfWidth(me), m.x + Mine.triggerHalfWidth(me), m.ledge, false),
@@ -1469,7 +1836,7 @@ class CpuBrain {
     if (dangers.isEmpty) return;
     final input = me.input;
     final x = me.position.x;
-    if (me.isAirborne) {
+    if (me.isAirborne || me.inCoyoteTime) { // (just walked off an edge, Fighter.coyoteTime: as good as in the air)
       // Where it will come down (null: the floor): under where it is steering, if it aimed somewhere (a ledge, a ferry).
       final probe = _airGoal ?? x;
       final ground = me.arena.groundBelow(probe, me.position.y, me.floorY, moving: me.movingLedges, wallTops: false);
@@ -1486,7 +1853,13 @@ class CpuBrain {
         final up = -me.verticalSpeed, h = max(0.0, me.floorY - (below?.height ?? 0) - me.position.y); // above where it lands
         final reach = Fighter.airSpeed * (up + sqrt(max(0.0, up * up + 2 * Fighter.gravity * h))) / Fighter.gravity;
         final wantRight = input.right != input.left ? input.right : toRight < toLeft;
-        final goRight = wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
+        // (A side that runs into the world's edge, like lava up to the wall, has nowhere to land: never that way.)
+        final rightOpen = pit.right + pitSafety <= me.arena.maxX, leftOpen = pit.left - pitSafety >= me.arena.minX;
+        final goRight = !rightOpen
+            ? false
+            : !leftOpen
+                ? true
+                : wantRight ? (toRight <= reach || toRight < toLeft) : !(toLeft <= reach || toLeft < toRight);
         input.right = goRight;
         input.left = !goRight;
         _airPushed = goRight ? 1 : -1;
@@ -1549,8 +1922,9 @@ class CpuBrain {
 
   /// The ledge [f] stands on or is above (null: the floor).
   static Ledge? _levelOf(Fighter f) {
-    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges, wallTops: false); // (its route map has no wall tops)
-    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges, wallTops: false);
+    // (its route map has no wall tops; the feet hold [Fighter.edgeGrip] past an end, as the fighter's own do)
+    final ground = f.arena.groundBelow(f.position.x, f.position.y, f.floorY, moving: f.movingLedges, wallTops: false, grip: Fighter.edgeGrip);
+    return f.arena.ledgeUnder(f.position.x, ground, f.floorY, moving: f.movingLedges, wallTops: false, grip: Fighter.edgeGrip);
   }
 
   /// From where it stands, could its attack reach [other]: a punch across
@@ -1573,7 +1947,7 @@ class CpuBrain {
     double? best;
     var bestMiss = double.infinity;
     for (var hold = 0.0; hold <= Bomb.fullHoldTime + 1e-9; hold += Bomb.flightStep) {
-      final aim = Bomb.preview(me, hold);
+      final aim = Bomb.preview(me, hold, zone: false); // (it aims the middle of the zone)
       if (aim.inSea || Bomb.blastAt(aim.landing, me.body, margin: selfBlastMargin)) continue;
       if (!anyLevel && (aim.landing.dy + BombPickup.size / 2 - feetY).abs() > 40) continue; // comes down on another level
       final miss = (aim.landing.dx - target).abs();
@@ -1583,6 +1957,21 @@ class CpuBrain {
       }
     }
     return best != null && (anyLevel || bestMiss <= level.aimError + Bomb.blastRadius) ? best : null;
+  }
+
+  /// A grenade's zone from [near] to [far] lies wholly over the sea (or lava): it would just fizzle.
+  static bool _zoneInSea(Fighter me, Offset near, Offset far) {
+    final sea = me.arena.seaUnder;
+    final ground = me.floorY - BombPickup.size / 2 - 0.5; // (down on the floor, not on a ledge over the water)
+    return near.dy >= ground && far.dy >= ground && sea(near.dx) != null && sea(far.dx) != null && sea((near.dx + far.dx) / 2) != null;
+  }
+
+  /// Where to flee from, for a grenade's zone from [near] to [far]: its middle, so it runs out by the nearer end (or,
+  /// outside it, straight away from it).
+  static double _zoneMiddle(Fighter me, Offset near, Offset far) {
+    final lo = min(near.dx, far.dx), hi = max(near.dx, far.dx), x = me.position.x;
+    if (x < lo || x > hi) return x < lo ? lo : hi; // (beside it: away from its nearer end)
+    return (lo + hi) / 2;
   }
 
   /// A grenade only goes to a player on the same height or lower (lobbed up at a ledge it would just fall back).
@@ -1616,10 +2005,15 @@ class CpuBrain {
     if (me.isAirborne || !me.canAct) return;
     final x = me.position.x, half = me.size.x / 2;
     for (final b in [...me.arena.barriers, for (final t in me.arena.trees) t.base]) {
+      if (me.heightAboveFloor >= b.topHeight - 0.5) continue; // (up on a ledge over it: nothing to jump, Task 8.8)
       final gap = goalX > x
           ? (b.left >= x && b.left < goalX ? b.left - (x + half) : null)
           : (b.right <= x && b.right > goalX ? (x - half) - b.right : null);
-      if (gap != null && gap <= barrierJumpDistance) me.input.jumpPressed = true;
+      if (gap != null && gap <= barrierJumpDistance) {
+        if (!_mayJump(me, b, x)) return; // (the same jump from here 3 times already: stuck)
+        me.input.jumpPressed = true;
+        _airGoal = goalX; // (in the air: on over it to where it was walking, not back towards the target, Task 8.8)
+      }
     }
   }
 
@@ -1694,14 +2088,15 @@ class CpuBrain {
     if (_holdingFire || me.isAirborne || opponent.isAirborne || me.holdsItem && !me.holdsStick) return false;
     if (opponent.state == FighterState.defeated || distance > jumpAttackRange) return false;
     final above = (_levelOf(opponent)?.height ?? 0) - (_levelOf(me)?.height ?? 0);
-    if (keen && above > 0 && above <= jumpAttackAbove && !canPunchAcross(me, opponent)) return true;
+    // (Only a jump that really gets its fist up to them: no higher than [jumpAttackAbove], nor than a jump's peak, Task 8.8.)
+    if (keen && above > 0 && above <= min(jumpAttackAbove, LedgeGraph.jumpPeak) && !canPunchAcross(me, opponent)) return true;
     return above.abs() < 1 && _playerBlocking >= shoveBlockTime && _random.nextDouble() < level.jumpAttackChance;
   }
 
   void _decide(Fighter me, Fighter opponent, PlayerInput input, double distance, double? itemX, Map<double, Ledge> ledgeItems) {
     if (_plan == _Plan.backOff || !me.canAct) return; // finish what it's doing first
-    if (_robotInReach(me) && !_holdingFire) {
-      input.attackPressed = true; // a robot close in front: punch it (one hit breaks it)
+    if (_droneInReach(me) && !_holdingFire) {
+      input.attackPressed = true; // a drone close in front: punch it (one hit breaks it)
       _plan = _Plan.wait;
       return;
     }
@@ -1870,13 +2265,18 @@ class CpuBrain {
     final keen = _random.nextDouble() < level.aggression ||
         (me.holdsFan && distance <= attackRangeFor(me) && _troubleBehind(me, opponent)); // a fan and a pit behind them: go
     final inReach = distance <= attackRangeFor(me) && canPunchAcross(me, opponent);
-    if (!keen) {
+    // (Not keen: it waits. But not standing about under a player up on another level, nor stopping half way up a climb
+    // to them: it climbs on, Task 8.8.)
+    final otherLevel = _levelOf(me) != _levelOf(opponent);
+    final climbOn = otherLevel && itemX == null && distance < underReach;
+    if (!keen && !climbOn) {
       _plan = _Plan.wait;
     } else if (!inReach && itemX != null) {
       _plan = _Plan.fetchItem; // an item is closer to it than to the player: go and get it
     } else if (!inReach) {
       _plan = _Plan.approach;
-      if (distance > dashDistance && _random.nextDouble() < dashChance) input.dashPressed = true;
+      // (A dash to close in only on its own level: on the way up it would carry it off a ledge, Task 8.8.)
+      if (distance > dashDistance && _levelOf(me) == _levelOf(opponent) && _random.nextDouble() < dashChance) input.dashPressed = true;
     } else if (_holdingFire) {
       _plan = _Plan.wait; // in reach, but too early in the round to attack
     } else {

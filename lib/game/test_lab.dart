@@ -15,6 +15,7 @@ import 'menu.dart';
 import 'pickup.dart';
 import 'screens.dart';
 import 'sounds.dart';
+import 'stations.dart' show Stations;
 
 /// One line of the Test Lab panel: a name, maybe a value to pick with
 /// Left/Right, and what Enter does with it. A switch (on/off) shows its real
@@ -76,7 +77,15 @@ enum LabKey { panel, slowMotion, hitboxes, fps, up, down, left, right, enter, cl
 /// On prod ([enabled] false) it does nothing at all and ignores every key.
 class TestLab {
   TestLab(this.match,
-      {this.flow, this.componentCount, bool Function(Arena arena)? setArena, this.store, this.openBuilder, this.sounds, bool? enabled})
+      {this.flow,
+      this.componentCount,
+      bool Function(Arena arena)? setArena,
+      this.store,
+      this.openBuilder,
+      this.sounds,
+      this.cameraFx,
+      this.trauma,
+      bool? enabled})
       : enabled = enabled ?? !isProd,
         _setArena = setArena ?? match.setArena {
     lines = _buildLines();
@@ -88,6 +97,15 @@ class TestLab {
   static const double fpsWindow = 1.0; // the FPS counter averages over this many seconds
 
   final MatchController match;
+
+  /// Task 9.1, "Camera FX": play one of [cameraFxNames]' effects now (the game's camera; tests may leave it out).
+  final void Function(int which)? cameraFx;
+
+  /// The camera's trauma now (0..1), shown next to the FPS.
+  final double Function()? trauma;
+
+  /// What "Camera FX" can play, in its order.
+  static const cameraFxNames = ['punch', 'block', 'grenade blast', 'grenade miss', 'mine blast', 'air strike', 'missile blast', 'booth breaks', 'fire catches', 'wall breaks', 'KO slow-mo'];
 
   /// The screens (menus, pause...), so a jump shows the right one. Tests may leave it out.
   final ScreenFlow? flow;
@@ -166,6 +184,9 @@ class TestLab {
 
   /// "CPU thoughts": what each CPU is doing right now (see CpuBrain.thought), in the corner.
   bool showCpuThoughts = false;
+
+  /// "Log fan swings": each fan swing told in the console (what it did), for debugging. Off by default, not saved.
+  bool logFanSwings = false;
 
   /// The highlighted line.
   int selected = 0;
@@ -335,7 +356,7 @@ class TestLab {
   List<String> get statusLabels => [
         if (slowMotion) 'SLOW MOTION ON',
         if (showHitboxes) 'HITBOXES ON',
-        if (showFps) 'FPS ${fps.round()}',
+        if (showFps) trauma == null ? 'FPS ${fps.round()}' : 'FPS ${fps.round()}  TRAUMA ${trauma!().toStringAsFixed(2)}',
         if (showDemoStats) demoStatsText,
         if (showCpuThoughts) cpuThoughtsText,
       ];
@@ -492,6 +513,8 @@ class TestLab {
       LabLine('Go to title', run: jump((_) => match.labGoToTitle())),
       LabLine('Go to screen', values: [for (final s in screens) s.$1], run: (i) => screens[i].$2()),
       LabLine('Go to 2 Players fight', run: jump((_) => match.labStartMatch(GameMode.twoPlayer))),
+      // (Task 10.1: all four fighters; keys A play Prism, the other three just stand there.)
+      LabLine('4 PLAYERS test', run: (_) => flow?.labPartyTest()),
       LabLine('Go to Survival at opponent',
           values: [for (var n = 1; n <= maxOpponent; n++) '$n'],
           run: jump((i) => match.labStartMatch(GameMode.survival, opponent: i + 1))),
@@ -512,6 +535,10 @@ class TestLab {
       LabLine.toggle('Freeze CPU', isOn: () => match.cpuFrozen, turn: match.labSetCpuFrozen),
       LabLine.toggle('Demo stats', isOn: () => showDemoStats, turn: (on) => showDemoStats = on),
       LabLine.toggle('CPU thoughts', isOn: () => showCpuThoughts, turn: (on) => showCpuThoughts = on),
+      if (cameraFx != null)
+        LabLine('Camera FX', values: cameraFxNames, run: (i) => cameraFx!(i)), // (Task 9.1: to tune the camera by eye)
+      LabLine.toggle('Log skipped sounds', isOn: () => sounds?.logSkips ?? false, turn: (on) => sounds?.logSkips = on), // (the console; not saved)
+      LabLine.toggle('Log fan swings', isOn: () => logFanSwings, turn: (on) => logFanSwings = on), // (the console; not saved)
       LabLine('Art style', // (fighters, items and hazards together)
           values: const ['folded', 'classic'],
           run: (i) => FoldedArt.useFoldedArt = i == 0,
@@ -537,7 +564,24 @@ class TestLab {
           run: (i) => match.hazards.fanMode = FanMode.values[i],
           shows: () => match.hazards.fanMode.index),
       LabLine('Repair walls', run: (_) => match.hazards.repairWalls()),
+      LabLine('Put P1 in a station', // (Task 8.5: try the stations without climbing to them; one of this arena's, in order)
+          values: const ['missile', 'quadcopter', 'air strike'],
+          run: (i) => match.stations.labEnter(match.p1, StationKind.values[i])),
       LabLine('Light all gasoline now', run: (_) => match.labLightAllGas()),
+      // (Task 10.4: an air strike called by P1 on a chosen spot, as if from this arena's air strike station; none: nothing.)
+      LabLine('Call air strike',
+          values: const ['on P2', 'on P1', 'middle', 'left end', 'right end'],
+          run: (i) {
+            final l = match.stations.layout, floorY = match.p1.floorY;
+            final target = switch (i) {
+              0 => match.p2.body.center,
+              1 => match.p1.body.center,
+              2 => Offset((l.minX + l.maxX) / 2, floorY - 60),
+              3 => Offset(l.minX + Stations.airStrikeSpread, floorY - 60),
+              _ => Offset(l.maxX - Stations.airStrikeSpread, floorY - 60),
+            };
+            match.stations.labCallStrike(match.p1, target);
+          }),
       LabLine('Arena',
           values: ['Normal (rotating)', for (final a in match.arenas) a.name],
           run: (i) => pickArena(i == 0 ? null : match.arenas[i - 1])),

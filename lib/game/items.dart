@@ -14,14 +14,14 @@ import 'scale.dart';
 /// sets it off too. Only rules here; the game draws it.
 class Mine {
   Mine.placedBy(this.owner)
-      : x = owner.position.x,
+      : x = owner.mineSpotX, // (kept wholly on the surface: the feet may be past its end)
         ledge = owner.standingLedge,
         floorY = owner.floorY;
 
   // --- Tuning numbers ---
   static const double armTime = 0.8; // seconds after it is set down before it can go off
   static const double blastRadius = Bomb.blastRadius; // its burst reaches as far as a bomb's (112.5)
-  static const double width = 40 * fighterScale; // how wide it is drawn lying flat (30)
+  static const double width = Fighter.mineWidth; // how wide it is drawn lying flat (30)
   static const double height = 8 * fighterScale; // flat
 
   final Fighter owner;

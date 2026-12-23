@@ -531,7 +531,8 @@ abstract class FighterArt {
 
   /// A punch (or swing) of this fighter's landed or was blocked ([landed]: it
   /// knocked the other fighter out). Only art styles with an impact star use it (see lib/game/folded/).
-  void impact({bool landed = false}) {}
+  /// [at]: where it touched (feet space: forward, up negative), for a star right there (the stick meeting the other fighter).
+  void impact({bool landed = false, Offset? at}) {}
 
   /// This fighter's shield stopped a hit. Only art styles that light their
   /// shield up use it (see lib/game/folded/).
@@ -766,6 +767,10 @@ abstract class FighterArt {
     canvas.translate(tip.dx + bombInHand.dx, tip.dy + bombInHand.dy);
     drawPaperBomb(canvas, white: f.isFlashing);
     canvas.restore();
+    final pip = Paint()..color = dartPaper; // a dot for each grenade left, like the darts
+    for (var i = 0; i < f.bombsLeft; i++) {
+      canvas.drawCircle(Offset(tip.dx - 20 + i * dartPipGap, tip.dy - 30), dartPipSize, pip);
+    }
   }
 
   /// A dart held in the front hand, pointing forward, with a dot above

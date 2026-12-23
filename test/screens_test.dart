@@ -62,7 +62,7 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 /// From the title, through the menu, into a match of [mode] that is past its countdown.
 ScreenFlow fighting(GameMode mode) {
   final flow = setup();
-  press(flow, [FlowKey.choose, if (mode == GameMode.survival) FlowKey.down, FlowKey.choose]);
+  press(flow, [FlowKey.choose, if (mode == GameMode.survival) ...[FlowKey.down, FlowKey.down], FlowKey.choose]); // (past 4 PLAYERS)
   run(flow, MatchController.countdownTime + dt);
   expect(flow.match.phase, MatchPhase.fighting);
   return flow;
@@ -111,7 +111,7 @@ void main() {
       expect((flow.screen, flow.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
       run(flow, 0.05 + dt);
       flow.handleKey(FlowKey.down);
-      expect(flow.menuChoice, MenuItem.survival); // now keys work
+      expect(flow.menuChoice, MenuItem.party); // now keys work
 
       flow.handleKey(FlowKey.back); // back on the title...
       flow.handleKey(FlowKey.choose); // ...mashing doesn't reopen the menu at once
@@ -152,37 +152,38 @@ void main() {
       expect(flow.menuChoice, MenuItem.twoPlayer);
     });
 
-    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and wraps round', () {
+    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and wraps round', () {
       final flow = setup()..handleKey(FlowKey.choose);
       expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW']);
+          ['2 PLAYERS', '4 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW', 'SCREEN SHAKE: FULL']);
       press(flow, [FlowKey.up]);
-      expect(flow.menuChoice, MenuItem.music);
+      expect(flow.menuChoice, MenuItem.shake);
       press(flow, [FlowKey.down, FlowKey.down]);
-      expect(flow.menuChoice, MenuItem.survival);
+      expect(flow.menuChoice, MenuItem.party);
     });
 
 
     test('each item: the two modes start a match; How to Play and Leaderboard open and go back; Sound flips in place',
         () {
-      for (final (downs, mode) in [(0, GameMode.twoPlayer), (1, GameMode.survival)]) {
+      for (final (downs, mode) in [(0, GameMode.twoPlayer), (2, GameMode.survival)]) {
         final flow = setup()..handleKey(FlowKey.choose);
         press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
         expect(flow.screen, Screen.playing);
         expect((flow.match.mode, flow.match.phase), (mode, MatchPhase.countdown));
       }
-      for (final (downs, screen) in [(2, Screen.howToPlay), (3, Screen.leaderboard)]) {
+      for (final (downs, screen) in [(3, Screen.howToPlay), (4, Screen.leaderboard)]) {
         for (final backKey in [FlowKey.back, FlowKey.choose]) {
           final flow = setup()..handleKey(FlowKey.choose);
           press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
           expect(flow.screen, screen);
           expect(flow.onMenus, isTrue); // no fighters or arena behind it
+          if (screen == Screen.howToPlay && backKey == FlowKey.choose) flow.howToPage = ScreenFlow.howToPages - 1; // (Enter leaves from the last page)
           press(flow, [backKey]);
           expect(flow.screen, Screen.mainMenu);
         }
       }
       final flow = setup()..handleKey(FlowKey.choose);
-      press(flow, [FlowKey.up, FlowKey.up, FlowKey.choose]);
+      press(flow, [FlowKey.up, FlowKey.up, FlowKey.up, FlowKey.choose]);
       expect(flow.menuLabel(MenuItem.sound), 'SOUND: OFF');
       expect(flow.screen, Screen.mainMenu);
       press(flow, [FlowKey.down, FlowKey.choose]); // MUSIC: the next level, in place
@@ -198,13 +199,14 @@ void main() {
       expect(flow.screen, Screen.title);
     });
 
-    test('20 s with no key on a menu screen goes back to the title with 2 PLAYERS highlighted', () {
+    test('60 s with no key on a menu screen goes back to the title with 2 PLAYERS highlighted', () {
+      expect(ScreenFlow.menuIdleTime, 60);
       for (final into in [<FlowKey>[], [FlowKey.down, FlowKey.down, FlowKey.choose]]) {
         final flow = setup()..handleKey(FlowKey.choose);
         press(flow, [FlowKey.down, ...into]); // on the menu with SURVIVAL highlighted, or in How to Play
-        run(flow, 19);
-        press(flow, [FlowKey.other]); // a key at 19 s starts the 20 s again
-        run(flow, 19);
+        run(flow, ScreenFlow.menuIdleTime - 1);
+        press(flow, [FlowKey.other]); // a key at 59 s starts the 60 s again
+        run(flow, ScreenFlow.menuIdleTime - 1);
         expect(flow.screen, isNot(Screen.title));
         run(flow, 1 + dt);
         expect(flow.screen, Screen.title);
@@ -233,7 +235,7 @@ void main() {
       expect(flow.screen, Screen.paused);
       expect(flow.frozen, isTrue);
       expect(flow.fightersListen, isFalse);
-      run(flow, 15); // ("Still there?" never comes while paused; after 20 s the pause times out, see below)
+      run(flow, 15); // ("Still there?" never comes while paused; after 60 s the pause times out, see below)
       expect(flow.screen, Screen.paused);
       expect((m.roundTimeLeft, m.p1.position.x, m.p2.position.x, m.bomb!.age, m.bomb!.x), before);
 
@@ -295,7 +297,8 @@ void main() {
   });
 
   group('still there?', () {
-    test('appears after 20 s without a key in a fight, and any key but Esc resumes', () {
+    test('appears after 60 s without a key in a fight, and any key but Esc resumes', () {
+      expect((ScreenFlow.idlePauseTime, ScreenFlow.idleQuitTime), (60, 10));
       final flow = fighting(GameMode.twoPlayer);
       run(flow, ScreenFlow.idlePauseTime - MatchController.countdownTime - 0.2); // the countdown counted too
       expect(flow.screen, Screen.playing);
@@ -311,11 +314,11 @@ void main() {
       expect(flow.screen, Screen.playing);
     });
 
-    test('a key at 19 s starts the 20 s again', () {
+    test('a key at 59 s starts the 60 s again', () {
       final flow = fighting(GameMode.twoPlayer);
-      run(flow, 17);
+      run(flow, ScreenFlow.idlePauseTime - MatchController.countdownTime - 1); // (the countdown counted too)
       expect(flow.handleKey(FlowKey.other), isFalse); // a fighter's key: still goes to the fighters
-      run(flow, 19);
+      run(flow, ScreenFlow.idlePauseTime - 1);
       expect(flow.screen, Screen.playing);
     });
 
@@ -473,7 +476,7 @@ void main() {
     });
 
     test('How to Play and Leaderboard: back to the main menu, the cursor on the item you came from', () {
-      for (final (downs, screen, item) in [(2, Screen.howToPlay, MenuItem.howToPlay), (3, Screen.leaderboard, MenuItem.leaderboard)]) {
+      for (final (downs, screen, item) in [(3, Screen.howToPlay, MenuItem.howToPlay), (4, Screen.leaderboard, MenuItem.leaderboard)]) {
         final flow = setup();
         press(flow, [FlowKey.choose, for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
         expect(flow.screen, screen);
@@ -509,7 +512,7 @@ void main() {
 
     test('a quick second Esc is not swallowed: How to Play -> main menu -> title, 0.25 s apart', () {
       final flow = setup();
-      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.down, FlowKey.choose]);
       run(flow, 1); // reading How to Play
       flow.handleKey(FlowKey.back);
       expect(flow.screen, Screen.mainMenu);
@@ -521,7 +524,7 @@ void main() {
 
     test('...but Esc right as a screen appears is still ignored (no skipping two screens at once)', () {
       final flow = setup();
-      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      press(flow, [FlowKey.choose, FlowKey.down, FlowKey.down, FlowKey.down, FlowKey.choose]);
       run(flow, 1);
       flow.handleKey(FlowKey.back);
       flow.handleKey(FlowKey.back); // the same moment
@@ -559,7 +562,7 @@ void main() {
   });
 
   group('the pause and controls boxes time out (booth)', () {
-    test('pause or the Tab box left alone for 20 s: back to the title, the demo playing, the arena clean', () {
+    test('pause or the Tab box left alone for 60 s: back to the title, the demo playing, the arena clean', () {
       for (final open in [FlowKey.back, FlowKey.controls]) {
         final flow = fighting(GameMode.twoPlayer);
         press(flow, [open]);
@@ -573,14 +576,14 @@ void main() {
       }
     });
 
-    test('a key at 19 s starts the 20 s again', () {
+    test('a key at 59 s starts the 60 s again', () {
       for (final open in [FlowKey.back, FlowKey.controls]) {
         final flow = fighting(GameMode.twoPlayer);
         press(flow, [open]);
-        run(flow, 19);
+        run(flow, ScreenFlow.menuIdleTime - 1);
         press(flow, [open == FlowKey.back ? FlowKey.down : FlowKey.up]); // a key that keeps the box open
         expect(flow.screen, open == FlowKey.back ? Screen.paused : Screen.controls);
-        run(flow, 19);
+        run(flow, ScreenFlow.menuIdleTime - 1);
         expect(flow.screen, isNot(Screen.title));
         run(flow, 1 + dt);
         expect(flow.screen, Screen.title);

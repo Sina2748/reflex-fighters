@@ -46,7 +46,7 @@ void main() {
         final a = make(300), b = make(900, facingRight: false);
         var t = 0.0;
         while (!s.onFloor && t < 20) {
-          s.update(dt, a, b);
+          s.update(dt, [a, b]);
           t += dt;
         }
         expect(t, inInclusiveRange(StickPickup.minWait, StickPickup.maxWait + dt));
@@ -57,7 +57,7 @@ void main() {
     double waitForStick(StickPickup s, Fighter a, Fighter b) {
       var t = 0.0;
       while (!s.onFloor && t < 30) {
-        s.update(dt, a, b);
+        s.update(dt, [a, b]);
         t += dt;
       }
       return t;
@@ -69,7 +69,7 @@ void main() {
         final a = make(100), b = make(1200, facingRight: false); // too far away to pick it up
         waitForStick(s, a, b);
         while (s.onFloor) {
-          s.update(dt, a, b);
+          s.update(dt, [a, b]);
         }
         expect(waitForStick(s, a, b), inInclusiveRange(StickPickup.laterMinWait, StickPickup.laterMaxWait + dt));
       }
@@ -83,7 +83,7 @@ void main() {
         a.pickUpStick();
         s.x = null; // as if a had walked over it
         for (var t = 0.0; t < 5; t += dt) {
-          s.update(dt, a, b); // held: nothing new appears
+          s.update(dt, [a, b]); // held: nothing new appears
           expect(s.onFloor, isFalse);
         }
         a.reset(); // the stick is gone
@@ -97,7 +97,7 @@ void main() {
       for (var i = 0; i < 500; i++) {
         final a = Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
         final b = Fighter.minX + r.nextDouble() * (Fighter.maxX - Fighter.minX);
-        final x = s.spawnX(a, b)!;
+        final x = s.spawnX([a, b])!;
         expect((x - a).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));
         expect((x - b).abs(), greaterThanOrEqualTo(FloorPickup.minDistance));
         expect(x, inInclusiveRange(Fighter.minX, Fighter.maxX));
@@ -108,7 +108,7 @@ void main() {
       final s = StickPickup(random: Random(1))..reset();
       final a = make(100), b = make(1200, facingRight: false); // it lands 200+ px away, so nobody picks it up
       while (!s.onFloor) {
-        s.update(dt, a, b);
+        s.update(dt, [a, b]);
       }
       final x = s.x;
       var t = 0.0;
@@ -116,7 +116,7 @@ void main() {
       while (s.onFloor) {
         expect(s.x, x); // the same stick, no second one
         if (t < FloorPickup.lifeTime - FloorPickup.blinkTime - 0.05) blinkedEarly |= s.isBlinking;
-        s.update(dt, a, b);
+        s.update(dt, [a, b]);
         t += dt;
       }
       expect(blinkedEarly, isFalse);
@@ -127,7 +127,7 @@ void main() {
       final s = StickPickup(random: Random(1))..reset();
       final a = make(100)..pickUpStick(), b = make(1200, facingRight: false);
       for (var t = 0.0; t < 30; t += dt) {
-        s.update(dt, a, b);
+        s.update(dt, [a, b]);
       }
       expect(s.onFloor, isFalse);
     });
@@ -187,7 +187,7 @@ void main() {
       final s = StickPickup(random: Random(1));
       final a = make(560), b = make(640, facingRight: false);
       drop(s, 600);
-      expect(s.update(dt, a, b), a);
+      expect(s.update(dt, [a, b]), a);
       expect(a.holdsStick, isTrue);
       expect(b.holdsStick, isFalse);
     });

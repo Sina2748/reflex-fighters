@@ -197,7 +197,7 @@ void main() {
     });
 
     test('the six arenas load, and their walls are brick (3 hits, as before)', () {
-      final six = Arenas.checked;
+      final six = Arenas.checked.take(6).toList(); // (the six old ones; Task 8.7's arenas have every material)
       expect(six.length, 6);
       final walls = [for (final a in six) ...a.layout.walls];
       expect(walls.length, 4);

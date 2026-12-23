@@ -77,8 +77,9 @@ enum Sfx {
   stationEnter(['station_enter'], 0.7, StandIn(ShippedSound.block, _loud)),
   stationExit(['station_exit'], 0.7, StandIn(ShippedSound.dash, _loud)),
   missile(['missile'], 0.8, StandIn(ShippedSound.dash, _quiet)),
-  launcher(['launcher'], 0.8, StandIn(ShippedSound.dash, _quiet)),
+  airStrike(['launcher'], 0.8, StandIn(ShippedSound.dash, _quiet)), // (Task 10.4: calling an air strike; the old launcher's thunk until a siren is made)
   readyDing(['ready_ding'], 0.4, StandIn.silent()),
+  droneEmpty(['ui_move'], 0.5, StandIn.silent(), minGap: 0.12), // (Task 10.7: attack with no darts left; the menu's click until a dry 'empty' sound is made)
 
   // --- Knockouts (layered on the hit, which still plays: so their stand-ins are silent, not a second hit) ---
   koShred(['ko_shred'], 0.9, StandIn.silent(), mustPlay: true),
@@ -93,10 +94,9 @@ enum Sfx {
   ready(['ready'], 0.6, StandIn.silent()),
   fight(['fight'], 0.8, StandIn(ShippedSound.start, _loud), mustPlay: true),
   roundWin(['round_win'], 0.7, StandIn.silent(), mustPlay: true),
-  win(['win'], 0.8, StandIn(ShippedSound.win, _loud), mustPlay: true),
-  streak(['streak'], 0.8, StandIn(ShippedSound.win, _loud)),
-  runOver(['run_over'], 0.7, StandIn.silent(), mustPlay: true),
+  win(['round_win'], 0.8, StandIn(ShippedSound.win, _loud), mustPlay: true), // (the match won: round_win.mp3 too, louder)
   timeUp(['time_up'], 0.7, StandIn.silent()),
+  tick(['ui_move'], 0.25, StandIn.silent()), // (Task 9.1: each of a round's last 5 seconds; the menu's click, quietly)
 
   // --- Menus ---
   uiMove(['ui_move'], 0.35, StandIn.silent(), minGap: 0.03),
@@ -169,7 +169,6 @@ const Map<String, double> soundLengths = {
   'ready_ding.mp3': 0.43,
   'record.mp3': 1.54,
   'round_win.mp3': 1.54,
-  'run_over.mp3': 0.53,
   'saw_cut.mp3': 0.62,
   'saw_loop.mp3': 1.54,
   'saw_start.mp3': 0.84,
@@ -182,7 +181,6 @@ const Map<String, double> soundLengths = {
   'station_exit.mp3': 0.43,
   'stick_break.mp3': 0.43,
   'stick_hit.mp3': 0.34,
-  'streak.mp3': 0.53,
   'swing_1.mp3': 0.24,
   'swing_2.mp3': 0.24,
   'throw.mp3': 0.34,
@@ -193,7 +191,6 @@ const Map<String, double> soundLengths = {
   'ui_pause.mp3': 0.34,
   'wall_break.mp3': 0.84,
   'wall_hit.mp3': 0.34,
-  'win.mp3': 2.54,
   'wind.mp3': 0.62,
   'block.wav': 0.09,
   'dash.wav': 0.19,

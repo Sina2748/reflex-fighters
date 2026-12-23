@@ -2,22 +2,22 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
-import 'fighter_art.dart' show stickPaper, stickLines, bombFuseRed;
+import 'fighter_art.dart' show stickPaper, stickLines;
 import 'stations.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
 
 // How the stations look (rules in stations.dart): folded-paper booths with
 // a roof in the arena's colours and a sign for what they send out, the
-// missile, the robot. The game draws them with these.
+// missile, the quadcopter. The game draws them with these.
 
 const Color boothShade = Color(0xFFD9CBAA); // the inside of a booth (the paper turned away from the light)
 const Color missileRed = Color(0xFFD9483B);
 const Color missileFlame = Color(0xFFFF8A3D);
-const Color robotPaper = Color(0xFFCFD8DC); // a pale grey-blue folded robot...
-const Color robotFolds = Color(0xFF7D8C96); // ...with darker folds
-const Color robotEye = Color(0xFF29B6F6);
-const Color catapultWood = Color(0xFFB08458);
+const Color dronePaper = Color(0xFFCFD8DC); // a pale grey-blue folded drone...
+const Color droneFolds = Color(0xFF7D8C96); // ...with darker folds
+const Color droneEye = Color(0xFF29B6F6);
+const Color strikeRed = Color(0xFFD9483B); // the air strike booth's bullseye and flag
 const Color chargeGreen = Color(0xFF7BD389);
 const Color crackInk = Color(0xFF3A3328);
 
@@ -43,11 +43,33 @@ void drawBoothBack(Canvas canvas, Rect r, StationKind kind, Color trim, {require
   canvas.drawLine(Offset(r.center.dx, r.top), Offset(r.center.dx, r.top + roofH), Paint()
     ..color = stickLines
     ..strokeWidth = 1.2);
+  if (kind == StationKind.airStrike) drawStrikeFlag(canvas, r);
   if (counter) drawBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
 }
 
+/// Task 10.4: the air strike booth's top: a small red pennant on a pole at its roof's peak, so it reads as different.
+void drawStrikeFlag(Canvas canvas, Rect r) {
+  final base = Offset(r.center.dx, r.top + 1);
+  canvas.drawLine(base, base - const Offset(0, 22), Paint()
+    ..color = stickLines
+    ..strokeWidth = 1.6);
+  final flag = Path()
+    ..moveTo(base.dx, base.dy - 22)
+    ..lineTo(base.dx + 15, base.dy - 18)
+    ..lineTo(base.dx, base.dy - 13)
+    ..close();
+  canvas.drawPath(flag, Paint()..color = strikeRed);
+  canvas.drawPath(
+      Path()
+        ..moveTo(base.dx, base.dy - 22)
+        ..lineTo(base.dx + 15, base.dy - 18)
+        ..lineTo(base.dx + 5, base.dy - 17)
+        ..close(),
+      Paint()..color = const Color(0x33FFFFFF)); // (a fold catching the light)
+}
+
 /// The front of a booth: the counter (the lower half) with its sign, and a crack for every strike.
-/// ([facingRight]: the way the sign points; a launcher's shows the way it throws.)
+/// ([facingRight]: the way the sign points.)
 void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, bool facingRight = true}) {
   if (ArtStyle.folded) return foldedBoothFront(canvas, r, kind, strikes: strikes, facingRight: facingRight);
   final front = Rect.fromLTRB(r.left + 2, r.top + r.height * 0.5, r.right - 2, r.bottom);
@@ -70,7 +92,7 @@ void drawBoothFront(Canvas canvas, Rect r, StationKind kind, {int strikes = 0, b
   drawCracks(canvas, r, strikes);
 }
 
-/// The sign on a booth: a missile, a robot or a catapult, about 30 px wide.
+/// The sign on a booth: a missile, a drone or a bullseye with a missile falling on it, about 30 px wide.
 void drawStationSign(Canvas canvas, Offset c, StationKind kind) {
   switch (kind) {
     case StationKind.missile:
@@ -79,20 +101,26 @@ void drawStationSign(Canvas canvas, Offset c, StationKind kind) {
       canvas.scale(0.75);
       drawMissile(canvas, 0, flame: 0);
       canvas.restore();
-    case StationKind.robot:
+    case StationKind.quadcopter:
       canvas.save();
-      canvas.translate(c.dx, c.dy + 14);
-      canvas.scale(0.45);
-      drawRobot(canvas, facingRight: true);
+      canvas.translate(c.dx, c.dy + 8);
+      canvas.scale(0.8);
+      drawDrone(canvas, facingRight: true, spin: 0.6);
       canvas.restore();
-    case StationKind.launcher:
-      final wood = Paint()
-        ..color = catapultWood
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(c + const Offset(-14, 10), c + const Offset(14, 10), wood);
-      canvas.drawLine(c + const Offset(-6, 10), c + const Offset(10, -10), wood);
-      canvas.drawCircle(c + const Offset(12, -12), 4.5, Paint()..color = const Color(0xFF8BA36B));
+    case StationKind.airStrike:
+      final ring = Paint()
+        ..color = strikeRed
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2;
+      final eye = c + const Offset(0, 6);
+      canvas.drawCircle(eye, 10, ring);
+      canvas.drawCircle(eye, 5, ring);
+      canvas.drawCircle(eye, 1.8, Paint()..color = strikeRed);
+      canvas.save();
+      canvas.translate(c.dx + 9, c.dy - 10);
+      canvas.scale(0.45);
+      drawMissile(canvas, pi / 2 + 0.25, flame: 0); // (nose down, falling onto it)
+      canvas.restore();
   }
 }
 
@@ -196,32 +224,42 @@ void drawMissile(Canvas canvas, double angle, {double flame = 1}) {
   canvas.restore();
 }
 
-/// A small folded-paper robot, [Robot.width] x [Robot.height], its feet's middle at 0,0. [step] swings its legs (radians).
-void drawRobot(Canvas canvas, {required bool facingRight, double step = 0, double alpha = 1}) {
-  if (ArtStyle.folded) return foldedRobot(canvas, Robot.width, Robot.height, facingRight: facingRight, step: step, alpha: alpha);
-  const w = Robot.width, h = Robot.height;
-  final paper = Paint()..color = robotPaper.withValues(alpha: alpha);
+/// A small folded-paper quadcopter (Task 8.6), [Drone.width] x [Drone.height], the middle of its bottom at 0,0: a
+/// paper body with arms in the arena's [trim], four rotors spinning by [spin] (radians), a dart gun forwards. [tilt]
+/// leans it (radians, + clockwise).
+void drawDrone(Canvas canvas, {required bool facingRight, double tilt = 0, double spin = 0, double alpha = 1, Color trim = droneFolds}) {
+  if (ArtStyle.folded) return foldedDrone(canvas, Drone.width, Drone.height, facingRight: facingRight, tilt: tilt, spin: spin, alpha: alpha, trim: trim);
+  const w = Drone.width, h = Drone.height;
+  canvas.save();
+  canvas.translate(0, -h / 2);
+  canvas.rotate(tilt);
+  final paper = Paint()..color = dronePaper.withValues(alpha: alpha);
   final folds = Paint()
-    ..color = robotFolds.withValues(alpha: alpha)
+    ..color = droneFolds.withValues(alpha: alpha)
     ..strokeWidth = 1.4
     ..style = PaintingStyle.stroke;
-  final legs = Paint()
-    ..color = robotFolds.withValues(alpha: alpha)
-    ..strokeWidth = 4
+  final arm = Paint()
+    ..color = trim.withValues(alpha: alpha)
+    ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
-  final swing = sin(step) * 5;
-  canvas.drawLine(Offset(-7, -h * 0.28), Offset(-7 + swing, 0), legs);
-  canvas.drawLine(Offset(7, -h * 0.28), Offset(7 - swing, 0), legs);
-  final body = Rect.fromLTWH(-w / 2, -h * 0.72, w, h * 0.45);
+  canvas.drawLine(const Offset(-w * 0.4, -h * 0.15), const Offset(w * 0.4, -h * 0.15), arm);
+  final body = Rect.fromCenter(center: Offset(0, h * 0.1), width: w * 0.42, height: h * 0.5);
   canvas.drawRect(body, paper);
   canvas.drawRect(body, folds);
-  final head = Rect.fromLTWH(-w * 0.35, -h, w * 0.7, h * 0.26);
-  canvas.drawRect(head, paper);
-  canvas.drawRect(head, folds);
   final dir = facingRight ? 1.0 : -1.0;
-  canvas.drawCircle(Offset(dir * 5, -h * 0.87), 3, Paint()..color = robotEye.withValues(alpha: alpha));
-  canvas.drawLine(Offset(0, -h), Offset(0, -h - 8), folds);
-  canvas.drawCircle(Offset(0, -h - 9), 2.5, Paint()..color = bombFuseRed.withValues(alpha: alpha));
-  // Its little dart gun, pointing forwards.
-  canvas.drawRect(Rect.fromLTWH(facingRight ? w / 2 - 2 : -w / 2 - 10, -h * 0.55, 12, 5), Paint()..color = robotFolds.withValues(alpha: alpha));
+  canvas.drawCircle(Offset(dir * w * 0.1, h * 0.08), 2.2, Paint()..color = droneEye.withValues(alpha: alpha));
+  canvas.drawRect(Rect.fromLTWH(facingRight ? w * 0.18 : -w * 0.18 - 8, h * 0.18, 8, 3), Paint()..color = droneFolds.withValues(alpha: alpha));
+  // Four rotors (two seen from the side at each end, one behind the other): blurred blades that spin.
+  final blade = Paint()
+    ..color = droneFolds.withValues(alpha: alpha * 0.8)
+    ..strokeWidth = 2
+    ..strokeCap = StrokeCap.round;
+  for (final x in [-w * 0.4, w * 0.4]) {
+    for (final k in [0.0, pi / 2]) {
+      final reach = 8 * cos(spin + k + x).abs();
+      canvas.drawLine(Offset(x - reach, -h * 0.4 - k), Offset(x + reach, -h * 0.4 - k), blade);
+    }
+    canvas.drawLine(Offset(x, -h * 0.15), Offset(x, -h * 0.4), folds);
+  }
+  canvas.restore();
 }

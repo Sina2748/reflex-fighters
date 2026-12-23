@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/bomb.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arena_pieces.dart';
 import 'package:reflex_fighters/game/arenas.dart';
@@ -13,7 +14,7 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
-// The camera frames a station's missile, robot or launcher grenade too, while it is out.
+// The camera frames a station's missile, quadcopter or a called air strike's zone too, while it is out.
 
 const dt = 1 / 60;
 const floor = 1230.0;
@@ -70,6 +71,10 @@ StationState getIn(MatchController m, FollowCamera cam) {
 bool shows(FollowCamera cam, Rect r) => cam.visible.inflate(1).contains(r.topLeft) && cam.visible.inflate(1).contains(r.bottomRight);
 
 void main() {
+  // (Grenades land exactly where they are aimed here, as before Task 9.0: the spread has its own tests, grenade_zone_test.dart.)
+  setUpAll(() => Bomb.grenadeSpreadOn = false);
+  tearDownAll(() => Bomb.grenadeSpreadOn = true);
+
   test('with no station shot out, the camera frames exactly as before (just the two fighters)', () {
     final a = Rect.fromLTWH(300, 1100, 60, 120), b = Rect.fromLTWH(900, 1100, 60, 120);
     expect(FollowCamera.frame(a, b, const []), FollowCamera.frame(a, b));
@@ -111,38 +116,65 @@ void main() {
     expect((cam.centre - c).distance, lessThan(30));
   });
 
-  test('a robot out is framed too', () {
-    final (m, cam) = setUp(arenaWith([Piece(Pieces.robot, {'x': 300.0, 'height': 0.0})]));
+  test('a quadcopter out is framed too', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
+    for (var t = 0.0; t < 0.5; t += dt) {
+      m.p1.input.up = true; // up over the other fighter's head first (it blows up on touching anyone)
+      frame(m, cam);
+    }
+    m.p1.input.up = false;
     for (var t = 0.0; t < 3.5; t += dt) {
       m.p1.input.right = true; // drive it right, away from both fighters
       frame(m, cam);
     }
-    final r = s.robot!;
+    final r = s.drone!;
     expect(r.x, greaterThan(1500));
     expect(shows(cam, r.hitBox) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
   });
 
-  test('a launcher grenade in flight is framed with the spot it lands on (its cross)', () {
-    final (m, cam) = setUp(arenaWith([Piece(Pieces.launcher, {'x': 300.0, 'height': 0.0})]));
+  test('the quadcopter stays at least 80 px (on screen) inside the view: up at the ceiling, out at both sides, down at the floor', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.quadcopter, {'x': 300.0, 'height': 0.0})]));
     final s = getIn(m, cam);
     frame(m, cam); // (S / Down let go)
-    for (var t = 0.0; t < 1; t += dt) {
-      m.p1.input.up = true; // the longest throw: 900 px
-      frame(m, cam);
+    final r = s.drone!;
+    // Up to the ceiling, left to the edge, right to the other edge, down to the floor (within its 20 s).
+    for (final (what, seconds, up, down, left, right) in [
+      ('up', 4.0, true, false, false, false),
+      ('left', 2.0, false, false, true, false),
+      ('right', 6.5, false, false, false, true),
+      ('down', 3.5, false, true, false, false),
+    ]) {
+      var worst = double.infinity;
+      for (var t = 0.0; t < seconds; t += dt) {
+        m.p1.input
+          ..up = up
+          ..down = down
+          ..left = left
+          ..right = right;
+        frame(m, cam);
+        if (t < 1) continue; // (the camera glides after it, as before: checked once it has caught up)
+        final v = cam.visible, b = r.hitBox;
+        worst = min(worst, [b.left - v.left, v.right - b.right, b.top - v.top, v.bottom - b.bottom].reduce(min) * cam.zoom); // (screen pixels)
+      }
+      expect(m.stations.drones, contains(r));
+      // (Down on the floor the floor line is the limit: 120 px of world under it, like the fighters' feet.)
+      expect(worst, greaterThanOrEqualTo(what == 'down' ? Arena.floorFromBottom * cam.lowestZoom - 1 : FollowCamera.extraRoom - 1), reason: '$what: $worst px');
     }
-    m.p1.input
-      ..up = false
-      ..attackPressed = true;
+  });
+
+  test('a called air strike is framed with its target zone through its warning and impact (Task 10.4)', () {
+    final (m, cam) = setUp(arenaWith([Piece(Pieces.airStrike, {'x': 300.0, 'height': 0.0})]));
+    getIn(m, cam);
+    frame(m, cam); // (S / Down let go)
+    m.p1.input.attackPressed = true; // (the bullseye on the other fighter: called)
     frame(m, cam);
-    final b = m.stations.bombs.single;
-    expect(b.landingX, greaterThan(1100));
-    expect(m.stations.cameraTargets.length, 2); // the grenade and its landing spot
-    for (var t = 0.0; t < 0.6 && !b.landed; t += dt) {
+    final a = m.stations.airStrikes.single;
+    final zone = m.stations.strikeZoneRect(a);
+    expect(m.stations.cameraTargets, [zone]);
+    for (var t = 0.0; t < Stations.airStrikeImpact + 0.5; t += dt) {
       frame(m, cam);
     }
-    final spot = Rect.fromCircle(center: b.landingSpot, radius: 10);
-    expect(shows(cam, spot) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
-    expect(s.user, m.p1);
+    expect(shows(cam, zone) || (cam.zoom - cam.lowestZoom).abs() < 0.01, isTrue);
   });
 }

@@ -124,17 +124,21 @@ void main() {
 
     test('a ferry that would push its rider into a wall: they stay out of the wall and slide off, smoothly', () {
       const wall = Barrier(centreX: 900, width: 30, height: 220);
-      const world = ArenaLayout(width: 1600, ceiling: floor, platforms: [ferry], walls: [wall]);
+      // (A ferry going on well past the wall, so it slides out from under its rider even with the feet's edge grip.)
+      const through = MovingPlatform(fromX: 400, fromHeight: 100, toX: 1150, toHeight: 100, width: 200, speed: 160);
+      const world = ArenaLayout(width: 1600, ceiling: floor, platforms: [through], walls: [wall]);
       final h = Hazards(world);
-      final f = make(500, world: world, hazards: h, height: 100); // near the ferry's leading end
+      final f = make(480, world: world, hazards: h, height: 100); // near the ferry's leading end
       var lastX = f.position.x;
-      var biggest = 0.0;
-      run(f, h, 5, each: () {
+      var biggest = 0.0, furthest = 0.0;
+      run(f, h, 1 + through.travelTime, each: () {
         biggest = max(biggest, (f.position.x - lastX).abs());
         lastX = f.position.x;
+        furthest = max(furthest, f.position.x);
         expect(f.body.overlaps(wall.rect(floor).deflate(1)), isFalse);
       });
-      expect(f.standingLedge, isNot(isA<PlatformLedge>())); // it went on without them
+      expect(furthest, closeTo(wall.rect(floor).left - Fighter.bodyWidth / 2, 1)); // carried right up against the wall...
+      expect(f.standingLedge, isNot(isA<PlatformLedge>())); // ...and it went on without them
       expect(f.state, isNot(FighterState.defeated));
       expect(biggest, lessThan(Fighter.unstickSpeed * dt + ferry.speed * dt + 1)); // never a teleport
     });
@@ -214,7 +218,7 @@ void main() {
         final item = StickPickup(random: Random(i));
         final a = make(100), b = make(1500);
         for (var t = 0.0; t < 6 && !item.onFloor; t += dt) {
-          item.update(dt, a, b, arena: layout);
+          item.update(dt, [a, b], arena: layout);
         }
         expect(item.ledge, isNot(isA<PlatformLedge>()));
       }

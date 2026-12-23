@@ -21,7 +21,9 @@ void run(MatchController m, double seconds) {
   }
 }
 
-void skipCountdown(MatchController m) => run(m, MatchController.countdownTime + dt);
+void skipCountdown(MatchController m) {
+  run(m, MatchController.countdownTime + dt);
+}
 
 /// Player 1 wins two rounds in a row, ending on the winner screen.
 void winMatchForP1(MatchController m, Fighter p1) {

@@ -4,18 +4,19 @@ import 'attract.dart';
 import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
+import 'party.dart';
 import 'sound_list.dart';
 
 /// Which screen is showing. A match is going on in [playing], [paused],
 /// [controls] (the keys, over the frozen match), [stillThere], [initials]
 /// and [results]; on the others the match waits on its title phase.
-enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls, stillThere, initials, results }
+enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls, stillThere, initials, results, join }
 
 /// What a key means for moving between screens (see [ScreenFlow.keyFor]).
 enum FlowKey { up, down, left, right, choose, back, controls, other }
 
 /// The main menu's choices, top to bottom.
-enum MenuItem { twoPlayer, survival, howToPlay, leaderboard, sound, music }
+enum MenuItem { twoPlayer, party, survival, howToPlay, leaderboard, sound, music, shake }
 
 /// The pause box's choices.
 enum PauseItem { resume, restart, mainMenu }
@@ -32,17 +33,22 @@ class ScreenFlow {
       required this.changeSound,
       String Function()? musicLabel,
       void Function(int step)? changeMusic,
+      String Function()? shakeLabel,
+      void Function(int step)? changeShake,
       this.onSound,
       Leaderboard? leaderboard,
       DateTime Function()? clock})
       : musicLabel = musicLabel ?? (() => 'OFF'),
         changeMusic = changeMusic ?? ((_) {}),
+        shakeLabel = shakeLabel ?? (() => 'FULL'),
+        changeShake = changeShake ?? ((_) {}),
         leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
         clock = clock ?? DateTime.now;
 
   // --- Tuning numbers ---
-  static const double menuIdleTime = 20; // no key this long on a menu screen, the pause box or the controls box: back to the title
-  static const double idlePauseTime = 20; // no key this long during a match: "Still there?"
+  static const double partyResultsTime = 5; // 4 PLAYERS: the winner shows this long, then the JOIN screen again
+  static const double menuIdleTime = 60; // no key this long on a menu screen, the pause box or the controls box: back to the title
+  static const double idlePauseTime = 60; // no key this long during a match: "Still there?"
   static const double idleQuitTime = 10; // ...and this much longer: back to the title
   static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears...
   static const double backGuardTime = 0.25; // ...but Esc only this long, so a quick second Esc still goes back again
@@ -60,6 +66,12 @@ class ScreenFlow {
 
   /// Step the MUSIC setting: 1 the next one, -1 back.
   final void Function(int step) changeMusic;
+
+  /// The SCREEN SHAKE setting now (for the menu's "SCREEN SHAKE: OFF|LOW|FULL", Task 9.1).
+  final String Function() shakeLabel;
+
+  /// Step the SCREEN SHAKE setting: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
+  final void Function(int step) changeShake;
 
   /// Plays a menu sound (move, choose, back, pause; a new leaderboard entry).
   final void Function(Sfx sound)? onSound;
@@ -88,7 +100,14 @@ class ScreenFlow {
     if (value == _screen) return;
     _screen = value;
     screenAge = 0;
+    if (value == Screen.howToPlay) howToPage = 0; // How to Play always opens on its first page (the Test Lab's jump too)
   }
+
+  /// How to Play's pages (Task 8.1): 1 MOVES, 2 ITEMS, 3 ARENA.
+  static const int howToPages = 6; // (HowToPlay.pages: two each of MOVES, ITEMS and ARENA, Task 8.9)
+
+  /// The How to Play page showing (0 is the first).
+  int howToPage = 0;
 
   /// True just after a menu or results screen appeared: keys do nothing yet,
   /// so a player still mashing attack can't choose something by accident.
@@ -130,11 +149,13 @@ class ScreenFlow {
   /// What each main menu line says.
   String menuLabel(MenuItem item) => switch (item) {
         MenuItem.twoPlayer => '2 PLAYERS',
+        MenuItem.party => '4 PLAYERS',
         MenuItem.survival => 'SURVIVAL',
         MenuItem.howToPlay => 'HOW TO PLAY',
         MenuItem.leaderboard => 'LEADERBOARD',
         MenuItem.sound => 'SOUND: ${soundLabel()}',
         MenuItem.music => 'MUSIC: ${musicLabel()}',
+        MenuItem.shake => 'SCREEN SHAKE: ${shakeLabel()}',
       };
 
   static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
@@ -158,7 +179,51 @@ class ScreenFlow {
   /// The title and the menu screens (no match of the players' going on;
   /// the title may show the demo).
   bool get onMenus =>
-      screen == Screen.title || screen == Screen.mainMenu || screen == Screen.howToPlay || screen == Screen.leaderboard;
+      screen == Screen.title || screen == Screen.mainMenu || screen == Screen.howToPlay || screen == Screen.leaderboard || screen == Screen.join;
+
+  /// 4 PLAYERS' JOIN screen (Task 10.1): who has joined which slot, who is ready.
+  final party = PartyJoin();
+
+  /// A 4 PLAYERS match is being played (or its results shown).
+  bool get inParty => match.mode == GameMode.party && !onMenus;
+
+  /// JOIN screen: [source] pressed attack (or a controller's jump): it joins the next free slot.
+  void joinPress(InputSource source) {
+    if (screen != Screen.join || ignoringKeys) return;
+    idle = 0;
+    if (party.slotOf(source) != null || party.press(source) == null) return;
+    _sound(Sfx.uiChoose);
+  }
+
+  /// JOIN screen: [source] pressed START (Enter, or a controller's Options / Menu / +): with at least two joined and
+  /// [source] one of them, the countdown starts. Returns true if it started (or was running).
+  bool joinStart(InputSource source) {
+    if (screen != Screen.join || ignoringKeys) return false;
+    idle = 0;
+    final was = party.countdownLeft != null;
+    if (!party.start(source)) return false;
+    if (!was) _sound(Sfx.uiChoose);
+    return true;
+  }
+
+  /// JOIN screen: [source] pressed block: it leaves its slot. With nobody joined, a controller's back goes to the menu.
+  void joinLeave(InputSource source, {bool back = false}) {
+    if (screen != Screen.join) return;
+    idle = 0;
+    if (party.leave(source)) {
+      _sound(Sfx.uiBack);
+    } else if (back && party.empty && !ignoringBack) {
+      _toMenu();
+      _sound(Sfx.uiBack);
+    }
+  }
+
+  void _toJoin({bool keepPlayers = false}) {
+    if (match.phase != MatchPhase.title) match.leave();
+    keepPlayers ? party.clearCountdown() : party.reset();
+    screen = Screen.join;
+    idle = 0;
+  }
 
   /// The fighters get the keys only while the match is being played.
   bool get fightersListen => screen == Screen.playing;
@@ -176,6 +241,15 @@ class ScreenFlow {
       case Screen.leaderboard:
         idle += dt;
         if (idle >= menuIdleTime) _toTitle();
+      case Screen.join:
+        idle += dt;
+        if (idle >= menuIdleTime) {
+          party.reset();
+          _toTitle();
+        } else if (party.update(dt)) {
+          match.startParty([for (final i in party.joinedSlots) match.all[i]]); // (the joined slots' fighters)
+          _toPlaying();
+        }
       case Screen.playing:
         match.update(dt);
         if (!match.cpuVsCpu) idle += dt; // nobody needs to press anything while the CPU plays both
@@ -189,6 +263,10 @@ class ScreenFlow {
         entry!.update(dt);
         if (entry!.done) _finishEntry();
       case Screen.results:
+        if (match.mode == GameMode.party && screenAge >= partyResultsTime) {
+          _toJoin(keepPlayers: true); // 4 PLAYERS: back to JOIN, the same players (not ready)
+          return;
+        }
         match.update(dt); // its own 8 s idle return to the title (and the CPU vs CPU loop)
         syncToMatch();
       case Screen.paused:
@@ -257,6 +335,9 @@ class ScreenFlow {
           case FlowKey.left || FlowKey.right when menuChoice == MenuItem.music:
             changeMusic(key == FlowKey.left ? -1 : 1);
             _sound(Sfx.uiMove);
+          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.shake:
+            changeShake(key == FlowKey.left ? -1 : 1);
+            _sound(Sfx.uiMove);
           case FlowKey.back:
             _toTitle();
             _sound(Sfx.uiBack);
@@ -267,7 +348,30 @@ class ScreenFlow {
             break; // other keys do nothing here (the game picks the arenas by itself)
         }
         return true;
+      case Screen.join:
+        // (The joins and leaves come straight from the keys and controllers: see [joinPress], [joinLeave].)
+        if (key == FlowKey.back) {
+          if (party.empty) {
+            _toMenu();
+          } else {
+            party.reset(); // Esc with players in: everyone leaves (a second Esc goes back to the menu)
+          }
+          _sound(Sfx.uiBack);
+        }
+        return true;
       case Screen.howToPlay:
+        // Left / Right flip the pages (round and round); Enter turns to the next one, and on the last goes back.
+        if (key == FlowKey.left || key == FlowKey.right) {
+          howToPage = (howToPage + (key == FlowKey.left ? -1 : 1)) % howToPages;
+          _sound(Sfx.uiMove);
+        } else if (key == FlowKey.choose && howToPage < howToPages - 1) {
+          howToPage++;
+          _sound(Sfx.uiMove);
+        } else if (key == FlowKey.back || key == FlowKey.choose) {
+          screen = Screen.mainMenu; // (the cursor stays on the item you came from)
+          _sound(Sfx.uiBack);
+        }
+        return true;
       case Screen.leaderboard:
         if (key == FlowKey.back || key == FlowKey.choose) {
           screen = Screen.mainMenu; // (the cursor stays on the item you came from)
@@ -339,6 +443,18 @@ class ScreenFlow {
         return true;
       case Screen.results:
         match.noteInput(); // keeps the results up a while longer
+        if (match.mode == GameMode.party) {
+          // 4 PLAYERS: no PLAY AGAIN or MAIN MENU: Enter goes straight back to JOIN (the same players), Esc to the menu.
+          if (key == FlowKey.choose) {
+            _sound(Sfx.uiChoose);
+            _toJoin(keepPlayers: true);
+          } else if (key == FlowKey.back) {
+            _sound(Sfx.uiBack);
+            party.reset();
+            _leaveToMenu();
+          }
+          return true;
+        }
         switch (key) {
           case FlowKey.up:
           case FlowKey.down:
@@ -402,6 +518,8 @@ class ScreenFlow {
       case MenuItem.twoPlayer:
         match.start(GameMode.twoPlayer);
         _toPlaying();
+      case MenuItem.party:
+        _toJoin(); // (the match starts from the JOIN screen)
       case MenuItem.survival:
         match.start(GameMode.survival);
         _toPlaying();
@@ -414,6 +532,8 @@ class ScreenFlow {
         changeSound(1); // the next level, in place (OFF -> LOW -> MEDIUM -> HIGH -> OFF)
       case MenuItem.music:
         changeMusic(1); // the same, for the music
+      case MenuItem.shake:
+        changeShake(1); // the same, for the screen shake
     }
   }
 
@@ -433,6 +553,7 @@ class ScreenFlow {
   /// ends without saving a best) and show the main menu.
   void _leaveToMenu() {
     match.leave();
+    party.reset();
     _toMenu();
   }
 
@@ -470,6 +591,16 @@ class ScreenFlow {
     }
   }
 
+  /// Test Lab "4 PLAYERS test" (Task 10.1): a 4 PLAYERS match with all four fighters; keys A play Prism, nobody plays
+  /// the other three (they stand there), so one person can try the mode and the new fighters.
+  void labPartyTest() {
+    if (match.phase != MatchPhase.title || match.demo) match.leave();
+    party.reset();
+    party.slots[0].source = const InputSource.keysA();
+    match.startParty(match.all);
+    _toPlaying();
+  }
+
   /// Test Lab: the initials screen, as after a Survival run that beat [beaten]
   /// (even if that wouldn't make the board).
   void labInitials(int beaten) {
@@ -483,6 +614,7 @@ class ScreenFlow {
     if (match.phase != MatchPhase.title) match.leave();
     leaderboard.reload();
     screen = menuScreen;
+    if (menuScreen == Screen.howToPlay) howToPage = 0; // (also when it was showing already)
     idle = 0;
   }
 

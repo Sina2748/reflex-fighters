@@ -10,6 +10,9 @@ import 'package:reflex_fighters/game/match.dart';
 // Task 6.5 (5): the CPU doesn't repeat itself or mirror the other fighter.
 
 const dt = 1 / 60;
+
+/// What the CPU is thinking when a move is an emergency (it may repeat then: see CpuBrain._noRepeats).
+const emergencies = {'dodge missile', 'flee grenade', 'punch drone', 'jump dart'};
 /// The move [f] started this frame (it was [was], in the air if [wasAir]), as CpuBrain names them, or null.
 String? moveOf(Fighter f, FighterState was, bool wasAir) {
   final dir = f.input.left ? 'L' : (f.input.right ? 'R' : '-');
@@ -34,6 +37,8 @@ void main() {
         m.setArena(arena);
         m.startDemo();
         final hist = {m.p1: <String>[], m.p2: <String>[]};
+        final urgent = {m.p1: <bool>[], m.p2: <bool>[]}; // (a dodge or a flight from danger: never held back, see CpuBrain._noRepeats)
+        final brains = {m.p1: m.p1Cpu, m.p2: m.cpu};
         final starts = {m.p1: <(double, String)>[], m.p2: <(double, String)>[]};
         var t = 0.0;
         for (var i = 0; i < 60 * 60; i++) {
@@ -44,17 +49,19 @@ void main() {
             final mv = moveOf(f, was[f]!.$1, was[f]!.$2);
             if (mv != null) {
               hist[f]!.add(mv);
+              urgent[f]!.add(emergencies.contains(brains[f]!.thought));
               starts[f]!.add((t, mv));
             }
           }
         }
-        for (final h in hist.values) {
+        for (final f in [m.p1, m.p2]) {
           var cur = 0;
           String? last;
-          for (final x in h) {
+          for (var j = 0; j < hist[f]!.length; j++) {
+            final x = hist[f]![j];
             cur = x == last ? cur + 1 : 1;
             last = x;
-            worstStreak = max(worstStreak, cur);
+            if (!urgent[f]![j]) worstStreak = max(worstStreak, cur); // (an emergency move may repeat)
           }
         }
         String k(String s) => s.startsWith('jump') ? 'jump' : s;

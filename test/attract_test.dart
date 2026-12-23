@@ -339,17 +339,19 @@ void main() {
       const matches = 200;
       const componentLimit = 12; // more than at the start: a few sparks or a burst at once
       const itemLimit = 3 + Fighter.dartsPerBundle * 2 + 1; // items on the floor, darts, one bomb
+      const droneDartLimit = 12; // a quadcopter's darts at once (one every 0.15 s at most; each flies and lies there under 2 s)
       final m = game.match;
       game.update(dt);
       final atStart = game.componentCount;
       const segmentLimit = 60; // gasoline stretches on the ground at once (one can pours at most ~25-40; a new round clears them)
-      var mostComponents = atStart, mostItems = 0, frames = 0, mostSegments = 0;
+      var mostComponents = atStart, mostItems = 0, frames = 0, mostSegments = 0, mostDroneDarts = 0;
       final arenasSeen = <String>{};
       while (m.demoMatchesPlayed < matches) {
         game.update(dt);
         frames++;
         mostComponents = max(mostComponents, game.componentCount);
-        mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.length + (m.bomb == null ? 0 : 1));
+        mostItems = max(mostItems, m.itemsOnFloor.length + m.darts.where((d) => d.drone == null).length + (m.bomb == null ? 0 : 1));
+        mostDroneDarts = max(mostDroneDarts, m.darts.where((d) => d.drone != null).length);
         mostSegments = max(mostSegments, m.trails.fold(0, (n, t) => n + t.segments.length));
         arenasSeen.add(game.arena.id); // (each demo match is in the next arena)
         if (m.phase == MatchPhase.countdown) expect(m.trails, isEmpty); // every round starts clean
@@ -358,6 +360,7 @@ void main() {
       }
       expect(mostComponents, lessThanOrEqualTo(atStart + componentLimit));
       expect(mostItems, lessThanOrEqualTo(itemLimit));
+      expect(mostDroneDarts, lessThanOrEqualTo(droneDartLimit));
       expect(mostSegments, lessThanOrEqualTo(segmentLimit));
       expect(arenasSeen, {for (final a in Arenas.all) a.id}); // across every arena
       expect(game.componentCount, lessThanOrEqualTo(atStart + componentLimit));

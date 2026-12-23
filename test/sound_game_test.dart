@@ -32,14 +32,31 @@ final musicStarted = <FakeMusic>[];
 /// The music tracks playing now (not stopped), by file.
 Map<String, FakeMusic> get musicOn => {for (final m in musicStarted) if (!m.stopped) m.file: m};
 
+/// The sounds' clock in these tests: game time, not the real clock. (A test runs many seconds of play in a
+/// moment of real time, so on the real clock no sound would ever finish and the 16 voices would fill up.)
+double soundTime = 0;
+
+/// The game, with its sounds' clock moving on with every update.
+class SoundTestGame extends FighterGame {
+  SoundTestGame({super.sounds});
+
+  @override
+  void update(double dt) {
+    soundTime += dt;
+    super.update(dt);
+  }
+}
+
 /// A game whose sounds record what plays, with every file of the list there.
 FighterGame newGame() {
   played.clear();
   looping.clear();
   musicStarted.clear();
+  soundTime = 0;
   final all = {for (final s in Sfx.values) for (final f in s.files) '$f.mp3', 'music_menu.mp3', 'music_fight.mp3'};
-  return FighterGame(
+  return SoundTestGame(
       sounds: Sounds(
+    clock: () => soundTime,
     player: (file, volume) async => played.add(file),
     loader: (_) async {},
     exists: (f) async => all.contains(f),
@@ -146,9 +163,20 @@ void main() {
 
   testWithGame<FighterGame>('the title screen demo plays its sound effects at the normal SOUND level while the CPUs fight', newGame, (game) async {
     await ready(game);
-    run(game, 30);
+    // The demo's first countdown starts before sound is unlocked (so its ready.mp3 isn't heard), and a round can
+    // last over 30 s: run the demo until a second countdown has started (at most 200 s of game time).
+    final m = game.match;
+    var countdowns = m.phase == MatchPhase.countdown ? 1 : 0;
+    m.onCountdownStart = ((orig) => () {
+          countdowns++;
+          orig?.call();
+        })(m.onCountdownStart);
+    for (var t = 0.0; countdowns < 2 && t < 200; t += dt) {
+      game.update(dt);
+    }
+    expect(countdowns, 2, reason: 'a second countdown within 200 s');
     expect(game.flow.demoRunning, isTrue);
-    expect(played, containsAll(['ready.mp3', 'fight.mp3'])); // the countdown, at least
+    expect(played, containsAll(['ready.mp3', 'fight.mp3'])); // the first round's FIGHT!, the second's countdown
     expect(game.sounds.level, SoundLevel.high);
     expect(game.sounds.silenced, isFalse);
   });
@@ -172,7 +200,7 @@ void main() {
     expect(game.flow.demoRunning, isTrue);
     expect(rounds, greaterThan(2));
     expect(played, contains('fight.mp3')); // (the demo's other sounds play)
-    expect(played.where((f) => f == 'win.mp3' || f == 'round_win.mp3'), isEmpty);
+    expect(played.where((f) => f == 'round_win.mp3'), isEmpty);
   });
 
   testWithGame<FighterGame>('the demo plays the loops too (a fire burning), and leaving it for the menu stops them', newGame, (game) async {
@@ -232,6 +260,19 @@ void main() {
     expect(played, contains('round_win.mp3'));
   });
 
+  testWithGame<FighterGame>('the round that takes the match plays round_win.mp3 once (the match-win sound), not twice back to back', newGame, (game) async {
+    await ready(game);
+    await fight(game);
+    game.match.p1Wins = MatchController.roundsToWin - 1; // (P1 one round from the match)
+    played.clear();
+    game.p2.takeHit();
+    while (game.match.phase != MatchPhase.matchOver) {
+      game.update(dt);
+    }
+    run(game, 0.5);
+    expect(played.where((f) => f == 'round_win.mp3').length, 1);
+  });
+
   testWithGame<FighterGame>('menus click: move, choose, back; the SOUND line steps the level; "Sound off" shows in a match while muted', newGame, (game) async {
     await ready(game);
     game.flow.handleKey(FlowKey.choose); // the title -> the main menu
@@ -240,6 +281,7 @@ void main() {
     game.flow.handleKey(FlowKey.down);
     expect(played.last, 'ui_move.mp3');
     game.flow.handleKey(FlowKey.up);
+    game.flow.handleKey(FlowKey.up); // (the SCREEN SHAKE line)
     game.flow.handleKey(FlowKey.up); // (the MUSIC line)
     game.flow.handleKey(FlowKey.up); // the SOUND line
     expect(game.flow.menuLabel(MenuItem.sound), 'SOUND: HIGH');
@@ -292,6 +334,7 @@ void main() {
     final menu = musicOn['music_menu.mp3'];
     game.flow.handleKey(FlowKey.down);
     game.flow.handleKey(FlowKey.down);
+    game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
     game.flow.handleKey(FlowKey.choose); // HOW TO PLAY
     run(game, 0.5);
     expect(game.flow.screen, Screen.howToPlay);
@@ -302,6 +345,7 @@ void main() {
     run(game, 0.5);
     game.flow.handleKey(FlowKey.up);
     game.flow.handleKey(FlowKey.up);
+    game.flow.handleKey(FlowKey.up); // (past SURVIVAL and 4 PLAYERS)
     game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
     run(game, Music.fadeTime + 0.1);
     await pumpEventQueue();
@@ -364,7 +408,7 @@ void main() {
     game.sounds.play(Sfx.win);
     game.update(dt);
     expect(music.volumeOf(MusicTrack.fight), closeTo(full * Music.duckFactor, 1e-9));
-    run(game, Sounds.lengthOf('win.mp3') - 2 * dt); // still playing
+    run(game, Sounds.lengthOf('round_win.mp3') - 2 * dt); // still playing
     expect(music.volumeOf(MusicTrack.fight), closeTo(full * Music.duckFactor, 1e-9));
     run(game, 2 * dt + Music.duckBackTime / 2); // half way back
     expect(music.volumeOf(MusicTrack.fight), allOf(greaterThan(full * Music.duckFactor), lessThan(full)));

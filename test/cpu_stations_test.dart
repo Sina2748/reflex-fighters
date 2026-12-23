@@ -13,7 +13,7 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/stations.dart';
 
 // The CPU (at Survival opponent 3's level) against a player's station
-// missile and robot: it dodges missiles, blocks robot darts and punches robots.
+// missile and quadcopter: it dodges missiles, blocks quadcopter darts and punches quadcopters that come low.
 
 const dt = 1 / 60;
 const floor = 1230.0;
@@ -76,36 +76,41 @@ void main() {
     });
   }
 
-  test('a robot shooting darts at the CPU: it blocks at least 70% of them', () {
+  test('a quadcopter shooting darts at the CPU: it blocks at least 70% of them', () {
     var blocked = 0, shots = 0;
     for (var seed = 0; seed < tries; seed++) {
-      final (m, s) = setUp(Pieces.robot, 1150, seed);
+      final (m, s) = setUp(Pieces.quadcopter, 1150, seed);
       var blocks = 0;
       m.onBlock = (_) => blocks++;
       m.p1.input.attackPressed = true; // one dart, straight at it
       run(m, dt);
-      expect(m.darts.where((d) => d.robot == s.robot), isNotEmpty);
+      expect(m.darts.where((d) => d.drone == s.drone), isNotEmpty);
       run(m, 1.5);
       shots++;
       if (blocks > 0 && m.p2.koCause == null) blocked++;
     }
     // ignore: avoid_print
-    print('blocked $blocked of $shots robot darts');
+    print('blocked $blocked of $shots quadcopter darts');
     expect(blocked, greaterThanOrEqualTo((0.7 * shots).ceil()));
   });
 
-  test('a robot walking up to the CPU: it breaks it at least 70% of the time', () {
+  test('a quadcopter flying low at the CPU: it punches it out of the air at least 70% of the time', () {
     var broke = 0;
     for (var seed = 0; seed < tries; seed++) {
-      final (m, s) = setUp(Pieces.robot, 1300, seed);
-      final r = s.robot!;
+      final (m, s) = setUp(Pieces.quadcopter, 1300, seed);
+      final r = s.drone!;
       var punched = false;
-      m.stations.onRobotBroken = (b) => punched |= b == r;
+      m.stations.onDroneBroken = (b) => punched |= b == r;
+      run(m, 0.15, each: () => m.p1.input.right = true); // (off its own booth's roof)
+      run(m, 0.15, each: () => m.p1.input
+        ..down = true
+        ..right = true); // (down to its chest)
+      m.p1.input.down = false;
       run(m, 2.5, each: () => m.p1.input.right = true);
       if (punched && m.p2.koCause == null) broke++;
     }
     // ignore: avoid_print
-    print('broke the robot $broke of $tries times');
+    print('broke the quadcopter $broke of $tries times');
     expect(broke, greaterThanOrEqualTo((0.7 * tries).ceil()));
   });
 

@@ -124,8 +124,9 @@ class Ledge {
   /// The y of its top, for a floor at [floorY].
   double top(double floorY) => floorY - height;
 
-  /// Is [x] (the middle of a body or an item) over the ledge?
-  bool isOver(double x) => x >= left && x <= right;
+  /// Is [x] (the middle of a body or an item) over the ledge? [grip]: also up to this far past either end
+  /// (a fighter's feet hold on a little past the edge, see Fighter.edgeGrip).
+  bool isOver(double x, {double grip = 0}) => x >= left - grip && x <= right + grip;
 }
 
 /// A floor block: a solid slab you stand on like a ledge, but you can't jump
@@ -183,14 +184,15 @@ class Tree {
 
 /// What a station sends out (see stations.dart).
 enum StationKind {
-  /// A guided paper missile, steered with left / right.
+  /// A guided paper missile, pointed with the direction keys.
   missile,
 
-  /// A small paper robot, driven about; it shoots darts.
-  robot,
+  /// A small paper quadcopter, flown anywhere; it shoots darts (Task 8.6: it replaced the robot).
+  quadcopter,
 
-  /// A paper catapult that throws grenades all over the arena.
-  launcher,
+  /// An air strike (Task 10.4: it replaced the grenade launcher): aim a bullseye anywhere, call it, and 3 s later
+  /// dumb missiles fall on it from the sky.
+  airStrike,
 }
 
 /// A station: a small folded-paper booth standing on the floor, a ledge, a
@@ -379,8 +381,9 @@ class Pit {
   double get left => centreX - width / 2;
   double get right => centreX + width / 2;
 
-  /// Is [x] (the middle of a body) over the tacks?
-  bool isOver(double x) => x >= left && x <= right;
+  /// Is [x] (the middle of a body) over the tacks? [grip]: only more than this far in from either edge
+  /// (a fighter's feet still hold on the floor just past the edge, see Fighter.edgeGrip).
+  bool isOver(double x, {double grip = 0}) => x >= left + grip && x <= right - grip;
 }
 
 /// A card ledge that moves along a straight line between two points and
@@ -657,10 +660,13 @@ class ArenaLayout {
   /// How hard the desk fans blow here: 1 normal, more for a windier arena (the Ship's sea wind).
   final double windScale;
 
-  /// The stretch of sea under [x], or null (solid floor there).
-  Sea? seaUnder(double x) {
+  /// The stretch of sea under [x], or null (solid floor there). [grip]: only more than this far past the
+  /// edge of dry ground (a fighter's feet still hold just past it, see Fighter.edgeGrip).
+  Sea? seaUnder(double x, {double grip = 0}) {
     for (final s in sea) {
-      if (s.isOver(x)) return s;
+      if (!s.isOver(x)) continue;
+      if (grip > 0 && solidFloor.any((f) => x >= f.$1 - grip && x <= f.$2 + grip)) return null;
+      return s;
     }
     return null;
   }
@@ -703,40 +709,60 @@ class ArenaLayout {
   /// that was above the top the frame before lands on it. [moving]: the
   /// moving platforms where they are now (above their top a frame ago counts).
   Ledge? landingLedge(double x, double fromY, double toY, double floorY,
-      {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}}) {
+      {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, double grip = 0}) {
     Ledge? best;
     for (final l in surfaces) {
       if (gone.contains(l)) continue; // (a broken floor block, a fallen wall's top)
       final top = l.top(floorY);
-      if (l.isOver(x) && fromY <= top && toY >= top && (best == null || top < best.top(floorY))) best = l;
+      if (l.isOver(x, grip: grip) && fromY <= top && toY >= top && (best == null || top < best.top(floorY))) best = l;
     }
     for (final l in moving) {
       final top = l.top(floorY);
-      if (l.isOver(x) && fromY <= max(top, l.lastTop(floorY)) + 0.001 && toY >= top && (best == null || top < best.top(floorY))) best = l;
+      if (l.isOver(x, grip: grip) && fromY <= max(top, l.lastTop(floorY)) + 0.001 && toY >= top && (best == null || top < best.top(floorY))) best = l;
     }
     return best;
   }
 
   /// The ledge whose top something at [x] is resting on, with its bottom at [y] (null on the floor).
   /// [wallTops]: the walls' tops count too (not for the CPU's route map, which has none).
-  Ledge? ledgeUnder(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
-    for (final l in wallTops ? surfaces : ledges) {
-      if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001 && !gone.contains(l)) return l;
+  /// [grip]: a surface also counts up to this far past its ends (where a fighter's feet still hold, see Fighter.edgeGrip);
+  /// one the middle is really over comes first.
+  Ledge? ledgeUnder(double x, double y, double floorY,
+      {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true, double grip = 0}) {
+    Ledge? near;
+    for (final l in [...(wallTops ? surfaces : ledges), ...moving]) {
+      if ((y - l.top(floorY)).abs() >= 0.001 || (l is! PlatformLedge && gone.contains(l))) continue;
+      if (l.isOver(x)) return l;
+      if (grip > 0 && near == null && l.isOver(x, grip: grip)) near = l;
     }
-    for (final l in moving) {
-      if (l.isOver(x) && (y - l.top(floorY)).abs() < 0.001) return l;
-    }
-    return null;
+    return near;
   }
 
   /// The y of the surface below [x] at or under height [y]: a ledge top or the floor.
-  double groundBelow(double x, double y, double floorY, {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true}) {
+  double groundBelow(double x, double y, double floorY,
+      {List<PlatformLedge> moving = const [], Set<Ledge> gone = const {}, bool wallTops = true, double grip = 0}) {
     var ground = floorY;
     for (final l in [...(wallTops ? surfaces : ledges), ...moving]) {
       if (gone.contains(l)) continue;
       final top = l.top(floorY);
-      if (l.isOver(x) && top >= y - 0.001 && top < ground) ground = top;
+      if (l.isOver(x, grip: grip) && top >= y - 0.001 && top < ground) ground = top;
     }
     return ground;
   }
+}
+
+/// Where a fighter starts a round: [x] (the body's middle) and how high up ([height] above the floor: 0 on the floor,
+/// a ledge's height on a ledge). Task 10.0.
+class StartSpot {
+  const StartSpot(this.x, this.height);
+  final double x, height;
+
+  @override
+  bool operator ==(Object other) => other is StartSpot && other.x == x && other.height == height;
+
+  @override
+  int get hashCode => Object.hash(x, height);
+
+  @override
+  String toString() => 'StartSpot(${x.toStringAsFixed(1)}, ${height.toStringAsFixed(1)})';
 }

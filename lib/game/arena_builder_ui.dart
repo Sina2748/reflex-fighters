@@ -993,7 +993,12 @@ class _OverlayPainter extends CustomPainter {
     for (final p in m.pieces.where((p) => p.kind.unique)) {
       final r = p.bounds(m.floorY);
       final sr = Rect.fromPoints(s._toScreen(r.topLeft), s._toScreen(r.bottomRight));
-      final colour = p.kind == Pieces.p1 ? const Color(0xFF29B6F6) : const Color(0xFFFF7043);
+      final colour = switch (p.kind.id) {
+        'p1' => const Color(0xFF29B6F6),
+        'p2' => const Color(0xFFFF7043),
+        'p3' => const Color(0xFF8FD07A), // (optional: Moss green and Violet purple, as their palette icons)
+        _ => const Color(0xFFB58CEB),
+      };
       canvas.drawRect(sr, Paint()..color = colour.withValues(alpha: 0.35));
       canvas.drawRect(
         sr,

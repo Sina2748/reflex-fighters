@@ -11,6 +11,7 @@ import 'package:reflex_fighters/game/fighter.dart';
 import 'package:reflex_fighters/game/hazards.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/sounds.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
 
 const dt = 1 / 60;
@@ -499,5 +500,19 @@ void main() {
       expect(opened, 1);
       expect(lab.open, isFalse); // (the builder takes over the screen)
     });
+  });
+
+  test('"Log skipped sounds" and "Log fan swings": off by default (nothing in the console), and they switch on', () {
+    final lines = <String>[];
+    final sounds = Sounds(player: (_, _) async {}, loader: (_) async {}, exists: (_) async => false, log: lines.add)..logSkips = false;
+    final m = MatchController(make(300), make(980, facingRight: false), random: Random(1));
+    final lab = TestLab(m, enabled: true, sounds: sounds);
+    LabLine line(String title) => lab.lines.firstWhere((l) => l.title == title);
+    expect((line('Log skipped sounds').text, line('Log fan swings').text), ('Log skipped sounds:  < OFF >', 'Log fan swings:  < OFF >'));
+    line('Log skipped sounds').run(1);
+    line('Log fan swings').run(1);
+    expect((sounds.logSkips, lab.logFanSwings), (true, true));
+    sounds.play(Sfx.dash); // (not unlocked: skipped, and now told)
+    expect(lines, ['[sound] skipped dash: not unlocked']);
   });
 }

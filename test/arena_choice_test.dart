@@ -83,11 +83,11 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 }
 
 void main() {
-  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, and Left/Right do nothing (except on the SOUND and MUSIC lines)', () {
+  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and Left/Right do nothing (except on the settings lines)', () {
     final m = rotating(), flow = flowFor(m);
     press(flow, [FlowKey.choose]); // the main menu
-    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music]);
-    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF']);
+    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.party, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music, MenuItem.shake]);
+    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', '4 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF', 'SCREEN SHAKE: FULL']);
     press(flow, [FlowKey.left, FlowKey.right, FlowKey.right]);
     expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.twoPlayer, null));
   });
@@ -142,7 +142,7 @@ void main() {
       }
       expect(m.arenaLine, '');
       nextRound(m);
-      expect(m.arenaLine, m.arena!.name);
+      expect(m.arenaLine, m.arena!.name); // (round 2, a match point, starts like any round: its name shows)
       expect(m.arenaLine, isNot(name));
     });
 
@@ -225,7 +225,7 @@ void main() {
           expect(seen[i], (arena, 'Arena ${i % n + 1}: ${arena.name}'), reason: 'seed $seed, opponent ${i + 1}');
         }
       }
-      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi']);
+      expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -330,6 +330,7 @@ void main() {
         game.update(dt);
       }
       game.flow.handleKey(FlowKey.down);
+      game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
       game.flow.handleKey(FlowKey.choose); // SURVIVAL: opponent 1 in a random arena
       game.update(dt);
       final first = game.arena;

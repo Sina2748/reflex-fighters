@@ -21,15 +21,83 @@ class PlayerInput {
   /// Throw away the held item (S for player 1, Down for player 2).
   bool throwAwayPressed = false;
 
-  /// S / Down is held (held 0.2 s in front of a station, it gets you in; inside the missile or launcher station it steers; see stations.dart).
+  /// S / Down is held (held 0.2 s in front of a station, it gets you in; inside the missile or air strike station it steers; see stations.dart).
   bool down = false;
 
-  /// W / Up (the jump key) is held (inside the missile or launcher station it steers).
+  /// W / Up (the jump key) is held (inside the missile or air strike station it steers).
   bool up = false;
+
+  /// A controller's stick pushed past its dead zone, as a direction (x right, y down; null: not pushed, or keys).
+  /// Inside the missile station it points the missile anywhere, not just 8 ways (Task 8.5); the CPU sets it too.
+  Offset? stick;
 
   void clear() {
     left = right = block = attack = attackPressed = dashPressed = jumpPressed = throwAwayPressed = down = up = false;
+    stick = null;
   }
+}
+
+/// The "held" buttons of one player, from the keyboard or a controller (Task 8.0).
+class HeldButtons {
+  const HeldButtons({
+    this.left = false,
+    this.right = false,
+    this.block = false,
+    this.attack = false,
+    this.down = false,
+    this.up = false,
+  });
+
+  static const none = HeldButtons();
+
+  final bool left;
+  final bool right;
+  final bool block;
+  final bool attack;
+  final bool down;
+  final bool up;
+
+  /// Held in either one.
+  HeldButtons operator |(HeldButtons other) => HeldButtons(
+        left: left || other.left,
+        right: right || other.right,
+        block: block || other.block,
+        attack: attack || other.attack,
+        down: down || other.down,
+        up: up || other.up,
+      );
+
+  void writeTo(PlayerInput input) {
+    input.left = left;
+    input.right = right;
+    input.block = block;
+    input.attack = attack;
+    input.down = down;
+    input.up = up;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HeldButtons &&
+      other.left == left &&
+      other.right == right &&
+      other.block == block &&
+      other.attack == attack &&
+      other.down == down &&
+      other.up == up;
+
+  @override
+  int get hashCode => Object.hash(left, right, block, attack, down, up);
+
+  @override
+  String toString() => 'HeldButtons(${[
+        if (left) 'left',
+        if (right) 'right',
+        if (block) 'block',
+        if (attack) 'attack',
+        if (down) 'down',
+        if (up) 'up'
+      ].join(' ')})';
 }
 
 /// Which keys a player uses. Each action can have more than one key, so
@@ -69,14 +137,17 @@ class KeyMap {
         label: label,
       );
 
-  void apply(KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput input) {
+  /// Which of this player's buttons the [held] keys hold.
+  HeldButtons heldFrom(Set<LogicalKeyboardKey> held) {
     bool any(Set<LogicalKeyboardKey> keys) => keys.any(held.contains);
-    input.left = any(left);
-    input.right = any(right);
-    input.block = any(block);
-    input.attack = any(attack);
-    input.down = any(throwAway);
-    input.up = any(jump);
+    return HeldButtons(
+        left: any(left), right: any(right), block: any(block), attack: any(attack), down: any(throwAway), up: any(jump));
+  }
+
+  /// A key went down or up: the held buttons are the keys held now, plus whatever the player's
+  /// controller holds ([also], Task 8.0), so the keyboard and the controller don't cancel each other out.
+  void apply(KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput input, {HeldButtons also = HeldButtons.none}) {
+    (heldFrom(held) | also).writeTo(input);
     if (event is KeyDownEvent) {
       if (attack.contains(event.logicalKey)) input.attackPressed = true;
       if (dash.contains(event.logicalKey)) input.dashPressed = true;
@@ -113,12 +184,63 @@ final soloKeys = player1Keys.merge(player2Keys, label: 'A D or Arrows move   W o
 
 /// Send a key press to the right player's input for this mode.
 /// In Survival both key sets drive player 1, and player 2 is left to the CPU.
-void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2) {
-  switch (mode) {
-    case GameMode.twoPlayer:
-      player1Keys.apply(event, held, p1);
-      player2Keys.apply(event, held, p2);
-    case GameMode.survival:
-      soloKeys.apply(event, held, p1);
+/// [pad1] and [pad2]: what each player's controller holds now (Task 8.0).
+void applyKeys(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, PlayerInput p1, PlayerInput p2,
+    {HeldButtons pad1 = HeldButtons.none, HeldButtons pad2 = HeldButtons.none}) =>
+    applyKeysTo(mode, event, held, [p1, p2], pads: [pad1, pad2]);
+
+/// Task 10.0: the same for any number of fighters. Each one's input source is its key set ([keysFor]: key set A,
+/// today's W A S D + F G H, for player 1; key set B, the arrows + , . /, for player 2; none for players 3 and 4) and
+/// its controllers ([pads], one per input, in player order; see Gamepads.padsFor).
+void applyKeysTo(GameMode mode, KeyEvent event, Set<LogicalKeyboardKey> held, List<PlayerInput> inputs, {List<HeldButtons> pads = const []}) {
+  for (var i = 0; i < inputs.length; i++) {
+    final keys = keysFor(mode, i + 1);
+    final pad = i < pads.length ? pads[i] : HeldButtons.none;
+    if (keys != null) {
+      keys.apply(event, held, inputs[i], also: pad);
+    } else if (i > 0 && mode != GameMode.survival) {
+      pad.writeTo(inputs[i]); // (no keys of its own: just its controller)
+    }
   }
+}
+
+/// The key set player [player] (1, 2...) uses in [mode]: key set A for player 1 and B for player 2 in 2 PLAYERS,
+/// both for player 1 in Survival; none for the CPU's player 2 in Survival, nor for players 3 and 4 (controllers only).
+KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
+      GameMode.twoPlayer => player == 1 ? player1Keys : (player == 2 ? player2Keys : null),
+      GameMode.survival => player == 1 ? soloKeys : null,
+      GameMode.party => null, // (4 PLAYERS: whichever key set joined a slot drives it, see party.dart)
+    };
+
+/// Every move with its keys for each player and its controller button: the one list the Tab / Share
+/// controls box, How to Play's cards and the hints all read, so they can't drift apart.
+enum Move {
+  move('Move', ['A', 'D'], ['Arrows'], 'stick', 'move'),
+  jump('Jump', ['W'], ['Up'], 'Cross', 'jump'),
+  attack('Attack', ['F'], [',', '1'], 'Square', 'attack'),
+  block('Block', ['G'], ['.', '2'], 'R1', 'block'),
+  dash('Dash: shove!', ['H'], ['/', '3'], 'Circle', 'dash', padAlso: 'L1'),
+  throwAway('Throw item away', ['S'], ['Down'], 'Down', 'throw away'),
+  pause('Pause', ['Esc'], ['Esc'], 'Options', 'pause'),
+  controls('Controls', ['Tab'], ['Tab'], 'Share', 'controls');
+
+  const Move(this.label, this.p1, this.p2, this.pad, this.short, {this.padAlso});
+
+  /// "Dash: shove!" (the moves table's first column).
+  final String label;
+
+  /// Player 1's and player 2's keys, one per chip (either key of a player works; in Survival one player uses both sets).
+  final List<String> p1, p2;
+
+  /// The controller button (PlayStation names, in words: the font has no button symbols).
+  final String pad;
+
+  /// A second button that does it too, listed only in the controls box ("Circle/L1").
+  final String? padAlso;
+
+  /// What it does in a word or two ("throw away"), for the controller lines.
+  final String short;
+
+  /// Every controller button that does it (the controls box's controller column: Circle and L1).
+  List<String> get padButtons => [pad, ?padAlso];
 }

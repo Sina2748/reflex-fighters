@@ -25,7 +25,7 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
-enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, robot, booth }
+enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, drone, booth, airStrike }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
 /// How it looks is up to its [art]. (The game hides it on the title and menu screens.)
@@ -71,6 +71,12 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double jumpSpeed = 1490 * fighterScale; // pixels per second upwards at take-off
   static const double gravity = 4250 * fighterScale; // pixels per second, per second: ~0.70 s in the air, ~195 px high
   static const double airSpeed = 400; // steering left/right in the air: ~280 px across in one jump
+  // Edge grip (Task 8.2): surfaces hold a fighter a little past their ends, so nobody drops off sooner than they expect.
+  static const double edgeGrip = 18; // standing: still on a surface while the body's middle is within this past its end (not a pit's: see [footReach])
+  static const double footReach = 18; // each foot is about this far from the body's middle (the drawn guard stance: front ~15, back ~20); a pit's tacks under either foot is a KO
+  // (ledges, branches, floor blocks, wall tops, lifts and ferries; and the floor at the sea, lava or tacks' edge)
+  static const double coyoteTime = 0.10; // walked off an edge: a jump still works this long, and the fall starts after it
+  static const double landingGrip = 12; // falling onto a surface: lands with the middle up to this far past its end
   static const double maxFallSpeed = 2300; // falls never get faster than this (38 px a frame); only a fall from jetpack height gets there
 
   // --- In the air: attack, block and pick up (Task 5.9) ---
@@ -83,6 +89,11 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;
   static const double stickRecoveryTime = 0.30;
+  // Task 8.4: the stick's hit zone is the drawn stick: while it is out it lies level, its far end [stickReach] past the
+  // body, its middle this high above the feet (where the folded art draws it), as long and thick as the drawing.
+  static const double stickHitHeight = 82;
+  static const double stickHitLength = stickLength * fighterScale; // 82.5
+  static const double stickHitThickness = stickThickness * fighterScale; // 10.5
   static const double stickBlockPush = 60 * fighterScale; // a blocked swing pushes the blocker back (no stun for the swinger)...
   static const double stickPushTime = 0.15; // ...sliding there over this long
 
@@ -92,8 +103,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper grenade (see pickup.dart and bomb.dart; the code calls it a bomb) ---
   static const double throwTime = 0.12; // seconds of throwing, when the thrower can't act
-  static const double windupWalkFactor = 0.5; // winding a throw up (attack held), you walk at half speed...
-  static const double autoThrowTime = 2; // ...and after holding this long it throws by itself (see Bomb.distanceFor for how far)
+  static const double windupWalkFactor = 0.5; // winding a throw up (attack held), you walk at half speed, for as long as you like
 
   // --- The paper hand fan (see pickup.dart): swings like a punch, blows instead of knocking out ---
   static const int fanUsesPerPickup = 2; // swings before it crumples
@@ -128,6 +138,7 @@ class Fighter extends PositionComponent with HasVisibility {
 
   // --- The paper mines (see pickup.dart and items.dart) ---
   static const int minesPerPack = 3; // mines in a pack picked up from the floor (one set down per attack press)
+  static const double mineWidth = 40 * fighterScale; // a mine lying flat is this wide (Mine.width)
   static const double mineSpacing = 120; // never set one down this close to one of your own (they'd stack in one spot)
   static const double mineRefusedTime = 0.3; // a mine that can't go down here (sea, too close to your own): a little shake this long...
   static const double mineShake = 4; // ...this far each way...
@@ -137,6 +148,10 @@ class Fighter extends PositionComponent with HasVisibility {
   static const int dartsPerBundle = 3; // darts in a bundle picked up from the floor
   static const double dartThrowTime = 0.10; // seconds of throwing one dart (can't act)
   static const double dartCooldown = 0.25; // then this long before the next dart can be thrown
+
+  // --- The paper grenades (see bomb.dart) ---
+  static const int grenadesPerPickup = 3; // grenades in one pickup, each its own hold-and-release throw
+  static const double grenadeReload = 0.4; // after a throw, this long before the next one can be wound up
 
   final Color color;
   final FighterArt art;
@@ -158,11 +173,31 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Seconds left of the little shake after a mine couldn't be set down (0: none).
   double mineRefusedLeft = 0;
 
-  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it).
+  /// How far the body is drawn sunk into the sea after falling in (drawing only: the game sinks it). Lava only since
+  /// the sea float: in the sea it floats instead ([floats]).
   double sunk = 0;
+
+  /// Knocked out into the sea or lava: it floats on its back, bobbing, until the round ends (on lava it scorches and
+  /// burns away, see [inLava]). Drawing only: the game advances [floatT] and the sea draws it between its wave rows
+  /// (see [renderFloating]).
+  bool floats = false;
+
+  /// Seconds since it fell into the sea (see [floatPlacement]).
+  double floatT = 0;
+
+  /// The stretch of sea it fell into (it drifts out of the shallows into it).
+  Sea? floatSea;
 
   /// What knocked this fighter out this round (null: still standing).
   KoCause? koCause;
+
+  /// Who knocked this fighter out this round, when the match knows (a punch, a dart, a blast's thrower...; null:
+  /// still standing, a hazard, or nobody in particular). Task 10.0: for more than two fighters.
+  Fighter? koBy;
+
+  /// Knocked out and out of the round: not drawn after the KO, can't be hit, doesn't take or block items, isn't
+  /// aimed at and the camera stops framing it (Task 10.0; 2 PLAYERS ends the round at the first KO, so never there).
+  bool isOut = false;
   final PlayerInput input;
   final Vector2 _start;
   double _startHeight = 0; // how high above the floor it starts each round (on a ledge), see [moveToArena]
@@ -183,8 +218,19 @@ class Fighter extends PositionComponent with HasVisibility {
   int stickUses = 0;
   bool _swingingStick = false; // the current attack is a stick swing
 
+  /// Grenades left from the pickup (0 = none). The hand holds one until all are thrown.
+  int bombsLeft = 0;
+
   /// Holding a paper grenade (hold attack to wind up, let go to throw).
-  bool holdsBomb = false;
+  bool get holdsBomb => bombsLeft > 0;
+
+  /// (For tests and the Test Lab: true gives a full pickup, false empties the hand of grenades.)
+  set holdsBomb(bool v) => bombsLeft = v ? grenadesPerPickup : 0;
+
+  double _bombReloadLeft = 0; // seconds till the next grenade can be wound up
+
+  /// The next grenade can't be wound up yet (just threw one: [grenadeReload]).
+  bool get grenadeReloading => holdsBomb && _bombReloadLeft > 1e-9;
 
   /// Set when a throw starts; the match takes the grenade from here and sets it flying.
   bool threwBomb = false;
@@ -234,9 +280,36 @@ class Fighter extends PositionComponent with HasVisibility {
   /// Can a mine be set down right here? Not over the sea (it would only
   /// sink), and not within [mineSpacing] of one of your own.
   bool get canSetMineHere {
-    if (hazards?.seaUnder(position.x) != null) return false;
-    final here = Offset(position.x, position.y);
+    final x = mineSpotX; // (where it would really go, not the feet: they can be past a ledge's end)
+    if (hazards?.seaUnder(x) != null) return false;
+    final here = Offset(x, position.y);
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
+  }
+
+  /// Where a mine set down now would lie (its middle): at the feet, but kept wholly on the surface stood on. The feet
+  /// hold [edgeGrip] past a ledge's end (or a wall's or block's top, a lift's or ferry's ends where it is now), so
+  /// there it goes at the very end; on the floor, wholly on the dry ground (not over the sea or lava) and off a pit.
+  double get mineSpotX {
+    const half = mineWidth / 2;
+    double keep(double x, double lo, double hi) => lo <= hi ? x.clamp(lo, hi).toDouble() : (lo + hi) / 2;
+    var x = position.x;
+    final ledge = standingLedge;
+    if (ledge != null) return keep(x, ledge.left + half, ledge.right - half);
+    final h = hazards;
+    if (h == null || h.seaOn) {
+      for (final (a, b) in arena.solidFloor) {
+        if (x >= a - edgeGrip && x <= b + edgeGrip) {
+          x = keep(x, a + half, b - half);
+          break;
+        }
+      }
+    }
+    if (h == null || h.pitsOn) {
+      for (final p in arena.pits) {
+        if (x > p.left - half && x < p.right + half) x = x < p.centreX ? p.left - half : p.right + half;
+      }
+    }
+    return x;
   }
 
   /// Seconds of chainsaw fuel left (0 = no chainsaw).
@@ -334,10 +407,15 @@ class Fighter extends PositionComponent with HasVisibility {
   void Function()? onJump;
 
   /// The x of the nearest thing coming at this fighter right now (a dart, a
-  /// robot's dart, a robot, a missile; not its own), or null: none. The match
+  /// drone's dart, a drone, a missile; not its own), or null: none. The match
   /// sets it. While blocking, the fighter faces it (see [step]), so a shield
-  /// can stop a robot's dart from behind; humans and the CPU alike.
+  /// can stop a drone's dart from behind; humans and the CPU alike.
   double? Function()? incomingThreatX;
+
+  /// The x of the nearest station shot in the air (a quadcopter or a guided missile, not its own), or null: none. The
+  /// match sets it (Task 10.10). While one flies the fighter faces it instead of its enemy (see [step]), blocking too
+  /// when nothing nearer comes at it.
+  double? Function()? stationShotX;
 
   /// Called when the stick is used up or knocked away (the game plays a sound).
   void Function()? onStickBreak;
@@ -371,6 +449,14 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Called when this fighter lands on the floor, a ledge or a lift after a jump or fall of more than [landSoundDrop].
   void Function()? onLand;
+
+  /// How far the last landing that called [onLand] fell (from the highest point since leaving the ground).
+  double lastFallDrop = 0;
+
+  /// Called once in a dash when it runs into a barrier or a wall (Task 9.1: the camera bumps).
+  void Function()? onDashIntoWall;
+
+  bool _dashBumped = false; // this dash already ran into something
 
   /// Called once when this fighter is knocked out, with what did it.
   void Function(KoCause cause)? onKo;
@@ -450,6 +536,7 @@ class Fighter extends PositionComponent with HasVisibility {
   void _stepInStation(double dt) {
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    if (_bombReloadLeft > 0) _bombReloadLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
     if (state != FighterState.defeated) state = FighterState.idle;
@@ -474,11 +561,44 @@ class Fighter extends PositionComponent with HasVisibility {
   /// How far the feet are above the floor (0 on the floor, the ledge's height on a ledge).
   double get heightAboveFloor => floorY - position.y;
 
-  /// The ledge this fighter is standing on (null on the floor or in the air).
-  Ledge? get standingLedge => _airborne ? null : arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges);
+  /// The ledge this fighter is standing on (null on the floor or in the air): the middle over it, or within
+  /// [edgeGrip] past its end, or just walked off it ([coyoteTime]).
+  Ledge? get standingLedge {
+    if (_airborne) return null;
+    final on = _surfaceUnderFeet();
+    if (on != null || position.y >= floorY) return on;
+    // Not in the air and above the floor: just walked off the surface stood on (coyote time), or about to be
+    // found off it when it next moves (see [fall]): still on it till then.
+    final last = _coyoteLeft > 0 ? _coyoteLedge : _lastStood;
+    return last != null && !goneLedges.contains(last) ? last : null;
+  }
+
+  Ledge? _surfaceUnderFeet() =>
+      arena.ledgeUnder(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: edgeGrip);
 
   /// How far the feet are above whatever is below them: a ledge or the floor (the game draws the shadow there).
-  double get heightAboveGround => arena.groundBelow(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges) - position.y;
+  double get heightAboveGround =>
+      arena.groundBelow(position.x, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: edgeGrip) - position.y;
+
+  // Coyote time (Task 8.2): just walked off [_coyoteLedge], still at its height for [_coyoteLeft] more seconds.
+  Ledge? _lastStood; // the surface stood on last frame
+  Ledge? _takeOff; // the surface the current jump started from (it lands back on it within [edgeGrip], see [fall])
+  Ledge? _coyoteLedge;
+  double _coyoteLeft = 0;
+
+  /// Walked off an edge a moment ago and can still jump as if standing (tests).
+  bool get inCoyoteTime => !_airborne && _coyoteLeft > 0;
+
+  /// May walking off [last] give coyote time? Only walking off it on your own: not shoved, knocked back,
+  /// blown or pushed by the wind, and not when it broke or a lift went away under the feet.
+  bool _coyoteAllowed(Ledge? last) {
+    if (last == null || goneLedges.contains(last)) return false;
+    if ((position.y - last.top(floorY)).abs() > 0.001) return false; // (a lift moved away: you fall at once)
+    if (isSliding || isShoved || sinceBlown < fanPushTime + 0.05 || state != FighterState.walking) return false;
+    final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (dir == 0 || (dir > 0) != (position.x > last.centreX)) return false; // walking off that end, not pushed off it
+    return (hazards?.windOn(body, floorY, airborne: false) ?? 0) == 0;
+  }
 
   /// The lifts and ferries where they are right now (none without hazards).
   List<PlatformLedge> get movingLedges => hazards?.platformLedges ?? const [];
@@ -510,6 +630,22 @@ class Fighter extends PositionComponent with HasVisibility {
   /// wind is a taller box over the whole body and [fanReach] past it: it
   /// also catches someone touching or overlapping you (even slipping a little
   /// behind you as the bodies push apart), or standing a step above or below.
+  /// The stick while it is out: exactly the drawn stick (level, from [stickHitLength] short of the tip to the tip at
+  /// [stickReach] past the body, [stickHitThickness] thick around [stickHitHeight]). Only this knocks a fighter out.
+  Rect get stickBox {
+    final front = facingRight ? position.x + size.x / 2 + stickReach : position.x - size.x / 2 - stickReach;
+    final y = position.y - stickHitHeight;
+    return Rect.fromLTRB(facingRight ? front - stickHitLength : front, y - stickHitThickness / 2,
+        facingRight ? front : front + stickHitLength, y + stickHitThickness / 2);
+  }
+
+  /// Everything the stick sweeps through to get there, from the body's front to the tip at the stick's height: what a
+  /// wall, floor block, booth or drone right in front takes the swing from (the swing comes through there).
+  Rect get stickSweep {
+    final box = stickBox, frontX = facingRight ? position.x + size.x / 2 : position.x - size.x / 2;
+    return facingRight ? Rect.fromLTRB(frontX, box.top, box.right, box.bottom) : Rect.fromLTRB(box.left, box.top, frontX, box.bottom);
+  }
+
   Rect get attackBox {
     if (_swingingFan) {
       final top = position.y - size.y - fanHeightMargin;
@@ -519,6 +655,7 @@ class Fighter extends PositionComponent with HasVisibility {
           ? Rect.fromLTWH(position.x - size.x / 2, top, w, h)
           : Rect.fromLTWH(position.x + size.x / 2 - w, top, w, h);
     }
+    if (_swingingStick) return stickBox;
     final top = position.y - size.y * 0.75;
     final h = size.y * 0.25;
     final reach = currentReach;
@@ -529,6 +666,8 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Put the fighter back at the start of a round.
   void reset() {
+    koBy = null;
+    isOut = false;
     position.setValues(_start.x, _start.y - _startHeight); // (starting up on a ledge, it stands on it; with no ledge there it drops)
     facingRight = _startFacingRight;
     state = FighterState.idle;
@@ -541,9 +680,13 @@ class Fighter extends PositionComponent with HasVisibility {
     _airTop = double.infinity;
     _verticalSpeed = 0;
     _slideSpeed = _slideLeft = 0;
+    _lastStood = null;
+    _takeOff = null;
+    _endCoyote();
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0;
+    _bombReloadLeft = 0;
     threwBomb = false;
     lastThrowHold = 0;
     _windup = null;
@@ -575,6 +718,9 @@ class Fighter extends PositionComponent with HasVisibility {
     koByAirAttack = false;
     mineRefusedLeft = 0;
     sunk = 0;
+    floats = false;
+    floatT = 0;
+    floatSea = null;
     koCause = null;
     inStation = null;
     input.clear();
@@ -593,7 +739,10 @@ class Fighter extends PositionComponent with HasVisibility {
   void pickUpStick() => stickUses = stickUsesPerPickup;
 
   /// Picked up a paper bomb from the floor.
-  void pickUpBomb() => holdsBomb = true;
+  void pickUpBomb() {
+    bombsLeft = grenadesPerPickup;
+    _bombReloadLeft = 0;
+  }
 
   /// Picked up a bundle of darts from the floor.
   void pickUpDarts() => dartsLeft = dartsPerBundle;
@@ -660,7 +809,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _windup = null; // (a throw being wound up is cancelled)
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0; // (all the grenades left go)
     dartsLeft = 0;
     fanUses = 0;
     _swingingFan = false;
@@ -679,7 +828,7 @@ class Fighter extends PositionComponent with HasVisibility {
     _windup = null;
     stickUses = 0;
     _swingingStick = false;
-    holdsBomb = false;
+    bombsLeft = 0; // (all the grenades left go)
     dartsLeft = 0;
     fanUses = 0;
     _swingingFan = false;
@@ -704,14 +853,15 @@ class Fighter extends PositionComponent with HasVisibility {
   void flash() => _flashLeft = hitFlashTime;
 
   /// Called when an attack from the other fighter (or a hazard, see [cause]) lands.
-  void takeHit({KoCause cause = KoCause.punch}) {
+  void takeHit({KoCause cause = KoCause.punch, Fighter? by}) {
+    if (koCause == null) koBy = by;
     koCause ??= cause;
     final first = state != FighterState.defeated;
     state = FighterState.defeated;
     if (first) onKo?.call(koCause!);
     attackPhase = null;
     _loseStick(); // the stick is knocked away
-    holdsBomb = false; // a grenade not yet thrown just disappears (no burst), even mid wind-up
+    bombsLeft = 0; // grenades not yet thrown just disappear (no burst), even mid wind-up
     _windup = null;
     dartsLeft = 0; // so do darts not yet thrown
     fanUses = 0; // the fan, the jetpack and a mine in hand are lost too
@@ -745,12 +895,14 @@ class Fighter extends PositionComponent with HasVisibility {
 
   /// Mid-dash: the moment the bodies touch, on the same floor or ledge (both
   /// on the ground), the other fighter is shoved, shield or not. Once per dash.
-  void _tryShove(Fighter other) {
-    if (_shovedThisDash || _airborne || other.isAirborne || other.state == FighterState.defeated) return;
-    if (standingLedge != other.standingLedge || !body.overlaps(other.body)) return;
-    _shovedThisDash = true;
+  /// Returns true if it shoved [other]. (The dash's one shove is marked by the caller, so one frame's dash can shove
+  /// everyone it runs into at once: Task 10.1, with more than two fighters.)
+  bool _tryShove(Fighter other) {
+    if (_shovedThisDash || _airborne || other.isAirborne || other.state == FighterState.defeated) return false;
+    if (standingLedge != other.standingLedge || !body.overlaps(other.body)) return false;
     other.shovedBy(this);
     onShove?.call(other);
+    return true;
   }
 
   /// Called when the other fighter's dash runs into this one: a [shoveDistance]
@@ -788,12 +940,16 @@ class Fighter extends PositionComponent with HasVisibility {
   bool get isSliding => _slideLeft > 0;
 
   /// Runs every frame while the round is being fought.
-  void step(double dt, Fighter opponent) {
+  /// One frame. [opponent]: the nearest enemy (faced; null: none left); [others]: every other fighter still in the
+  /// round, for shoves and not walking through them (default: just [opponent], as with two fighters).
+  void step(double dt, Fighter? opponent, {List<Fighter>? others}) {
+    final crowd = others ?? [?opponent];
     if (inStation != null) return _stepInStation(dt);
     final startX = position.x;
     _ride();
     _dashCooldownLeft = (_dashCooldownLeft - dt).clamp(0, dashCooldown);
     if (_dartCooldownLeft > 0) _dartCooldownLeft -= dt;
+    if (_bombReloadLeft > 0) _bombReloadLeft -= dt;
     sinceBlown += dt;
     sinceShoved += dt;
     if (mineRefusedLeft > 0) mineRefusedLeft = max(0, mineRefusedLeft - dt);
@@ -831,7 +987,11 @@ class Fighter extends PositionComponent with HasVisibility {
       case FighterState.dashing:
         _stateTimer -= dt;
         position.x += (facingRight ? 1 : -1) * dashSpeed * dt;
-        _tryShove(opponent);
+        var shoved = false;
+        for (final other in crowd) {
+          if (_tryShove(other)) shoved = true; // (everyone it runs into this frame)
+        }
+        if (shoved) _shovedThisDash = true;
         if (_stateTimer <= 0) state = FighterState.idle;
       case FighterState.idle:
       case FighterState.walking:
@@ -854,26 +1014,42 @@ class Fighter extends PositionComponent with HasVisibility {
 
     // Never leave the arena (the walls), walk through the opponent or through a barrier.
     position.x = position.x.clamp(arena.minX, arena.maxX);
-    _pushApart(opponent, startX, dt);
+    for (final other in crowd) {
+      _pushApart(other, startX, dt);
+    }
     _stayOutOfBarriers(startX, dt);
+    // Just landed near a ledge's end and carried on past its grip by this frame's step sideways: nothing under it now,
+    // so it drops at once (not standing on nothing for a frame; no coyote time: it didn't walk off).
+    if (!_airborne && _coyoteLeft <= 0 && position.y < floorY - 0.001 && standingLedge == null) {
+      _airborne = true;
+      _verticalSpeed = 0;
+    }
 
     // Always face the opponent, unless mid-attack or mid-dash, or walking
     // into a breakable wall (then face it, to punch it down). While blocking,
-    // face the nearest thing coming at you instead (a dart from behind, a robot).
+    // face the nearest thing coming at you instead (a dart from behind, a drone).
+    // While a quadcopter or missile flies (Task 10.10), face it, not the pilot in the booth.
     final dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     final intoWall = dir != 0 && !_airborne && _wallAhead(dir > 0);
-    final threatX = isBlocking ? incomingThreatX?.call() : null;
+    final shotX = stationShotX?.call();
+    final threatX = isBlocking ? (incomingThreatX?.call() ?? shotX) : null;
     if (sawRunning) {
       if (dir != 0) facingRight = dir > 0; // a running chainsaw points the way you walk (so it can be got round)
     } else if (threatX != null) {
       facingRight = threatX > position.x; // the shield towards what's coming
     } else if (canAct || state == FighterState.jumping) {
-      facingRight = intoWall ? dir > 0 : opponent.position.x > position.x;
+      if (intoWall) {
+        facingRight = dir > 0;
+      } else if (shotX != null) {
+        if ((shotX - position.x).abs() > 0.5) facingRight = shotX > position.x;
+      } else if (opponent != null) {
+        facingRight = opponent.position.x > position.x;
+      }
     }
 
     _touchHazards(dt);
     final on = standingLedge;
-    riding = on is PlatformLedge ? on : null;
+    riding = on is PlatformLedge && _coyoteLeft <= 0 ? on : null; // (just walked off one: it doesn't carry you)
 
     // "Just pressed" signals only last one frame.
     input.attackPressed = false;
@@ -900,9 +1076,21 @@ class Fighter extends PositionComponent with HasVisibility {
   /// starts a fall. The match also calls this after a round ends, so nobody is left floating.
   void fall(double dt) {
     if (!_airborne) {
-      if (position.y >= floorY || standingLedge != null) return; // on the floor, or still on the ledge
+      if (position.y >= floorY) return _stoodOn(null); // on the floor
+      final on = _surfaceUnderFeet();
+      if (on != null) return _stoodOn(on); // still on the ledge (or within the grip past its end)
+      // Off the end: walked off on your own, the fall waits [coyoteTime] (a jump still works till then).
+      if (_coyoteLeft <= 0 && _coyoteLedge == null && _coyoteAllowed(_lastStood)) {
+        _coyoteLedge = _lastStood;
+        _coyoteLeft = coyoteTime;
+      }
+      if (_coyoteLeft > 0 && !goneLedges.contains(_coyoteLedge)) {
+        _coyoteLeft -= dt;
+        if (_coyoteLeft > 0) return;
+      }
       _airborne = true; // walked (or was pushed) off the end of a ledge
       _verticalSpeed = 0;
+      _endCoyote();
     }
     final before = position.y;
     _airTop = min(_airTop, before);
@@ -917,13 +1105,28 @@ class Fighter extends PositionComponent with HasVisibility {
       _verticalSpeed = max(0, _verticalSpeed);
     }
     if (position.y < before) _bumpHead(before); // rising: a floor block or raised wall above stops the head
-    final ledge = _verticalSpeed > 0 ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges) : null;
+    var ledge = _verticalSpeed > 0
+        ? arena.landingLedge(position.x, before, position.y, floorY, moving: movingLedges, gone: goneLedges, grip: landingGrip)
+        : null;
+    // Back down on the surface jumped from: it holds the feet as far past its end as standing did ([edgeGrip]), so a hop
+    // straight up from the very edge comes down on it again.
+    final home = _takeOff;
+    if (ledge == null && _verticalSpeed > 0 && home != null && !goneLedges.contains(home) && home.isOver(position.x, grip: edgeGrip)) {
+      final top = home.top(floorY);
+      final wasAbove = home is PlatformLedge ? max(top, home.lastTop(floorY)) : top;
+      if (before <= wasAbove + 0.001 && position.y >= top) ledge = home;
+    }
     final ground = ledge?.top(floorY) ?? floorY;
     if (position.y >= ground) {
       position.y = ground;
       _verticalSpeed = 0;
       _airborne = false;
-      if (ground - _airTop > landSoundDrop) onLand?.call();
+      _endCoyote();
+      _takeOff = null;
+      if (ground - _airTop > landSoundDrop) {
+        lastFallDrop = ground - _airTop;
+        onLand?.call();
+      }
       _airTop = double.infinity;
       airAttackUsed = false; // a new jump gets its air attack again
       if (isAirAttack) {
@@ -938,6 +1141,17 @@ class Fighter extends PositionComponent with HasVisibility {
       }
       if (state == FighterState.jumping) state = FighterState.idle; // landed
     }
+  }
+
+  /// Standing on [on] (null: the floor) this frame: no coyote time going.
+  void _stoodOn(Ledge? on) {
+    _lastStood = on;
+    _endCoyote();
+  }
+
+  void _endCoyote() {
+    _coyoteLeft = 0;
+    _coyoteLedge = null;
   }
 
   /// Rising into a floor block or a raised wall from below (they aren't
@@ -1062,6 +1276,7 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     if (holdsGasCan || holdsJetpack || holdsSaw) return false; // (a chainsaw runs while attack is held, see [_stepSaw])
     if (holdsDarts && _dartCooldownLeft > 0) return false;
+    if (grenadeReloading) return false;
     airAttackUsed = true;
     if (holdsBomb) {
       _windup = 0; // wind the throw up in the air; letting go throws from wherever it is then
@@ -1090,8 +1305,8 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   /// Winding a grenade throw up: while attack stays held the hold time
-  /// grows; letting go throws (further the longer it was held, see
-  /// Bomb.distanceFor), and so does holding for Bomb.autoThrowTime. Being
+  /// grows (the aim slides out and back, see Bomb.distanceFor); letting go
+  /// throws at the distance shown. It never throws by itself. Being
   /// stunned (shoved, blown back) stops the wind-up but keeps the grenade.
   void _stepWindup(double dt) {
     final hold = _windup;
@@ -1100,7 +1315,7 @@ class Fighter extends PositionComponent with HasVisibility {
       _windup = null;
       return;
     }
-    if (!input.attack || hold >= autoThrowTime) return _startThrow(hold);
+    if (!input.attack) return _startThrow(hold);
     _windup = hold + dt;
   }
 
@@ -1108,7 +1323,8 @@ class Fighter extends PositionComponent with HasVisibility {
   /// straight away (the match sets it flying), and the thrower is busy for [throwTime].
   void _startThrow(double hold) {
     _windup = null;
-    holdsBomb = false;
+    bombsLeft--;
+    _bombReloadLeft = grenadeReload;
     threwBomb = true;
     lastThrowHold = hold;
     state = FighterState.throwing;
@@ -1148,7 +1364,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// punch / swing the stick or fan.
   void _attack() {
     if (holdsBomb) {
-      _windup = 0; // start winding the throw up: it goes when attack is let go
+      if (!grenadeReloading) _windup = 0; // start winding the throw up: it goes when attack is let go (not while reloading)
       return;
     }
     if (holdsDarts) {
@@ -1186,8 +1402,11 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     if (input.attackPressed && !isPouring) return _attack(); // one attack button (it does nothing while pouring: walk on)
     if (input.jumpPressed) {
+      final from = standingLedge;
+      _takeOff = from != null && from.isOver(position.x, grip: edgeGrip) ? from : null; // (not from coyote time: off the edge already)
       state = FighterState.jumping;
       _airborne = true;
+      _endCoyote(); // (a jump in coyote time: from the height of the edge just left)
       _verticalSpeed = -jumpSpeed;
       onJump?.call();
       return;
@@ -1211,14 +1430,14 @@ class Fighter extends PositionComponent with HasVisibility {
     state = dir == 0 ? FighterState.idle : FighterState.walking;
   }
 
-  void _stepAttack(double dt, Fighter opponent) {
+  void _stepAttack(double dt, Fighter? opponent) {
     _stateTimer -= dt;
     if (_stateTimer > 0) return;
     switch (attackPhase!) {
       case AttackPhase.windup:
         // Bodies touching as a fan's wind comes out: it blows at them, even if
         // pushing apart has just slid them round to your back.
-        if (_swingingFan && (opponent.position.x - position.x).abs() <= size.x + 1) {
+        if (_swingingFan && opponent != null && (opponent.position.x - position.x).abs() <= size.x + 1) {
           facingRight = opponent.position.x > position.x;
         }
         attackPhase = AttackPhase.active;
@@ -1275,13 +1494,16 @@ class Fighter extends PositionComponent with HasVisibility {
       if (!_airborne) _trySpring(h, floorY - position.y); // (a spring up on a floor block, ledge, branch or wall)
       return;
     }
-    if (h.seaUnder(position.x) != null) {
+    final sea = h.seaUnder(position.x, grip: edgeGrip);
+    if (sea != null) { // (only once the middle is more than the grip past dry ground)
       takeHit(cause: KoCause.sea);
       fellInSea = true;
+      floats = true; // (it floats on its back, in the sea and on lava: on lava it then scorches and burns away)
+      floatSea = sea;
       onSea?.call();
       return;
     }
-    if (h.pitUnder(position.x) != null) {
+    if (pitUnderFeet(h)) { // (Task 10.11: either foot on the tacks, no grip)
       takeHit(cause: KoCause.pit);
       fellInPit = true;
       onPit?.call();
@@ -1289,6 +1511,9 @@ class Fighter extends PositionComponent with HasVisibility {
     }
     _trySpring(h, 0);
   }
+
+  /// A pit's tacks under either foot (each [footReach] from the middle of the body; no edge grip), on the floor.
+  bool pitUnderFeet(Hazards h) => h.pitUnder(position.x - footReach) != null || h.pitUnder(position.x + footReach) != null;
 
   /// Standing on a spring (its plate [feetHeight] above the floor) and free
   /// to act: thrown straight up, as high above it as from the floor.
@@ -1321,10 +1546,15 @@ class Fighter extends PositionComponent with HasVisibility {
   /// One that comes down on top of it slides off to the nearer side (over a
   /// few frames, see [_towards]).
   void _stayOutOfBarriers(double startX, double dt) {
+    if (state != FighterState.dashing) _dashBumped = false;
     for (final b in solidBarriers) {
       if (!body.overlaps(b.rect(floorY))) continue;
       final half = size.x / 2;
       final cameFromASide = startX + half <= b.left || startX - half >= b.right;
+      if (cameFromASide && state == FighterState.dashing && !_dashBumped) {
+        _dashBumped = true;
+        onDashIntoWall?.call();
+      }
       final goLeft = cameFromASide ? startX < b.centreX : position.x < b.centreX;
       position.x = _towards(goLeft ? b.left - half : b.right + half, startX, dt);
     }
@@ -1357,9 +1587,91 @@ class Fighter extends PositionComponent with HasVisibility {
     art.update(dt, this);
   }
 
+  // --- Floating in the sea after a knockout there (drawing only) ---
+  static const double floatSinkTime = 0.3; // under the surface this long...
+  static const double floatSinkDepth = 26; // ...this deep...
+  static const double floatRiseTime = 0.45; // ...then back up and over onto its back over this long...
+  static const double floatDepth = 2; // ...lying with its middle this far under the water line...
+  static const double floatBob = 3; // ...bobbing this much up and down...
+  static const double floatBobSpeed = 2.4; // ...(radians per second)...
+  static const double floatDrift = 4; // ...and drifting this far either way...
+  static const double floatDriftSpeed = 0.7; // ...(radians per second)
+  static const double floatEdgeKeep = 10; // lying, it keeps this far inside the stretch of water (out of the shallows)
+
+  static const double lavaFloatTime = 1.0; // on lava: it floats this long, scorching (Task 8.11)...
+  static const double burnTime = 0.45; // ...then burns away over this long: curling, ash, gone
+
+  /// Lying flat ([floatSinkTime] + [floatRiseTime] after falling in).
+  bool get floatingFlat => floats && floatT >= floatSinkTime + floatRiseTime;
+
+  /// Floating on lava (not the sea).
+  bool get inLava => floats && (floatSea?.lava ?? false);
+
+  /// On lava: how scorched it is (0 as it falls in, 1 when it starts to burn away).
+  double get scorch => inLava ? (floatT / (floatSinkTime + floatRiseTime + lavaFloatTime)).clamp(0.0, 1.0) : 0;
+
+  /// On lava: seconds since it started to burn away (below 0: not yet).
+  double get burnT => floatT - (floatSinkTime + floatRiseTime + lavaFloatTime);
+
+  /// On lava: how far it has burned away (0..1).
+  double get burned => inLava ? (burnT / burnTime).clamp(0.0, 1.0) : 0;
+
+  /// On lava and burned away: nothing of it is drawn any more (only its flakes, drifting up).
+  bool get burnedAway => inLava && burnT >= burnTime;
+
+  /// Floating: where the middle of its body is drawn (world) and how far it is turned (radians: a quarter turn, its
+  /// front up, on its back). It sinks a little, comes back up turning over, then bobs and drifts on the waves.
+  (Offset, double) get floatPlacement {
+    final standing = Offset(position.x, position.y - size.y / 2);
+    final surface = floorY + Sea.surfaceDrop;
+    final t = floatT;
+    final flat = facingRight ? -pi / 2 : pi / 2;
+    if (t < floatSinkTime) return (standing + Offset(0, floatSinkDepth * t / floatSinkTime), 0);
+    final w = floatSea;
+    final half = size.y / 2 + floatEdgeKeep;
+    final x = w == null || w.width <= 2 * half ? (w == null ? position.x : (w.left + w.right) / 2) : position.x.clamp(w.left + half, w.right - half).toDouble();
+    final lying = Offset(x + floatDrift * sin(t * floatDriftSpeed), surface + floatDepth + floatBob * sin(t * floatBobSpeed));
+    final k = ((t - floatSinkTime) / floatRiseTime).clamp(0.0, 1.0), e = k * k * (3 - 2 * k); // (eased)
+    final from = standing + const Offset(0, floatSinkDepth);
+    return (Offset.lerp(from, lying, e)!, flat * e);
+  }
+
+  /// Draw it floating (world coordinates): the sea draws it, between its back and front rows of waves. On lava the
+  /// paper scorches (darker towards brown-black, a glowing orange rim round it) and then burns away (it curls up,
+  /// blackens and fades; its flakes are drawn by the sea).
+  void renderFloating(Canvas canvas) {
+    if (burnedAway) return;
+    final (centre, angle) = floatPlacement;
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.rotate(angle);
+    final k = scorch, b = burned;
+    if (b > 0) canvas.scale(1 - 0.35 * b, 1 - 0.6 * b); // (curling up as it burns)
+    canvas.translate(-size.x / 2, -size.y / 2);
+    if (k > 0) {
+      // The glow: an orange copy of it, blurred, behind it (its edges glowing), brighter as it scorches.
+      final glow = Color.fromRGBO(255, 120, 30, (0.25 + 0.6 * k) * (1 - b));
+      canvas.saveLayer(null, Paint()
+        ..imageFilter = ImageFilter.blur(sigmaX: 2 + 3 * k, sigmaY: 2 + 3 * k)
+        ..colorFilter = ColorFilter.mode(glow, BlendMode.srcIn));
+      art.render(canvas, this);
+      canvas.restore();
+      // Itself, the colours darkened towards brown-black (black as it burns), fading out as it burns away.
+      final d = (0.75 * k + 0.25 * b).clamp(0.0, 1.0), keep = 1 - d;
+      canvas.saveLayer(null, Paint()
+        ..colorFilter = ColorFilter.matrix([keep, 0, 0, 0, 45 * d, 0, keep, 0, 0, 22 * d, 0, 0, keep, 0, 10 * d, 0, 0, 0, 1 - b, 0]));
+      art.render(canvas, this);
+      canvas.restore();
+    } else {
+      art.render(canvas, this);
+    }
+    canvas.restore();
+  }
+
   @override
   void render(Canvas canvas) {
-    // (Drawing only: sinking into the sea, and the little shake of a refused mine.)
+    if (floats) return; // (floating in the sea: the sea draws it, see [renderFloating])
+    // (Drawing only: sinking into lava, and the little shake of a refused mine.)
     final shake = mineRefusedLeft > 0 ? sin(mineRefusedLeft * mineShakeSpeed) * mineShake : 0.0;
     if (sunk == 0 && shake == 0) return art.render(canvas, this);
     canvas.save();

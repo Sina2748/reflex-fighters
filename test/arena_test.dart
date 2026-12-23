@@ -253,23 +253,23 @@ void main() {
       final s = StickPickup(random: _LowRolls());
       final a = make(100), b = make(1200, facingRight: false);
       while (!s.onFloor) {
-        s.update(dt, a, b, arena: arena);
+        s.update(dt, [a, b], arena: arena);
       }
       expect(s.ledge, leftLedge);
       expect(s.x, inInclusiveRange(leftLedge.left, leftLedge.right));
 
       final under = make(s.x!); // standing on the floor right under it
-      expect(s.update(dt, under, b, arena: arena), isNull);
+      expect(s.update(dt, [under, b], arena: arena), isNull);
 
       final onTop = make(s.x!)..position.y = leftLedge.top(floor);
-      expect(s.update(dt, onTop, b, arena: arena), onTop);
+      expect(s.update(dt, [onTop, b], arena: arena), onTop);
       expect(onTop.holdsStick, isTrue);
     });
 
     test('an item never appears under the barrier', () {
       final s = StickPickup(random: Random(3));
       for (var i = 0; i < 500; i++) {
-        final x = s.spawnX(100, 1200, barriers: arena.barriers)!;
+        final x = s.spawnX([100, 1200], barriers: arena.barriers)!;
         expect((x - barrier.centreX).abs(), greaterThanOrEqualTo(barrier.width / 2 + StickPickup.stickWidth / 2));
       }
     });
@@ -314,7 +314,7 @@ void main() {
         brain.think(dt, cpu, human, items: spots, ledgeItems: {for (final x in spots) x: leftLedge});
         cpu.step(dt, human);
         human.step(dt, cpu);
-        s.update(dt, human, cpu, arena: arena);
+        s.update(dt, [human, cpu], arena: arena);
       }
       expect(cpu.holdsStick, isTrue); // (grabbed on the ledge, or jumping up through it)
       expect(cpu.position.y, lessThanOrEqualTo(leftLedge.top(floor) + 1)); // up at the ledge's height, not from below

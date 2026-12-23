@@ -15,12 +15,12 @@ enum KoEffect { shred, blast, burn, soggy, cut }
 
 /// The knockout effect for what knocked the fighter out ([KoCause]).
 KoEffect koEffectFor(KoCause? cause) => switch (cause) {
-      KoCause.bomb || KoCause.mine || KoCause.missile => KoEffect.blast,
+      KoCause.bomb || KoCause.mine || KoCause.missile || KoCause.airStrike => KoEffect.blast,
       KoCause.fire => KoEffect.burn, // (burning gasoline too)
       KoCause.sea => KoEffect.soggy,
       KoCause.saw => KoEffect.cut,
       // (A pit's tacks or a spike wall shred too, bursting up from underneath.)
-      KoCause.punch || KoCause.stick || KoCause.dart || KoCause.robot || KoCause.booth || KoCause.pit || KoCause.spikes || null => KoEffect.shred,
+      KoCause.punch || KoCause.stick || KoCause.dart || KoCause.drone || KoCause.booth || KoCause.pit || KoCause.spikes || null => KoEffect.shred,
     };
 
 /// A 2D affine map: x' = a x + c y + tx, y' = b x + d y + ty (the same conventions as Canvas).
