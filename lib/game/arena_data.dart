@@ -1193,6 +1193,8 @@ const stonegiantsJson = r'''
   "wind": 1,
   "p1": {"x":700,"height":0},
   "p2": {"x":1900,"height":0},
+  "p3": {"x":1000,"height":300},
+  "p4": {"x":1600,"height":300},
   "itemWeights": {"bomb":1.4},
   "pieces": [
     {"kind":"sea","from":0,"to":350},

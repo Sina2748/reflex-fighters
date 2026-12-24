@@ -1438,6 +1438,8 @@ const underthevolcanoJson = r'''
   "wind": 1,
   "p1": {"x":400,"height":0},
   "p2": {"x":2200,"height":0},
+  "p3": {"x":1450,"height":300},
+  "p4": {"x":1140,"height":0},
   "itemWeights": {"gasCan":1.5},
   "pieces": [
     {"kind":"lava","from":960,"to":1100},

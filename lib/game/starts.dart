@@ -13,10 +13,14 @@ import 'levels.dart';
 // a wall, barrier, tree, spring, fan or station. Always the same spots for the same arena (no dice).
 // Every P3 / P4 spot (by hand or picked) must also be safe ([safeStart]): reachable from P1's start and back, walking and
 // jumping as the CPU's route finder does, and not boxed in behind a wall (any material) away from both 2-player starts;
-// one that isn't gives way to the next safe spot.
+// one that isn't gives way to the next safe spot. Every P3 / P4 spot also has room to walk: at least [minStartRoom] on one
+// side or the other before a wall, the world's edge, the end of what it stands on, or the water or a pit ([startRoom]).
 
 /// Automatic starts keep at least this far from every other start.
 const double minStartGap = 400;
+
+/// A P3 / P4 start has at least this much room to walk on one side ([startRoom]).
+const double minStartRoom = 60;
 
 /// The spots tried along each surface are this far apart.
 const double _step = 20;
@@ -28,11 +32,12 @@ List<StartSpot> startsFor(Arena a, int count) {
   final byHand = [a.p3Start, a.p4Start];
   final safe = _SafeStarts(a);
   final all = startCandidates(a);
-  final safeOnes = [for (final c in all) if (safe.ok(c)) c];
+  bool roomy(StartSpot c) => max(startRoom(a, c, right: false), startRoom(a, c, right: true)) >= minStartRoom;
+  final safeOnes = [for (final c in all) if (safe.ok(c) && roomy(c)) c];
   final candidates = safeOnes.isEmpty ? all : safeOnes; // (none safe at all: as before)
   for (var i = 2; i < count; i++) {
     final placed = i < 4 ? byHand[i - 2] : null;
-    if (placed != null && safe.ok(placed)) {
+    if (placed != null && safe.ok(placed) && roomy(placed)) {
       out.add(placed);
       continue;
     }
@@ -54,6 +59,47 @@ double _distance(StartSpot s, StartSpot t) => Offset(s.x - t.x, s.height - t.hei
 
 /// Every spot a fighter could start on in [a] (see the top of this file), left to right, the floor first.
 List<StartSpot> startCandidates(Arena a) {
+  final l = a.layout;
+  const half = Fighter.bodyWidth / 2;
+  final clear = _clearOf(a);
+  final out = <StartSpot>[];
+  for (var x = l.minX; x <= l.maxX + 1e-9; x += _step) {
+    if (clear(x, 0)) out.add(StartSpot(x, 0));
+  }
+  final trees = l.treeLedges;
+  for (final ledge in l.ledges) {
+    if (ledge is SolidLedge || trees.contains(ledge)) continue; // (not a floor block: it can break; not a branch)
+    for (var x = ledge.left + half; x <= ledge.right - half + 1e-9; x += _step) {
+      if (x < l.minX || x > l.maxX) continue;
+      if (clear(x, ledge.height)) out.add(StartSpot(x, ledge.height));
+    }
+  }
+  return out;
+}
+
+/// How far a fighter starting at [s] in [a] can walk to the right ([right]) or the left before its body meets a wall
+/// (or barrier, block, tree, station, spring or fan), the world's edge, the end of the ledge it stands on, or (on the
+/// floor) the sea, lava or a pit. Counted up to 200 px, in 5 px steps.
+double startRoom(Arena a, StartSpot s, {required bool right}) {
+  const most = 200.0, step = 5.0;
+  final l = a.layout;
+  final clear = _clearOf(a);
+  final on = s.height == 0 ? null : l.ledges.where((e) => (e.height - s.height).abs() < 1e-6 && e.isOver(s.x)).firstOrNull;
+  final dir = right ? 1 : -1;
+  var room = 0.0;
+  while (room < most) {
+    final x = s.x + dir * (room + step);
+    if (x < l.minX || x > l.maxX) break;
+    if (on != null && !on.isOver(x)) break;
+    if (!clear(x, s.height)) break;
+    room += step;
+  }
+  return room;
+}
+
+/// Is there room for a fighter's body standing at x, [height] up, in [a]: nothing solid in it, and nothing below its
+/// feet that is the sea, lava, a pit or spikes (on the floor or above them)?
+bool Function(double x, double height) _clearOf(Arena a) {
   final l = a.layout;
   const half = Fighter.bodyWidth / 2;
   final floorY = a.floorY;
@@ -78,19 +124,7 @@ List<StartSpot> startCandidates(Arena a) {
     return true;
   }
 
-  final out = <StartSpot>[];
-  for (var x = l.minX; x <= l.maxX + 1e-9; x += _step) {
-    if (clear(x, 0)) out.add(StartSpot(x, 0));
-  }
-  final trees = l.treeLedges;
-  for (final ledge in l.ledges) {
-    if (ledge is SolidLedge || trees.contains(ledge)) continue; // (not a floor block: it can break; not a branch)
-    for (var x = ledge.left + half; x <= ledge.right - half + 1e-9; x += _step) {
-      if (x < l.minX || x > l.maxX) continue;
-      if (clear(x, ledge.height)) out.add(StartSpot(x, ledge.height));
-    }
-  }
-  return out;
+  return clear;
 }
 
 /// Can a fighter starting at [s] in [a] (in 4 PLAYERS) get to P1's start and back, and is it out of every wall's

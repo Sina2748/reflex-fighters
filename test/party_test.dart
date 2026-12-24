@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/starts.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/controls.dart';
@@ -309,7 +310,10 @@ void main() {
       expect([for (final f in g.match.fighters) g.match.playerOf(f)], [1, 2, 3]);
       tick(g, MatchController.countdownTime + 0.1);
       final moss = g.match.fighters[2], x = moss.position.x;
-      final right = x < g.arena.width / 2; // (away from the nearer wall: D, or else A)
+      final spot = startsFor(g.arena, 3)[2]; // (Moss's start: walk to its open side, D or else A, never into a wall beside it)
+      expect(spot.x, x);
+      expect(spot.height, closeTo(g.arena.floorY - moss.position.y, 1e-6));
+      final right = startRoom(g.arena, spot, right: true) >= startRoom(g.arena, spot, right: false);
       final (logical, physical) = right ? (LogicalKeyboardKey.keyD, PhysicalKeyboardKey.keyD) : (LogicalKeyboardKey.keyA, PhysicalKeyboardKey.keyA);
       g.onKeyEvent(KeyDownEvent(physicalKey: physical, logicalKey: logical, timeStamp: Duration.zero), {logical});
       tick(g, 0.3);
