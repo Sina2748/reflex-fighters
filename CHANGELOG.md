@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Fixed: the title screen's demo now shows each arena's own look (its landmark backdrop with its live effect, its colours and its weather) instead of the menus' fixed Desk sky, so you can see it change arena every round. A soft dark veil over the backdrop keeps the title and hints easy to read, the backdrop crossfades into the next arena's, and the arena's name shows small under DEMO (e.g. "Iron Lace · France"). The menus keep their fixed look.
 
 ## 0.21.0 (23 Dec 2026)
 - Changed: the title screen's demo moves to the next arena every round (it used to stay in one arena for a whole match), like 2 PLAYERS; its music carries on across the changes. On QA, an arena pinned in the Test Lab keeps the demo there and says "Arena pinned (Test Lab)" under DEMO.

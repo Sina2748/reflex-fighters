@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
+import 'arena_themes.dart';
 import 'arena_builder.dart';
 import 'arenas.dart';
 import 'board_art.dart';
@@ -372,7 +373,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
-  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under DEMO
+  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under the demo's arena name
+  late final TextComponent _demoArena; // the title demo's arena, "Iron Lace · France", under DEMO
 
   /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
   String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
@@ -426,8 +428,27 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The folded look of the arena now (Task 7.4): its sky, far shapes and surfaces.
   ArenaLook get arenaLook => lookForArena(_arena.themeId, arenaId: _arena.id);
 
-  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's.
-  bool get showsMenuLook => flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials;
+  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's. While the
+  /// title's demo is running it shows the demo arena's own look instead (its backdrop, live effect and weather, under
+  /// a dark veil: [demoVeil]).
+  bool get showsMenuLook => !flow.demoRunning && (flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials);
+
+  /// The folded sky's backdrop drawn now: 'desk' for the menus' look, else the arena's own (its [Arena.backdropId]).
+  String get backdropShown => showsMenuLook ? 'desk' : _arena.backdropId;
+
+  /// How dark the veil over the title demo's backdrop is (only the backdrop: not the fighters or the ledges), so the
+  /// title, the logo and the hints stay easy to read.
+  static const double demoVeil = 0.3;
+
+  /// How long the title demo's backdrop crossfades when it moves to the next arena.
+  static const double demoBackdropFade = 0.4;
+
+  /// The title demo's arena, small under DEMO: "Iron Lace · France" ('' when the demo isn't running).
+  String get demoArenaLine {
+    final a = match.arena;
+    if (!flow.demoRunning || a == null) return '';
+    return '${a.name} · ${ArenaThemes.byId(a.themeId).name}';
+  }
 
   /// The floor line in the world.
   double get floorY => _arena.floorY;
@@ -844,7 +865,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
-    _pinnedNote = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: grey);
+    _demoArena = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: controlsHintColour);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, 60), 15, anchor: Anchor.topRight, color: grey);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
@@ -1199,6 +1221,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
+    _demoArena.text = demoArenaLine;
     _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
@@ -1311,7 +1334,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -3914,6 +3937,9 @@ class HazardGallery extends PositionComponent {
 /// The game seconds the country skies' live effects are at (Task 11.0; the tests: it stands still while paused).
 extension BackdropClock on FighterGame {
   double get backdropClock => _backdrop._clock;
+
+  /// The title demo's backdrop crossfade: the backdrop fading out ('' for none) and how far it has gone (0 to 1).
+  (String, double) get backdropFade => (_backdrop._fadingFrom?.backdropId ?? '', _backdrop._fade);
 }
 
 /// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
@@ -3925,9 +3951,47 @@ class _FoldedBackdrop extends Component {
   /// Game seconds for the country skies' live effects (Task 11.0): they stand still while the game is paused.
   double _clock = 0;
 
+  /// The title demo's crossfade: the arena whose backdrop is fading out (null: none, or the menus' look), the shift it
+  /// was last drawn at, and how far the fade has gone (0 to 1; 1 when none).
+  Arena? _fadingFrom;
+  Offset _fadingShift = Offset.zero;
+  double _fade = 1;
+  bool _fadingFromMenu = false;
+
+  /// What the last frame showed: null for the menus' look, else the arena (and the shift it was drawn at).
+  Arena? _shown;
+  bool _shownMenu = true;
+  Offset _shownShift = Offset.zero;
+
+  static const _screenRect = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+  static final Paint _veil = Paint()..color = const Color.fromRGBO(0, 0, 0, FighterGame.demoVeil);
+  static final Paint _fadeLayer = Paint();
+
   @override
   void update(double dt) {
     if (!game.flow.frozen) _clock += dt;
+    final menu = game.showsMenuLook, a = game.arena;
+    if (menu != _shownMenu || (!menu && a != _shown)) {
+      // The demo moved to another arena (or started, from the menus' look): the old backdrop fades out over the new.
+      if (game.flow.demoRunning && !menu) {
+        _fadingFrom = _shownMenu ? null : _shown;
+        _fadingFromMenu = _shownMenu;
+        _fadingShift = _shownShift;
+        _fade = 0;
+      } else {
+        _fadingFrom = null;
+        _fadingFromMenu = false;
+        _fade = 1;
+      }
+      _shownMenu = menu;
+      _shown = menu ? null : a;
+    } else if (_fade < 1) {
+      _fade = min(1, _fade + dt / FighterGame.demoBackdropFade);
+      if (_fade >= 1) {
+        _fadingFrom = null;
+        _fadingFromMenu = false;
+      }
+    }
   }
 
   @override
@@ -3937,6 +4001,7 @@ class _FoldedBackdrop extends Component {
     if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
     final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
+    _shownShift = shift;
     FoldedSky.draw(canvas, game.arenaLook, a.backdropId, screen, shift); // (Task 12.0: the arena's own landmark)
     FoldedSky.drawLife(canvas, game.arenaLook, a.backdropId, screen, shift, _clock); // (behind the play layer: the backdrop)
     if (game.weatherShown) {
@@ -3944,6 +4009,21 @@ class _FoldedBackdrop extends Component {
       final drift = Offset(-(cam.x - a.width / 2) * weatherParallax * zoom, -(cam.y - a.height / 2) * weatherParallax * zoom);
       Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock, backdropId: a.backdropId);
     }
+    if (_fade < 1 && (_fadingFrom != null || _fadingFromMenu)) {
+      // The title demo's old backdrop, fading out over the new one.
+      canvas.saveLayer(_screenRect, _fadeLayer..color = Color.fromRGBO(0, 0, 0, 1 - _fade));
+      final old = _fadingFrom;
+      if (old == null) {
+        FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
+      } else {
+        final look = lookForArena(old.themeId, arenaId: old.id);
+        FoldedSky.draw(canvas, look, old.backdropId, screen, _fadingShift);
+        FoldedSky.drawLife(canvas, look, old.backdropId, screen, _fadingShift, _clock);
+      }
+      canvas.restore();
+    }
+    // The title demo: a soft dark veil over the backdrop only (the fighters and the ledges are drawn after it).
+    if (game.flow.demoRunning) canvas.drawRect(_screenRect, _veil);
   }
 }
 
