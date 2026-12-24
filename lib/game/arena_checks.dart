@@ -340,6 +340,72 @@ class ArenaChecks {
 
   /// Everything wrong with [arena] ([simulate]: also make every jump and
   /// spring move with a real fighter, the slow part).
+  // --- Pockets (fighters trapped between two walls) ---
+
+  /// Every stretch of floor or ledge shut in on both sides by walls (any material, spike walls too), or by a wall and
+  /// the world's edge, with room for a fighter: the faces it lies between, its height, and whether everything shutting
+  /// it in is for good (cement or spike walls, or the edge: nothing to break through). The floor's, then each ledge's.
+  static List<(double from, double to, double height, bool sealed)> pockets(Arena arena) {
+    final world = arena.layout;
+    const half = Fighter.bodyWidth / 2;
+    final walls = [...world.walls, ...world.spikeWalls];
+    bool lasting(Barrier w) => world.spikeWalls.contains(w) || w.material.hitsToBreak == null;
+    final out = <(double, double, double, bool)>[];
+    void shutIn(double height, double from, double to, List<Barrier> by, {required bool edgeLeft, required bool edgeRight}) {
+      final sorted = [...by]..sort((a, b) => a.centreX.compareTo(b.centreX));
+      if (sorted.isEmpty) return;
+      // Walk along: each stretch between two closers (a wall, or the edge) is a pocket.
+      var lo = from;
+      bool? loLasting = edgeLeft ? true : null; // (null: an open end, the stretch isn't shut in there)
+      for (final w in sorted) {
+        final l = w.centreX - w.width / 2, r = w.centreX + w.width / 2;
+        if (r <= from || l >= to) continue;
+        if (loLasting != null && l - lo - 2 * half > 0) out.add((lo, l, height, loLasting && lasting(w)));
+        lo = r;
+        loLasting = lasting(w);
+      }
+      if (loLasting != null && edgeRight && to - lo - 2 * half > 0) out.add((lo, to, height, loLasting));
+    }
+
+    // The floor: walls standing on it divide it; the world's edges close its ends.
+    shutIn(0, world.minX - half, world.maxX + half, [for (final w in walls) if (w.reachesDownTo(0)) w], edgeLeft: true, edgeRight: true);
+    // Each ledge: walls standing on it; its ends are open unless at the world's edge.
+    for (final l in world.ledges) {
+      final on = [for (final w in walls) if (w.reachesDownTo(l.height) && w.topHeight > l.height + 1 && w.centreX > l.left && w.centreX < l.right) w];
+      shutIn(l.height, l.left, l.right, on, edgeLeft: l.left <= world.minX - half + 1, edgeRight: l.right >= world.maxX + half - 1);
+    }
+    return out;
+  }
+
+  /// A pocket narrower than this (between wall faces, or a wall and the world's edge) must be one the CPU's route
+  /// finder can get into and back out of; a wider one needs a way out.
+  static const double pocketWidth = 300;
+
+  /// The pocket rule (no fighter trapped between walls): every pocket ([pockets]) has a way back out to player 1's
+  /// start that the CPU's route finder knows, without breaking a wall (walls of every material count: breaking one is
+  /// never counted on, and a fighter can land in a pocket in ways the route finder doesn't (a jump from high up);
+  /// and one narrower than [pocketWidth] can also be got into (so an item that lands there can be fetched).
+  static List<String> pocketProblems(Arena arena) {
+    final levels = Levels(arena, everyWall: true);
+    final p1 = levels.of(StartSpot(arena.p1StartX, arena.p1StartHeight));
+    final fromP1 = p1 == null ? const <Object, int>{} : levels.distances(p1);
+    final out = <String>[];
+    for (final (a, b, h, _) in pockets(arena)) {
+      final mid = (a + b) / 2;
+      final level = h == 0 ? levels.segment(mid) : levels.of(StartSpot(mid, h));
+      if (level == null || level == p1) continue; // (a stretch the route finder doesn't know; or player 1's own)
+      final what = '${h == 0 ? 'the floor' : 'a ledge at h ${h.round()}'} from x ${a.round()} to ${b.round()} (${(b - a).round()} px)';
+      final canEnter = fromP1.containsKey(level);
+      final canLeave = p1 != null && levels.distances(level).containsKey(p1);
+      if (!canLeave) {
+        out.add('a pocket on $what between walls has no way out (without breaking a wall)');
+      } else if (!canEnter && b - a < pocketWidth) {
+        out.add('a pocket on $what between walls has no way in (narrower than ${pocketWidth.round()} px)');
+      }
+    }
+    return out;
+  }
+
   static List<String> problems(Arena arena, {bool simulate = true}) {
     final world = arena.layout;
     final graph = LedgeGraph(world); // (a fresh graph: not kept in LedgeGraph's cache)

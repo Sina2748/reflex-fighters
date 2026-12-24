@@ -11,10 +11,13 @@ import 'ledge_graph.dart';
 /// between cement or spike walls, and with sea, on which island) or a ledge. Walking along a stretch or a ledge is free;
 /// each jump, walk-off, spring, updraft or ride from one to another is a move.
 class Levels {
-  Levels(this.arena)
+  /// [everyWall]: brick and paper walls divide the floor too (they aren't counted on to be broken: the pocket check).
+  Levels(this.arena, {bool everyWall = false})
       : world = arena.layout,
         graph = LedgeGraph(arena.layout),
-        _wallXs = [for (final w in arena.layout.floorDividers) w.centreX]..sort(); // (paper and brick get broken on the way)
+        _wallXs = [
+          for (final w in everyWall ? [...arena.layout.walls, ...arena.layout.spikeWalls].where((w) => w.reachesDownTo(0)) : arena.layout.floorDividers) w.centreX
+        ]..sort(); // (by default paper and brick get broken on the way)
 
   final Arena arena;
   final ArenaLayout world;
