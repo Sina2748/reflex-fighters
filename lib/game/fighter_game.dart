@@ -1164,8 +1164,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return t;
   }
 
+  /// The longest frame the game counts: a longer one (the browser paused the page: a hidden tab, a sleeping laptop, a
+  /// modal) counts as this much, so the match never takes one big step of several seconds. At 15 frames a second or
+  /// faster nothing changes.
+  static const double maxFrameTime = 1 / 15;
+
   @override
   void update(double dt) {
+    dt = min(dt, maxFrameTime); // (see [maxFrameTime])
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
     // (Task 9.1: a round's deciding knockout runs in slow motion for a moment, see CameraFx.timeScale.)
