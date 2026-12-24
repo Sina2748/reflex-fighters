@@ -84,7 +84,7 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double airBlockSteer = 0.5; // blocking in the air, you steer at half the air speed
 
   // --- The rolled-paper stick (see pickup.dart) ---
-  static const int stickUsesPerPickup = 3; // swings before it crumples
+  static const int stickUsesPerPickup = 2; // swings before it crumples (3 until the stick balance pass: it decided half the rounds on some arenas)
   static const double stickReach = 160 * fighterScale; // instead of attackReach (120; it was 130 x fighterScale = 97.5 before Task 5.10)
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;

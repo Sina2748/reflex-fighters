@@ -255,12 +255,12 @@ void main() {
       expect(m.p2.state, FighterState.blocking);
     });
 
-    test('3 swings, hit or miss, then the stick crumples and attack is a punch again', () {
+    test('${Fighter.stickUsesPerPickup} swings, hit or miss, then the stick crumples and attack is a punch again', () {
       final f = make(400)..pickUpStick();
       var breaks = 0;
       f.onStickBreak = () => breaks++;
       final far = make(1200, facingRight: false);
-      for (var swing = 0; swing < 3; swing++) {
+      for (var swing = 0; swing < Fighter.stickUsesPerPickup; swing++) {
         expect(f.holdsStick, isTrue);
         f.input.attackPressed = true;
         f.step(dt, far);

@@ -42,7 +42,7 @@ const pillarforestJson = r'''
   "wind": 1,
   "p1": {"x":800,"height":0},
   "p2": {"x":1800,"height":0},
-  "itemWeights": {"jetpack":1.5},
+  "itemWeights": {"jetpack":1.5,"darts":1.3},
   "pieces": [
     {"kind":"fan","x":1000,"height":0,"direction":"up","alwaysOn":false,"length":620},
     {"kind":"fan","x":1600,"height":0,"direction":"up","alwaysOn":false,"length":620},
@@ -236,7 +236,7 @@ const rialtostepsJson = r'''
   "wind": 1,
   "p1": {"x":500,"height":0},
   "p2": {"x":1900,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"sea","from":1130,"to":1270},
     {"kind":"ledge","x":1200,"height":120,"width":200},
@@ -432,7 +432,7 @@ const fairytalecragJson = r'''
   "wind": 1,
   "p1": {"x":400,"height":0},
   "p2": {"x":2200,"height":0},
-  "itemWeights": {"bomb":1.5},
+  "itemWeights": {"bomb":1.5,"stick":0.7},
   "pieces": [
     {"kind":"pit","x":1400,"width":80},
     {"kind":"ledge","x":1400,"height":120,"width":200},
@@ -462,7 +462,7 @@ const deepgorgeJson = r'''
   "wind": 1,
   "p1": {"x":600,"height":0},
   "p2": {"x":1800,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"sea","from":1130,"to":1270},
     {"kind":"ledge","x":1200,"height":120,"width":200},
@@ -735,7 +735,7 @@ const sinkholeJson = r'''
   "wind": 1,
   "p1": {"x":600,"height":0},
   "p2": {"x":2020,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"sea","from":1280,"to":1420},
     {"kind":"ledge","x":1350,"height":120,"width":260},
@@ -791,8 +791,8 @@ const desertdrawingsJson = r'''
   "width": 2800,
   "height": 1200,
   "wind": 1,
-  "p1": {"x":800,"height":0},
-  "p2": {"x":2000,"height":0},
+  "p1": {"x":900,"height":0},
+  "p2": {"x":1900,"height":0},
   "itemWeights": {"darts":1.5},
   "pieces": [
     {"kind":"airstrike","x":1400,"height":0},
@@ -847,7 +847,7 @@ const woodendomesJson = r'''
   "wind": 1,
   "p1": {"x":480,"height":0},
   "p2": {"x":1940,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"spring","x":280,"width":60},
     {"kind":"spring","x":2140,"width":60},
@@ -988,7 +988,7 @@ const sevenstepsJson = r'''
   "wind": 1,
   "p1": {"x":400,"height":0},
   "p2": {"x":1900,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"spring","x":2150,"width":60},
     {"kind":"ledge","x":340,"height":150,"width":200},
@@ -1066,7 +1066,7 @@ const copperroofsJson = r'''
   "wind": 1,
   "p1": {"x":450,"height":0},
   "p2": {"x":2250,"height":0},
-  "itemWeights": {"bomb":1.5},
+  "itemWeights": {"bomb":1.5,"stick":0.7},
   "pieces": [
     {"kind":"liftV","x":2000,"from":120,"to":380,"width":180,"speed":120},
     {"kind":"ledge","x":1000,"height":150,"width":1600},
@@ -1092,7 +1092,7 @@ const thunderfallsJson = r'''
   "wind": 1,
   "p1": {"x":650,"height":0},
   "p2": {"x":1950,"height":0},
-  "itemWeights": {"jetpack":1.5},
+  "itemWeights": {"jetpack":1.5,"darts":1.3},
   "pieces": [
     {"kind":"sea","from":900,"to":1040},
     {"kind":"ledge","x":970,"height":120,"width":200},
@@ -1180,7 +1180,7 @@ const capeofstormsJson = r'''
   "wind": 1.4,
   "p1": {"x":600,"height":0},
   "p2": {"x":1800,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"sea","from":0,"to":200},
     {"kind":"sea","from":2200,"to":2400},
@@ -1265,7 +1265,7 @@ const forbiddencourtJson = r'''
   "wind": 1,
   "p1": {"x":520,"height":0},
   "p2": {"x":1880,"height":0},
-  "itemWeights": {"stick":1.5},
+  "itemWeights": {"stick":1.5,"darts":1.3,"saw":1.4,"bomb":1.3},
   "pieces": [
     {"kind":"airstrike","x":1200,"height":150},
     {"kind":"ledge","x":1200,"height":150,"width":1400},

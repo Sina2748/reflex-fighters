@@ -9,10 +9,9 @@ import 'package:reflex_fighters/game/arena_playtest.dart';
 // hazards on). An arena must give rounds of a good length, almost no time-outs, and no hazard or item that ends most
 // rounds. The 12 retired arenas are never played, so they aren't simulated (they keep their layout checks).
 
-/// The ways of losing that must not take over an arena. (Hits with a punch or
-/// the stick are the normal way to win a round, so they aren't limited:
-/// the demo CPU likes the stick, which ends over 40% of rounds even on The Desk.)
-const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'grenade', 'dart', 'saw', 'airStrike'];
+/// The ways of losing that must not take over an arena. (A punch is the normal way to win a round, so it isn't limited.
+/// The stick is, since it lasts 2 swings: an arena where it still ends over 40% of rounds drops fewer sticks.)
+const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'grenade', 'dart', 'saw', 'airStrike', 'stick'];
 
 /// [ArenaChecks.winMatches] demo matches in [arena], three times over (three dice): one run's averages swing by a second
 /// or 10% of the wins with any change to the CPU or the dice (Task 9.0), so the limits hold for the three pooled.

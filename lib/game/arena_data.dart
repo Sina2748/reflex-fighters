@@ -660,11 +660,10 @@ const ironlaceJson = r'''
   "wind": 1,
   "p1": {"x":600,"height":0},
   "p2": {"x":1600,"height":0},
-  "itemWeights": {"stick":1.4},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"wall","x":120,"base":0,"material":"paper"},
     {"kind":"wall","x":2080,"base":0,"material":"paper"},
-    {"kind":"spring","x":1100,"width":60,"base":0},
     {"kind":"liftH","from":800,"to":1400,"height":300,"width":200,"speed":190},
     {"kind":"liftH","from":900,"to":1300,"height":600,"width":200,"speed":180},
     {"kind":"ledge","x":450,"height":150,"width":300},
@@ -779,7 +778,7 @@ const heroeshillJson = r'''
   "wind": 1,
   "p1": {"x":650,"height":0},
   "p2": {"x":1800,"height":0},
-  "itemWeights": {"stick":1.4},
+  "itemWeights": {"stick":0.7},
   "pieces": [
     {"kind":"wall","x":2250,"base":0,"material":"cement"},
     {"kind":"wall","x":2380,"base":0,"material":"cement"},
@@ -878,7 +877,7 @@ const candydomesJson = r'''
   "wind": 1,
   "p1": {"x":800,"height":0},
   "p2": {"x":1600,"height":0},
-  "itemWeights": {"bomb":1.4},
+  "itemWeights": {"bomb":1.4,"darts":0.7},
   "pieces": [
     {"kind":"wall","x":150,"base":0,"material":"paper"},
     {"kind":"wall","x":2250,"base":0,"material":"paper"},
@@ -966,9 +965,9 @@ const echoesJson = r'''
   "width": 2600,
   "height": 1450,
   "wind": 1,
-  "p1": {"x":850,"height":0},
-  "p2": {"x":1700,"height":0},
-  "itemWeights": {"stick":1.4},
+  "p1": {"x":950,"height":0},
+  "p2": {"x":1600,"height":0},
+  "itemWeights": {"stick":1.4,"darts":1.3},
   "pieces": [
     {"kind":"sea","from":1150,"to":1350},
     {"kind":"ledge","x":1750,"height":150,"width":1420},
@@ -1221,7 +1220,7 @@ const explorerJson = r'''
   "wind": 1,
   "p1": {"x":450,"height":0},
   "p2": {"x":1950,"height":0},
-  "itemWeights": {"darts":1.4},
+  "itemWeights": {"darts":1.4,"saw":1.4},
   "pieces": [
     {"kind":"sea","from":700,"to":900},
     {"kind":"sea","from":1500,"to":1700},
