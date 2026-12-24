@@ -382,6 +382,65 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// A click or tap anywhere on the page: lets the browser play sound, like a key.
   void pointerDown() => sounds.unlock();
 
+  // --- The winner spotlight (the results of a 2 PLAYERS or 4 PLAYERS match) ---
+
+  static const double spotlightZoom = 0.6; // the camera zooms in this much more (60%) on where the winner stood...
+  static const double spotlightZoomTime = 0.8; // ...over this long (SCREEN SHAKE OFF: no zoom)
+  static const double spotlightVeil = 0.6; // the soft dark veil over the world
+  static const double podiumFeetY = 470; // where the fighters stand on the spotlight screen
+  static const double podiumWinnerScale = 1.4; // the winner, big in the middle...
+  static const double podiumLoserScale = 1.0; // ...the others beside, slumped
+  static const double loserTilt = 0.32; // radians the losers slump (leaning away from the winner)...
+  static const double loserCrouch = 0.8; // ...and squashed to this much of their height (a crouch)
+
+  /// The results of a 2 PLAYERS or 4 PLAYERS match: the winner spotlight ([_Screens] draws it). Never Survival's run
+  /// over, never the demo (it shows no results).
+  bool get winnerSpotlight =>
+      flow.screen == Screen.results && match.mode != GameMode.survival && !match.demo && match.matchWinner > 0;
+
+  /// The spotlight's fighters, one per player (only drawn there): the winner in guard, the others slumped.
+  late final List<Fighter> podiumFighters = [
+    for (var i = 0; i < roster.length; i++)
+      Fighter(color: roster[i].colour, art: roster[i].makeArt(), input: PlayerInput(), facingRight: true, startPosition: Vector2.zero(), arena: ArenaLayout.empty),
+  ];
+
+  /// The winner spotlight's confetti, in the winner's colours.
+  final confetti = WinnerConfetti();
+  bool _spotlightOn = false;
+
+  /// The controller each player pressed last in 2 PLAYERS (its browser slot), or -1 for the keyboard.
+  final List<int> _lastPad = [-1, -1, -1, -1];
+
+  /// Who plays [player], for the spotlight: "Player 1 · Controller 1", "Player 2 · Keyboard (arrows)", "Player 3 ·
+  /// Keyboard (WASD)"; the computer is just "CPU". 4 PLAYERS: from the slot's join; 2 PLAYERS: what they pressed last.
+  String slotLabel(int player) {
+    final f = match.all[player - 1];
+    if (match.isCpu(f)) return 'CPU';
+    String device(int pad, SourceKind keys) => pad >= 0 ? 'Controller ${pad + 1}' : (keys == SourceKind.keysA ? 'Keyboard (WASD)' : 'Keyboard (arrows)');
+    if (match.mode == GameMode.party) {
+      final src = _sourceOf(player);
+      return src == null ? 'Player $player' : 'Player $player · ${device(src.isPad ? src.pad : -1, src.kind)}';
+    }
+    return 'Player $player · ${device(_lastPad[player - 1], player == 1 ? SourceKind.keysA : SourceKind.keysB)}';
+  }
+
+  /// The players in the spotlight's score order: the winner first, then by round wins, then by player number.
+  List<int> get scoreOrder {
+    final players = [for (final f in fighters) match.playerOf(f)];
+    int key(int p) => p == match.matchWinner ? 1 << 20 : match.wins[p - 1];
+    return players..sort((a, b) => key(b) != key(a) ? key(b).compareTo(key(a)) : a.compareTo(b));
+  }
+
+  /// The final score: 2 PLAYERS "PRISM 2 - 1 EMBER" (the winner first); 4 PLAYERS "PRISM 3 · MOSS 2 · EMBER 1 · VIOLET 0".
+  String get scoreLine {
+    final order = scoreOrder;
+    String named(int p) => '${rosterFor(p).name} ${match.wins[p - 1]}';
+    if (match.mode != GameMode.party && order.length == 2) {
+      return '${rosterFor(order[0]).name} ${match.wins[order[0] - 1]} - ${match.wins[order[1] - 1]} ${rosterFor(order[1]).name}';
+    }
+    return order.map(named).join(' · ');
+  }
+
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
   late final TextComponent _titleLine; // "One clean hit wins!", "King of the Booth: ..." over the demo
@@ -921,6 +980,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         if (CameraFx.zoomKeeping(c, keep, base) < z) z = CameraFx.zoomKeeping(c, keep, base);
       }
     }
+    if (winnerSpotlight && fx.level != ShakeLevel.off) {
+      // The winner spotlight: in on where the winner stood, easing in over [spotlightZoomTime] (not with SCREEN SHAKE OFF).
+      final t = min(1.0, flow.screenAge / spotlightZoomTime), p = t * t * (3 - 2 * t);
+      z *= 1 + spotlightZoom * p;
+      c = followCamera.clampedFor(Offset.lerp(c, match.all[match.matchWinner - 1].body.center, p)!, z);
+    }
     // The shake and the kick (screen pixels: world pixels at this zoom), and the tilt; never past the world's edges.
     final tiltReach = fx.level == ShakeLevel.full ? fx.shake * fx.shake * CameraFx.maxTilt : 0.0;
     final (at, zz) = followCamera.shakenView((fx.shakeOffset + fx.kickOffset) / z,
@@ -1126,6 +1191,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
         f.update(gameDt); // (their guard: breathing, as in a match)
       }
     }
+    final spotlight = winnerSpotlight;
+    if (spotlight && !_spotlightOn) confetti.start(rosterFor(match.matchWinner).colour); // the winner spotlight appears
+    _spotlightOn = spotlight;
+    if (spotlight) {
+      for (final f in podiumFighters) {
+        f.update(gameDt); // (the winner's guard breathes)
+      }
+      confetti.update(gameDt);
+    }
     if (flow.screen == Screen.howToPlay) {
       howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
     } else if (howTo.running) {
@@ -1166,7 +1240,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     for (final f in match.all) {
       // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime]. Not playing: hidden.)
       _outFor[f] = f.isOut ? (_outFor[f] ?? 0) + (frozen ? 0 : gameDt) : 0;
-      f.isVisible = _fightersShown && fighters.contains(f) && _outFor[f]! < outShownTime;
+      f.isVisible = _fightersShown && !winnerSpotlight && fighters.contains(f) && _outFor[f]! < outShownTime; // (the spotlight draws its own)
     }
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
@@ -1211,13 +1285,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
-    _winner.text = onWinner ? match.banner : '';
-    _finalScore.text = !onWinner
+    final spot = winnerSpotlight; // (2 PLAYERS and 4 PLAYERS: the spotlight draws its own text, see _Screens)
+    _winner.text = onWinner && !spot ? match.banner : '';
+    _finalScore.text = !onWinner || spot
         ? ''
         : survival
             ? match.runOverText
             : match.score;
-    _streakLine.text = !onWinner
+    _streakLine.text = !onWinner || spot
         ? ''
         : survival
             ? [if (flow.lastRank != null && flow.lastRank! > 0) 'RANK #${flow.lastRank}', match.run.bestLine]
@@ -1373,6 +1448,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
           keys != null ? keys.apply(event, keysPressed, inputs[i], also: held) : held.writeTo(inputs[i]);
         }
       } else {
+        if (event is KeyDownEvent) {
+          for (var i = 0; i < 2; i++) {
+            final k = keysFor(match.mode, i + 1);
+            if (k != null && [k.left, k.right, k.attack, k.block, k.dash, k.jump, k.throwAway].any((keys) => keys.contains(event.logicalKey))) {
+              _lastPad[i] = -1; // (the spotlight names the keyboard: this player pressed one of their keys last)
+            }
+          }
+        }
         applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
       }
     }
@@ -1461,6 +1544,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
         ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
       }
       _padHeld[player - 1] = held;
+      for (final fr in mine) {
+        if (fr.pressed.isNotEmpty) _lastPad[player - 1] = fr.index; // (the spotlight names the controller pressed last)
+      }
       if (!pressesCount) continue;
       final pressed = Gamepads.pressedOf(mine);
       if (pressed.contains(PadAction.attack)) input.attackPressed = true;
@@ -1619,6 +1705,7 @@ class _Screens extends PositionComponent {
         _write(canvas, 'Press any key to keep playing', cx, 320, 28);
         _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
+        if (game.winnerSpotlight) _spotlight(canvas);
         if (game.match.mode == GameMode.party) {
           _write(canvas, 'Press attack for the next match   Esc  menu', cx, FighterGame.resultsChoicesY, 26, colour: FighterGame.grey);
         } else {
@@ -1627,6 +1714,72 @@ class _Screens extends PositionComponent {
         }
       case Screen.join:
         _join(canvas);
+    }
+  }
+
+  // --- The winner spotlight (2 PLAYERS and 4 PLAYERS results) ---
+
+  static final Paint _veil = Paint()..color = const Color.fromRGBO(0, 0, 0, FighterGame.spotlightVeil);
+  static final Paint _slump = Paint()..color = const Color.fromRGBO(0, 0, 0, 0.8); // (the losers a little faded: alpha only)
+  static final Map<Color, Paint> _glows = {};
+  static const _screen = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+
+  /// Where the losers stand, beside the winner in the middle (by how many there are).
+  static const losersAt = {1: [290.0], 2: [-290.0, 290.0], 3: [-300.0, 300.0, -470.0]};
+
+  /// The dim veil, the winner big in the middle in guard with a glow in their colour and confetti, the others slumped
+  /// beside; "PRISM WINS!" and who that is; the final score (4 PLAYERS: every fighter's round wins, winner first, with
+  /// each one's slot), the streak (2 PLAYERS).
+  void _spotlight(Canvas canvas) {
+    final g = game, m = g.match, winner = m.matchWinner, colour = rosterFor(winner).colour;
+    const cx = FighterGame.arenaWidth / 2, feet = FighterGame.podiumFeetY;
+    canvas.drawRect(_screen, _veil);
+    final glow = _glows.putIfAbsent(
+        colour,
+        () => Paint()
+          ..shader = ui.Gradient.radial(const Offset(cx, feet - 80), 190, [colour.withValues(alpha: 0.55), colour.withValues(alpha: 0.18), colour.withValues(alpha: 0)], const [0, 0.55, 1]));
+    canvas.drawCircle(const Offset(cx, feet - 80), 190, glow);
+    final losers = [for (final p in g.scoreOrder) if (p != winner) p];
+    final spots = losersAt[losers.length] ?? const <double>[];
+    for (var i = 0; i < losers.length && i < spots.length; i++) {
+      final f = g.podiumFighters[losers[i] - 1], x = cx + spots[i];
+      f.facingRight = x < cx; // (looking at the winner)
+      canvas.saveLayer(null, _slump);
+      canvas.translate(x, feet);
+      canvas.rotate(x < cx ? -FighterGame.loserTilt : FighterGame.loserTilt); // (slumped, leaning away)
+      canvas.scale(FighterGame.podiumLoserScale, FighterGame.podiumLoserScale * FighterGame.loserCrouch);
+      canvas.translate(-f.size.x / 2, -f.size.y);
+      f.render(canvas);
+      canvas.restore();
+    }
+    final w = g.podiumFighters[winner - 1];
+    w.facingRight = true;
+    canvas.save();
+    canvas.translate(cx, feet);
+    canvas.scale(FighterGame.podiumWinnerScale);
+    canvas.translate(-w.size.x / 2, -w.size.y);
+    w.render(canvas);
+    canvas.restore();
+    g.confetti.render(canvas);
+    _write(canvas, m.banner, cx, 92, 84, colour: colour);
+    _write(canvas, g.slotLabel(winner), cx, 152, 28, colour: FighterGame.white);
+    final order = g.scoreOrder;
+    if (m.mode == GameMode.party) {
+      // Every fighter's round wins, winner first, each with its slot.
+      for (var i = 0; i < order.length; i++) {
+        final p = order[i], x = cx + (i - (order.length - 1) / 2) * 290;
+        _write(canvas, '${rosterFor(p).name} ${m.wins[p - 1]}', x, 522, 34, colour: rosterFor(p).colour);
+        _write(canvas, g.slotLabel(p), x, 556, 18, colour: FighterGame.grey);
+      }
+    } else if (order.length == 2) {
+      final a = order[0], b = order[1];
+      KeyChips.draw(canvas, [
+        ([KeyPart.text('${rosterFor(a).name} ${m.wins[a - 1]}')], rosterFor(a).colour),
+        ([const KeyPart.text('-')], FighterGame.white),
+        ([KeyPart.text('${m.wins[b - 1]} ${rosterFor(b).name}')], rosterFor(b).colour),
+      ], cx, 528, 44);
+      final streak = m.streak.message;
+      if (streak.isNotEmpty) _write(canvas, streak, cx, 582, 28, colour: colour);
     }
   }
 
@@ -4017,4 +4170,64 @@ class _CameraFxOverlay extends PositionComponent {
     final white = game.fx.flashAlpha;
     if (white > 0) canvas.drawRect(_screen, _flash..color = Color.fromRGBO(255, 255, 255, white));
   }
+}
+
+/// The winner spotlight's confetti: [count] paper bits in the winner's colours falling over the whole screen, swaying
+/// and spinning, each starting again at the top when it falls off the bottom. One Paint for all of them.
+class WinnerConfetti {
+  static const int count = 70;
+  static final Paint _paint = Paint();
+  final _rng = Random();
+  final List<ConfettiBit> bits = [];
+  List<Color> colours = const [];
+  double _t = 0;
+
+  /// Start over (the spotlight just appeared) in [colour]'s shades and white.
+  void start(Color colour) {
+    colours = [colour, Color.lerp(colour, const Color(0xFFFFFFFF), 0.45)!, Color.lerp(colour, const Color(0xFF000000), 0.3)!, const Color(0xFFFFFFFF)];
+    bits.clear();
+    for (var i = 0; i < count; i++) {
+      bits.add(ConfettiBit()..colour = colours[i % colours.length]);
+      _drop(bits.last, y: -_rng.nextDouble() * FighterGame.arenaHeight);
+    }
+  }
+
+  void _drop(ConfettiBit b, {required double y}) {
+    b
+      ..x = _rng.nextDouble() * FighterGame.arenaWidth
+      ..y = y
+      ..fall = 90 + _rng.nextDouble() * 130
+      ..phase = _rng.nextDouble() * 2 * pi
+      ..turn = _rng.nextDouble() * 2 * pi
+      ..spin = (_rng.nextDouble() - 0.5) * 8
+      ..w = 8 + _rng.nextDouble() * 7
+      ..h = 4 + _rng.nextDouble() * 4;
+  }
+
+  void update(double dt) {
+    _t += dt;
+    for (final b in bits) {
+      b
+        ..y += b.fall * dt
+        ..x += sin(_t * 2 + b.phase) * 40 * dt
+        ..turn += b.spin * dt;
+      if (b.y > FighterGame.arenaHeight + 20) _drop(b, y: -20);
+    }
+  }
+
+  void render(Canvas canvas) {
+    for (final b in bits) {
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      canvas.rotate(b.turn);
+      canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: b.w, height: b.h * (0.35 + 0.65 * cos(b.turn * 1.7).abs())), _paint..color = b.colour);
+      canvas.restore();
+    }
+  }
+}
+
+/// One bit of [WinnerConfetti].
+class ConfettiBit {
+  double x = 0, y = 0, fall = 0, phase = 0, turn = 0, spin = 0, w = 0, h = 0;
+  Color colour = const Color(0xFFFFFFFF);
 }

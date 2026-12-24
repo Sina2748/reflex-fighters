@@ -52,6 +52,7 @@ class ScreenFlow {
   static const double idleQuitTime = 10; // ...and this much longer: back to the title
   static const double keyGuardTime = 0.4; // a menu or results screen ignores keys this long after it appears...
   static const double backGuardTime = 0.25; // ...but Esc only this long, so a quick second Esc still goes back again
+  static const double winnerGuardTime = 1; // the winner of a 2 PLAYERS or 4 PLAYERS match: every key waits this long
 
   final MatchController match;
 
@@ -111,10 +112,13 @@ class ScreenFlow {
 
   /// True just after a menu or results screen appeared: keys do nothing yet,
   /// so a player still mashing attack can't choose something by accident.
-  bool get ignoringKeys => (onMenus || screen == Screen.results) && screenAge < keyGuardTime;
+  bool get ignoringKeys => (onMenus || screen == Screen.results) && screenAge < (_winnerShowing ? winnerGuardTime : keyGuardTime);
 
   /// The same for Esc, with the shorter [backGuardTime].
-  bool get ignoringBack => (onMenus || screen == Screen.results) && screenAge < backGuardTime;
+  bool get ignoringBack => (onMenus || screen == Screen.results) && screenAge < (_winnerShowing ? winnerGuardTime : backGuardTime);
+
+  /// The winner of a 2 PLAYERS or 4 PLAYERS match is showing (the spotlight): keys wait [winnerGuardTime].
+  bool get _winnerShowing => screen == Screen.results && match.mode != GameMode.survival;
 
   /// The highlighted choice on the main menu, the pause box and the results screen.
   MenuItem menuChoice = MenuItem.twoPlayer;
