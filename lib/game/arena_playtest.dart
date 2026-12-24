@@ -21,6 +21,9 @@ class ArenaPlaytest {
   /// Rounds won by the fighter starting on the left (player 1) and on the right (player 2).
   int leftWins = 0, rightWins = 0;
 
+  /// Times the left / right fighter got into a station (a missile, quadcopter or air strike booth).
+  int leftStation = 0, rightStation = 0;
+
   /// How the rounds that someone won were split between the two sides (left, right), 0..1 each.
   (double, double) get winSplit {
     final won = leftWins + rightWins;
@@ -77,6 +80,7 @@ class PlaytestRun {
         cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(dice + 1)),
         p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(dice + 2)));
     _m.setArena(arena);
+    _m.stations.onEnter = (f, _) => identical(f, _m.p1) ? stats.leftStation++ : stats.rightStation++;
     _m.startDemo();
   }
 

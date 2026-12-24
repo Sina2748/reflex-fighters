@@ -14,7 +14,7 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
 
-// The 12 original arenas are retired from play: the game only ever picks the 50 country arenas. They stay in
+// The 12 original arenas are retired from play: the game only ever picks the country arenas. They stay in
 // Arenas.all for the tests, the arena builder and the Test Lab (marked "(retired)").
 
 const dt = 1 / 60;
@@ -48,12 +48,15 @@ void nextRound(MatchController m) {
   }
 }
 
+/// The playable (country) arenas so far: 50, plus five per batch of Tasks 13.1-13.10.
+const playableCount = 100;
+
 void main() {
-  test('12 retired arenas, still in Arenas.all; the 50 playable ones are the rest, in the same order', () {
+  test('12 retired arenas, still in Arenas.all; the $playableCount playable ones are the rest, in the same order', () {
     expect(Arenas.retired, retiredIds);
     expect(Arenas.all.map((a) => a.id), containsAll(retiredIds));
-    expect(Arenas.all.length, 62);
-    expect(Arenas.playable.length, 50);
+    expect(Arenas.all.length, playableCount + 12);
+    expect(Arenas.playable.length, playableCount);
     expect(Arenas.playable, [for (final a in Arenas.all) if (!retiredIds.contains(a.id)) a]);
     expect(Arenas.playable.first.id, 'heronkeep');
     expect(Arenas.byId('no such arena'), Arenas.playable.first); // (an unknown id: the first playable arena, not The Desk)
@@ -82,7 +85,7 @@ void main() {
       final m = gameMatch(seed: seed)..start(GameMode.survival);
       for (var opponent = 1; opponent <= 60; opponent++) {
         expect(retiredIds, isNot(contains(m.arena!.id)), reason: 'seed $seed, opponent $opponent');
-        expect(m.arenaLine, startsWith('Arena ${(opponent - 1) % 50 + 1}: '));
+        expect(m.arenaLine, startsWith('Arena ${(opponent - 1) % playableCount + 1}: '));
         nextRound(m);
       }
     }
@@ -97,7 +100,7 @@ void main() {
       seen.add(m.arena!.id);
     }
     expect(seen.intersection(retiredIds), isEmpty);
-    expect(seen.length, greaterThanOrEqualTo(50)); // (one after another through the playable ones)
+    expect(seen.length, greaterThanOrEqualTo(playableCount)); // (one after another through the playable ones)
   });
 
   test('4 PLAYERS: 60 rounds with 3 and 4 fighters never in a retired arena', () {
@@ -124,11 +127,11 @@ void main() {
     }
   });
 
-  test('the Test Lab lists all 62 (the retired ones marked) and can still pin a retired one; Normal rotates the playable ones', () {
+  test('the Test Lab lists all ${playableCount + 12} (the retired ones marked) and can still pin a retired one; Normal rotates the playable ones', () {
     final m = gameMatch();
     final lab = TestLab(m, enabled: true);
     final line = lab.lines.firstWhere((l) => l.title == 'Arena');
-    expect(line.values.length, 1 + 62);
+    expect(line.values.length, 1 + playableCount + 12);
     expect(line.values[1 + Arenas.all.indexOf(Arena.desk)], 'The Desk (retired)');
     expect(line.values[1 + Arenas.all.indexOf(Arenas.byId('heronkeep'))], 'White Heron Keep');
     expect(line.values.where((v) => v.endsWith(' (retired)')), hasLength(12));

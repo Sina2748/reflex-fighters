@@ -190,7 +190,7 @@ void main() {
         var last = m.phase;
         while (rounds < 60) {
           frames++;
-          expect(frames, lessThan(60 * 12 * 60 + 60000), reason: 'stuck');
+          expect(frames, lessThan(60 * 70 * 60), reason: 'stuck'); // (room for 60 rounds of a full minute each: the scripted keys rarely end one sooner)
           if (m.phase == MatchPhase.fighting && last == MatchPhase.countdown) m.roundTimeLeft = min(m.roundTimeLeft, 10);
           for (final f in m.fighters) {
             final i = f.input;

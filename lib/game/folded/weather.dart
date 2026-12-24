@@ -135,6 +135,8 @@ const Map<String, List<WeatherEffect>> countryWeather = {
 /// Task 12.0: an arena's own weather by its backdrop id, where its theme's doesn't fit (looked up first).
 const Map<String, List<WeatherEffect>> backdropWeather = {
   'clayarmy': [], // (indoors: no cranes or mist; its own live effect is the dust in the light shafts)
+  'saltcathedral': [], // (Task 13.5: indoors, in the salt mine: no weather; its hanging lamps swing instead)
+  'caveoflight': [], // (Task 13.8: inside a sea cave, but for the hole in its roof: no weather; its light beam moves instead)
   'howlingtowers': [WeatherEffect(WeatherKind.birds, amount: 5, alpha: 0.3, every: 14)], // (Task 12.3: Chile's birds; its own torn clouds stream past the towers instead of the drifting ones)
 };
 

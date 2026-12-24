@@ -7,6 +7,8 @@
 //
 // The arena's "id" must be different from every other arena's.
 
+import 'arena_data_2.dart';
+
 const deskJson = r'''
 {
   "id": "desk",
@@ -1932,4 +1934,5 @@ const arenaData = [
   howlingtowersJson,
   trollstongueJson,
   nightmarketJson,
+  ...arenaData2, // (Tasks 13.1-13.10, in arena_data_2.dart)
 ];

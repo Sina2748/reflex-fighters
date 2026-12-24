@@ -84,7 +84,7 @@ void main() {
       for (final a in Arenas.checked) { // (the hand-made ones; builder-made arenas may have raised walls)
         // (Dracula's Doorstep, Task 11.0: its one spike wall stands on the high ledge in the middle; Colossus Court, Task
         // 12.0: its brick wall stands on the broken king's lap; Twin Spires, Task 12.2: its paper wall in the middle of the bridge.)
-        final raised = {'dracula': [(1320.0, 440.0)], 'colossuscourt': [(960.0, 150.0)], 'twinspires': [(1100.0, 870.0)]};
+        final raised = {'dracula': [(1320.0, 440.0)], 'colossuscourt': [(960.0, 150.0)], 'twinspires': [(1100.0, 870.0)], 'doublewalls': [(800.0, 300.0), (1720.0, 300.0)], 'labyrinth': [(960.0, 150.0), (1600.0, 150.0), (520.0, 300.0), (2040.0, 300.0)], 'lostlibrary': [(400.0, 150.0), (1450.0, 150.0)], 'crookedwharf': [(525.0, 150.0), (1785.0, 150.0)], 'moonlitrampart': [(560.0, 300.0), (1980.0, 300.0)], 'forbiddencourt': [(640.0, 150.0), (1760.0, 150.0)], 'underthevolcano': [(90.0, 150.0), (2510.0, 150.0)]};
         expect([for (final w in a.layout.raisedWalls) (w.centreX, w.baseHeight)], raised[a.id] ?? isEmpty, reason: a.id);
       }
     });

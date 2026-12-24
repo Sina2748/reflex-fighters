@@ -4,10 +4,10 @@ import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/arena_checks.dart';
 import 'package:reflex_fighters/game/arena_playtest.dart';
 
-// Shared by arena_sim_test.dart and arena_sim_shard_*_test.dart (four files, so they run side by side). How every
-// playable arena plays: 40 demo matches each, three times over (CPU vs CPU at the demo's level, all hazards on). A new
-// arena must give rounds of a good length, almost no time-outs, and no hazard or item that ends most rounds. The 12
-// retired arenas (never played, still in the Test Lab and the builder) only get a short smoke run in arena_sim_test.
+// Shared by arena_sim_1_test.dart to arena_sim_4_test.dart (four files, so they run side by side on different cores).
+// How every arena the game plays performs: 40 demo matches each, three times over (CPU vs CPU at the demo's level, all
+// hazards on). An arena must give rounds of a good length, almost no time-outs, and no hazard or item that ends most
+// rounds. The 12 retired arenas are never played, so they aren't simulated (they keep their layout checks).
 
 /// The ways of losing that must not take over an arena. (Hits with a punch or
 /// the stick are the normal way to win a round, so they aren't limited:
@@ -27,7 +27,9 @@ ArenaPlaytest pooled(Arena arena) {
       ..airKos += r.airKos
       ..leftWins += r.leftWins
       ..rightWins += r.rightWins
-      ..fightTime += r.fightTime;
+      ..fightTime += r.fightTime
+      ..leftStation += r.leftStation
+      ..rightStation += r.rightStation;
     for (final e in r.endings.entries) {
       s.endings[e.key] = (s.endings[e.key] ?? 0) + e.value;
     }
@@ -38,15 +40,19 @@ ArenaPlaytest pooled(Arena arena) {
 /// How many test files share the playable arenas' simulations (they run side by side, one per core).
 const int simShards = 4;
 
-/// The full simulation test for every playable arena in shard [shard] (0 to [simShards] - 1).
-void playableSimTests(int shard) {
-  final arenas = Arenas.playable;
-  for (var i = shard; i < arenas.length; i += simShards) {
-    final arena = arenas[i];
+/// The arenas simulated: every checked one ([Arenas.checked]) but the retired ones (in short: the playable ones).
+List<Arena> get simulated => [for (final a in Arenas.checked) if (!Arenas.retired.contains(a.id)) a];
+
+/// Shard [shard]'s arenas (0 to [simShards] - 1): every fourth one of [simulated].
+List<Arena> shardArenas(int shard) => [for (var i = shard; i < simulated.length; i += simShards) simulated[i]];
+
+/// The full simulation test for every arena in shard [shard].
+void simTests(int shard) {
+  for (final arena in shardArenas(shard)) {
     test('${arena.name}: 40 demo matches, three times over: rounds of 5-${ArenaChecks.longestRound.round()} s on average, under 5% time-outs, no hazard or item over 40%, each side winning 35-65%', () {
       final stats = pooled(arena);
       // ignore: avoid_print
-      print('arena sim ${arena.id}: ${stats.summary}');
+      print('arena sim ${arena.id}: ${stats.summary}${stats.leftStation + stats.rightStation > 0 ? '; station entries left/right ${stats.leftStation}/${stats.rightStation}' : ''}');
       expect(stats.matches, 3 * ArenaChecks.winMatches);
       final (left, _) = stats.winSplit;
       expect(left, inInclusiveRange(ArenaChecks.winLow, ArenaChecks.winHigh), reason: 'the left side wins ${(100 * left).round()}%');

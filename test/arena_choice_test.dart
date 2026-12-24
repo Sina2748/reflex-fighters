@@ -94,7 +94,7 @@ void main() {
 
   group('2 PLAYERS', () {
     test('the first round after loading is in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
+      final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
       expect(firsts, Arenas.playable.toSet());
     });
 
@@ -172,7 +172,7 @@ void main() {
     }
 
     test('the first run after loading starts in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
+      final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
       expect(firsts, Arenas.playable.toSet());
     });
 
@@ -226,7 +226,7 @@ void main() {
         }
       }
       expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep',
-        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes', 'Bosphorus Watch', 'Thunder Gate', 'Palace of Echoes', 'Windmill Row', 'Rose Canyon', 'Roots of Stone', 'River of Dawn', 'Lantern Palace', 'Hall of Kings', 'Frozen Tower', 'Stone Giants', "Explorer's Tower", 'Longship Hall', 'Sandcastle Citadel', 'Tabletop Storm', 'Floating Gate', 'Clay Army', 'Palace of Winds', 'Colossus Court', 'Abbey Island', 'Off Balance', 'Solstice Stones', 'Canyon Edge', "Devil's Throat", 'Twelve Stacks', 'White Caldera', 'Balloon Valley', 'Twin Spires', 'Aqueduct Run', 'Rooftop Canal', 'Needle Rock', 'Thirty-Three Arches', 'Howling Towers', "Troll's Tongue", 'Night Market']);
+        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes', 'Bosphorus Watch', 'Thunder Gate', 'Palace of Echoes', 'Windmill Row', 'Rose Canyon', 'Roots of Stone', 'River of Dawn', 'Lantern Palace', 'Hall of Kings', 'Frozen Tower', 'Stone Giants', "Explorer's Tower", 'Longship Hall', 'Sandcastle Citadel', 'Tabletop Storm', 'Floating Gate', 'Clay Army', 'Palace of Winds', 'Colossus Court', 'Abbey Island', 'Off Balance', 'Solstice Stones', 'Canyon Edge', "Devil's Throat", 'Twelve Stacks', 'White Caldera', 'Balloon Valley', 'Twin Spires', 'Aqueduct Run', 'Rooftop Canal', 'Needle Rock', 'Thirty-Three Arches', 'Howling Towers', "Troll's Tongue", 'Night Market', "Fuji's Mirror", 'Pillar Forest', 'Endless Steps', 'Forest of Columns', 'Drawbridge', 'Fog Gate', 'Double Walls', 'Rialto Steps', 'Thousand Pools', 'Three Sisters', 'Pillars of the Sky', 'The Labyrinth', 'Cotton Terraces', 'Lost Library', 'Fairytale Crag', 'The Deep Gorge', 'Skinny Bridge', 'Floating Market', 'Wind Catchers', 'Painted Hill', 'Crooked Wharf', 'Dye Vats', "Raven's Bridge", 'Salt Cathedral', 'The Sinkhole', 'Buried Belfry', 'Desert Drawings', 'Reed Islands', 'Wooden Domes', 'Grand Cascade', 'Valley of the Moon', 'Oval Plaza', 'Stilt Village', 'Seven Steps', 'Sunrise Crater', 'Moonlit Rampart', 'Copper Roofs', 'Thunder Falls', 'Double Deck', 'Cave of Light', 'Cape of Storms', 'Round Houses', 'Thatched Valley', 'Forbidden Court', 'Harbour Gate', 'Lost Lighthouse', "Giant's Stairs", 'Geyser Field', 'Twelve Roads', 'Under the Volcano']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -270,7 +270,7 @@ void main() {
   }
 
   test('the first demo round after loading is in a random arena (each one can come first)', () {
-    final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..startDemo()).arena};
+    final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..startDemo()).arena};
     expect(firsts, Arenas.playable.toSet());
   });
 
