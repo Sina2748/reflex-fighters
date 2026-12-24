@@ -164,12 +164,12 @@ void main() {
         expect(v.bottom, lessThanOrEqualTo(cam.worldHeight + 0.01));
       }
       expect(m.stations.drones, contains(r));
-      // At the ceiling and the side walls it is right up against the world's edge (4 px in), and the view stops there.
+      // At the ceiling and the side walls it is right up against the world's edge (touching it), and the view stops there.
       if (what == 'left') expect(r.x, closeTo(Drone.width / 2 + Drone.edgeGap, 0.01));
       if (what == 'right') expect(r.x, closeTo(cam.worldWidth - Drone.width / 2 - Drone.edgeGap, 0.01));
       if (what == 'up') expect(r.hitBox.top, closeTo(Drone.edgeGap, 0.01));
       // Fully on screen (down on the floor the floor line is the limit: 120 px of world under it, like the fighters' feet).
-      expect(worst, greaterThanOrEqualTo(0), reason: '$what: $worst px');
+      expect(worst, greaterThanOrEqualTo(-1), reason: '$what: $worst px'); // (touching the edge: within a screen pixel)
       if (what == 'down') expect(worstBelow, greaterThanOrEqualTo(Arena.floorFromBottom * cam.lowestZoom - 1), reason: 'down: $worstBelow px below');
     }
   });

@@ -688,7 +688,7 @@ void main() {
       final hover = r.y;
       run(m, 2);
       expect(r.y, closeTo(hover, 1)); // hovers: within 1 px over 2 s
-      expect((Drone.climbSpeed, Drone.flySpeed, Drone.hoverAbove), (300, Fighter.walkSpeed, 50));
+      expect((Drone.climbSpeed, Drone.flySpeed, Drone.hoverAbove), (300, Fighter.walkSpeed, 30));
       var blasts = 0;
       m.onStrikeBlast = (_, _) => blasts++;
       m.p1.input.down = false;
@@ -844,20 +844,20 @@ void main() {
       expect(mm.p2.facingRight, isTrue);
     });
 
-    test('it flies right up to the ceiling and the world\'s edges: 4 px in from them (its middle half its width + 4 from a wall)', () {
+    test('it flies right up to the ceiling and the world\'s edges, touching them (its middle half its width from a wall)', () {
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
       final r = getIn(m).drone!;
       final room = m.stations.droneEdgeRoom;
       expect(room, Drone.edgeGap);
-      expect(Drone.edgeGap, 4);
+      expect(Drone.edgeGap, 0);
       hold(m, 6, up: true);
       expect(r.body.top, closeTo(floor - m.p1.arena.ceiling + room, 0.01));
       hold(m, 3, left: true);
       expect(r.body.left, closeTo(room, 0.01));
-      expect(r.x, closeTo(Drone.width / 2 + 4, 0.01));
+      expect(r.x, closeTo(Drone.width / 2 + Drone.edgeGap, 0.01));
       hold(m, 7, right: true);
       expect(r.body.right, closeTo(width - room, 0.01));
-      expect(r.x, closeTo(width - Drone.width / 2 - 4, 0.01));
+      expect(r.x, closeTo(width - Drone.width / 2 - Drone.edgeGap, 0.01));
     });
 
     test('darts: one per press, at most every 0.15 s, the way it faces; 20 a flight, in bursts of 5 with a 3 s reload after each; empty, a press clicks and fires nothing', () {

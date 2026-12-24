@@ -19,6 +19,11 @@ const limited = ['pit', 'sea', 'lava', 'fire', 'mine', 'grenade', 'dart', 'saw',
 /// once fighters could block in the air (Task 5.9). Agreed limit: 13 s.
 const longerRounds = {'ship': 13.0};
 
+/// Arenas allowed shorter rounds than [ArenaChecks.shortestRound]: the retired Paper Harbour, once the quadcopter could
+/// hover 30 px over the floor (was 50), shoves more fighters into its pit (38% -> 44% of rounds), and its rounds average
+/// about 4.9 s. It is never played any more. Agreed limit: 4.5 s.
+const shorterRounds = {'harbour': 4.5};
+
 /// Arenas allowed more than 40% of rounds ending one way: with a foot on the tacks a KO (Task 10.11), Paper Harbour's
 /// and Jade Steps' pits, in the middle of the floor where fighters get shoved, blown and knocked, end about 47% and 42%
 /// of rounds. Agreed: pits may go higher there (these caps leave room for the dice).
@@ -66,7 +71,7 @@ void main() {
       expect(stats.matches, 3 * ArenaChecks.winMatches);
       final (left, _) = stats.winSplit;
       expect(left, inInclusiveRange(ArenaChecks.winLow, ArenaChecks.winHigh), reason: 'the left side wins ${(100 * left).round()}%');
-      expect(stats.averageRound, inInclusiveRange(ArenaChecks.shortestRound, longerRounds[arena.id] ?? ArenaChecks.longestRound));
+      expect(stats.averageRound, inInclusiveRange(shorterRounds[arena.id] ?? ArenaChecks.shortestRound, longerRounds[arena.id] ?? ArenaChecks.longestRound));
       expect(stats.timeOuts / stats.rounds, lessThan(0.05));
       for (final way in limited) {
         expect(stats.share(way), lessThanOrEqualTo(higherShares[arena.id]?[way] ?? 0.40), reason: '$way ends ${(100 * stats.share(way)).round()}% of rounds');
