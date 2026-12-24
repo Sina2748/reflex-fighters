@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
+import 'arena_themes.dart';
 import 'arena_builder.dart';
 import 'arenas.dart';
 import 'board_art.dart';
@@ -372,24 +373,73 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
-  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under DEMO
+  late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under the demo's arena name
+  late final TextComponent _demoArena; // the title demo's arena, "Iron Lace · France", under DEMO
 
   /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
   String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
 
-  /// A controller was used last (a pad's press after the last key press): the title's demo-music hint shows its
-  /// button (Triangle, Y on Xbox, X on Nintendo) instead of M.
-  bool padUsedLast = false;
-
-  /// The title's corner hint for the demo's music, as chips: [M] (or the pad's Triangle / Y) "music on" / "music off".
-  List<KeyPart> get demoMusicHintParts =>
-      [KeyPart(padUsedLast ? 'Triangle' : 'M'), KeyPart.text('music ${sounds.music.demoMusicOn ? 'on' : 'off'}')];
-
-  /// The same hint as plain text, e.g. "M  music on" or "Triangle  music off" (Y on an Xbox pad).
-  String get demoMusicHint => '${padUsedLast ? KeyChips.label('Triangle') : 'M'}  music ${sounds.music.demoMusicOn ? 'on' : 'off'}';
-
-  /// A click or tap anywhere on the page: lets the browser play sound, like a key (the title's demo music starts).
+  /// A click or tap anywhere on the page: lets the browser play sound, like a key.
   void pointerDown() => sounds.unlock();
+
+  // --- The winner spotlight (the results of a 2 PLAYERS or 4 PLAYERS match) ---
+
+  static const double spotlightZoom = 0.6; // the camera zooms in this much more (60%) on where the winner stood...
+  static const double spotlightZoomTime = 0.8; // ...over this long (SCREEN SHAKE OFF: no zoom)
+  static const double spotlightVeil = 0.6; // the soft dark veil over the world
+  static const double podiumFeetY = 470; // where the fighters stand on the spotlight screen
+  static const double podiumWinnerScale = 1.4; // the winner, big in the middle...
+  static const double podiumLoserScale = 1.0; // ...the others beside, slumped
+  static const double loserTilt = 0.32; // radians the losers slump (leaning away from the winner)...
+  static const double loserCrouch = 0.8; // ...and squashed to this much of their height (a crouch)
+
+  /// The results of a 2 PLAYERS or 4 PLAYERS match: the winner spotlight ([_Screens] draws it). Never Survival's run
+  /// over, never the demo (it shows no results).
+  bool get winnerSpotlight =>
+      flow.screen == Screen.results && match.mode != GameMode.survival && !match.demo && match.matchWinner > 0;
+
+  /// The spotlight's fighters, one per player (only drawn there): the winner in guard, the others slumped.
+  late final List<Fighter> podiumFighters = [
+    for (var i = 0; i < roster.length; i++)
+      Fighter(color: roster[i].colour, art: roster[i].makeArt(), input: PlayerInput(), facingRight: true, startPosition: Vector2.zero(), arena: ArenaLayout.empty),
+  ];
+
+  /// The winner spotlight's confetti, in the winner's colours.
+  final confetti = WinnerConfetti();
+  bool _spotlightOn = false;
+
+  /// The controller each player pressed last in 2 PLAYERS (its browser slot), or -1 for the keyboard.
+  final List<int> _lastPad = [-1, -1, -1, -1];
+
+  /// Who plays [player], for the spotlight: "Player 1 · Controller 1", "Player 2 · Keyboard (arrows)", "Player 3 ·
+  /// Keyboard (WASD)"; the computer is just "CPU". 4 PLAYERS: from the slot's join; 2 PLAYERS: what they pressed last.
+  String slotLabel(int player) {
+    final f = match.all[player - 1];
+    if (match.isCpu(f)) return 'CPU';
+    String device(int pad, SourceKind keys) => pad >= 0 ? 'Controller ${pad + 1}' : (keys == SourceKind.keysA ? 'Keyboard (WASD)' : 'Keyboard (arrows)');
+    if (match.mode == GameMode.party) {
+      final src = _sourceOf(player);
+      return src == null ? 'Player $player' : 'Player $player · ${device(src.isPad ? src.pad : -1, src.kind)}';
+    }
+    return 'Player $player · ${device(_lastPad[player - 1], player == 1 ? SourceKind.keysA : SourceKind.keysB)}';
+  }
+
+  /// The players in the spotlight's score order: the winner first, then by round wins, then by player number.
+  List<int> get scoreOrder {
+    final players = [for (final f in fighters) match.playerOf(f)];
+    int key(int p) => p == match.matchWinner ? 1 << 20 : match.wins[p - 1];
+    return players..sort((a, b) => key(b) != key(a) ? key(b).compareTo(key(a)) : a.compareTo(b));
+  }
+
+  /// The final score: 2 PLAYERS "PRISM 2 - 1 EMBER" (the winner first); 4 PLAYERS "PRISM 3 · MOSS 2 · EMBER 1 · VIOLET 0".
+  String get scoreLine {
+    final order = scoreOrder;
+    String named(int p) => '${rosterFor(p).name} ${match.wins[p - 1]}';
+    if (match.mode != GameMode.party && order.length == 2) {
+      return '${rosterFor(order[0]).name} ${match.wins[order[0] - 1]} - ${match.wins[order[1] - 1]} ${rosterFor(order[1]).name}';
+    }
+    return order.map(named).join(' · ');
+  }
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
   late final TextComponent _title;
@@ -426,8 +476,27 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The folded look of the arena now (Task 7.4): its sky, far shapes and surfaces.
   ArenaLook get arenaLook => lookForArena(_arena.themeId, arenaId: _arena.id);
 
-  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's.
-  bool get showsMenuLook => flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials;
+  /// The menus and the title show their own fixed look (The Desk's sky, darker), not the last demo arena's. While the
+  /// title's demo is running it shows the demo arena's own look instead (its backdrop, live effect and weather, under
+  /// a dark veil: [demoVeil]).
+  bool get showsMenuLook => !flow.demoRunning && (flow.onMenus || match.phase == MatchPhase.title || flow.screen == Screen.initials);
+
+  /// The folded sky's backdrop drawn now: 'desk' for the menus' look, else the arena's own (its [Arena.backdropId]).
+  String get backdropShown => showsMenuLook ? 'desk' : _arena.backdropId;
+
+  /// How dark the veil over the title demo's backdrop is (only the backdrop: not the fighters or the ledges), so the
+  /// title, the logo and the hints stay easy to read.
+  static const double demoVeil = 0.3;
+
+  /// How long the title demo's backdrop crossfades when it moves to the next arena.
+  static const double demoBackdropFade = 0.4;
+
+  /// The title demo's arena, small under DEMO: "Iron Lace · France" ('' when the demo isn't running).
+  String get demoArenaLine {
+    final a = match.arena;
+    if (!flow.demoRunning || a == null) return '';
+    return '${a.name} · ${ArenaThemes.byId(a.themeId).name}';
+  }
 
   /// The floor line in the world.
   double get floorY => _arena.floorY;
@@ -507,8 +576,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
-  /// screens. None of these on the title: its demo plays its own song (music_menu_01, see [Music.update]'s demo; M on
-  /// the title turns it off and on), crossfading into the menus' when someone presses a key.
+  /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
   static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
         Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
@@ -844,7 +912,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
-    _pinnedNote = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: grey);
+    _demoArena = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: controlsHintColour);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, 60), 15, anchor: Anchor.topRight, color: grey);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
@@ -910,6 +979,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         c = followCamera.clampedFor(c, z);
         if (CameraFx.zoomKeeping(c, keep, base) < z) z = CameraFx.zoomKeeping(c, keep, base);
       }
+    }
+    if (winnerSpotlight && fx.level != ShakeLevel.off) {
+      // The winner spotlight: in on where the winner stood, easing in over [spotlightZoomTime] (not with SCREEN SHAKE OFF).
+      final t = min(1.0, flow.screenAge / spotlightZoomTime), p = t * t * (3 - 2 * t);
+      z *= 1 + spotlightZoom * p;
+      c = followCamera.clampedFor(Offset.lerp(c, match.all[match.matchWinner - 1].body.center, p)!, z);
     }
     // The shake and the kick (screen pixels: world pixels at this zoom), and the tilt; never past the world's edges.
     final tiltReach = fx.level == ShakeLevel.full ? fx.shake * fx.shake * CameraFx.maxTilt : 0.0;
@@ -1101,9 +1176,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
-    sounds.demoMix = flow.screen == Screen.title; // (the title's demo: its effects quieter, its music the main sound)
     flow.update(gameDt); // moves the match on, unless it is paused
-    sounds.demoMix = flow.screen == Screen.title;
     if (wasDemo && !flow.demoRunning) _clearEffects();
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
@@ -1117,6 +1190,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
       for (final f in joinFighters) {
         f.update(gameDt); // (their guard: breathing, as in a match)
       }
+    }
+    final spotlight = winnerSpotlight;
+    if (spotlight && !_spotlightOn) confetti.start(rosterFor(match.matchWinner).colour); // the winner spotlight appears
+    _spotlightOn = spotlight;
+    if (spotlight) {
+      for (final f in podiumFighters) {
+        f.update(gameDt); // (the winner's guard breathes)
+      }
+      confetti.update(gameDt);
     }
     if (flow.screen == Screen.howToPlay) {
       howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
@@ -1133,8 +1215,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         want: musicFor(flow.screen),
         song: match.arena?.themeId, // Task 11.1: the arena's own song, if its theme has one
         next: match.upcomingArena?.themeId,
-        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere,
-        demo: flow.screen == Screen.title);
+        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
     for (final f in fighters) {
       if (f.floats) {
@@ -1159,7 +1240,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     for (final f in match.all) {
       // (Task 10.0: a fighter out of the round goes once its knockout has been seen: [outShownTime]. Not playing: hidden.)
       _outFor[f] = f.isOut ? (_outFor[f] ?? 0) + (frozen ? 0 : gameDt) : 0;
-      f.isVisible = _fightersShown && fighters.contains(f) && _outFor[f]! < outShownTime;
+      f.isVisible = _fightersShown && !winnerSpotlight && fighters.contains(f) && _outFor[f]! < outShownTime; // (the spotlight draws its own)
     }
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
@@ -1199,17 +1280,19 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
+    _demoArena.text = demoArenaLine;
     _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
     // ("RUN OVER", opponents beaten, best run).
-    _winner.text = onWinner ? match.banner : '';
-    _finalScore.text = !onWinner
+    final spot = winnerSpotlight; // (2 PLAYERS and 4 PLAYERS: the spotlight draws its own text, see _Screens)
+    _winner.text = onWinner && !spot ? match.banner : '';
+    _finalScore.text = !onWinner || spot
         ? ''
         : survival
             ? match.runOverText
             : match.score;
-    _streakLine.text = !onWinner
+    _streakLine.text = !onWinner || spot
         ? ''
         : survival
             ? [if (flow.lastRank != null && flow.lastRank! > 0) 'RANK #${flow.lastRank}', match.run.bestLine]
@@ -1311,7 +1394,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -1365,6 +1448,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
           keys != null ? keys.apply(event, keysPressed, inputs[i], also: held) : held.writeTo(inputs[i]);
         }
       } else {
+        if (event is KeyDownEvent) {
+          for (var i = 0; i < 2; i++) {
+            final k = keysFor(match.mode, i + 1);
+            if (k != null && [k.left, k.right, k.attack, k.block, k.dash, k.jump, k.throwAway].any((keys) => keys.contains(event.logicalKey))) {
+              _lastPad[i] = -1; // (the spotlight names the keyboard: this player pressed one of their keys last)
+            }
+          }
+        }
         applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
       }
     }
@@ -1387,17 +1478,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
-    final wasLocked = !sounds.unlocked;
-    if (pads.anyPress) {
-      sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
-      padUsedLast = true;
-    }
-    if (flow.screen == Screen.title && pads.anyPress) {
-      // The title: Triangle (Y) turns the demo's music off and on (it does nothing else there); and the very first
-      // press after loading only lets the sound in (the demo's music starts), it doesn't start a game.
-      if (pads.frames.any((f) => f.pressed.contains(PadAction.music))) sounds.music.toggleDemoMusic();
-      if (wasLocked) return;
-    }
+    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
     if (flow.screen == Screen.join) {
       // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
       // leaves (or with nobody in, goes back to the menu).
@@ -1463,6 +1544,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
         ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
       }
       _padHeld[player - 1] = held;
+      for (final fr in mine) {
+        if (fr.pressed.isNotEmpty) _lastPad[player - 1] = fr.index; // (the spotlight names the controller pressed last)
+      }
       if (!pressesCount) continue;
       final pressed = Gamepads.pressedOf(mine);
       if (pressed.contains(PadAction.attack)) input.attackPressed = true;
@@ -1480,17 +1564,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
-    final wasLocked = !sounds.unlocked;
-    if (event is KeyDownEvent) {
-      sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
-      padUsedLast = false;
-    }
-    if (event is KeyDownEvent && wasLocked && flow.screen == Screen.title && !(!isProd && lab.open)) {
-      // The very first key after loading only lets the sound in (the demo's music starts): it doesn't start a game.
-      // (M still turns the demo's music off.)
-      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.music.toggleDemoMusic();
-      return KeyEventResult.handled;
-    }
+    if (event is KeyDownEvent) sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -1513,10 +1587,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.keyM) {
-        // M: on the title, the demo's music off / on (nothing else); anywhere else, everything off / on.
-        flow.screen == Screen.title ? sounds.music.toggleDemoMusic() : sounds.toggleMute();
-      }
+      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
         // A key for the screens (pause, a menu choice...). If it just resumed the match, the
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
@@ -1550,7 +1621,6 @@ class _Screens extends PositionComponent {
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
-  static const double demoMusicHintY = 30; // the title's "[M] music on" hint: the middle of its chips, top left
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
@@ -1603,11 +1673,6 @@ class _Screens extends PositionComponent {
     const cx = FighterGame.arenaWidth / 2;
     switch (flow.screen) {
       case Screen.title:
-        // The demo's music on / off, small and faint in the top-left corner: M, or the controller's Triangle (its own
-        // symbol: Y on Xbox) if one was used last.
-        if (!game.builderOpen) {
-          KeyChips.draw(canvas, [(game.demoMusicHintParts, FighterGame.controlsHintColour)], 16, demoMusicHintY, FighterGame.controlsHintSize, centred: false);
-        }
       case Screen.playing:
         break;
       case Screen.mainMenu:
@@ -1640,6 +1705,7 @@ class _Screens extends PositionComponent {
         _write(canvas, 'Press any key to keep playing', cx, 320, 28);
         _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
+        if (game.winnerSpotlight) _spotlight(canvas);
         if (game.match.mode == GameMode.party) {
           _write(canvas, 'Press attack for the next match   Esc  menu', cx, FighterGame.resultsChoicesY, 26, colour: FighterGame.grey);
         } else {
@@ -1648,6 +1714,72 @@ class _Screens extends PositionComponent {
         }
       case Screen.join:
         _join(canvas);
+    }
+  }
+
+  // --- The winner spotlight (2 PLAYERS and 4 PLAYERS results) ---
+
+  static final Paint _veil = Paint()..color = const Color.fromRGBO(0, 0, 0, FighterGame.spotlightVeil);
+  static final Paint _slump = Paint()..color = const Color.fromRGBO(0, 0, 0, 0.8); // (the losers a little faded: alpha only)
+  static final Map<Color, Paint> _glows = {};
+  static const _screen = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+
+  /// Where the losers stand, beside the winner in the middle (by how many there are).
+  static const losersAt = {1: [290.0], 2: [-290.0, 290.0], 3: [-300.0, 300.0, -470.0]};
+
+  /// The dim veil, the winner big in the middle in guard with a glow in their colour and confetti, the others slumped
+  /// beside; "PRISM WINS!" and who that is; the final score (4 PLAYERS: every fighter's round wins, winner first, with
+  /// each one's slot), the streak (2 PLAYERS).
+  void _spotlight(Canvas canvas) {
+    final g = game, m = g.match, winner = m.matchWinner, colour = rosterFor(winner).colour;
+    const cx = FighterGame.arenaWidth / 2, feet = FighterGame.podiumFeetY;
+    canvas.drawRect(_screen, _veil);
+    final glow = _glows.putIfAbsent(
+        colour,
+        () => Paint()
+          ..shader = ui.Gradient.radial(const Offset(cx, feet - 80), 190, [colour.withValues(alpha: 0.55), colour.withValues(alpha: 0.18), colour.withValues(alpha: 0)], const [0, 0.55, 1]));
+    canvas.drawCircle(const Offset(cx, feet - 80), 190, glow);
+    final losers = [for (final p in g.scoreOrder) if (p != winner) p];
+    final spots = losersAt[losers.length] ?? const <double>[];
+    for (var i = 0; i < losers.length && i < spots.length; i++) {
+      final f = g.podiumFighters[losers[i] - 1], x = cx + spots[i];
+      f.facingRight = x < cx; // (looking at the winner)
+      canvas.saveLayer(null, _slump);
+      canvas.translate(x, feet);
+      canvas.rotate(x < cx ? -FighterGame.loserTilt : FighterGame.loserTilt); // (slumped, leaning away)
+      canvas.scale(FighterGame.podiumLoserScale, FighterGame.podiumLoserScale * FighterGame.loserCrouch);
+      canvas.translate(-f.size.x / 2, -f.size.y);
+      f.render(canvas);
+      canvas.restore();
+    }
+    final w = g.podiumFighters[winner - 1];
+    w.facingRight = true;
+    canvas.save();
+    canvas.translate(cx, feet);
+    canvas.scale(FighterGame.podiumWinnerScale);
+    canvas.translate(-w.size.x / 2, -w.size.y);
+    w.render(canvas);
+    canvas.restore();
+    g.confetti.render(canvas);
+    _write(canvas, m.banner, cx, 92, 84, colour: colour);
+    _write(canvas, g.slotLabel(winner), cx, 152, 28, colour: FighterGame.white);
+    final order = g.scoreOrder;
+    if (m.mode == GameMode.party) {
+      // Every fighter's round wins, winner first, each with its slot.
+      for (var i = 0; i < order.length; i++) {
+        final p = order[i], x = cx + (i - (order.length - 1) / 2) * 290;
+        _write(canvas, '${rosterFor(p).name} ${m.wins[p - 1]}', x, 522, 34, colour: rosterFor(p).colour);
+        _write(canvas, g.slotLabel(p), x, 556, 18, colour: FighterGame.grey);
+      }
+    } else if (order.length == 2) {
+      final a = order[0], b = order[1];
+      KeyChips.draw(canvas, [
+        ([KeyPart.text('${rosterFor(a).name} ${m.wins[a - 1]}')], rosterFor(a).colour),
+        ([const KeyPart.text('-')], FighterGame.white),
+        ([KeyPart.text('${m.wins[b - 1]} ${rosterFor(b).name}')], rosterFor(b).colour),
+      ], cx, 528, 44);
+      final streak = m.streak.message;
+      if (streak.isNotEmpty) _write(canvas, streak, cx, 582, 28, colour: colour);
     }
   }
 
@@ -3914,6 +4046,9 @@ class HazardGallery extends PositionComponent {
 /// The game seconds the country skies' live effects are at (Task 11.0; the tests: it stands still while paused).
 extension BackdropClock on FighterGame {
   double get backdropClock => _backdrop._clock;
+
+  /// The title demo's backdrop crossfade: the backdrop fading out ('' for none) and how far it has gone (0 to 1).
+  (String, double) get backdropFade => (_backdrop._fadingFrom?.backdropId ?? '', _backdrop._fade);
 }
 
 /// The folded sky (Task 7.4), behind the world in screen space: the arena's darkest colour and its huge folded
@@ -3925,9 +4060,47 @@ class _FoldedBackdrop extends Component {
   /// Game seconds for the country skies' live effects (Task 11.0): they stand still while the game is paused.
   double _clock = 0;
 
+  /// The title demo's crossfade: the arena whose backdrop is fading out (null: none, or the menus' look), the shift it
+  /// was last drawn at, and how far the fade has gone (0 to 1; 1 when none).
+  Arena? _fadingFrom;
+  Offset _fadingShift = Offset.zero;
+  double _fade = 1;
+  bool _fadingFromMenu = false;
+
+  /// What the last frame showed: null for the menus' look, else the arena (and the shift it was drawn at).
+  Arena? _shown;
+  bool _shownMenu = true;
+  Offset _shownShift = Offset.zero;
+
+  static const _screenRect = Rect.fromLTWH(0, 0, FighterGame.arenaWidth, FighterGame.arenaHeight);
+  static final Paint _veil = Paint()..color = const Color.fromRGBO(0, 0, 0, FighterGame.demoVeil);
+  static final Paint _fadeLayer = Paint();
+
   @override
   void update(double dt) {
     if (!game.flow.frozen) _clock += dt;
+    final menu = game.showsMenuLook, a = game.arena;
+    if (menu != _shownMenu || (!menu && a != _shown)) {
+      // The demo moved to another arena (or started, from the menus' look): the old backdrop fades out over the new.
+      if (game.flow.demoRunning && !menu) {
+        _fadingFrom = _shownMenu ? null : _shown;
+        _fadingFromMenu = _shownMenu;
+        _fadingShift = _shownShift;
+        _fade = 0;
+      } else {
+        _fadingFrom = null;
+        _fadingFromMenu = false;
+        _fade = 1;
+      }
+      _shownMenu = menu;
+      _shown = menu ? null : a;
+    } else if (_fade < 1) {
+      _fade = min(1, _fade + dt / FighterGame.demoBackdropFade);
+      if (_fade >= 1) {
+        _fadingFrom = null;
+        _fadingFromMenu = false;
+      }
+    }
   }
 
   @override
@@ -3937,6 +4110,7 @@ class _FoldedBackdrop extends Component {
     if (game.showsMenuLook) return FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
     final a = game.arena, cam = game.camera.viewfinder.position, zoom = game.camera.viewfinder.zoom;
     final shift = Offset(-(cam.x - a.width / 2) * parallax * zoom, -(cam.y - a.height / 2) * parallax * zoom);
+    _shownShift = shift;
     FoldedSky.draw(canvas, game.arenaLook, a.backdropId, screen, shift); // (Task 12.0: the arena's own landmark)
     FoldedSky.drawLife(canvas, game.arenaLook, a.backdropId, screen, shift, _clock); // (behind the play layer: the backdrop)
     if (game.weatherShown) {
@@ -3944,6 +4118,21 @@ class _FoldedBackdrop extends Component {
       final drift = Offset(-(cam.x - a.width / 2) * weatherParallax * zoom, -(cam.y - a.height / 2) * weatherParallax * zoom);
       Weather.draw(canvas, game.arenaLook, a.themeId, screen, drift, _clock, backdropId: a.backdropId);
     }
+    if (_fade < 1 && (_fadingFrom != null || _fadingFromMenu)) {
+      // The title demo's old backdrop, fading out over the new one.
+      canvas.saveLayer(_screenRect, _fadeLayer..color = Color.fromRGBO(0, 0, 0, 1 - _fade));
+      final old = _fadingFrom;
+      if (old == null) {
+        FoldedSky.draw(canvas, menuLook, 'desk', screen, Offset.zero);
+      } else {
+        final look = lookForArena(old.themeId, arenaId: old.id);
+        FoldedSky.draw(canvas, look, old.backdropId, screen, _fadingShift);
+        FoldedSky.drawLife(canvas, look, old.backdropId, screen, _fadingShift, _clock);
+      }
+      canvas.restore();
+    }
+    // The title demo: a soft dark veil over the backdrop only (the fighters and the ledges are drawn after it).
+    if (game.flow.demoRunning) canvas.drawRect(_screenRect, _veil);
   }
 }
 
@@ -3981,4 +4170,64 @@ class _CameraFxOverlay extends PositionComponent {
     final white = game.fx.flashAlpha;
     if (white > 0) canvas.drawRect(_screen, _flash..color = Color.fromRGBO(255, 255, 255, white));
   }
+}
+
+/// The winner spotlight's confetti: [count] paper bits in the winner's colours falling over the whole screen, swaying
+/// and spinning, each starting again at the top when it falls off the bottom. One Paint for all of them.
+class WinnerConfetti {
+  static const int count = 70;
+  static final Paint _paint = Paint();
+  final _rng = Random();
+  final List<ConfettiBit> bits = [];
+  List<Color> colours = const [];
+  double _t = 0;
+
+  /// Start over (the spotlight just appeared) in [colour]'s shades and white.
+  void start(Color colour) {
+    colours = [colour, Color.lerp(colour, const Color(0xFFFFFFFF), 0.45)!, Color.lerp(colour, const Color(0xFF000000), 0.3)!, const Color(0xFFFFFFFF)];
+    bits.clear();
+    for (var i = 0; i < count; i++) {
+      bits.add(ConfettiBit()..colour = colours[i % colours.length]);
+      _drop(bits.last, y: -_rng.nextDouble() * FighterGame.arenaHeight);
+    }
+  }
+
+  void _drop(ConfettiBit b, {required double y}) {
+    b
+      ..x = _rng.nextDouble() * FighterGame.arenaWidth
+      ..y = y
+      ..fall = 90 + _rng.nextDouble() * 130
+      ..phase = _rng.nextDouble() * 2 * pi
+      ..turn = _rng.nextDouble() * 2 * pi
+      ..spin = (_rng.nextDouble() - 0.5) * 8
+      ..w = 8 + _rng.nextDouble() * 7
+      ..h = 4 + _rng.nextDouble() * 4;
+  }
+
+  void update(double dt) {
+    _t += dt;
+    for (final b in bits) {
+      b
+        ..y += b.fall * dt
+        ..x += sin(_t * 2 + b.phase) * 40 * dt
+        ..turn += b.spin * dt;
+      if (b.y > FighterGame.arenaHeight + 20) _drop(b, y: -20);
+    }
+  }
+
+  void render(Canvas canvas) {
+    for (final b in bits) {
+      canvas.save();
+      canvas.translate(b.x, b.y);
+      canvas.rotate(b.turn);
+      canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: b.w, height: b.h * (0.35 + 0.65 * cos(b.turn * 1.7).abs())), _paint..color = b.colour);
+      canvas.restore();
+    }
+  }
+}
+
+/// One bit of [WinnerConfetti].
+class ConfettiBit {
+  double x = 0, y = 0, fall = 0, phase = 0, turn = 0, spin = 0, w = 0, h = 0;
+  Color colour = const Color(0xFFFFFFFF);
 }

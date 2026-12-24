@@ -85,8 +85,8 @@ class Drone {
   static const double maxTilt = 0.25; // it tilts towards the way it flies, up to this (radians, at full speed)
   static const double shootEvery = 0.15; // one dart per press of attack, at most this often
   static const double windFactor = 1; // a fan pushes it like a thrown dart (Hazards.thrownNudge): a little
-  static const double hoverAbove = 50; // flying down, it stops this far over the surface under it (holding Down never crashes it)
-  static const double edgeGap = 4; // it keeps this far from the world's side walls and top (its body: it flies right up to them)
+  static const double hoverAbove = 30; // flying down, it stops this far over the surface under it (holding Down never crashes it)
+  static const double edgeGap = 0; // it keeps this far from the world's side walls and top (its body: it flies right up to them, touching)
 
   /// The fighter flying it (its darts can't hurt them).
   final Fighter sender;

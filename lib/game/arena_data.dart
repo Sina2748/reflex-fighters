@@ -1140,8 +1140,6 @@ const hallofkingsJson = r'''
   "p2": {"x":1850,"height":0},
   "itemWeights": {"saw":1.4},
   "pieces": [
-    {"kind":"wall","x":100,"base":0,"material":"cement"},
-    {"kind":"wall","x":2500,"base":0,"material":"cement"},
     {"kind":"floor","x":400,"height":150,"material":"cement"},
     {"kind":"floor","x":2200,"height":150,"material":"cement"},
     {"kind":"pit","x":1300,"width":100},

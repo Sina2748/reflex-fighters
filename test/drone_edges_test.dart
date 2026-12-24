@@ -14,8 +14,8 @@ import 'package:reflex_fighters/game/stations.dart';
 
 import 'stations_test.dart' show dt, fight, floor, getIn, layoutOf, make, run, station, width;
 
-// The quadcopter flies right up to the world's edges: its body 4 px from the side walls and the top (its middle half
-// its width + 4 from a wall). The camera just stops at the world's edge, as for the fighters, and still shows it whole.
+// The quadcopter flies right up to the world's edges: its body touching the side walls and the top (its middle half
+// its width from a wall). The camera just stops at the world's edge, as for the fighters, and still shows it whole.
 
 void main() {
   const reachLo = Drone.width / 2 + Drone.edgeGap, reachHi = width - Drone.width / 2 - Drone.edgeGap;
@@ -38,24 +38,24 @@ void main() {
       ..right = false;
   }
 
-  test('it reaches half its width + 4 from both walls and 4 px from the top, and never leaves the world (pushing on)', () {
+  test('it reaches half its width from both walls and touches the top, and never leaves the world (pushing on)', () {
     final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2300);
     final r = getIn(m).drone!;
     fly(m, 4.5, up: true);
-    expect(r.body.top, closeTo(floor - m.p1.arena.ceiling + 4, 0.01)); // (the world's top is y 0 here)
-    expect(r.body.top, closeTo(4, 0.01));
+    expect(r.body.top, closeTo(floor - m.p1.arena.ceiling + Drone.edgeGap, 0.01)); // (the world's top is y 0 here)
+    expect(r.body.top, closeTo(Drone.edgeGap, 0.01));
     fly(m, 2, left: true);
     expect(r.x, closeTo(reachLo, 0.01));
-    expect(r.body.left, closeTo(4, 0.01));
+    expect(r.body.left, closeTo(Drone.edgeGap, 0.01));
     fly(m, 6, right: true);
     expect(r.x, closeTo(reachHi, 0.01));
-    expect(r.body.right, closeTo(width - 4, 0.01));
+    expect(r.body.right, closeTo(width - Drone.edgeGap, 0.01));
     for (final dir in ['left', 'right', 'up']) {
       fly(m, 0.8, left: dir == 'left', right: dir == 'right', up: dir == 'up');
       expect(m.stations.drones, contains(r)); // (bumping the edges never crashes it)
-      expect(r.body.left, greaterThanOrEqualTo(4 - 1e-9));
-      expect(r.body.right, lessThanOrEqualTo(width - 4 + 1e-9));
-      expect(r.body.top, greaterThanOrEqualTo(4 - 1e-9));
+      expect(r.body.left, greaterThanOrEqualTo(Drone.edgeGap - 1e-9));
+      expect(r.body.right, lessThanOrEqualTo(width - Drone.edgeGap + 1e-9));
+      expect(r.body.top, greaterThanOrEqualTo(Drone.edgeGap - 1e-9));
     }
   });
 
@@ -85,7 +85,8 @@ void main() {
         // shown whole, centred, with space beside it, as before.)
         if (v.width <= a.width + 0.01) expect(v.left >= -0.01 && v.right <= a.width + 0.01, isTrue, reason: '${a.id} $where: the view went past the world');
         if (v.height <= a.height + 0.01) expect(v.top >= -0.01 && v.bottom <= a.height + 0.01, isTrue, reason: '${a.id} $where: the view went past the world');
-        expect(v.contains(body.topLeft) && v.contains(body.bottomRight), isTrue, reason: '${a.id} $where: the drone is cut off');
+        final seen = v.inflate(0.5); // (touching the world's edge, where the view stops: a Rect's own edge doesn't count as inside it)
+        expect(seen.contains(body.topLeft) && seen.contains(body.bottomRight), isTrue, reason: '${a.id} $where: the drone is cut off');
       }
     }
   });

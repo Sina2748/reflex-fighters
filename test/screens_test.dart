@@ -54,7 +54,9 @@ void run(ScreenFlow flow, double seconds) {
 /// short guard after a menu or results screen appears.
 void press(ScreenFlow flow, List<FlowKey> keys) {
   for (final key in keys) {
-    if (flow.ignoringKeys) run(flow, ScreenFlow.keyGuardTime + dt);
+    while (key == FlowKey.back ? flow.ignoringBack : flow.ignoringKeys) {
+      run(flow, dt); // (the short guard after a screen appears: a second on a 2 PLAYERS or 4 PLAYERS winner)
+    }
     flow.handleKey(key);
   }
 }
@@ -118,12 +120,13 @@ void main() {
       expect(flow.screen, Screen.title);
     });
 
-    test('the results screen ignores a mashed attack key for its first 0.4 s', () {
+    test('the 2 PLAYERS winner screen ignores a mashed attack key (and Esc) for its first second', () {
       final flow = fighting(GameMode.twoPlayer);
       flow.match.labWinnerScreen(1);
       flow.update(dt);
       expect(flow.screen, Screen.results);
-      for (var t = 0.0; t < ScreenFlow.keyGuardTime - 0.05; t += dt) {
+      for (var t = 0.0; t < ScreenFlow.winnerGuardTime - 0.05; t += dt) {
+        flow.handleKey(FlowKey.back);
         flow.handleKey(FlowKey.choose); // still mashing attack
         flow.update(dt);
       }

@@ -12,6 +12,7 @@ import 'package:reflex_fighters/game/folded/folded_items_art.dart';
 import 'package:reflex_fighters/game/folded/folded_parts.dart';
 import 'package:reflex_fighters/game/folded/weather.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 // Task 7.4: the arenas in the folded style (drawing only).
@@ -142,7 +143,11 @@ void main() {
     }
     expect((FoldedSky.rebuilds, FoldedPlay.rebuilds), (sky2, play2));
     // The menus' look is The Desk's sky, darker, whatever the last arena was.
+    // (The title before its demo starts, and the menus; while the demo runs, the demo arena's own look shows instead:
+    // see title_demo_backdrop_test.dart.)
     game.match.labGoToTitle();
+    expect(game.showsMenuLook, isTrue);
+    game.flow.screen = Screen.mainMenu;
     game.update(dt);
     expect(game.showsMenuLook, isTrue);
     expect(menuLook.sky.computeLuminance(), lessThan(lookForArena('desk').sky.computeLuminance()));
