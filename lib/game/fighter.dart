@@ -25,6 +25,19 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
+/// The winner's dances after a round's deciding knockout (drawing only, see [Fighter.dance]): a hop-hop with fists
+/// pumping up, a side shuffle with the arms swinging (a little paper jig), and a spin on one foot ending in a pose.
+enum DanceMove {
+  hop(1.3),
+  shuffle(1.5),
+  spin(1.4);
+
+  const DanceMove(this.length);
+
+  /// How long it lasts (seconds); then back to the guard.
+  final double length;
+}
+
 enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, drone, booth, airStrike }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
@@ -665,7 +678,35 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   /// Put the fighter back at the start of a round.
+  // --- The winner's dance (drawing only: it never moves the fighter or its hit box; MatchController starts it) ---
+
+  /// The dance being danced now (null: none), and how far into it ([danceT], seconds).
+  DanceMove? dance;
+  double danceT = 0;
+
+  /// The last dance this fighter danced: the next is always another one.
+  DanceMove? lastDance;
+
+  /// Dancing right now.
+  bool get dancing => dance != null;
+
+  /// Start [move] (the match picks it).
+  void startDance(DanceMove move) {
+    dance = move;
+    danceT = 0;
+    lastDance = move;
+  }
+
+  /// The dance's clock: [dt] on; at its end, back to the guard.
+  void stepDance(double dt) {
+    final d = dance;
+    if (d == null) return;
+    danceT += dt;
+    if (danceT >= d.length) dance = null;
+  }
+
   void reset() {
+    dance = null; // (a dance never carries into the next round)
     koBy = null;
     isOut = false;
     position.setValues(_start.x, _start.y - _startHeight); // (starting up on a ledge, it stands on it; with no ledge there it drops)

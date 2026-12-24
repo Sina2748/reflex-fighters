@@ -1638,17 +1638,16 @@ void main() {
     test('it punches a quadcopter that comes close and low', () {
       final l = layoutOf([station(Pieces.quadcopter, 600)]);
       const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 0);
-      final m = cpuMatch(l, 600, 1000, level: keen);
+      final m = cpuMatch(l, 600, 1600, level: keen); // (far enough that the quadcopter is down at its fists' height when they meet)
       final s = getIn(m);
       run(m, dt); // (S / Down from getting in let go)
       run(m, 0.15, each: () => m.p1.input.right = true); // (off its own booth's roof)
-      run(m, 0.15, each: () => m.p1.input
-        ..down = true
-        ..right = true); // down to the CPU's chest, flying at it (it is on its way to the booth)
+      run(m, 0.1, each: () => m.p1.input.down = true); // down to the CPU's chest (it is on its way to the booth)...
       m.p1.input.down = false;
-      run(m, 2, each: () => m.p1.input.right = true);
+      run(m, 2, each: () => m.p1.input.right = true); // ...and flying at it
       expect(s.drone, isNull);
       expect(m.p2.state, isNot(FighterState.defeated));
+      expect((m.phase, m.roundsStarted), (MatchPhase.fighting, 1)); // (still the same round: the quadcopter never reached it)
     });
   });
 }

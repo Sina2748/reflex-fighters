@@ -31,6 +31,7 @@ class MatchController {
       : all = List.unmodifiable([p1, p2, ...more]),
         wins = List.filled(2 + more.length, 0),
         _rng = random ?? Random(),
+        _danceRng = Random(random == null ? null : 17), // (its own dice: the fight's draws stay as they were)
         cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         p1Cpu = p1Cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
@@ -67,8 +68,15 @@ class MatchController {
   int get winsNeeded => mode == GameMode.party ? partyRoundsToWin : roundsToWin;
   static const double countdownTime = 2.0;
   static const double roundTime = 60.0; // seconds per round (both modes and the demo)
-  static const double roundOverTime = 1.6;
-  static const double waterRoundOverTime = 2.4; // after a KO in the sea or lava, so the float (or the burn) can be seen (Task 8.11)
+  static const double roundOverTime = 2.4; // (1.6 until the winner's dance: room for it and a moment of guard after)
+  static const double waterRoundOverTime = 3.0; // after a KO in the sea or lava, so the float (or the burn) can be seen (Task 8.11; 2.4 before the dance)
+
+  // The winner's dance (drawing only, see Fighter.dance): after a knockout that ends the round (not a time-out or a
+  // draw), the round's winner dances once it stands on something, from [danceDelay] into the round's end (past the
+  // hit-stop, and the deciding knockout's slow motion, about 0.27 s of game time), if the whole dance still fits
+  // before the next round ([danceSpare] to spare); a different dance from that fighter's last one.
+  static const double danceDelay = 0.3;
+  static const double danceSpare = 0.1;
 
   /// The paper hand fan is parked for now: it never drops, and the Test Lab
   /// doesn't offer it. Its rules, drawing and tests stay, ready to switch back on.
@@ -181,6 +189,11 @@ class MatchController {
 
   /// The dice for where the 2 PLAYERS loop, the first Survival run and the demo start.
   final Random _rng;
+  final Random _danceRng;
+
+  /// Seconds since the round ended (the winner's dance waits [danceDelay]), and whether the winner has danced yet.
+  double roundOverAge = 0;
+  bool _danced = false;
 
   /// Where the demo is in [arenas]: the first demo match after loading the
   /// page is in a random arena, then each demo match in the next one
@@ -561,6 +574,8 @@ class MatchController {
         for (final f in fighters) {
           f.fall(dt);
         }
+        roundOverAge += dt;
+        _stepDance(dt);
         for (final t in trails) {
           t.update(dt); // fire keeps burning on screen until the next round (it can't hurt anyone now)
         }
@@ -1226,11 +1241,37 @@ class MatchController {
     }
     phase = MatchPhase.roundOver;
     phaseTimer = fighters.any((f) => f.fellInSea) ? waterRoundOverTime : roundOverTime;
+    roundOverAge = 0;
+    _danced = false;
     if (winner == 0) {
       if (roundTimeLeft <= 0) onTimeUp?.call();
     } else if (mode != GameMode.survival) {
       onRoundWon?.call(winner); // (Survival: beating an opponent is silent)
     }
+  }
+
+  /// The round's winner, when a knockout ended it (null: a time-out or a draw, or the round isn't over).
+  Fighter? get danceWinner {
+    if (phase != MatchPhase.roundOver || lastRoundWinner <= 0 || lastRoundWinner > all.length) return null;
+    final w = all[lastRoundWinner - 1];
+    if (!fighters.contains(w) || w.state == FighterState.defeated) return null;
+    return fighters.any((f) => f.state == FighterState.defeated) ? w : null;
+  }
+
+  /// The winner's dance (drawing only): started once they stand on something, [danceDelay] in, if it fits; its clock.
+  void _stepDance(double dt) {
+    final w = danceWinner;
+    if (w == null) return;
+    if (w.dancing) {
+      w.stepDance(dt);
+      return;
+    }
+    if (_danced || w.isAirborne || roundOverAge < danceDelay) return;
+    final moves = [for (final m in DanceMove.values) if (m != w.lastDance) m];
+    final move = moves[_danceRng.nextInt(moves.length)];
+    if (phaseTimer < move.length + danceSpare) return; // (landed too late: no room left for it; just the guard)
+    _danced = true;
+    w.startDance(move);
   }
 
   /// 2 PLAYERS: a fighter has won enough rounds to take the match (the round just won decided it).

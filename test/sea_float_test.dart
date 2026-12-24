@@ -140,7 +140,7 @@ void main() {
     expect(FighterGame.flakeLife, lessThan(MatchController.waterRoundOverTime - (gone - Fighter.burnTime) + 0.3));
   });
 
-  testWithGame<FighterGame>('the next round starts 2.4 s after a sea or lava KO, 1.6 s after any other (plus the KO slow motion real time)', newGame, (game) async {
+  testWithGame<FighterGame>('the next round starts 3.0 s after a sea or lava KO, 2.4 s after any other (plus the KO slow motion real time)', newGame, (game) async {
     await game.ready();
     double pause(Arena a, void Function() ko) {
       fightOn(game, a);
@@ -165,7 +165,7 @@ void main() {
       game.p2.takeHit(cause: KoCause.punch);
       game.update(dt);
     }), closeTo(MatchController.roundOverTime + CameraFx.slowExtra, 0.15));
-    expect((MatchController.roundOverTime, MatchController.waterRoundOverTime), (1.6, 2.4));
+    expect((MatchController.roundOverTime, MatchController.waterRoundOverTime), (2.4, 3.0));
   });
 
   testWithGame<FighterGame>('nothing is left over next round: the next round starts with nobody floating', newGame, (game) async {
