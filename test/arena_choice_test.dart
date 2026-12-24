@@ -129,15 +129,16 @@ void main() {
       expect(rounds, [for (var i = 0; i < 15; i++) sevenArenas[(first + i) % 7]]);
     });
 
-    test('the arena\'s name shows for 1.5 s at the start of each round', () {
+    test('the arena\'s name shows through the countdown and the first 2 s of the fight, fading out by 2.5 s, at the start of each round', () {
       final m = rotating()..start(GameMode.twoPlayer);
       final name = m.arena!.name;
       expect(m.arenaLine, name);
-      for (var t = 0.0; t < MatchController.arenaNameTime - 0.05; t += dt) {
+      for (var t = 0.0; t < MatchController.countdownTime + MatchController.arenaNameTime - 0.05; t += dt) {
         m.update(dt);
+        expect(m.arenaLine, name);
       }
-      expect(m.arenaLine, name);
-      for (var t = 0.0; t < 0.1; t += dt) {
+      expect(m.phase, MatchPhase.fighting);
+      for (var t = 0.0; t < MatchController.arenaNameFadeTime + 0.1; t += dt) {
         m.update(dt);
       }
       expect(m.arenaLine, '');

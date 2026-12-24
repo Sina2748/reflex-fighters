@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'arena.dart';
 import 'arena_themes.dart';
 import 'arenas.dart';
+import 'flags.dart';
 import 'cpu.dart';
 import 'env.dart';
 import 'folded/folded_ko.dart';
@@ -22,13 +23,14 @@ import 'stations.dart' show Stations;
 /// Left/Right, and what Enter does with it. A switch (on/off) shows its real
 /// state and changes straight away.
 class LabLine {
-  LabLine(this.title, {this.values = const [], required this.run, this.shows});
+  LabLine(this.title, {this.values = const [], required this.run, this.shows, this.flagFor});
 
   /// A line with an on/off value that reads [isOn] and calls [turn].
   LabLine.toggle(this.title, {required bool Function() isOn, required void Function(bool on) turn})
       : values = const ['OFF', 'ON'],
         run = ((choice) => turn(choice == 1)),
-        shows = (() => isOn() ? 1 : 0);
+        shows = (() => isOn() ? 1 : 0),
+        flagFor = null;
 
   final String title;
 
@@ -40,6 +42,12 @@ class LabLine {
 
   /// For a switch: its real state, so the line always shows the truth.
   final int Function()? shows;
+
+  /// The country flag the panel draws after the line for choice n (null: none; the arena list).
+  final String? Function(int choice)? flagFor;
+
+  /// The flag to show after the line now.
+  String? get flag => flagFor?.call(choice);
 
   int _choice = 0;
 
@@ -592,7 +600,8 @@ class TestLab {
           }),
       LabLine('Arena', // (every arena, the retired ones too, so they can still be tried; "Normal" rotates the playable ones)
           values: ['Normal (rotating)', for (final a in Arenas.all) Arenas.listName(a)],
-          run: (i) => pickArena(i == 0 ? null : Arenas.all[i - 1])),
+          run: (i) => pickArena(i == 0 ? null : Arenas.all[i - 1]),
+          flagFor: (i) => i == 0 ? null : Flags.themeFor(Arenas.all[i - 1])),
       LabLine('Arena builder', run: (_) {
         open = false; // (the builder takes over the screen)
         openBuilder?.call();

@@ -260,18 +260,41 @@ class MatchController {
     return _twoPlayerArena < 0 ? null : all[(_twoPlayerArena + 1) % all.length];
   }
 
-  /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
-  static const double arenaNameTime = 1.5;
+  /// The arena's name (and its country's flag) shows all through a round's countdown, under "ROUND n" / "FIGHT!",
+  /// then stays, smaller and higher, for this long into the fight...
+  static const double arenaNameTime = 2.0;
+
+  /// ...and fades out over this long (about 4.5 s in all; the countdown itself is still [countdownTime]).
+  static const double arenaNameFadeTime = 0.5;
+
+  /// The title demo: its name shows only in the first this-long of the countdown, as before (its corner says the rest).
+  static const double demoArenaNameTime = 1.5;
+
+  /// Seconds of fighting so far this round (0 before the fight starts).
+  double get fightAge => phase == MatchPhase.fighting ? roundTime - roundTimeLeft : 0;
+
+  /// How visible the arena's name is now, 0 to 1: 1 through the countdown and the first [arenaNameTime] of the fight,
+  /// then fading to 0 over [arenaNameFadeTime].
+  double get arenaLineOpacity {
+    if (arena == null) return 0;
+    if (demo) return phase == MatchPhase.countdown && countdownTime - phaseTimer < demoArenaNameTime ? 1 : 0;
+    if (phase == MatchPhase.countdown) return 1;
+    if (phase != MatchPhase.fighting) return 0;
+    return (1 - (fightAge - arenaNameTime) / arenaNameFadeTime).clamp(0.0, 1.0);
+  }
+
+  /// The arena's name has moved up out of the banner's way (the fight is on: smaller, higher, see the game).
+  bool get arenaLineInFight => phase == MatchPhase.fighting;
 
   /// Survival: the current opponent's arena's place in the run, 1 to the
   /// number of arenas (1 is where the run started; after the last it is 1 again).
   int get survivalPlace => (run.opponent - 1) % arenas.length + 1;
 
-  /// The arena's name for the start of each round ('' otherwise): "Arena 3:
+  /// The arena's name for the start of each round, while it shows ([arenaLineOpacity]; '' otherwise): "Arena 3:
   /// Paper Temple" in Survival (its place in the run), just the name otherwise.
   String get arenaLine {
     final a = arena;
-    if (a == null || phase != MatchPhase.countdown || countdownTime - phaseTimer >= arenaNameTime) return '';
+    if (a == null || arenaLineOpacity <= 0) return '';
     return mode == GameMode.survival && !demo && arenasRotate && pinnedArena == null ? 'Arena $survivalPlace: ${a.name}' : a.name;
   }
 
