@@ -277,11 +277,11 @@ class Fighter extends PositionComponent with HasVisibility {
   /// at most MatchController.maxMinesInArena, the oldest fizzling out.)
   List<Offset> ownMines = const [];
 
-  /// Can a mine be set down right here? Not over the sea (it would only
-  /// sink), and not within [mineSpacing] of one of your own.
+  /// Can a mine be set down right here? Not on the floor over the sea or lava (it would only sink; on a ledge, lift,
+  /// ferry, wall or block top above the water it lies there as anywhere), and not within [mineSpacing] of one of your own.
   bool get canSetMineHere {
     final x = mineSpotX; // (where it would really go, not the feet: they can be past a ledge's end)
-    if (hazards?.seaUnder(x) != null) return false;
+    if (standingLedge == null && hazards?.seaUnder(x) != null) return false;
     final here = Offset(x, position.y);
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
   }

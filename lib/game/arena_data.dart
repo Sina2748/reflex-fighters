@@ -967,7 +967,7 @@ const echoesJson = r'''
   "wind": 1,
   "p1": {"x":950,"height":0},
   "p2": {"x":1600,"height":0},
-  "itemWeights": {"stick":1.4,"darts":1.3},
+  "itemWeights": {"stick":1.4,"darts":1.3,"saw":1.3},
   "pieces": [
     {"kind":"sea","from":1150,"to":1350},
     {"kind":"ledge","x":1750,"height":150,"width":1420},
