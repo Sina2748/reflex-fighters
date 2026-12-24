@@ -12,7 +12,7 @@ import 'fighter_art.dart';
 import 'fighter_game.dart' show FighterGame;
 import 'folded/folded_arena_art.dart' show block, menuLook;
 import 'folded/folded_hazards_art.dart';
-import 'folded/folded_prism_art.dart' show FoldedSwitchArt;
+import 'folded/folded_prism_art.dart' show FoldedSwitchArt, ParticleBudget, useParticleBudget;
 import 'gas.dart';
 import 'hazards.dart';
 import 'key_chips.dart';
@@ -115,6 +115,7 @@ class HowToPlay {
     if (page != _page) {
       _page = page;
       _owed = 0;
+      particles.clear(); // (the old page's demos are thrown away: so are their particles)
       demos = [
         for (var i = 0; i < pages[page].length; i++) pages[page][i].demo()..start(delay: i * startStagger),
       ];
@@ -133,7 +134,12 @@ class HowToPlay {
     _page = null;
     _owed = 0;
     demos = const [];
+    particles.clear();
   }
+
+  /// The demos' own particle budget: never the match's (a card's knockout or blast mustn't leave the match's
+  /// fighters short of pieces), emptied when a page's demos are thrown away and when the screen closes.
+  static final ParticleBudget particles = ParticleBudget();
 
   /// Where each of [count] cards (at most [maxCards]) goes: a 2 x 2 grid, always the same card size; 3 as 2 over 1
   /// (centred), 2 side by side in the middle of the band.
@@ -312,6 +318,7 @@ abstract class CardDemo {
 
   Fighter _fighter(Color colour, FighterArt art, double x, bool right, ArenaLayout arena, double startHeight) {
     final f = Fighter(color: colour, art: art, input: PlayerInput(), facingRight: right, startPosition: Vector2(x, floor), arena: arena);
+    useParticleBudget(art, HowToPlay.particles);
     if (startHeight > 0) f.moveToArena(arena, Vector2(x, floor), startHeight: startHeight);
     fighters.add(f);
     return f;

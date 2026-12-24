@@ -56,15 +56,43 @@ abstract final class FoldedArt {
   /// Not [FreezePose.off]: Prism holds this pose whatever it is doing (walk animates on the spot).
   static FreezePose freezePose = FreezePose.off;
 
-  // The particle budget is shared by both fighters (Task 7.2): scraps, confetti, dust, smoke, sparks and stars
-  // together stay under FoldedPrismArt.maxParticles.
-  static final Set<FoldedPrismArt> _busy = {};
+  /// The budget an art uses until it is given its own group's ([useParticleBudget]): the match's fighters, How to
+  /// Play's demos, the JOIN cards and the spotlight each have their own in the game.
+  static final ParticleBudget sharedBudget = ParticleBudget();
 
-  /// Particles alive now, both fighters together.
-  static int get particlesNow => _busy.fold(0, (n, a) => n + a.particleCount);
+  /// Particles alive now in [sharedBudget].
+  static int get particlesNow => sharedBudget.now;
 
-  /// Forget every art's particles (the tests, between fighters).
-  static void resetParticles() => _busy.clear();
+  /// Forget every art's particles in [sharedBudget] (the tests, between fighters).
+  static void resetParticles() => sharedBudget.clear();
+}
+
+/// One group's particle budget (Task 7.2: the fighters drawn together share one): scraps, confetti, dust, smoke,
+/// sparks and stars of every art in it stay under FoldedPrismArt.maxParticles together. Each art notes its own count
+/// every frame it is updated; an art no longer updated (its screen closed) is forgotten by [clear], which its owner
+/// calls when the screen closes or a round starts (an art still running notes itself again on its next frame).
+class ParticleBudget {
+  final Set<FoldedPrismArt> _busy = {};
+
+  /// Particles alive now, the whole group together.
+  int get now => _busy.fold(0, (n, a) => n + a.particleCount);
+
+  /// The arts in it with particles alive (the tests).
+  int get arts => _busy.length;
+
+  /// Everyone else's particles (not [art]'s).
+  int othersOf(FoldedPrismArt art) => _busy.fold(0, (n, a) => identical(a, art) ? n : n + a.particleCount);
+
+  void _note(FoldedPrismArt art) => art.particleCount > 0 ? _busy.add(art) : _busy.remove(art);
+
+  /// Forget every art's particles (they note themselves again on their next frame, if still running).
+  void clear() => _busy.clear();
+}
+
+/// Give [art] (a fighter's art: the switch, or the folded art itself) the particle budget [budget].
+void useParticleBudget(FighterArt art, ParticleBudget budget) {
+  if (art is FoldedSwitchArt) art.folded.budget = budget;
+  if (art is FoldedPrismArt) art.budget = budget;
 }
 
 /// Prism's art with the live switch: the folded art or the classic one
@@ -366,7 +394,10 @@ class FoldedPrismArt extends FighterArt {
   /// Test Lab: play [effect] in place (the fighter isn't knocked out), and rebuild it after [previewTime].
   void previewKo(KoEffect effect) => _pendingPreview = effect;
 
-  int get _othersParticles => FoldedArt._busy.fold(0, (n, a) => identical(a, this) ? n : n + a.particleCount);
+  int get _othersParticles => budget.othersOf(this);
+
+  /// The group this art's particles count against (see [ParticleBudget]).
+  ParticleBudget budget = FoldedArt.sharedBudget;
   bool get _full => particleCount + _othersParticles >= maxParticles;
 
   @override
@@ -580,7 +611,7 @@ class FoldedPrismArt extends FighterArt {
       _sinceGhost = FighterArt.afterimageEvery;
     }
     _updateKo(dt, f);
-    particleCount > 0 ? FoldedArt._busy.add(this) : FoldedArt._busy.remove(this);
+    budget._note(this);
   }
 
   /// The round is over and this fighter is still up: the match no longer steps it, so its state is stuck where

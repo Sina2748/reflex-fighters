@@ -49,6 +49,7 @@ import 'starts.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
 import 'folded/folded_hazards_art.dart';
+import 'folded/folded_prism_art.dart' show ParticleBudget, useParticleBudget;
 import 'folded/folded_items_art.dart';
 import 'folded/folded_arena_art.dart';
 import 'folded/weather.dart';
@@ -331,8 +332,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final Fighter p1;
   late final Fighter p2;
 
+  // Each group of fighters drawn together has its own particle budget (see ParticleBudget): the match's fighters,
+  // the JOIN cards and the winner spotlight (How to Play has its own, HowToPlay.particles). The match's is emptied
+  // at every round start; the others whenever their screen isn't showing.
+  final ParticleBudget matchParticles = ParticleBudget(), joinParticles = ParticleBudget(), podiumParticles = ParticleBudget();
+  int _particlesRound = -1; // the round the match's budget was last emptied for
+
   /// The JOIN screen's four fighters standing in guard on their cards (Task 10.1: only drawn there).
-  late final List<Fighter> joinFighters = [
+  late final List<Fighter> joinFighters = _budgeted(joinParticles, [
     for (var i = 0; i < roster.length; i++)
       Fighter(
           color: roster[i].colour,
@@ -341,7 +348,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
           facingRight: true,
           startPosition: Vector2(_Screens.joinCardX(i), _Screens.joinFeetY),
           arena: ArenaLayout.empty),
-  ];
+  ]);
+
+  /// [fighters], each art using [budget].
+  static List<Fighter> _budgeted(ParticleBudget budget, List<Fighter> fighters) {
+    for (final f in fighters) {
+      useParticleBudget(f.art, budget);
+    }
+    return fighters;
+  }
 
   /// The fighters playing, in player order (the match's: Prism and Ember, or 4 PLAYERS' joined slots).
   List<Fighter> get fighters => match.fighters;
@@ -400,10 +415,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       flow.screen == Screen.results && match.mode != GameMode.survival && !match.demo && match.matchWinner > 0;
 
   /// The spotlight's fighters, one per player (only drawn there): the winner in guard, the others slumped.
-  late final List<Fighter> podiumFighters = [
+  late final List<Fighter> podiumFighters = _budgeted(podiumParticles, [
     for (var i = 0; i < roster.length; i++)
       Fighter(color: roster[i].colour, art: roster[i].makeArt(), input: PlayerInput(), facingRight: true, startPosition: Vector2.zero(), arena: ArenaLayout.empty),
-  ];
+  ]);
 
   /// The winner spotlight's confetti, in the winner's colours.
   final confetti = WinnerConfetti();
@@ -669,6 +684,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     ];
     p1 = made[0];
     p2 = made[1];
+    _budgeted(matchParticles, made); // (the match's fighters share one budget, never How to Play's or a screen's)
     for (final f in made) {
       f.onDash = () => _play(Sfx.dash);
       f.onShove = (shoved) {
@@ -1233,10 +1249,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
       for (final f in joinFighters) {
         f.update(gameDt); // (their guard: breathing, as in a match)
       }
+    } else {
+      joinParticles.clear(); // (nothing of the JOIN cards counts once they're gone)
+    }
+    if (match.roundsStarted != _particlesRound) {
+      _particlesRound = match.roundsStarted;
+      matchParticles.clear(); // a new round (or match): nothing stale left in the fighters' budget
     }
     final spotlight = winnerSpotlight;
     if (spotlight && !_spotlightOn) confetti.start(rosterFor(match.matchWinner).colour); // the winner spotlight appears
     _spotlightOn = spotlight;
+    if (!spotlight) podiumParticles.clear();
     if (spotlight) {
       for (final f in podiumFighters) {
         f.update(gameDt); // (the winner's guard breathes)
