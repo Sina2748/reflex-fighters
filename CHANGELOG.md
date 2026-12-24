@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.22.0 (24 Dec 2026)
 - New: a winner spotlight at the end of a 2 PLAYERS or 4 PLAYERS match. The camera zooms in on the winner and the rest of the arena dims. The winner stands big in the middle in guard, with a glow and confetti in their colour, and the others stand slumped beside them. It shows "PRISM WINS!" in the winner's colour, who that is ("Player 1 · Controller 1", "Player 2 · Keyboard (arrows)", or "CPU"), and the final score in each fighter's colour (4 PLAYERS: every fighter's round wins, winner first, each with its player and controller or keys). The timing is as before, but keys now wait a second before they do anything there. With SCREEN SHAKE OFF there's no zoom. Survival's run-over screen is unchanged.
 - Changed: the quadcopter flies lower and right up to the borders: it can come down to 30 px over the floor or a ledge (it used to stop at 50 px), and it now touches the world's side walls and top (it used to stop 4 px short). Holding Down still never crashes it.
 - Fixed: in 4 PLAYERS on Hall of Kings, two fighters started trapped behind the cement walls near the world's edges. The two walls are gone (the rest of the arena is the same). Players 3 and 4 now never start somewhere they can't get out of, or in a corner behind any wall: on Heron Keep, Chimes, Candy Domes, Thunder Gate, Roots of Stone and Lantern Palace they start in new, open spots too. Every arena is now checked for this.
