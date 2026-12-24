@@ -455,6 +455,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
   late final TextComponent _prompt;
 
+  /// The blinking prompt's fade, in this many steps from 25% to 100% (one paint each, made once).
+  static const int promptFadeSteps = 16;
+
+  /// The prompt's paints, faintest first (see [promptFadeSteps]).
+  static final List<TextPaint> promptPaints = [
+    for (var i = 0; i < promptFadeSteps; i++) UiText.paint(30, grey.withValues(alpha: 0.25 + 0.75 * i / (promptFadeSteps - 1))),
+  ];
+  int _promptStep = -1; // the step showing now
+
+  /// What draws the prompt now (tests).
+  Object get promptRenderer => _prompt.textRenderer;
+
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
@@ -1316,9 +1328,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _prompt.text = onTitle ? 'Press SPACE or ENTER to play' : ''; // the results have their own choices
     if (_prompt.text.isNotEmpty) {
-      // Gentle blink: fade between 25% and 100% about once a second.
-      final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
-      _prompt.textRenderer = UiText.paint(30, grey.withValues(alpha: alpha));
+      // Gentle blink: fade between 25% and 100% about once a second, in [promptFadeSteps] steps made once (the title
+      // runs for hours at the booth: no new paint each frame, and the text is laid out again only when the step changes).
+      final step = ((0.5 + 0.5 * cos(_clock * 2 * pi)) * (promptFadeSteps - 1)).round();
+      if (step != _promptStep) {
+        _promptStep = step;
+        _prompt.textRenderer = promptPaints[step];
+      }
     }
   }
 
