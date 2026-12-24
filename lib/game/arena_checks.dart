@@ -12,6 +12,8 @@ import 'fighter.dart';
 import 'follow_camera.dart';
 import 'hazards.dart';
 import 'ledge_graph.dart';
+import 'levels.dart';
+import 'starts.dart';
 
 /// The safety checks every arena must pass (the arena builder shows them as
 /// warnings while you build, and the tests run them on every arena in [Arenas.all]).
@@ -172,76 +174,43 @@ class ArenaChecks {
   /// but a cement or spike wall splits it (paper and brick walls are broken
   /// on the way), so getting past one means going over it by the ledges or a
   /// spring. Null if there is no way.
-  static int? movesBetween(Arena arena, double from, double to) {
-    final world = arena.layout;
-    final graph = LedgeGraph(world);
-    final wallXs = [for (final w in world.floorDividers) w.centreX]..sort(); // (cement and spike walls: paper and brick get broken on the way)
-    // Which stretch of floor x is on: between walls, and with sea, on which island.
-    int island(double x) {
-      final i = graph.islandAt(x);
-      return i == null ? 0 : graph.islands.indexOf(i);
-    }
-    int segment(double x) => wallXs.where((w) => w < x).length + 1000 * island(x);
-    Ledge? islandOf(int level) => graph.islands.isEmpty ? null : graph.islands[level ~/ 1000];
-    final goal = segment(to);
-    // Levels: a stretch of floor (an int) or a ledge.
-    final seen = <Object>{segment(from)};
-    var frontier = <Object>[segment(from)];
-    for (var moves = 0; frontier.isNotEmpty; moves++) {
-      if (frontier.contains(goal)) return moves;
-      final next = <Object>[];
-      void reach(Object level) {
-        if (seen.add(level)) next.add(level);
-      }
+  static int? movesBetween(Arena arena, double from, double to) => movesBetweenSpots(arena, StartSpot(from, 0), StartSpot(to, 0));
 
-      for (final level in frontier) {
-        if (level is int) {
-          bool onStretch(double x) => segment(x) == level;
-          for (final l in world.ledges) {
-            final overStretch = onStretch(l.left) || onStretch(l.right) || onStretch(l.centreX);
-            if (overStretch && graph.canJump(islandOf(level), l)) reach(l);
-          }
-          for (final s in world.springs) {
-            if (s.raised || !onStretch(s.centreX)) continue; // (a raised one: from its ledge, see below)
-            for (final l in world.ledges) {
-              if (graph.canSpring(s, l)) reach(l);
-            }
-          }
-          for (final f in world.fans) {
-            if (!onStretch(f.x)) continue;
-            for (final l in world.ledges) {
-              if (graph.canUpdraft(f, islandOf(level), l)) reach(l);
-            }
-          }
-          for (final p in world.platforms) {
-            for (final m in graph.ridesFrom(islandOf(level), p)) {
-              final stop = p.ledgeAt(m.boardAtEnd);
-              if (!onStretch(stop.centreX.clamp(world.minX, world.maxX))) continue; // (got on from this stretch)
-              final off = p.ledgeAt(!m.boardAtEnd);
-              if (graph.isFloor(m.to)) {
-                final aim = graph.aimOnto(off, m.to);
-                if (aim != null) reach(segment(aim));
-              } else {
-                reach(m.to!);
-              }
-            }
-          }
-        } else if (level is Ledge) {
-          for (final move in graph.movesFrom(level)) {
-            if (move.isRide && graph.isFloor(move.to)) {
-              final aim = graph.aimOnto(move.platform!.ledgeAt(!move.boardAtEnd), move.to);
-              if (aim != null) reach(segment(aim));
-            } else if (move.isWalkOff && graph.isFloor(move.to)) {
-              reach(segment(LedgeGraph.walkOffX(level, left: move.walkOffLeft!)));
-            } else if (move.to != null) {
-              reach(move.to!);
-            }
-          }
-        }
+  /// The same for any two spots a fighter can stand on: the floor (height 0) or a ledge's top (see [movesBetween]).
+  /// Null if there is no way (or no ledge at a raised spot).
+  static int? movesBetweenSpots(Arena arena, StartSpot from, StartSpot to) {
+    final levels = Levels(arena);
+    final a = levels.of(from), b = levels.of(to);
+    if (a == null || b == null) return null;
+    return levels.distances(a)[b];
+  }
+
+  /// In 4 PLAYERS, every start (P1, P2 and P3 / P4, placed by hand or picked by [startsFor]) can reach every
+  /// other one, walking and jumping as the CPU's route finder does ([movesBetweenSpots]): none is boxed in by walls.
+  /// ([starts]: check these instead of the ones [startsFor] picks.)
+  static List<String> partyStartProblems(Arena arena, {List<StartSpot>? starts}) => _partyStartProblems(arena, starts ?? startsFor(arena, 4));
+
+  static List<String> _partyStartProblems(Arena arena, List<StartSpot> starts) {
+    final levels = Levels(arena);
+    final out = <String>[];
+    String name(int i) => 'P${i + 1} (x ${starts[i].x.round()}${starts[i].height > 0 ? ', ${starts[i].height.round()} high' : ''})';
+    final from = <int, Map<Object, int>>{};
+    for (var i = 0; i < starts.length; i++) {
+      final a = levels.of(starts[i]);
+      if (a == null) {
+        out.add('in 4 PLAYERS, ${name(i)} starts on nothing to stand on');
+        continue;
       }
-      frontier = next;
+      from[i] = levels.distances(a);
     }
-    return null;
+    for (var i = 0; i < starts.length; i++) {
+      for (var j = 0; j < starts.length; j++) {
+        if (i == j || from[i] == null) continue;
+        final b = levels.of(starts[j]);
+        if (b != null && from[i]![b] == null) out.add('in 4 PLAYERS, ${name(i)} cannot reach ${name(j)}');
+      }
+    }
+    return out;
   }
 
   /// The slow fairness check, for kept arenas: in [winMatches] demo matches
@@ -468,6 +437,9 @@ class ArenaChecks {
       }
     }
 
+    // 4 PLAYERS: every start (P3 and P4 too) can reach every other one.
+    out.addAll(partyStartProblems(arena));
+
     if (simulate && out.isEmpty) out.addAll(_movesThatFail(arena, graph));
     return out;
   }
@@ -632,3 +604,4 @@ class ArenaChecks {
     return false;
   }
 }
+
