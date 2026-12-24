@@ -16,7 +16,7 @@ void main() {
   game.refocus = keys.requestFocus; // (the arena builder gives the keyboard back when it closes)
   runApp(Listener(
     behavior: HitTestBehavior.translucent,
-    onPointerDown: (_) => game.pointerDown(), // (a click lets the browser play sound too: the title's demo music starts)
+    onPointerDown: (_) => game.pointerDown(), // (a click lets the browser play sound too, like a key)
     child: GameWidget<FighterGame>(
       game: game,
       focusNode: keys,

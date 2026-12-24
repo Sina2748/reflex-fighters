@@ -379,18 +379,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
   String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
 
-  /// A controller was used last (a pad's press after the last key press): the title's demo-music hint shows its
-  /// button (Triangle, Y on Xbox, X on Nintendo) instead of M.
-  bool padUsedLast = false;
-
-  /// The title's corner hint for the demo's music, as chips: [M] (or the pad's Triangle / Y) "music on" / "music off".
-  List<KeyPart> get demoMusicHintParts =>
-      [KeyPart(padUsedLast ? 'Triangle' : 'M'), KeyPart.text('music ${sounds.music.demoMusicOn ? 'on' : 'off'}')];
-
-  /// The same hint as plain text, e.g. "M  music on" or "Triangle  music off" (Y on an Xbox pad).
-  String get demoMusicHint => '${padUsedLast ? KeyChips.label('Triangle') : 'M'}  music ${sounds.music.demoMusicOn ? 'on' : 'off'}';
-
-  /// A click or tap anywhere on the page: lets the browser play sound, like a key (the title's demo music starts).
+  /// A click or tap anywhere on the page: lets the browser play sound, like a key.
   void pointerDown() => sounds.unlock();
 
   // Title and main menu text (the menu's choices are drawn by _Screens).
@@ -528,8 +517,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       };
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
-  /// screens. None of these on the title: its demo plays its own song (music_menu_01, see [Music.update]'s demo; M on
-  /// the title turns it off and on), crossfading into the menus' when someone presses a key.
+  /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
   static MusicTrack? musicFor(Screen s) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
         Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
@@ -1123,9 +1111,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
     final wasDemo = flow.demoRunning;
-    sounds.demoMix = flow.screen == Screen.title; // (the title's demo: its effects quieter, its music the main sound)
     flow.update(gameDt); // moves the match on, unless it is paused
-    sounds.demoMix = flow.screen == Screen.title;
     if (wasDemo && !flow.demoRunning) _clearEffects();
     if (flow.screen != _soundScreen) {
       _soundScreen = flow.screen;
@@ -1155,8 +1141,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         want: musicFor(flow.screen),
         song: match.arena?.themeId, // Task 11.1: the arena's own song, if its theme has one
         next: match.upcomingArena?.themeId,
-        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere,
-        demo: flow.screen == Screen.title);
+        dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
     super.update(frozen ? 0 : gameDt);
     for (final f in fighters) {
       if (f.floats) {
@@ -1410,17 +1395,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
-    final wasLocked = !sounds.unlocked;
-    if (pads.anyPress) {
-      sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
-      padUsedLast = true;
-    }
-    if (flow.screen == Screen.title && pads.anyPress) {
-      // The title: Triangle (Y) turns the demo's music off and on (it does nothing else there); and the very first
-      // press after loading only lets the sound in (the demo's music starts), it doesn't start a game.
-      if (pads.frames.any((f) => f.pressed.contains(PadAction.music))) sounds.music.toggleDemoMusic();
-      if (wasLocked) return;
-    }
+    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
     if (flow.screen == Screen.join) {
       // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
       // leaves (or with nobody in, goes back to the menu).
@@ -1503,17 +1478,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
-    final wasLocked = !sounds.unlocked;
-    if (event is KeyDownEvent) {
-      sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
-      padUsedLast = false;
-    }
-    if (event is KeyDownEvent && wasLocked && flow.screen == Screen.title && !(!isProd && lab.open)) {
-      // The very first key after loading only lets the sound in (the demo's music starts): it doesn't start a game.
-      // (M still turns the demo's music off.)
-      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.music.toggleDemoMusic();
-      return KeyEventResult.handled;
-    }
+    if (event is KeyDownEvent) sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -1536,10 +1501,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.keyM) {
-        // M: on the title, the demo's music off / on (nothing else); anywhere else, everything off / on.
-        flow.screen == Screen.title ? sounds.music.toggleDemoMusic() : sounds.toggleMute();
-      }
+      if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
         // A key for the screens (pause, a menu choice...). If it just resumed the match, the
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
@@ -1573,7 +1535,6 @@ class _Screens extends PositionComponent {
   static const double hintSize = 20; // the small "Esc  back" hint...
   static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
   static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
-  static const double demoMusicHintY = 30; // the title's "[M] music on" hint: the middle of its chips, top left
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
   /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
@@ -1626,11 +1587,6 @@ class _Screens extends PositionComponent {
     const cx = FighterGame.arenaWidth / 2;
     switch (flow.screen) {
       case Screen.title:
-        // The demo's music on / off, small and faint in the top-left corner: M, or the controller's Triangle (its own
-        // symbol: Y on Xbox) if one was used last.
-        if (!game.builderOpen) {
-          KeyChips.draw(canvas, [(game.demoMusicHintParts, FighterGame.controlsHintColour)], 16, demoMusicHintY, FighterGame.controlsHintSize, centred: false);
-        }
       case Screen.playing:
         break;
       case Screen.mainMenu:

@@ -4,6 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- Changed: the title screen's demo plays no music again, only its sound effects, at their normal volume (the 0.21.0 demo music is gone, with its louder mix and its "M music on / off" hint). M mutes everything again on the title too, and Triangle / Y does nothing there. The first key or controller press after loading starts a game again (it used to only turn the sound on); a click still lets the browser play sound. After 60 s idle in the menus the music fades out to silence again as the game goes back to the title. The menus still take turns between their two songs; the demo's song (music_menu_01) was removed.
 - Fixed: the title screen's demo now shows each arena's own look (its landmark backdrop with its live effect, its colours and its weather) instead of the menus' fixed Desk sky, so you can see it change arena every round. A soft dark veil over the backdrop keeps the title and hints easy to read, the backdrop crossfades into the next arena's, and the arena's name shows small under DEMO (e.g. "Iron Lace · France"). The menus keep their fixed look.
 
 ## 0.21.0 (23 Dec 2026)
