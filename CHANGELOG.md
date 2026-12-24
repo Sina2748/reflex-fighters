@@ -4,7 +4,7 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
-- Fixed: after the browser paused the game (a hidden tab, a sleeping laptop), the first frame back could move the match on by several seconds at once. A frame now counts as at most 1/15 s, so the round carries on where it was.
+- Fixed: after the browser paused the game (a hidden tab, a sleeping laptop), the first frame back could move the match on by several seconds at once. A frame now counts as at most 1/20 s, so the game just runs slower for that frame. Coming back to a hidden tab during a match now shows the pause box, so nobody returns to a round already decided (the title demo just carries on). The idle timeouts count the time the tab was hidden: away longer than a screen's timeout, the game goes straight back to the title. Looping sounds stop while the tab is hidden, and nothing plays in a burst when it comes back.
 
 ## 0.22.0 (24 Dec 2026)
 - New: a winner spotlight at the end of a 2 PLAYERS or 4 PLAYERS match. The camera zooms in on the winner and the rest of the arena dims. The winner stands big in the middle in guard, with a glow and confetti in their colour, and the others stand slumped beside them. It shows "PRISM WINS!" in the winner's colour, who that is ("Player 1 · Controller 1", "Player 2 · Keyboard (arrows)", or "CPU"), and the final score in each fighter's colour (4 PLAYERS: every fighter's round wins, winner first, each with its player and controller or keys). The timing is as before, but keys now wait a second before they do anything there. With SCREEN SHAKE OFF there's no zoom. Survival's run-over screen is unchanged.

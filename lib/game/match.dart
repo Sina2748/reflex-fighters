@@ -1331,6 +1331,14 @@ class MatchController {
     onCountdownStart?.call();
   }
 
+  /// The page was hidden for [seconds] (the game didn't run): on the winner screen its idle wait counts that time too,
+  /// and if it ran out, back to the title as it would have been.
+  void idleFor(double seconds) {
+    if (phase != MatchPhase.matchOver || demo) return;
+    phaseTimer -= seconds;
+    if (phaseTimer <= 0) _backToTitle();
+  }
+
   /// Call on any key press. On the winner screen it restarts the 8 second
   /// wait, so the screen stays up while someone is still playing.
   void noteInput() {

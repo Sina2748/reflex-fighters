@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
 import 'arena_themes.dart';
+import 'frame_time.dart' as frame;
 import 'arena_builder.dart';
 import 'arenas.dart';
 import 'board_art.dart';
@@ -1177,9 +1178,28 @@ class FighterGame extends FlameGame with KeyboardEvents {
   }
 
   /// The longest frame the game counts: a longer one (the browser paused the page: a hidden tab, a sleeping laptop, a
-  /// modal) counts as this much, so the match never takes one big step of several seconds. At 15 frames a second or
-  /// faster nothing changes.
-  static const double maxFrameTime = 1 / 15;
+  /// modal, a slow frame) counts as this much, so the game just runs slower for that frame instead of jumping ahead.
+  /// At 20 frames a second or faster nothing changes. Everything takes its time from here: the match, its timers, the
+  /// CPU, the physics, the camera, the effects, the music fades and How to Play's demos.
+  static const double maxFrameTime = frame.maxFrameTime;
+
+  DateTime? _hiddenAt; // when the page was hidden (null: shown)
+
+  /// The page was hidden ([visible] false) or shown again (document visibilitychange, see page_visibility.dart; [now]
+  /// for tests). Hidden: the looping sounds stop (nothing keeps sawing in a background tab). Shown: [ScreenFlow] hears
+  /// how long it was away: the idle timers count that time, and a real match is paused (the demo just goes on).
+  void pageVisibilityChanged(bool visible, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    if (!visible) {
+      _hiddenAt ??= t;
+      sounds.stopLoops();
+      return;
+    }
+    final at = _hiddenAt;
+    _hiddenAt = null;
+    if (at == null) return;
+    flow.pageShownAfter(t.difference(at).inMicroseconds / Duration.microsecondsPerSecond);
+  }
 
   @override
   void update(double dt) {

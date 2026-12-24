@@ -291,6 +291,64 @@ class ScreenFlow {
     }
   }
 
+  /// The page was hidden for [hidden] seconds (another tab, a sleeping laptop: the game didn't run meanwhile). The idle
+  /// timers count that time as if it had gone by here, so a long absence goes straight back to the title as it would
+  /// have; otherwise a real match being played is paused (the normal pause box), so nobody comes back to a round
+  /// already decided. The title's demo just goes on.
+  void pageShownAfter(double hidden) {
+    if (hidden <= 0) return;
+    screenAge += hidden;
+    switch (screen) {
+      case Screen.title:
+        return; // (the demo just carries on)
+      case Screen.playing:
+        if (!match.cpuVsCpu) idle += hidden;
+        if (idle >= idlePauseTime + idleQuitTime) {
+          match.leave(); // ("Still there?" and its countdown would have run out)
+          _toTitle();
+          return;
+        }
+        screen = Screen.paused;
+        pauseChoice = PauseItem.resume;
+        if (idle >= menuIdleTime) {
+          match.leave(); // (the pause box's own idle time is over too)
+          _toTitle();
+        }
+      case Screen.stillThere:
+        stillThereLeft -= hidden;
+        if (stillThereLeft <= 0) {
+          match.leave();
+          _toTitle();
+        }
+      case Screen.paused:
+      case Screen.controls:
+        idle += hidden;
+        if (idle >= menuIdleTime) {
+          match.leave();
+          _toTitle();
+        }
+      case Screen.mainMenu:
+      case Screen.howToPlay:
+      case Screen.leaderboard:
+      case Screen.join:
+        idle += hidden;
+        if (idle >= menuIdleTime) {
+          party.reset();
+          _toTitle();
+        }
+      case Screen.initials:
+        entry!.update(hidden); // (its own idle: the letters are kept as they are once it runs out)
+        if (entry!.done) _finishEntry();
+      case Screen.results:
+        if (match.mode == GameMode.party) {
+          if (screenAge >= partyResultsTime) _toJoin(keepPlayers: true);
+        } else {
+          match.idleFor(hidden);
+          syncToMatch(); // (its 8 s ran out: the title)
+        }
+    }
+  }
+
   /// Follow the match when it moved on by itself (or the Test Lab moved it):
   /// the match over shows the results; the match back on its title phase
   /// shows the title; a match started shows the play.
