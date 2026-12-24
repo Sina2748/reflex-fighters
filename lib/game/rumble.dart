@@ -30,7 +30,9 @@ class Rumble {
   static const blast = RumbleKind(1.0, 0.8, 0.4); // caught in a blast (one on screen: weaker with distance)
   static const ko = RumbleKind(1.0, 1.0, 0.4); // knocked out
   static const booth = RumbleKind(1.0, 0.8, 0.4); // the booth breaks with you inside
-  static const saw = RumbleKind(0.0, 0.18, 0.15); // a chainsaw running in your hands: a low buzz, renewed every [sawEvery]
+  static const saw = RumbleKind(0.12, 0.35, 0.15); // a chainsaw running in your hands: a light, steady buzz, renewed every [sawEvery]
+  static const sawCut = RumbleKind(0.35, 0.6, 0.15); // ...stronger for as long as it cuts something (a wall, a block, a booth, a drone, a fighter)
+  static const sawStart = RumbleKind(0.4, 0.5, 0.1); // the kick as it starts up
   static const double sawEvery = 0.1;
   static const double blastReach = 1600; // a blast rumbles less the further it is from a fighter, down to...
   static const double blastMinShare = 0.2; // ...this much for any fighter on screen (the game asks only for those)
@@ -54,12 +56,13 @@ class Rumble {
   final Map<int, double> _until = {}; // each pad's rumble: when it ends (on [_clock])
   final Map<int, double> _strength = {}; // ...and how strong it is (a weaker one doesn't cut a stronger one short)
   double _clock = 0;
-  double _sawLeft = 0;
+  final Map<int, double> _sawLeft = {}; // each pad's chainsaw buzz: seconds until it is renewed (two saws at once both buzz)
+  final Set<int> _sawCutting = {}; // the pads whose chainsaw was cutting at its last renewal
 
   /// Move the clock on [dt] (real time). The page lost focus: everything stops.
   void update(double dt) {
     _clock += dt;
-    _sawLeft -= dt;
+    _sawLeft.updateAll((_, left) => left - dt);
     _until.removeWhere((_, end) => end <= _clock);
     _strength.removeWhere((pad, _) => !_until.containsKey(pad));
     if (_until.isNotEmpty && !_focused) stopAll();
@@ -95,12 +98,21 @@ class Rumble {
   void blastNear(List<int> pads, double distance, {bool caught = false}) =>
       play(pads, blast, share: caught ? 1 : (1 - distance / blastReach).clamp(blastMinShare, 1.0) * 0.8);
 
-  /// Call every frame a chainsaw runs in the hands of the fighter on [pads]: the buzz, renewed now and then.
-  void sawRunning(List<int> pads) {
-    if (_sawLeft > 0) return;
-    _sawLeft = sawEvery;
-    play(pads, saw);
+  /// Call every frame a chainsaw runs in the hands of the fighter on [pads] ([cutting]: it is cutting something now):
+  /// the buzz on those pads only, renewed every [sawEvery] (each pad on its own clock), stronger while it cuts (at once
+  /// when it starts cutting).
+  void sawRunning(List<int> pads, {bool cutting = false}) {
+    for (final pad in pads) {
+      final startsCutting = cutting && !_sawCutting.contains(pad);
+      if ((_sawLeft[pad] ?? 0) > 0 && !startsCutting) continue;
+      _sawLeft[pad] = sawEvery;
+      cutting ? _sawCutting.add(pad) : _sawCutting.remove(pad);
+      play([pad], cutting ? sawCut : saw);
+    }
   }
+
+  /// A chainsaw starting up in the hands of the fighter on [pads]: a short kick.
+  void sawStarted(List<int> pads) => play(pads, sawStart);
 
   /// Every pad still rumbling stops.
   void stopAll() {
@@ -111,6 +123,8 @@ class Rumble {
     }
     _until.clear();
     _strength.clear();
+    _sawLeft.clear();
+    _sawCutting.clear();
   }
 
   /// The pads rumbling now (the tests).

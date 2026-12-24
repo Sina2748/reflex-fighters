@@ -1105,6 +1105,17 @@ class MatchController {
   /// The strip just over [f]'s head (a punch from under a floor block reaches it).
   static Rect _overHead(Fighter f) => Rect.fromLTRB(f.body.left + 5, f.body.top - punchUpReach, f.body.right - 5, f.body.top);
 
+  /// [f]'s chainsaw is cutting something right now: running up to speed, its blade on a standing wall, a whole floor
+  /// block, a booth, someone else's drone or another fighter still up (the rumble: Rumble.sawCut).
+  bool sawCuttingSomething(Fighter f) {
+    if (f.isOut || !f.sawCutting || f.state == FighterState.defeated) return false;
+    final box = f.sawBox;
+    if (<Solid>[...hazards.standingWalls, ...hazards.intactBlocks].any((part) => box.overlaps(part.rect(f.floorY)))) return true;
+    if (stations.all.any((s) => !s.broken && box.overlaps(s.station.rect(f.floorY)))) return true;
+    if (stations.droneTouching(box, except: f) != null) return true;
+    return fighters.any((o) => !identical(o, f) && !o.isOut && o.state != FighterState.defeated && o.inStation == null && box.overlaps(o.body));
+  }
+
   /// A wall or block no running chainsaw touches any more: its next touch hits at once again.
   void _sawLetGo() {
     for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {

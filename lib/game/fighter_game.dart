@@ -695,6 +695,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _play(_koSound(f, cause)); // (layered on the hit's own sound)
         // (No zoom punch: every knockout ends the round, and the slow motion's gentler zoom does it, see [_updateFx].)
         rumble.play(_padsOf(f), Rumble.ko);
+        final by = f.koBy;
+        if (cause == KoCause.saw && by != null) rumble.play(_padsOf(by), Rumble.sawCut); // (the cut that ends it: the holder feels it too)
       };
       f.onStickBreak = f.onFanBreak = () {
         _play(Sfx.stickBreak);
@@ -705,7 +707,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_DroppedPack(f)); // it falls off and fades
       };
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
-      f.onSawStart = () => _play(Sfx.sawStart);
+      f.onSawStart = () {
+        _play(Sfx.sawStart);
+        rumble.sawStarted(_padsOf(f)); // the kick (only the holder's pad; not in the demo; SCREEN SHAKE scales it)
+      };
       f.onSawEmpty = () {
         _play(Sfx.sputter);
         world.add(_BinnedItem(f, ItemKind.saw)); // out of fuel: it sputters and is gone
@@ -1074,7 +1079,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final playing = flow.screen == Screen.playing && !frozen && !match.demo;
     for (final f in fighters) {
       if (fighting && f.sawCutting && (_clock - _sawCutAt < 0.15 || match.hazards.sawing)) fx.holdTrauma(CameraFx.sawRumble);
-      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f));
+      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f), cutting: match.sawCuttingSomething(f));
     }
     // A round's deciding knockout (not a time-out): slow motion towards it, the flash and the dark edge.
     if (_phaseSeen == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
