@@ -40,6 +40,7 @@ abstract final class MenuLayout {
   static const double menuLogoSize = 66;
   static Rect menuStrip(int i) => Rect.fromLTWH(80, 176 + i * 80.0, 410, 70);
   static const double stageFloorY = 566, stageLeft = 560;
+  static const double stageFighterSize = 1.45; // the stage fighters for 1 PLAYER, 2 PLAYERS and PARTY 2-4
   static const Offset menuHelp = Offset(920, 636);
 
   // Settings: four rows, then RESET SETTINGS and BACK side by side, the help line.

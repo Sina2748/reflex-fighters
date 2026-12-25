@@ -105,11 +105,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
 
-
-  // --- "Tab  controls" during a match ---
-  static const double controlsHintSize = 20; // (before UiText.scale)
-  static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
-
   // --- Hit feedback tuning ("game feel") ---
   static const double sparkTime = 0.12;
 
@@ -695,7 +690,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
-  late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
   late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under the demo's arena name
   late final _ArenaName _demoArena; // the title demo's arena under DEMO: its flag and name, drawn as in a fight
 
@@ -1244,7 +1238,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _corners = [for (var i = 0; i < match.all.length; i++) _cornerText(roster[i])];
-    _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
@@ -1696,7 +1689,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
-    // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
+    // During play: a short name in each corner.
     for (var i = 0; i < _corners.length; i++) {
       // (Player 2 says when the CPU plays it, as always; player 1's label never did. Only the fighters playing.)
       final f = match.all[i];
@@ -1708,7 +1701,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _corners[i].textRenderer = UiText.paint(30, dim ? roster[i].colour.withValues(alpha: 0.4) : roster[i].colour);
       }
     }
-    _controlsHint.text = screen == Screen.playing && !match.demo && lastInput != InputKind.touch ? 'Tab  controls' : '';
     _title.text = ''; // (the logo is drawn by the menu art now, folding open: see MenuArt.logo)
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
@@ -1824,7 +1816,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   void _builderUpdate(double dt) {
     _arenaLabel.text = '';
     _demoArena.text = '';
-    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine]) {
+    for (final t in [_banner, _timer, _beaten, ..._corners, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine]) {
       t.text = '';
     }
     _fightersShown = false;

@@ -307,22 +307,22 @@ class MenuScreens {
     canvas.save();
     canvas.translate((1 - a) * MenuTiming.stageSlide, 0);
     MenuArt.faded(canvas, a, () {
-      const y = MenuLayout.stageFloorY;
+      const y = MenuLayout.stageFloorY, size = MenuLayout.stageFighterSize; // (1 PLAYER, 2 PLAYERS and PARTY 2-4: one size)
       final fs = game.stageFighters;
       switch (item) {
         case MenuItem.survival:
           for (var i = 3; i >= 1; i--) {
-            _fighter(canvas, fs[1], Offset(930 + i * 92.0, y), 1.75 - i * .14, right: false, dark: const [Color(0x00000000), Color(0xFF3A2530), Color(0xFF2A2230), Color(0xFF1D2433)][i]);
+            _fighter(canvas, fs[1], Offset(906 + i * 76.0, y), size - i * .12, right: false, dark: const [Color(0x00000000), Color(0xFF3A2530), Color(0xFF2A2230), Color(0xFF1D2433)][i]);
           }
-          _fighter(canvas, fs[4], const Offset(930, y), 1.75, right: false); // (the first Ember: its own fighter, it gets hit)
-          _fighter(canvas, fs[0], const Offset(690, y), 1.75);
+          _fighter(canvas, fs[4], const Offset(906, y), size, right: false); // (the first Ember: its own fighter, it gets hit)
+          _fighter(canvas, fs[0], const Offset(707, y), size);
         case MenuItem.twoPlayer:
-          _fighter(canvas, fs[1], const Offset(1050, y), 2.05, right: false);
-          _fighter(canvas, fs[0], const Offset(790, y), 2.05);
+          _fighter(canvas, fs[1], const Offset(1012, y), size, right: false);
+          _fighter(canvas, fs[0], const Offset(828, y), size);
         case MenuItem.party:
           const order = [0, 2, 3, 1]; // Prism, Moss, Violet, Ember
           for (var i = 0; i < order.length; i++) {
-            _fighter(canvas, fs[order[i]], Offset(665 + i * 165.0, y), 1.45, right: i < 2);
+            _fighter(canvas, fs[order[i]], Offset(665 + i * 165.0, y), size, right: i < 2);
           }
         case MenuItem.howToPlay:
           _fighter(canvas, fs[0], const Offset(880, y), 2.05);
