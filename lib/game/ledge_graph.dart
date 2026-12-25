@@ -224,11 +224,11 @@ class LedgeGraph {
 
   /// From which ends of [to] a jump from [from] can be made (true: from its
   /// left end, false: its right end): see [_blockRulesAllow]. Also not from a
-  /// spot taken by a tree's trunk, a spike wall or a cement wall. Both ends in
+  /// spot taken by a spike wall or a cement wall. Both ends in
   /// an arena with none of those (all the old arenas).
   List<bool> takeOffSides(Ledge? from, Ledge to, {double? rise}) {
     final blocks = arena.blocks;
-    final solid = [for (final t in arena.trees) t.base, ...arena.floorDividers];
+    final solid = [...arena.floorDividers]; // (a tree's trunk is background: you can stand in it)
     final raised = arena.raisedWalls; // (their undersides stop a head like a floor block's)
     if (blocks.isEmpty && solid.isEmpty && raised.isEmpty) return const [true, false];
     rise ??= to.height - _height(from);
@@ -248,7 +248,7 @@ class LedgeGraph {
         return false;
       }
       if (raised.any((w) => w.baseHeight > fromH && w.baseHeight < top && w.right > lo && w.left < hi)) return false;
-      // Standing room: the spot must not be inside a trunk or wall (on the floor) — the CPU couldn't stand there.
+      // Standing room: the spot must not be inside a wall (on the floor) — the CPU couldn't stand there.
       if (isFloor(from)) {
         final spot = (lo + hi) / 2;
         if (solid.any((w) => spot + Fighter.bodyWidth / 2 > w.left && spot - Fighter.bodyWidth / 2 < w.right)) return false;

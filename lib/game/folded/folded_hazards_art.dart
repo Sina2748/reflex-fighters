@@ -431,7 +431,7 @@ void foldedVerticalFan(Canvas canvas, {required Offset mount, required Offset he
 /// A tree in the folded style: the trunk and its branches from a cached Picture (drawn once), then its leaves, drawn
 /// each frame by [leaves] (they sway, fall and bounce; null: still, as in the builder's and Test Lab's previews),
 /// their greens nudged towards [tint] (the arena's accent, so trees differ a little from country to country).
-/// Drawing only: the tree's boxes (Tree.base, trunk, branches, top) are exactly as before.
+/// Drawing only: the tree's boxes (trunk, branches, top) are exactly as before.
 void foldedTree(Canvas canvas, Tree tree, double floor, {TreeLeaves? leaves, Color? tint}) {
   _cached(canvas, ('tree', tree.x, tree.flipped, floor), (c) => _treeWood(c, tree, floor));
   (leaves ?? TreeLeaves.still).draw(canvas, tree, floor, tint);

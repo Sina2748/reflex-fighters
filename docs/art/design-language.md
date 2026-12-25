@@ -1,4 +1,4 @@
-# Folded Light: Reflex Fighters design language (version 1, FINAL, signed off by Sina 14 Dec 2026)
+# Folded Light: Folded Fighters design language (version 1, FINAL, signed off by Sina 14 Dec 2026)
 
 Live page with animated examples: https://claude.ai/artifact/LR3MCrtWPmo19Hf9gDEv9W
 Page source (its JS is a working reference renderer): `design-language/index.html`

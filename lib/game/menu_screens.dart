@@ -8,6 +8,7 @@ import 'leaderboard.dart';
 import 'menu.dart';
 import 'menu_art.dart';
 import 'menu_pointer.dart';
+import 'origami_backdrop.dart';
 import 'party.dart';
 import 'roster.dart';
 import 'screens.dart';
@@ -22,7 +23,7 @@ import 'settings.dart';
 /// The movement state of the menus (drawing only): when each strip got chosen, how far each has slid, and the paper
 /// sweep between screens.
 class MenuMotion {
-  /// Seconds since the menus started (the backdrop's drift, the gear, the prompt's float).
+  /// Seconds since the menus started (the backdrop's scene, the gear, the prompt's float).
   double time = 0;
 
   /// Seconds since the highlight last moved (the glint, the stage's slide-in).
@@ -248,11 +249,12 @@ class MenuScreens {
     if (sweep != null) MenuArt.sweep(canvas, sweep / MenuTiming.sweep);
   }
 
-  /// The menus' paper background (the mountains and planes).
-  void backdrop(Canvas canvas) => MenuArt.backdrop(canvas, motion.time, calm: calm);
+  /// The menus' background: a moving night scene of classic origami (still when [calm]: SCREEN SHAKE OFF). [bank]: its
+  /// near bank with the flowers and animals too (the main menu puts those on its stage instead).
+  void backdrop(Canvas canvas, {bool bank = true}) => OrigamiBackdrop.draw(canvas, motion.time, calm: calm, bank: bank);
 
   void _title(Canvas canvas) {
-    MenuArt.logo(canvas, const Offset(640, 132), 104, centred: true, open: calm ? 99 : flow.screenAge);
+    MenuArt.logo(canvas, MenuLayout.titleLogo, MenuLayout.titleLogoSize, centred: true, open: calm ? 99 : flow.screenAge);
     final float = calm ? 0.0 : sin(motion.time * 3) * MenuTiming.promptFloat;
     final r = MenuLayout.titlePrompt.shift(Offset(0, float));
     MenuArt.strip(canvas, r, chosen: true, open: calm ? 1 : MenuArt.overshoot((flow.screenAge - 0.4) / 0.25));
@@ -262,8 +264,9 @@ class MenuScreens {
   }
 
   void _mainMenu(Canvas canvas) {
-    backdrop(canvas);
+    backdrop(canvas, bank: false);
     MenuArt.stageFloor(canvas);
+    OrigamiBackdrop.stageLife(canvas, motion.time, MenuLayout.stageLeft, MenuLayout.stageFloorY, calm: calm); // (behind the fighters)
     _stage(canvas, flow.menuChoice);
     MenuArt.logo(canvas, MenuLayout.menuLogo, MenuLayout.menuLogoSize, open: calm ? 99 : flow.screenAge);
     for (final item in MenuItem.values) {
@@ -307,22 +310,22 @@ class MenuScreens {
     canvas.save();
     canvas.translate((1 - a) * MenuTiming.stageSlide, 0);
     MenuArt.faded(canvas, a, () {
-      const y = MenuLayout.stageFloorY;
+      const y = MenuLayout.stageFloorY, size = MenuLayout.stageFighterSize; // (1 PLAYER, 2 PLAYERS and PARTY 2-4: one size)
       final fs = game.stageFighters;
       switch (item) {
         case MenuItem.survival:
           for (var i = 3; i >= 1; i--) {
-            _fighter(canvas, fs[1], Offset(930 + i * 92.0, y), 1.75 - i * .14, right: false, dark: const [Color(0x00000000), Color(0xFF3A2530), Color(0xFF2A2230), Color(0xFF1D2433)][i]);
+            _fighter(canvas, fs[1], Offset(906 + i * 76.0, y), size - i * .12, right: false, dark: const [Color(0x00000000), Color(0xFF3A2530), Color(0xFF2A2230), Color(0xFF1D2433)][i]);
           }
-          _fighter(canvas, fs[4], const Offset(930, y), 1.75, right: false); // (the first Ember: its own fighter, it gets hit)
-          _fighter(canvas, fs[0], const Offset(690, y), 1.75);
+          _fighter(canvas, fs[4], const Offset(906, y), size, right: false); // (the first Ember: its own fighter, it gets hit)
+          _fighter(canvas, fs[0], const Offset(707, y), size);
         case MenuItem.twoPlayer:
-          _fighter(canvas, fs[1], const Offset(1050, y), 2.05, right: false);
-          _fighter(canvas, fs[0], const Offset(790, y), 2.05);
+          _fighter(canvas, fs[1], const Offset(1012, y), size, right: false);
+          _fighter(canvas, fs[0], const Offset(828, y), size);
         case MenuItem.party:
           const order = [0, 2, 3, 1]; // Prism, Moss, Violet, Ember
           for (var i = 0; i < order.length; i++) {
-            _fighter(canvas, fs[order[i]], Offset(665 + i * 165.0, y), 1.45, right: i < 2);
+            _fighter(canvas, fs[order[i]], Offset(665 + i * 165.0, y), size, right: i < 2);
           }
         case MenuItem.howToPlay:
           _fighter(canvas, fs[0], const Offset(880, y), 2.05);
@@ -374,7 +377,7 @@ class MenuScreens {
     } else {
       backdrop(canvas);
     }
-    MenuText.draw(canvas, 'SETTINGS', const Offset(640, 74), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'SETTINGS', const Offset(640, 74), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     for (final item in SettingItem.values) {
       final line = SettingsLine.values[item.index], on = flow.settingsChoice == line, r0 = MenuLayout.settingsRow(item.index);
       // SCREEN SHAKE just changed: its strip shakes a little at the new level.
@@ -402,7 +405,7 @@ class MenuScreens {
 
   void _scores(Canvas canvas) {
     backdrop(canvas);
-    MenuText.draw(canvas, 'HIGH SCORES', const Offset(640, 66), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'HIGH SCORES', const Offset(640, 66), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     MenuText.draw(canvas, 'Survival: fighters beaten in one run', const Offset(640, 112), 24, MenuColours.grey, align: 0.5);
     final rows = game.leaderboard.entries;
     for (var i = 0; i < rows.length && i < 10; i++) {
@@ -427,7 +430,7 @@ class MenuScreens {
   void _party(Canvas canvas) {
     backdrop(canvas);
     final party = flow.party;
-    MenuText.draw(canvas, 'PARTY 2-4', const Offset(640, 62), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'PARTY 2-4', const Offset(640, 62), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     _joinHint(canvas, party);
     for (var i = 0; i < party.slots.length; i++) {
       final slot = party.slots[i], r = roster[i], card = MenuLayout.partyCard(i), k = motion.joined[i];
@@ -499,7 +502,7 @@ class MenuScreens {
     final c = MenuLayout.pauseCard, h = c.height * max(0.02, u);
     MenuArt.card(canvas, Rect.fromCenter(center: c.center, width: c.width, height: h), const Color(0xFF132235), MenuColours.paperLight);
     if (u < 0.9) return;
-    MenuText.draw(canvas, 'PAUSED', const Offset(640, 166), 54, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'PAUSED', const Offset(640, 166), 54, MenuColours.white, align: 0.5, bold: true, display: true);
     for (final item in PauseItem.values) {
       _strip(canvas, item, MenuLayout.pauseStrip(item.index), item.index, item == flow.pauseChoice, ScreenFlow.pauseLabels[item]!, size: 31, delay: 0);
     }
@@ -508,7 +511,7 @@ class MenuScreens {
   void _stillThere(Canvas canvas) {
     MenuArt.fillView(canvas, const Color(0x99050A10));
     MenuArt.card(canvas, Rect.fromCenter(center: const Offset(640, 360), width: 620, height: 340), const Color(0xFF132235), MenuColours.paperLight);
-    MenuText.draw(canvas, 'STILL THERE?', const Offset(640, 245), 54, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'STILL THERE?', const Offset(640, 245), 54, MenuColours.white, align: 0.5, bold: true, display: true);
     MenuText.draw(canvas, game.lastInput == InputKind.touch ? 'Tap to keep playing' : 'Press any key to keep playing', const Offset(640, 322), 28, MenuColours.cream, align: 0.5);
     MenuText.draw(canvas, '${flow.stillThereLeft.ceil()}', const Offset(640, 430), 64, const Color(0xFFFFEB3B), align: 0.5, bold: true);
   }
@@ -527,7 +530,7 @@ class MenuScreens {
   void _initials(Canvas canvas) {
     backdrop(canvas);
     final e = flow.entry!;
-    MenuText.draw(canvas, 'NEW HIGH SCORE!', const Offset(640, 82), 62, const Color(0xFF6EC1EE), align: 0.5, bold: true);
+    MenuText.draw(canvas, 'NEW HIGH SCORE!', const Offset(640, 82), 62, const Color(0xFF6EC1EE), align: 0.5, bold: true, display: true);
     final n = game.match.run.beaten;
     MenuText.draw(canvas, 'You beat $n ${n == 1 ? 'fighter' : 'fighters'}', const Offset(640, 142), 32, MenuColours.white, align: 0.5);
     for (var i = 0; i < InitialsEntry.length; i++) {

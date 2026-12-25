@@ -2,7 +2,6 @@ import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reflex_fighters/game/arena_themes.dart';
 import 'package:reflex_fighters/game/art_style.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
 import 'package:reflex_fighters/game/screens.dart';
@@ -47,7 +46,7 @@ void main() {
       expect(game.showsMenuLook, isFalse);
       expect(game.backdropShown, a.backdropId);
       expect(game.backdropShown, isNot('desk'));
-      expect(game.demoArenaLine, '${a.name} · ${ArenaThemes.byId(a.themeId).name}');
+      expect(game.demoArenaLine, a.name); // (just the name: its flag in front, no country)
       draw(game);
       seen.add(a.backdropId);
       if (round == 2) break;

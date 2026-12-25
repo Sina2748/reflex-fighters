@@ -168,6 +168,7 @@ class _Placed {
   late FoldedPart part;
   double x = 0, y = 0, angle = 0, stretch = 1; // angle in degrees (canvas turn), stretch along the bone
   bool frontArm = false;
+  bool lower = false; // a leg or the belt: the lower half when a saw cuts the fighter in two
 }
 
 class _Smear {
@@ -257,6 +258,7 @@ class FoldedPrismArt extends FighterArt {
   static const double rebuildTime = 0.35; // scraps fly back into the fighter
   static const double rebuildDrop = 0.2; // scraps still in the air when the round starts drop straight down first
   static const double koLandBy = 4; // every scrap has landed by then
+  static const double cutTopple = 500; // a cut half topples over faster and faster (degrees per second, per second)
   static const double previewTime = 2; // Test Lab preview: rebuilt after this long
   static const int confettiCount = 16;
   static const Color _smokeColor = Color(0xFFD9D0BE); // grey-cream
@@ -288,6 +290,7 @@ class FoldedPrismArt extends FighterArt {
   final List<KoBit> _confetti = [], _bubbles = [];
   final List<Offset> _groupMiddle = [Offset.zero, Offset.zero], _groupAt = [Offset.zero, Offset.zero], _groupV = [Offset.zero, Offset.zero];
   final List<double> _groupTurn = [0, 0], _groupSpin = [0, 0];
+  final List<double> _groupLow = [0, 0]; // each half's lowest point last frame (the ground is looked for below it)
   final List<bool> _groupLanded = [false, false];
   final Float64List _koMatrix = Float64List(16);
   final Path _koPath = Path();
@@ -387,6 +390,9 @@ class FoldedPrismArt extends FighterArt {
 
   /// The scraps of the knockout now (world pixels).
   List<Scrap> get scraps => List.unmodifiable(_scraps);
+
+  /// The body part [s] came from (the tests).
+  FoldedPart partOf(Scrap s) => _placed[s.part]!.part;
 
   /// Rebuilding after a knockout (the scraps flying back).
   bool get rebuilding => _rebuildT != null;
@@ -1368,12 +1374,12 @@ class FoldedPrismArt extends FighterArt {
           s.delay = 0.8 * ((f.position.y - s.centre.dy) / f.size.y).clamp(0.0, 1.0);
         }
       case KoEffect.cut:
-        // A clean diagonal cut through the middle: two halves slide apart along it and fall.
-        final mid = Offset(f.position.x, f.position.y - f.size.y * 0.5), along = Offset(side, -1) / sqrt2;
+        // A clean cut at the waist, by body part (not by a line, so the arms always go with the top whichever way the
+        // fighter faces): the legs and the belt are the lower half, the rest the upper. The halves come apart and fall.
+        final mid = Offset(f.position.x, f.position.y - f.size.y * 0.5);
         final sums = [Offset.zero, Offset.zero], counts = [0, 0];
         for (final s in _scraps) {
-          final d = s.centre - mid;
-          s.group = along.dx * d.dy - along.dy * d.dx < 0 ? 0 : 1; // 0: the upper half (front side up)
+          s.group = _placed[s.part]!.lower ? 1 : 0; // 0: the upper half, 1: the lower
           sums[s.group] += s.centre;
           counts[s.group]++;
         }
@@ -1382,11 +1388,12 @@ class FoldedPrismArt extends FighterArt {
           _groupAt[g] = Offset.zero;
           _groupTurn[g] = 0;
           _groupLanded[g] = false;
+          _groupLow[g] = f.position.y - 2;
         }
-        _groupV[0] = Offset(side * 130, -50); // the top half slides off forward along the cut and topples...
-        _groupV[1] = Offset(-side * 40, -10); // ...the legs topple back
-        _groupSpin[0] = side * 95;
-        _groupSpin[1] = -side * 130;
+        _groupV[0] = Offset(-side * 190, -50); // the top half falls back...
+        _groupV[1] = Offset(side * 80, -10); // ...the legs topple forward
+        _groupSpin[0] = -side * 95;
+        _groupSpin[1] = side * 130;
         _addConfetti(f);
       case KoEffect.soggy:
         break;
@@ -1459,34 +1466,55 @@ class FoldedPrismArt extends FighterArt {
     }
   }
 
-  /// The two halves of a clean cut, each moving as one.
+  /// The two halves of a clean cut, each moving as one: it falls to whatever is under its middle (not the first thing
+  /// any piece touches) and topples over until it lies flat (turned 90 degrees). Only then has it landed. A half whose
+  /// middle comes down in the sea or lava is gone.
   void _stepCut(double dt, Fighter f) {
     for (final g in [0, 1]) {
       if (_groupLanded[g]) continue;
+      // Toppling, faster and faster, up to lying flat.
+      final flat = _groupSpin[g].sign * 90;
+      _groupSpin[g] += _groupSpin[g].sign * cutTopple * dt;
+      final turn = _groupTurn[g] + _groupSpin[g] * dt;
+      _groupTurn[g] = flat > 0 ? min(flat, turn) : max(flat, turn);
       _groupV[g] = Offset(_groupV[g].dx * pow(0.5, dt).toDouble(), _groupV[g].dy + 900 * dt);
       _groupAt[g] += _groupV[g] * dt;
-      _groupTurn[g] += _groupSpin[g] * dt;
-      var lowest = -double.infinity, landedAt = 0.0;
-      for (final s in _scraps.where((s) => s.group == g)) {
+      final half = _scraps.where((s) => s.group == g);
+      var low = -double.infinity;
+      for (final s in half) {
         s
           ..at = _groupMiddle[g] + _groupAt[g] + turned(s.centre - _groupMiddle[g], _groupTurn[g])
           ..turn = _groupTurn[g];
-        final ground = _groundUnder(f, s.at.dx, s.at.dy - 30);
-        if (s.at.dy - ground > lowest) {
-          lowest = s.at.dy - ground;
-          landedAt = ground;
-        }
+        low = max(low, s.at.dy);
       }
-      if (lowest >= -2 || _koT > koLandBy) {
-        _groupAt[g] -= Offset(0, lowest + 2); // (resting on the floor)
+      // The ground under its middle (below where it was last frame: a ledge it has fallen past doesn't count).
+      final x = _groupMiddle[g].dx + _groupAt[g].dx;
+      final ground = _groundUnder(f, x, min(_groupLow[g], low)), touching = low >= ground - 2 || _koT > koLandBy;
+      if (touching && ground >= f.floorY - 0.5 && _intoFloorHazard(f, x)) {
+        // (Into the sea or lava: the whole half.)
+        for (final s in half) {
+          s.gone = true;
+        }
         _groupLanded[g] = true;
-        for (final s in _scraps.where((s) => s.group == g)) {
-          s
-            ..at = _groupMiddle[g] + _groupAt[g] + turned(s.centre - _groupMiddle[g], _groupTurn[g])
-            ..landed = true;
-          if (landedAt >= f.floorY - 0.5 && _intoFloorHazard(f, s.at.dx)) s.gone = true;
+        continue;
+      }
+      if (touching) {
+        // Resting on the ground, still toppling: it lands once it lies flat.
+        final up = Offset(0, ground - 2 - low);
+        _groupAt[g] += up;
+        for (final s in half) {
+          s.at += up;
+        }
+        low = ground - 2;
+        _groupV[g] = Offset(_groupV[g].dx * pow(0.02, dt).toDouble(), 0); // (it slides to a stop)
+        if (_groupTurn[g] == flat || _koT > koLandBy) {
+          _groupLanded[g] = true;
+          for (final s in half) {
+            s.landed = true;
+          }
         }
       }
+      _groupLow[g] = low;
     }
   }
 
@@ -1782,13 +1810,14 @@ class FoldedPrismArt extends FighterArt {
     _armOutline.reset();
     final b = body, fl = flap.value;
 
-    void put(FoldedPart part, Offset at, double angle, {double stretch = 1, bool frontArm = false}) {
+    void put(FoldedPart part, Offset at, double angle, {double stretch = 1, bool frontArm = false, bool lower = false}) {
       final pl = _placed[_count++]!
         ..part = part
         ..x = at.dx
         ..y = at.dy
         ..angle = angle
         ..stretch = stretch
+        ..lower = lower
         ..frontArm = frontArm;
       final r = angle * pi / 180, c = cos(r), s = sin(r);
       _matrix
@@ -1808,22 +1837,22 @@ class FoldedPrismArt extends FighterArt {
     put(b.upperArmB[litSide(p.uaB)]!, j.shoulderB, -p.uaB);
     put(b.forearmB[litSide(p.faB)]!, j.elbowB, -p.faB);
     put(b.fistB, j.handB, -p.faB);
-    put(b.thighB[litSide(p.thB)]!, j.hipB, -p.thB);
-    put(b.shinB[litSide(p.shB)]!, j.kneeB, -p.shB);
-    put(b.footB, j.ankleB, p.footB);
-    put(b.thighF[litSide(p.thF)]!, j.hipF, -p.thF);
-    put(b.shinF[litSide(p.shF)]!, j.kneeF, -p.shF);
-    put(b.footF, j.ankleF, p.footF);
+    put(b.thighB[litSide(p.thB)]!, j.hipB, -p.thB, lower: true);
+    put(b.shinB[litSide(p.shB)]!, j.kneeB, -p.shB, lower: true);
+    put(b.footB, j.ankleB, p.footB, lower: true);
+    put(b.thighF[litSide(p.thF)]!, j.hipF, -p.thF, lower: true);
+    put(b.shinF[litSide(p.shF)]!, j.kneeF, -p.shF, lower: true);
+    put(b.footF, j.ankleF, p.footF, lower: true);
     // Torso, then the belt: the tails and skirt panels trail with the flap.
     put(b.torso, j.pelvis, p.lean);
     final fa = p.lean + fl, ta = p.lean + fl * 2.2;
-    put(b.belt.tailLow, j.pelvis, ta);
-    put(b.belt.tailHigh, j.pelvis, ta * 0.8);
-    put(b.belt.panelBack, j.pelvis, fa);
-    put(b.belt.panelMiddle, j.pelvis, fa * 0.7 + p.lean * 0.3);
-    put(b.belt.panelFront, j.pelvis, fa);
-    put(b.belt.band, j.pelvis, p.lean);
-    put(b.belt.knot, j.pelvis, p.lean);
+    put(b.belt.tailLow, j.pelvis, ta, lower: true);
+    put(b.belt.tailHigh, j.pelvis, ta * 0.8, lower: true);
+    put(b.belt.panelBack, j.pelvis, fa, lower: true);
+    put(b.belt.panelMiddle, j.pelvis, fa * 0.7 + p.lean * 0.3, lower: true);
+    put(b.belt.panelFront, j.pelvis, fa, lower: true);
+    put(b.belt.band, j.pelvis, p.lean, lower: true);
+    put(b.belt.knot, j.pelvis, p.lean, lower: true);
     final a = p.lean + p.head;
     final ember = b.emberHead, crown = b.crownHead;
     if (crown != null) {

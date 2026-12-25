@@ -226,7 +226,7 @@ void main() {
     expect(seen, hasLength(10));
     for (var i = 1; i < seen.length; i++) {
       expect(seen[i], isNot(seen[i - 1]), reason: 'round ${i + 1}: the same arena again');
-      final list = Arenas.playable.map((a) => a.id).toList();
+      final list = game.match.arenas.map((a) => a.id).toList(); // (the page's shuffled order)
       expect(list.indexOf(seen[i]), (list.indexOf(seen[i - 1]) + 1) % list.length); // (the next one)
     }
     expect(seen.where(Arenas.retired.contains), isEmpty);

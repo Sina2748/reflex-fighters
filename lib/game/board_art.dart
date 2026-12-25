@@ -30,6 +30,9 @@ TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title:
 void _write(Canvas canvas, String text, double x, double y, double size, Color colour, Anchor anchor) =>
     _style(size, colour).render(canvas, text, Vector2(x, y), anchor: anchor);
 
+/// The board's title, "KING OF THE BOOTH", in the graffiti font.
+final TextPaint boardTitlePaint = UiText.paint(56, boardWhite, title: true, display: true);
+
 /// A little crown made of shapes, centred on [centre].
 void drawCrown(Canvas canvas, Offset centre) {
   final c = centre;
@@ -61,7 +64,7 @@ void drawBoard(
   double clock = 0,
 }) {
   const cx = 640.0;
-  _write(canvas, 'KING OF THE BOOTH', cx, boardTitleY, 56, boardWhite, Anchor.center);
+  boardTitlePaint.render(canvas, 'KING OF THE BOOTH', Vector2(cx, boardTitleY), anchor: Anchor.center);
   if (entries.isEmpty) {
     _write(canvas, 'No runs yet - be the first!', cx, 300, 34, boardGrey, Anchor.center);
   }

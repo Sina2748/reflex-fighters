@@ -394,7 +394,7 @@ class Pieces {
     addTo: (v, p) => p.ledges.add(SolidLedge(centreX: _n(v, 'x'), height: _n(v, 'height'), material: materialOf(v['material']))),
   );
 
-  /// A tree: a solid trunk (40 x 400, its top to stand on) with three branches like ledges.
+  /// A tree: a trunk (40 x 400, background: nothing bumps into it; its top to stand on) with three branches like ledges.
   static final tree = PieceKind(
     id: 'tree',
     label: 'Tree',

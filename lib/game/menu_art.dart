@@ -5,7 +5,7 @@ import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextAlign, Te
 
 import 'ui_text.dart';
 
-// The menus' look (Task "new menus"): folded paper strips, cards, chips, the drifting paper mountains and planes,
+// The menus' look (Task "new menus"): folded paper strips, cards, chips (the background is in origami_backdrop.dart),
 // the logo, the gear, the podium and the crown, and every number for where things are (the drawing and the click
 // areas both read [MenuLayout], so they never drift apart) and how they move (MenuTiming). Every Paint, Path, shader
 // and text layout is made once and reused: [made] counts the ones made, so the tests can check none is made per frame.
@@ -36,10 +36,13 @@ abstract final class MenuLayout {
   static const Rect titlePrompt = Rect.fromLTWH(535, 673, 210, 38);
 
   // Main menu: the logo, six strips, the stage and its help line.
+  static const Offset titleLogo = Offset(640, 146); // the title's logo, centred here (clear of the demo's arena line in the corner)
+  static const double titleLogoSize = 104;
   static const Offset menuLogo = Offset(86, 96);
   static const double menuLogoSize = 66;
   static Rect menuStrip(int i) => Rect.fromLTWH(80, 176 + i * 80.0, 410, 70);
   static const double stageFloorY = 566, stageLeft = 560;
+  static const double stageFighterSize = 1.45; // the stage fighters for 1 PLAYER, 2 PLAYERS and PARTY 2-4
   static const Offset menuHelp = Offset(920, 636);
 
   // Settings: four rows, then RESET SETTINGS and BACK side by side, the help line.
@@ -99,34 +102,38 @@ abstract final class MenuTiming {
   static const double rowStagger = 0.03; // high score rows unfold one after another
   static const double joinUnfold = 0.25; // a joined fighter's silhouette unfolds into colour
   static const double pauseOpen = 0.22; // the pause card folds open from its middle
-  static const double mountainDrift = 18; // the menus' paper mountains drift this far, slowly
-  static const double planeAlpha = 0.35;
   static const double promptFloat = 2; // PRESS ANY KEY floats up and down this much
 }
 
-/// The menu text, laid out once per text, size, colour and weight, and kept.
+/// The menu text, laid out once per text, size, colour, weight and font ([display]: the graffiti one), and kept.
 abstract final class MenuText {
-  static final Map<(String, double, int, bool), TextPainter> _laid = {};
+  static final Map<(String, double, int, bool, bool), TextPainter> _laid = {};
 
-  static TextPainter layout(String text, double size, Color colour, {bool bold = false}) {
-    return _laid.putIfAbsent((text, size, colour.toARGB32(), bold), () {
+  static TextPainter layout(String text, double size, Color colour, {bool bold = false, bool display = false}) {
+    return _laid.putIfAbsent((text, size, colour.toARGB32(), bold, display), () {
       menuArtMade++;
       return TextPainter(
-          text: TextSpan(text: text, style: UiText.style(size, colour, title: bold, fullSize: true)), textAlign: TextAlign.left, textDirection: TextDirection.ltr)
+          text: TextSpan(text: text, style: UiText.style(size, colour, title: bold, fullSize: true, display: display)),
+          textAlign: TextAlign.left,
+          textDirection: TextDirection.ltr)
         ..layout();
     });
   }
 
   /// Draw [text] [size] high (on screen) with its [align] point at [at] (0 left, 0.5 centre, 1 right), vertically
   /// centred on [at]. Returns its width.
-  static double draw(Canvas canvas, String text, Offset at, double size, Color colour, {double align = 0, bool bold = false}) {
+  static double draw(Canvas canvas, String text, Offset at, double size, Color colour, {double align = 0, bool bold = false, bool display = false}) {
     if (text.isEmpty) return 0;
-    final tp = layout(text, size, colour, bold: bold);
+    final tp = layout(text, size, colour, bold: bold, display: display);
     tp.paint(canvas, Offset(at.dx - tp.width * align, at.dy - tp.height / 2));
     return tp.width;
   }
 
-  static double width(String text, double size, {bool bold = false}) => layout(text, size, MenuColours.white, bold: bold).width;
+  /// Every text laid out so far, and whether in the graffiti font (the tests).
+  static Iterable<(String text, bool display)> get laidOut => _laid.keys.map((k) => (k.$1, k.$5));
+
+  static double width(String text, double size, {bool bold = false, bool display = false}) =>
+      layout(text, size, MenuColours.white, bold: bold, display: display).width;
 }
 
 Paint _paint(Color c) {
@@ -245,48 +252,23 @@ abstract final class MenuArt {
     _poly(canvas, const [Offset(l, y), Offset(1280, y), Offset(1280, y + 10), Offset(l - 3, y + 10)], _fill..color = MenuColours.paperLight);
   }
 
-  /// The menus' background: three folded paper mountains, drifting a little sideways ([time]; still when [calm]), and
-  /// three small dim paper planes gliding across.
-  static void backdrop(Canvas canvas, double time, {bool calm = false}) {
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 1280, 720), _fill..color = MenuColours.background);
-    final s = calm ? 0.0 : sin(time * 0.12) * MenuTiming.mountainDrift;
-    void mountain(double x, double top, double l, double r, Color a, Color b) {
-      _poly(canvas, [Offset(x - l, 720), Offset(x, top), Offset(x + r * .32, 720)], _fill..color = a);
-      _poly(canvas, [Offset(x, top), Offset(x + r, 720), Offset(x + r * .32, 720)], _fill..color = b);
-    }
-
-    mountain(1010 + s * .5, 250, 420, 470, const Color(0xFF111E2D), const Color(0xFF14233A));
-    mountain(125 + s, 300, 330, 400, const Color(0xFF152230), const Color(0xFF1A2A45));
-    mountain(700 + s * .8, 380, 300, 360, const Color(0xFF152230), const Color(0xFF1A2A45));
-    if (calm) return;
-    for (var i = 0; i < 3; i++) {
-      final u = (time * (.018 + i * .006) + i * .37) % 1, x = -60 + u * 1400, y = 90 + i * 70 + sin(time * .8 + i * 2) * 16;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(cos(time * .8 + i * 2) * .12);
-      _poly(canvas, const [Offset(-22, -8), Offset(24, 0), Offset(-14, 3)], _fill..color = MenuColours.cream.withValues(alpha: MenuTiming.planeAlpha));
-      _poly(canvas, const [Offset(-14, 3), Offset(24, 0), Offset(-18, 13)], _fill..color = const Color(0xFF8D8468).withValues(alpha: MenuTiming.planeAlpha));
-      canvas.restore();
-    }
-  }
-
-  /// "REFLEX FIGHTERS", [size] high, its left end (or centre, [centred]) at [at]. [open] (0..): how far the letters
+  /// "FOLDED FIGHTERS", [size] high, its left end (or centre, [centred]) at [at]. [open] (0..): how far the letters
   /// have folded open (each letter [MenuTiming.logoLetter] long, [MenuTiming.logoStagger] after the one before); a
   /// large value: all open.
-  static const String _logo = 'REFLEX FIGHTERS';
+  static const String _logo = 'FOLDED FIGHTERS';
   static void logo(Canvas canvas, Offset at, double size, {bool centred = false, double open = 99}) {
-    final full = MenuText.width(_logo, size, bold: true);
+    final full = MenuText.width(_logo, size, bold: true, display: true);
     var x = centred ? at.dx - full / 2 : at.dx;
     for (var i = 0; i < _logo.length; i++) {
-      final ch = _logo[i], w = MenuText.width(ch, size, bold: true);
+      final ch = _logo[i], w = MenuText.width(ch, size, bold: true, display: true);
       final u = ((open - i * MenuTiming.logoStagger) / MenuTiming.logoLetter).clamp(0.0, 1.0);
       if (u > 0 && ch != ' ') {
         final e = _back(u);
         canvas.save();
         canvas.translate(x, at.dy);
         canvas.scale(1, max(0.02, e));
-        MenuText.draw(canvas, ch, const Offset(3, 4), size, const Color(0x88000000), bold: true);
-        MenuText.draw(canvas, ch, Offset.zero, size, MenuColours.white, bold: true);
+        MenuText.draw(canvas, ch, const Offset(3, 4), size, const Color(0x88000000), bold: true, display: true);
+        MenuText.draw(canvas, ch, Offset.zero, size, MenuColours.white, bold: true, display: true);
         canvas.restore();
       }
       x += w;

@@ -106,7 +106,7 @@ class ScreenFlow {
   }
 
   /// How to Play's pages (Task 8.1): 1 MOVES, 2 ITEMS, 3 ARENA.
-  static const int howToPages = 6; // (HowToPlay.pages: two each of MOVES, ITEMS and ARENA, Task 8.9)
+  static const int howToPages = 8; // (HowToPlay.pages: two each of MOVES, ITEMS, ARENA and STATIONS, Task 8.9)
 
   /// The How to Play page showing (0 is the first).
   int howToPage = 0;

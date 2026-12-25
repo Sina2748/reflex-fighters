@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
-import 'arena_themes.dart';
 import 'frame_time.dart' as frame;
 import 'arena_builder.dart';
 import 'arenas.dart';
@@ -89,7 +88,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
-  static const double titleY = 130; // "REFLEX FIGHTERS" (also over the main menu)
+  static const double titleY = 130; // "FOLDED FIGHTERS" (also over the main menu)
   static const double titleLineY = 218; // the changing line under it
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
   static const int labelPriority = 160; // the small corner labels (QA / DEV, the version, DEMO / Sound off): over the menus
@@ -100,14 +99,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double arenaNameFightScale = 0.7;
   static const double arenaNameFightOpacity = 0.7;
   static const double arenaNameMoveTime = 0.3; // (it glides up over this long)
+  static const double demoArenaY = 54; // the title demo's arena line (the middle of it), under DEMO, in the fight's look
+  static const double demoPinnedNoteY = 72; // QA's "Arena pinned (Test Lab)" (its top), under that line
   static const double titleBandTop = 20; // a soft dark band behind the title text...
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
-
-
-  // --- "Tab  controls" during a match ---
-  static const double controlsHintSize = 20; // (before UiText.scale)
-  static const Color controlsHintColour = Color(0x99B0BEC5); // grey, faint
 
   // --- Hit feedback tuning ("game feel") ---
   static const double sparkTime = 0.12;
@@ -694,9 +690,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final List<TextComponent> _corners;
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
-  late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
   late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under the demo's arena name
-  late final TextComponent _demoArena; // the title demo's arena, "Iron Lace · France", under DEMO
+  late final _ArenaName _demoArena; // the title demo's arena under DEMO: its flag and name, drawn as in a fight
 
   /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
   String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
@@ -815,15 +810,40 @@ class FighterGame extends FlameGame with KeyboardEvents {
   (String text, String? flag, double opacity, double size, Offset at) get arenaNameShown =>
       (_arenaLabel.text, _arenaLabel.showsFlag ? _arenaLabel.flag : null, _arenaLabel.opacity, _arenaLabel.size, _arenaLabel.at);
 
+  /// Which font each kind of text is drawn in (the tests): the big words in the graffiti font, the rest in Fredoka.
+  Map<String, String?> get fontsUsed {
+    String? family(TextComponent t) => (t.textRenderer as TextPaint).style.fontFamily;
+    return {
+      'banner': family(_banner),
+      'winner': family(_winner),
+      'spotlight winner': _Screens._style(84, white).style.fontFamily,
+      'pop': _Pop._text.style.fontFamily,
+      'whoosh': _Whoosh._text.style.fontFamily,
+      'splash': _Splash._water.style.fontFamily,
+      'sizzle': _Splash._lava.style.fontFamily,
+      'timer': family(_timer),
+      'corner name': family(_corners.first),
+      'arena name': _ArenaName._style.style.fontFamily,
+      'final score': family(_finalScore),
+      'streak line': family(_streakLine),
+      'spotlight label': _Screens._style(28, white).style.fontFamily,
+    };
+  }
+
   /// The flag in front of the title demo's arena line (null: no line, or no flag).
   String? get demoArenaFlag => demoArenaLine.isEmpty ? null : Flags.themeFor(match.arena);
 
-  /// The title demo's arena, small under DEMO: "Iron Lace · France" ('' when the demo isn't running).
+  /// The title demo's arena under DEMO: just its name, "Iron Lace" (its flag in front; '' when the demo isn't running).
   String get demoArenaLine {
     final a = match.arena;
     if (!flow.demoRunning || a == null) return '';
-    return '${a.name} · ${ArenaThemes.byId(a.themeId).name}';
+    return a.name;
   }
+
+  /// The title demo's arena line as drawn now: its text, flag, opacity, size and where it is in the 1280 x 720 view
+  /// (the tests).
+  (String text, String? flag, double opacity, double size, Rect box) get demoArenaShown =>
+      (_demoArena.text, _demoArena.showsFlag ? _demoArena.flag : null, _demoArena.opacity, _demoArena.size, _demoArena.rect);
 
   /// The floor line in the world.
   double get floorY => _arena.floorY;
@@ -1147,13 +1167,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
         settings: LinkedSettings(get: _settingNow, set: _setSetting, defaults: _settingDefault),
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
+    match.arenas = Arenas.shuffled(Random()); // a new order each time the page opens (no two of a country in a row)
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
     lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds,
         cameraFx: _labCameraFx, trauma: () => fx.trauma);
     arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
-    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
+    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true, display: true);
     camera.viewport.add(_arenaLabel = _ArenaName());
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
@@ -1238,19 +1259,20 @@ class FighterGame extends FlameGame with KeyboardEvents {
     world.add(_ThrownDarts(this));
     _beaten = _text(Vector2(arenaWidth / 2, 100), 26, anchor: Anchor.topCenter);
     _corners = [for (var i = 0; i < match.all.length; i++) _cornerText(roster[i])];
-    _controlsHint = _text(Vector2(arenaWidth / 2, arenaHeight - 16), controlsHintSize, anchor: Anchor.bottomCenter, color: controlsHintColour);
 
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey, priority: labelPriority);
-    _demoArena = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: controlsHintColour);
-    _pinnedNote = _text(Vector2(arenaWidth - 16, 60), 15, anchor: Anchor.topRight, color: grey);
+    // The demo's arena: the same look as the name during a fight (the small one under the timer), its right end here.
+    camera.viewport.add(_demoArena = _ArenaName(align: 1)
+      ..at = const Offset(arenaWidth - 16, demoArenaY)
+      ..size = arenaNameFightScale
+      ..opacity = arenaNameFightOpacity);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, demoPinnedNoteY), 15, anchor: Anchor.topRight, color: grey);
 
-    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
+    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true, display: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
-    // A small flag in front of the title demo's arena line.
-    camera.viewport.add(_FlagBeside(_demoArena, () => demoArenaFlag, height: 12, gap: 7));
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
 
@@ -1530,13 +1552,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
-      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false, int priority = 0}) {
+      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false, bool display = false, int priority = 0}) {
     final t = TextComponent(
       text: '',
       position: pos,
       anchor: anchor,
       priority: priority,
-      textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize),
+      textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize, display: display),
     );
     camera.viewport.add(t); // on-screen text stays put while the camera moves
     return t;
@@ -1688,7 +1710,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final survival = match.mode == GameMode.survival;
     _beaten.text = inPlay && survival ? 'BEATEN: ${match.run.beaten}' : '';
 
-    // During play: a short name in each corner, and a faint "Tab  controls" at the bottom (not in the demo).
+    // During play: a short name in each corner.
     for (var i = 0; i < _corners.length; i++) {
       // (Player 2 says when the CPU plays it, as always; player 1's label never did. Only the fighters playing.)
       final f = match.all[i];
@@ -1700,11 +1722,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _corners[i].textRenderer = UiText.paint(30, dim ? roster[i].colour.withValues(alpha: 0.4) : roster[i].colour);
       }
     }
-    _controlsHint.text = screen == Screen.playing && !match.demo && lastInput != InputKind.touch ? 'Tab  controls' : '';
     _title.text = ''; // (the logo is drawn by the menu art now, folding open: see MenuArt.logo)
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
-    _demoArena.text = demoArenaLine;
+    _demoArena
+      ..text = demoArenaLine
+      ..flag = demoArenaFlag;
     _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
@@ -1728,7 +1751,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
       final colour = rosterFor(max(1, _winnerColorFor)).colour;
-      _winner.textRenderer = UiText.paint(88, colour, title: true);
+      _winner.textRenderer = UiText.paint(88, colour, title: true, display: true);
       _streakLine.textRenderer = UiText.paint(32, colour);
     }
 
@@ -1813,7 +1836,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
     _arenaLabel.text = '';
-    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine]) {
+    _demoArena.text = '';
+    for (final t in [_banner, _timer, _beaten, ..._corners, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -2058,11 +2082,11 @@ class _Screens extends PositionComponent {
   static const Color dim = Color(0x99000000); // laid over the frozen match
   static const Color boxColour = Color(0xF00E1A2B);
 
-  static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
+  static const double titleSize = 56; // a screen's own title ("PRISM WINS!"...) is this big or bigger, in the graffiti font
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
 
-  static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
+  static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize, display: size >= titleSize);
 
   void _write(Canvas canvas, String text, double x, double y, double size,
       {Color colour = FighterGame.white, Anchor anchor = Anchor.center}) {
@@ -3217,7 +3241,7 @@ class _Pop extends PositionComponent {
   _Pop(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = UiText.paint(34, const Color(0xFFFFEB3B), title: true);
+  static final _text = UiText.paint(34, const Color(0xFFFFEB3B), title: true, display: true);
 
   @override
   void update(double dt) {
@@ -3701,7 +3725,7 @@ class _Whoosh extends PositionComponent {
   _Whoosh(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = UiText.paint(34, flameYellow, title: true);
+  static final _text = UiText.paint(34, flameYellow, title: true, display: true);
 
   @override
   void update(double dt) {
@@ -3916,8 +3940,8 @@ class _Splash extends PositionComponent {
   final bool lava;
   double _age = 0;
 
-  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true);
-  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true);
+  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true, display: true);
+  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true, display: true);
 
   @override
   void update(double dt) {
@@ -4059,11 +4083,7 @@ class _StationShots extends PositionComponent with FightOnly {
     for (final s in stations.all) {
       final m = s.missile;
       if (m != null) {
-        // A faint dotted line ahead of it, the way it flies (Task 8.5: you can see where it's heading).
-        final aim = Paint()..color = _colour(m.sender).withValues(alpha: 0.4);
-        for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
-          canvas.drawCircle(m.centre + Offset(cos(m.angle), sin(m.angle)) * d, FighterGame.aimDotSize, aim);
-        }
+        drawMissileAim(canvas, m.centre, m.angle, _colour(m.sender));
         canvas.save();
         canvas.translate(m.x, m.y);
         drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
@@ -4096,39 +4116,58 @@ class _StationShots extends PositionComponent with FightOnly {
     }
     // The missiles: folded paper rockets flying in nose first along their lines, a short white speed streak behind each.
     for (final m in stations.strikeMissiles) {
-      final back = -m.strike.direction;
-      final tail = m.nose + back * StrikeMissile.length;
-      _streak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
-      canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _streak);
-      canvas.save();
-      final mid = m.nose + back * (StrikeMissile.length / 2);
-      canvas.translate(mid.dx, mid.dy);
-      drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
-      canvas.restore();
+      drawStrikeMissile(canvas, m.nose, m.strike.direction, m.age);
     }
   }
-
-  static final Paint _fill = Paint();
-  static final Paint _streak = Paint()
-    ..strokeWidth = 3
-    ..strokeCap = StrokeCap.round;
-  static final Path _area = Path();
 
   /// The band an air strike's missiles fly along (see [Stations.strikeBand]): see-through danger yellow in the folded
   /// look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
-  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
-    final band = stations.strikeBand(a);
-    _area
-      ..reset()
-      ..moveTo(band.first.dx, band.first.dy);
-    for (final p in band.skip(1)) {
-      _area.lineTo(p.dx, p.dy);
-    }
-    _area.close();
-    final colour = ArtStyle.folded ? FighterGame.grenadeZoneColour : _colour(a.caller);
-    canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) =>
+      drawStrikeBand(canvas, stations.strikeBand(a), _colour(a.caller), strength: strength);
+}
+
+/// A station's missile's faint dotted line ahead of it ([centre], nose at [angle]), the way it flies (Task 8.5: you can
+/// see where it's heading), in its sender's [colour]. (How to Play draws it too.)
+void drawMissileAim(Canvas canvas, Offset centre, double angle, Color colour) {
+  final aim = Paint()..color = colour.withValues(alpha: 0.4);
+  for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
+    canvas.drawCircle(centre + Offset(cos(angle), sin(angle)) * d, FighterGame.aimDotSize, aim);
   }
 }
+
+/// An air strike's warning [band] (see [Stations.strikeBand]): see-through danger yellow in the folded look (as a
+/// grenade's area), the caller's [colour] in the classic one; stronger by [strength]. (How to Play draws it too.)
+void drawStrikeBand(Canvas canvas, List<Offset> band, Color colour, {required double strength}) {
+  _strikeArea
+    ..reset()
+    ..moveTo(band.first.dx, band.first.dy);
+  for (final p in band.skip(1)) {
+    _strikeArea.lineTo(p.dx, p.dy);
+  }
+  _strikeArea.close();
+  final c = ArtStyle.folded ? FighterGame.grenadeZoneColour : colour;
+  canvas.drawPath(_strikeArea, _strikeFill..color = c.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+}
+
+/// One air strike missile, its [nose] there, flying along [direction] (length 1), [age] seconds old: a folded paper
+/// rocket nose first, a short white speed streak behind it. (How to Play draws it too.)
+void drawStrikeMissile(Canvas canvas, Offset nose, Offset direction, double age) {
+  final back = -direction;
+  final tail = nose + back * StrikeMissile.length;
+  _strikeStreak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
+  canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _strikeStreak);
+  canvas.save();
+  final mid = nose + back * (StrikeMissile.length / 2);
+  canvas.translate(mid.dx, mid.dy);
+  drawMissile(canvas, atan2(direction.dy, direction.dx), flame: 0.5 + 0.5 * sin(age * 40));
+  canvas.restore();
+}
+
+final Paint _strikeFill = Paint();
+final Paint _strikeStreak = Paint()
+  ..strokeWidth = 3
+  ..strokeCap = StrokeCap.round;
+final Path _strikeArea = Path();
 
 /// Task 10.7: a quadcopter's darts left, centred on [c]: four segments of [Stations.quadBurst], each emptying as its
 /// darts go, and under them a thin line filling up through a reload. (Its paints are made once.)
@@ -4161,11 +4200,6 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
   final FighterGame game;
   double _clock = 0;
 
-  static final Paint _line = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round;
-  static final Paint _dot = Paint();
-
   @override
   void update(double dt) => _clock += dt;
 
@@ -4175,36 +4209,41 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
     final z = game.camera.viewfinder.zoom;
     for (final s in stations.all) {
       if (s.user == null || s.station.kind != StationKind.airStrike) continue;
-      drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
+      drawStrikeCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
     }
     for (final a in stations.airStrikes) {
       if (a.landed) continue; // (over: only its band fades out)
-      drawCrosshair(canvas, a.target, 1 / z,
+      drawStrikeCrosshair(canvas, a.target, 1 / z,
           pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
           countdown: a.warningLeft / Stations.airStrikeImpact);
     }
   }
+}
 
-  /// One crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the call, 0 at
-  /// the first hit): the shrinking ring round it.
-  static void drawCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
-    final r = FighterGame.crosshairSize / 2 * k * pulse;
-    _line
-      ..color = FighterGame.crosshairRed
-      ..strokeWidth = 3 * k;
-    _dot.color = FighterGame.crosshairRed;
-    canvas.drawCircle(c, r, _line);
-    canvas.drawCircle(c, r * 0.55, _line);
-    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
-      canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _line); // (across both rings, a gap in the middle)
-    }
-    canvas.drawCircle(c, r * 0.12, _dot);
-    if (countdown != null && countdown > 0) {
-      _line.strokeWidth = 2.5 * k;
-      canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _line);
-    }
+/// One air strike crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the
+/// call, 0 at the first hit): the shrinking ring round it. (How to Play draws it too.)
+void drawStrikeCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
+  final r = FighterGame.crosshairSize / 2 * k * pulse;
+  _crossLine
+    ..color = FighterGame.crosshairRed
+    ..strokeWidth = 3 * k;
+  _crossDot.color = FighterGame.crosshairRed;
+  canvas.drawCircle(c, r, _crossLine);
+  canvas.drawCircle(c, r * 0.55, _crossLine);
+  for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+    canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _crossLine); // (across both rings, a gap in the middle)
+  }
+  canvas.drawCircle(c, r * 0.12, _crossDot);
+  if (countdown != null && countdown > 0) {
+    _crossLine.strokeWidth = 2.5 * k;
+    canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _crossLine);
   }
 }
+
+final Paint _crossLine = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeCap = StrokeCap.round;
+final Paint _crossDot = Paint();
 
 /// Test Lab "Hazard gallery" (Task 7.3): a still screen with every item, hazard, wall (at every damage stage) and
 /// station side by side, in the current art style, for checking.
@@ -4527,33 +4566,51 @@ class ConfettiBit {
 }
 
 
-/// The arena's name at the start of a round, with its country's flag (if it has one) in front of it, both centred on
-/// [at]: [size] times its normal size, [opacity] 0 to 1. (Its text is laid out only when it changes; one fade Paint.)
+/// The arena's name with its country's flag (if it has one) in front of it, placed on [at] by [align]: [size] times
+/// its normal size, [opacity] 0 to 1. Used at the start of a round (centred) and on the title under DEMO (in the
+/// fight's small look), so the two look the same. (Its text is laid out only when it changes; one fade Paint.)
 class _ArenaName extends Component {
-  _ArenaName() : super(priority: 5);
+  _ArenaName({this.align = 0.5}) : super(priority: 5);
 
   static const double fontSize = 30, flagHeight = 24, flagGap = 10;
   static final TextPaint _style = UiText.paint(fontSize, FighterGame.grey);
 
+  /// Where [at] is along the line: 0.5 its middle (the fight's name), 1 its right end (the title's, under DEMO).
+  final double align;
   String text = '';
   String? flag;
   Offset at = Offset.zero;
   double size = 1, opacity = 1;
   final Paint _fade = Paint();
   String _laidOut = '';
-  double _width = 0;
+  double _width = 0, _height = 0;
 
   /// A flag is drawn with the name now.
   bool get showsFlag => text.isNotEmpty && opacity > 0 && flag != null;
 
+  void _layOut() {
+    if (_laidOut == text) return;
+    _laidOut = text;
+    final m = _style.getLineMetrics(text);
+    _width = m.width;
+    _height = m.height;
+  }
+
+  double get _flagW => flag == null ? 0.0 : Flags.widthFor(flagHeight) + flagGap;
+
+  /// Where the flag and the name are drawn, on screen (empty when nothing is).
+  Rect get rect {
+    if (text.isEmpty) return Rect.zero;
+    _layOut();
+    final w = _flagW + _width, h = max(_height, flag == null ? 0.0 : flagHeight);
+    return Rect.fromLTWH(at.dx - w * align * size, at.dy - h / 2 * size, w * size, h * size);
+  }
+
   @override
   void render(Canvas canvas) {
     if (text.isEmpty || opacity <= 0) return;
-    if (_laidOut != text) {
-      _laidOut = text;
-      _width = _style.getLineMetrics(text).width;
-    }
-    final f = flag, flagW = f == null ? 0.0 : Flags.widthFor(flagHeight) + flagGap, left = -(flagW + _width) / 2;
+    _layOut();
+    final f = flag, flagW = _flagW, left = -(flagW + _width) * align;
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.scale(size);
@@ -4562,25 +4619,5 @@ class _ArenaName extends Component {
     _style.render(canvas, text, Vector2(left + flagW, 0), anchor: Anchor.centerLeft);
     if (opacity < 1) canvas.restore();
     canvas.restore();
-  }
-}
-
-/// A small country flag in front of a line of text ([height] tall, [gap] before its left end); [flag] says which
-/// (null: none). Nothing is drawn while the text is empty.
-class _FlagBeside extends Component {
-  _FlagBeside(this.text, this.flag, {required this.height, this.gap = 8}) : super(priority: 5);
-
-  final TextComponent text;
-  final String? Function() flag;
-  final double height, gap;
-
-  @override
-  void render(Canvas canvas) {
-    final f = flag();
-    if (f == null || text.text.isEmpty) return;
-    final box = text.toRect(); // (where the text is on screen, whatever its anchor)
-    final w = Flags.widthFor(height);
-    final x = box.left - gap - w;
-    Flags.draw(canvas, f, Offset(x, box.center.dy - height / 2), height);
   }
 }

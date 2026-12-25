@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:ui';
+
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,9 +12,10 @@ import 'package:reflex_fighters/game/how_to_play.dart';
 import 'package:reflex_fighters/game/key_chips.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
+import 'package:reflex_fighters/game/stations.dart';
 import 'package:reflex_fighters/game/ui_text.dart';
 
-// Task 8.1: How to Play as three pages of animated cards.
+// Task 8.1: How to Play as pages of animated cards (now eight: MOVES, ITEMS, ARENA and STATIONS, two each).
 
 const dt = 1 / 60;
 
@@ -50,22 +54,70 @@ KeyDownEvent keyDown(LogicalKeyboardKey key) =>
 KeyUpEvent keyUp(LogicalKeyboardKey key) => KeyUpEvent(physicalKey: PhysicalKeyboardKey.keyA, logicalKey: key, timeStamp: Duration.zero);
 
 void main() {
-  test('six pages in order, never more than 4 cards on one: MOVES 1-2, ITEMS 3-4, ARENA 5-6, with their names', () {
-    expect(HowToPlay.pageNames, ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA']);
+  // The real font (the test font draws every letter as a full square): the text must fit as it is drawn.
+  setUpAll(() async {
+    final font = FontLoader(UiText.fontFamily)..addFont(File('assets/fonts/Fredoka-Variable.ttf').readAsBytes().then(ByteData.sublistView));
+    await font.load();
+  });
+
+  test('eight pages in order, never more than 4 cards on one: MOVES 1-2, ITEMS 3-4, ARENA 5-6, STATIONS 7-8, with their names', () {
+    expect(HowToPlay.pageNames, ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA', 'STATIONS', 'STATIONS']);
     expect(ScreenFlow.howToPages, HowToPlay.pages.length);
-    expect(HowToPlay.pages.length, 6);
+    expect(HowToPlay.pages.length, 8);
     String names(int page) => HowToPlay.pages[page].map((c) => c.name).join(', ');
     expect(names(0), 'Punch, Block, Jump, Dash: shove!');
     expect(names(1), 'Grab / throw away, In the air too');
     expect(names(2), 'Stick, Grenade, Darts, Jetpack');
     expect(names(3), 'Mines, Gas can, Chainsaw');
     expect(names(4), 'Spring, Fan, Spikes, Sea / lava');
-    expect(names(5), 'Walls, Lifts and ferries, Stations');
+    expect(names(5), 'Walls, Lifts and ferries');
+    expect(names(6), 'Get in, Pushed out, Recharging, Break it!');
+    expect(names(7), 'Missile, Quadcopter, Air strike');
     expect(HowToPlay.pages.every((p) => p.length <= HowToPlay.maxCards), isTrue);
     expect(HowToPlay.maxCards, 4);
     expect((HowToPlay.movesHintPage, HowToPlay.hintLinePage), (1, 5)); // (the pause / controls line, the rules line)
     expect(HowToPlay.pages[2][0].lines.single, contains('${Fighter.stickUsesPerPickup} swings'));
     expect(HowToPlay.pages[2][2].lines.single, contains('${Fighter.dartsPerBundle} throws'));
+    // The station cards' buttons: get in, then attack for each kind.
+    expect(HowToPlay.pages[6][0].buttons, [Move.getIn]);
+    expect([for (final c in HowToPlay.pages[7]) c.buttons], [[Move.attack], [Move.attack], [Move.attack]]);
+  });
+
+  test('every line of every card on all 8 pages fits inside its card (narrower than it, with room either side)', () {
+    for (var page = 0; page < HowToPlay.pages.length; page++) {
+      final cards = HowToPlay.pages[page], rects = HowToPlay.cardRects(cards.length);
+      for (var i = 0; i < cards.length; i++) {
+        final room = rects[i].width - 24;
+        final name = UiText.paint(HowToPlay.nameSize, FighterGame.white, title: true).getLineMetrics(cards[i].name).width;
+        expect(name, lessThan(room), reason: 'page ${page + 1}: ${cards[i].name}');
+        if (cards[i].buttonsBeside) {
+          // The name with its buttons beside it, for every way the buttons can show.
+          for (final style in PadStyle.values) {
+            KeyChips.style = style;
+            for (final (pad, touch) in [(false, false), (true, false), (false, true)]) {
+              expect(HowToPlay.nameRowWidth(cards[i], pad: pad, touch: touch), lessThan(room), reason: '${cards[i].name} (pad: $pad, touch: $touch, $style)');
+            }
+          }
+          KeyChips.style = PadStyle.playStation;
+        }
+        for (final line in cards[i].lines) {
+          final w = UiText.paint(HowToPlay.lineSize, FighterGame.grey).getLineMetrics(line).width;
+          expect(w, lessThan(room), reason: 'page ${page + 1}, ${cards[i].name}: "$line" is ${w.round()} wide, the card ${rects[i].width.round()}');
+        }
+      }
+    }
+  });
+
+  test('the station cards show the Stations numbers (never typed in by hand)', () {
+    String text(int page, int card) => HowToPlay.pages[page][card].lines.join(' ');
+    expect(text(6, 1), contains('After ${Stations.useTime.round()} s'));
+    expect(text(6, 2), contains('for ${Stations.rechargeTime.round()} s'));
+    expect(text(6, 3), contains('${Stations.strikesToBreak} hits break a booth. A blast counts as ${Stations.blastStrikes}.'));
+    expect(text(7, 1), contains('${Stations.quadDarts} darts, ${Stations.quadBurst} at a time'));
+    expect(text(7, 2), contains('call ${Stations.airStrikeMissiles} missiles'));
+    expect((Stations.useTime, Stations.rechargeTime, Stations.strikesToBreak, Stations.blastStrikes, Stations.quadDarts, Stations.quadBurst, Stations.airStrikeMissiles),
+        (20.0, 10.0, 7, 3, 20, 5, 8)); // (what the cards say today)
+    expect(HowToPlay.pages[7][1].name, 'Quadcopter');
   });
 
   test('the cards are a 2 x 2 grid of one size (2 cards side by side in the middle, 3 as 2 over 1), about twice the old 7-a-page ones', () {
@@ -122,7 +174,7 @@ void main() {
           expect(r.overlaps(rects[j]), isFalse);
         }
         final card = page[i];
-        final demo = HowToPlay.demoRect(r, withButtons: card.buttons.isNotEmpty, lines: card.lines.length);
+        final demo = HowToPlay.demoRect(r, withButtons: card.buttons.isNotEmpty, lines: card.lines.length, buttonsBeside: card.buttonsBeside);
         expect(demo.height, greaterThan(90), reason: card.name);
         for (final style in PadStyle.values) {
           KeyChips.style = style;
@@ -253,12 +305,12 @@ void main() {
       expect(game.flow.howToPage, 0);
       game.flow.handleKey(FlowKey.right);
       expect(game.flow.howToPage, 1);
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < ScreenFlow.howToPages - 1; i++) {
         game.flow.handleKey(FlowKey.right);
       }
       expect(game.flow.howToPage, 0); // round again
       game.flow.handleKey(FlowKey.left);
-      expect(game.flow.howToPage, 5);
+      expect(game.flow.howToPage, ScreenFlow.howToPages - 1); // (the last page: STATIONS)
       game.flow.handleKey(FlowKey.back);
       expect(game.flow.screen, Screen.mainMenu);
       run(game, 0.5);
@@ -273,10 +325,10 @@ void main() {
     testWithGame<FighterGame>('Enter turns to the next page, and on the last one goes back to the menu', newGame, (game) async {
       await game.ready();
       openHowToPlay(game);
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < ScreenFlow.howToPages - 1; i++) {
         game.flow.handleKey(FlowKey.choose);
       }
-      expect(game.flow.howToPage, 5);
+      expect(game.flow.howToPage, ScreenFlow.howToPages - 1);
       game.flow.handleKey(FlowKey.choose);
       expect(game.flow.screen, Screen.mainMenu);
     });
@@ -372,5 +424,86 @@ void main() {
       run(game, ScreenFlow.menuIdleTime + 0.2);
       expect(game.flow.screen, Screen.title);
     });
+  });
+
+  test('the station demos: each runs three loops without an error, starting each loop the same, and does what its card says', () {
+    final makers = <String, BoothDemo Function()>{
+      'Get in': GetInDemo.new,
+      'Pushed out': PushedOutDemo.new,
+      'Recharging': RechargeDemo.new,
+      'Break it!': BreakBoothDemo.new,
+      'Missile': MissileDemo.new,
+      'Quadcopter': QuadcopterDemo.new,
+      'Air strike': AirStrikeDemo.new,
+    };
+    for (final MapEntry(key: name, value: make) in makers.entries) {
+      final d = make()..start();
+      String state() => [
+            for (final f in d.fighters) '${f.position} ${f.facingRight} ${f.state} ${f.inStation != null}',
+            'inside ${d.fighters.indexOf(d.inside ?? d.fighters.first)}/${d.inside != null} used ${d.usedFor} recharge ${d.rechargeLeft} strikes ${d.strikes} broken ${d.brokenAge} held ${d.enterHeld}',
+            if (d is StationKindDemo) 'slide ${d.slide}',
+            if (d is MissileDemo) 'missile ${d.missile}',
+            if (d is QuadcopterDemo) 'drone ${d.drone?.x} ${d.drone?.dartsLeft} darts ${d.darts.length}',
+            if (d is AirStrikeDemo) 'aim ${d.aim} called ${d.called}',
+          ].join(' | ');
+      final first = state();
+      var wentIn = false, poppedOut = false, broke = false, knockedOut = false, recharged = false;
+      for (var loop = 1; loop <= 3; loop++) {
+        var frames = 0;
+        while (d.loops < loop) {
+          final wasIn = d.inside != null;
+          d.update(dt);
+          if (d.loops >= loop) break; // (the new loop has just started)
+          final recorder = PictureRecorder();
+          d.render(Canvas(recorder), const Rect.fromLTWH(0, 0, 531, 130));
+          recorder.endRecording().dispose();
+          wentIn |= !wasIn && d.inside != null;
+          poppedOut |= wasIn && d.inside == null;
+          broke |= d.brokenAge != null;
+          knockedOut |= d.fighters.any((f) => f.state == FighterState.defeated);
+          recharged |= d.rechargeLeft > 0;
+          expect(++frames, lessThan(10 * 60), reason: name);
+        }
+        expect(state(), first, reason: '$name: loop ${loop + 1} starts as the first did');
+      }
+      switch (name) {
+        case 'Get in' || 'Recharging':
+          expect(wentIn, isTrue, reason: name);
+        case 'Pushed out':
+          expect((poppedOut, recharged), (true, true), reason: name);
+        case 'Break it!':
+          expect((broke, knockedOut), (true, true), reason: name);
+        default:
+          expect(poppedOut, isTrue, reason: name);
+      }
+    }
+  });
+
+  test('page 8 is drawn closer: about 1.5 times the size of the other cards, the booth and its sign in view at the start', () {
+    double scale(CardDemo d, Rect area) => area.width / d.fitted(area).width;
+    final rects = HowToPlay.cardRects(3);
+    final closer = [
+      for (var i = 0; i < 3; i++)
+        () {
+          final card = HowToPlay.pages[7][i], d = card.demo()..start();
+          expect(card.buttonsBeside, isTrue); // (the buttons beside the name: the demo gets the height)
+          final area = HowToPlay.demoRect(rects[i], withButtons: true, lines: card.lines.length, buttonsBeside: true);
+          final shown = d.fitted(area), booth = (d as BoothDemo).booth;
+          expect(shown.contains(booth.topLeft) && shown.contains(booth.bottomRight), isTrue, reason: card.name);
+          return scale(d, area);
+        }(),
+    ];
+    final others = <double>[];
+    for (var page = 0; page < 6; page++) {
+      final rs = HowToPlay.cardRects(HowToPlay.pages[page].length);
+      for (var i = 0; i < rs.length; i++) {
+        final card = HowToPlay.pages[page][i];
+        others.add(scale(card.demo(), HowToPlay.demoRect(rs[i], withButtons: card.buttons.isNotEmpty, lines: card.lines.length)));
+      }
+    }
+    final usual = others.reduce((a, b) => a + b) / others.length;
+    for (final k in closer) {
+      expect(k / usual, inInclusiveRange(1.35, 1.75));
+    }
   });
 }

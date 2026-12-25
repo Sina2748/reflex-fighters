@@ -77,7 +77,7 @@ void main() {
       expect(shown, flag, reason: id);
       game.match.labGoToTitle();
     }
-    // The title demo: its corner line ("Iron Lace · France") has the flag in front.
+    // The title demo: its corner line ("Iron Lace") has the flag in front.
     game.match.pinnedArena = null;
     game.flow.labShow(Screen.title);
     for (var t = 0.0; t < 120 && !game.flow.demoRunning; t += dt) {
