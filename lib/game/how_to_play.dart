@@ -274,7 +274,11 @@ class HowToPlay {
     ..strokeWidth = 2;
 
   static void _text(Canvas canvas, String text, double x, double y, double size, Color colour, {bool bold = false}) =>
-      UiText.paint(size, colour, title: bold || size >= titleSize).render(canvas, text, Vector2(x, y), anchor: Anchor.center);
+      textPaint(size, colour, bold: bold).render(canvas, text, Vector2(x, y), anchor: Anchor.center);
+
+  /// How its text at [size] is drawn: "HOW TO PLAY" ([titleSize]) in the graffiti font, the rest in Fredoka.
+  static TextPaint textPaint(double size, Color colour, {bool bold = false}) =>
+      UiText.paint(size, colour, title: bold || size >= titleSize, display: size >= titleSize);
 }
 
 // =====================================================================================================

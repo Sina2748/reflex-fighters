@@ -374,7 +374,7 @@ class MenuScreens {
     } else {
       backdrop(canvas);
     }
-    MenuText.draw(canvas, 'SETTINGS', const Offset(640, 74), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'SETTINGS', const Offset(640, 74), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     for (final item in SettingItem.values) {
       final line = SettingsLine.values[item.index], on = flow.settingsChoice == line, r0 = MenuLayout.settingsRow(item.index);
       // SCREEN SHAKE just changed: its strip shakes a little at the new level.
@@ -402,7 +402,7 @@ class MenuScreens {
 
   void _scores(Canvas canvas) {
     backdrop(canvas);
-    MenuText.draw(canvas, 'HIGH SCORES', const Offset(640, 66), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'HIGH SCORES', const Offset(640, 66), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     MenuText.draw(canvas, 'Survival: fighters beaten in one run', const Offset(640, 112), 24, MenuColours.grey, align: 0.5);
     final rows = game.leaderboard.entries;
     for (var i = 0; i < rows.length && i < 10; i++) {
@@ -427,7 +427,7 @@ class MenuScreens {
   void _party(Canvas canvas) {
     backdrop(canvas);
     final party = flow.party;
-    MenuText.draw(canvas, 'PARTY 2-4', const Offset(640, 62), 56, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'PARTY 2-4', const Offset(640, 62), 56, MenuColours.white, align: 0.5, bold: true, display: true);
     _joinHint(canvas, party);
     for (var i = 0; i < party.slots.length; i++) {
       final slot = party.slots[i], r = roster[i], card = MenuLayout.partyCard(i), k = motion.joined[i];
@@ -499,7 +499,7 @@ class MenuScreens {
     final c = MenuLayout.pauseCard, h = c.height * max(0.02, u);
     MenuArt.card(canvas, Rect.fromCenter(center: c.center, width: c.width, height: h), const Color(0xFF132235), MenuColours.paperLight);
     if (u < 0.9) return;
-    MenuText.draw(canvas, 'PAUSED', const Offset(640, 166), 54, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'PAUSED', const Offset(640, 166), 54, MenuColours.white, align: 0.5, bold: true, display: true);
     for (final item in PauseItem.values) {
       _strip(canvas, item, MenuLayout.pauseStrip(item.index), item.index, item == flow.pauseChoice, ScreenFlow.pauseLabels[item]!, size: 31, delay: 0);
     }
@@ -508,7 +508,7 @@ class MenuScreens {
   void _stillThere(Canvas canvas) {
     MenuArt.fillView(canvas, const Color(0x99050A10));
     MenuArt.card(canvas, Rect.fromCenter(center: const Offset(640, 360), width: 620, height: 340), const Color(0xFF132235), MenuColours.paperLight);
-    MenuText.draw(canvas, 'STILL THERE?', const Offset(640, 245), 54, MenuColours.white, align: 0.5, bold: true);
+    MenuText.draw(canvas, 'STILL THERE?', const Offset(640, 245), 54, MenuColours.white, align: 0.5, bold: true, display: true);
     MenuText.draw(canvas, game.lastInput == InputKind.touch ? 'Tap to keep playing' : 'Press any key to keep playing', const Offset(640, 322), 28, MenuColours.cream, align: 0.5);
     MenuText.draw(canvas, '${flow.stillThereLeft.ceil()}', const Offset(640, 430), 64, const Color(0xFFFFEB3B), align: 0.5, bold: true);
   }
@@ -527,7 +527,7 @@ class MenuScreens {
   void _initials(Canvas canvas) {
     backdrop(canvas);
     final e = flow.entry!;
-    MenuText.draw(canvas, 'NEW HIGH SCORE!', const Offset(640, 82), 62, const Color(0xFF6EC1EE), align: 0.5, bold: true);
+    MenuText.draw(canvas, 'NEW HIGH SCORE!', const Offset(640, 82), 62, const Color(0xFF6EC1EE), align: 0.5, bold: true, display: true);
     final n = game.match.run.beaten;
     MenuText.draw(canvas, 'You beat $n ${n == 1 ? 'fighter' : 'fighters'}', const Offset(640, 142), 32, MenuColours.white, align: 0.5);
     for (var i = 0; i < InitialsEntry.length; i++) {

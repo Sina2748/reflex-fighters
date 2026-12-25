@@ -75,6 +75,9 @@ flutter:
           weight: 600
         - asset: assets/fonts/Fredoka-Variable.ttf
           weight: 700
+    - family: SedgwickAveDisplay # the graffiti font for the big words (SIL Open Font License: assets/fonts/SedgwickAve-OFL.txt)
+      fonts:
+        - asset: assets/fonts/SedgwickAveDisplay-Regular.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

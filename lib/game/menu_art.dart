@@ -105,29 +105,35 @@ abstract final class MenuTiming {
   static const double promptFloat = 2; // PRESS ANY KEY floats up and down this much
 }
 
-/// The menu text, laid out once per text, size, colour and weight, and kept.
+/// The menu text, laid out once per text, size, colour, weight and font ([display]: the graffiti one), and kept.
 abstract final class MenuText {
-  static final Map<(String, double, int, bool), TextPainter> _laid = {};
+  static final Map<(String, double, int, bool, bool), TextPainter> _laid = {};
 
-  static TextPainter layout(String text, double size, Color colour, {bool bold = false}) {
-    return _laid.putIfAbsent((text, size, colour.toARGB32(), bold), () {
+  static TextPainter layout(String text, double size, Color colour, {bool bold = false, bool display = false}) {
+    return _laid.putIfAbsent((text, size, colour.toARGB32(), bold, display), () {
       menuArtMade++;
       return TextPainter(
-          text: TextSpan(text: text, style: UiText.style(size, colour, title: bold, fullSize: true)), textAlign: TextAlign.left, textDirection: TextDirection.ltr)
+          text: TextSpan(text: text, style: UiText.style(size, colour, title: bold, fullSize: true, display: display)),
+          textAlign: TextAlign.left,
+          textDirection: TextDirection.ltr)
         ..layout();
     });
   }
 
   /// Draw [text] [size] high (on screen) with its [align] point at [at] (0 left, 0.5 centre, 1 right), vertically
   /// centred on [at]. Returns its width.
-  static double draw(Canvas canvas, String text, Offset at, double size, Color colour, {double align = 0, bool bold = false}) {
+  static double draw(Canvas canvas, String text, Offset at, double size, Color colour, {double align = 0, bool bold = false, bool display = false}) {
     if (text.isEmpty) return 0;
-    final tp = layout(text, size, colour, bold: bold);
+    final tp = layout(text, size, colour, bold: bold, display: display);
     tp.paint(canvas, Offset(at.dx - tp.width * align, at.dy - tp.height / 2));
     return tp.width;
   }
 
-  static double width(String text, double size, {bool bold = false}) => layout(text, size, MenuColours.white, bold: bold).width;
+  /// Every text laid out so far, and whether in the graffiti font (the tests).
+  static Iterable<(String text, bool display)> get laidOut => _laid.keys.map((k) => (k.$1, k.$5));
+
+  static double width(String text, double size, {bool bold = false, bool display = false}) =>
+      layout(text, size, MenuColours.white, bold: bold, display: display).width;
 }
 
 Paint _paint(Color c) {
@@ -276,18 +282,18 @@ abstract final class MenuArt {
   /// large value: all open.
   static const String _logo = 'REFLEX FIGHTERS';
   static void logo(Canvas canvas, Offset at, double size, {bool centred = false, double open = 99}) {
-    final full = MenuText.width(_logo, size, bold: true);
+    final full = MenuText.width(_logo, size, bold: true, display: true);
     var x = centred ? at.dx - full / 2 : at.dx;
     for (var i = 0; i < _logo.length; i++) {
-      final ch = _logo[i], w = MenuText.width(ch, size, bold: true);
+      final ch = _logo[i], w = MenuText.width(ch, size, bold: true, display: true);
       final u = ((open - i * MenuTiming.logoStagger) / MenuTiming.logoLetter).clamp(0.0, 1.0);
       if (u > 0 && ch != ' ') {
         final e = _back(u);
         canvas.save();
         canvas.translate(x, at.dy);
         canvas.scale(1, max(0.02, e));
-        MenuText.draw(canvas, ch, const Offset(3, 4), size, const Color(0x88000000), bold: true);
-        MenuText.draw(canvas, ch, Offset.zero, size, MenuColours.white, bold: true);
+        MenuText.draw(canvas, ch, const Offset(3, 4), size, const Color(0x88000000), bold: true, display: true);
+        MenuText.draw(canvas, ch, Offset.zero, size, MenuColours.white, bold: true, display: true);
         canvas.restore();
       }
       x += w;

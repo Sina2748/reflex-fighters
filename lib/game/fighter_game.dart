@@ -810,6 +810,26 @@ class FighterGame extends FlameGame with KeyboardEvents {
   (String text, String? flag, double opacity, double size, Offset at) get arenaNameShown =>
       (_arenaLabel.text, _arenaLabel.showsFlag ? _arenaLabel.flag : null, _arenaLabel.opacity, _arenaLabel.size, _arenaLabel.at);
 
+  /// Which font each kind of text is drawn in (the tests): the big words in the graffiti font, the rest in Fredoka.
+  Map<String, String?> get fontsUsed {
+    String? family(TextComponent t) => (t.textRenderer as TextPaint).style.fontFamily;
+    return {
+      'banner': family(_banner),
+      'winner': family(_winner),
+      'spotlight winner': _Screens._style(84, white).style.fontFamily,
+      'pop': _Pop._text.style.fontFamily,
+      'whoosh': _Whoosh._text.style.fontFamily,
+      'splash': _Splash._water.style.fontFamily,
+      'sizzle': _Splash._lava.style.fontFamily,
+      'timer': family(_timer),
+      'corner name': family(_corners.first),
+      'arena name': _ArenaName._style.style.fontFamily,
+      'final score': family(_finalScore),
+      'streak line': family(_streakLine),
+      'spotlight label': _Screens._style(28, white).style.fontFamily,
+    };
+  }
+
   /// The flag in front of the title demo's arena line (null: no line, or no flag).
   String? get demoArenaFlag => demoArenaLine.isEmpty ? null : Flags.themeFor(match.arena);
 
@@ -1153,7 +1173,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     arenaLibrary = ArenaLibrary(store);
     camera.viewport.add(_Screens(this));
 
-    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
+    _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true, display: true);
     camera.viewport.add(_arenaLabel = _ArenaName());
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
@@ -1250,7 +1270,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       ..opacity = arenaNameFightOpacity);
     _pinnedNote = _text(Vector2(arenaWidth - 16, demoPinnedNoteY), 15, anchor: Anchor.topRight, color: grey);
 
-    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
+    _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true, display: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
@@ -1531,13 +1551,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
-      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false, int priority = 0}) {
+      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false, bool display = false, int priority = 0}) {
     final t = TextComponent(
       text: '',
       position: pos,
       anchor: anchor,
       priority: priority,
-      textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize),
+      textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize, display: display),
     );
     camera.viewport.add(t); // on-screen text stays put while the camera moves
     return t;
@@ -1730,7 +1750,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
       final colour = rosterFor(max(1, _winnerColorFor)).colour;
-      _winner.textRenderer = UiText.paint(88, colour, title: true);
+      _winner.textRenderer = UiText.paint(88, colour, title: true, display: true);
       _streakLine.textRenderer = UiText.paint(32, colour);
     }
 
@@ -2061,11 +2081,11 @@ class _Screens extends PositionComponent {
   static const Color dim = Color(0x99000000); // laid over the frozen match
   static const Color boxColour = Color(0xF00E1A2B);
 
-  static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
+  static const double titleSize = 56; // a screen's own title ("PRISM WINS!"...) is this big or bigger, in the graffiti font
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
 
-  static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
+  static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize, display: size >= titleSize);
 
   void _write(Canvas canvas, String text, double x, double y, double size,
       {Color colour = FighterGame.white, Anchor anchor = Anchor.center}) {
@@ -3220,7 +3240,7 @@ class _Pop extends PositionComponent {
   _Pop(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = UiText.paint(34, const Color(0xFFFFEB3B), title: true);
+  static final _text = UiText.paint(34, const Color(0xFFFFEB3B), title: true, display: true);
 
   @override
   void update(double dt) {
@@ -3704,7 +3724,7 @@ class _Whoosh extends PositionComponent {
   _Whoosh(Vector2 position) : super(position: position, priority: 10);
   double _age = 0;
 
-  static final _text = UiText.paint(34, flameYellow, title: true);
+  static final _text = UiText.paint(34, flameYellow, title: true, display: true);
 
   @override
   void update(double dt) {
@@ -3919,8 +3939,8 @@ class _Splash extends PositionComponent {
   final bool lava;
   double _age = 0;
 
-  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true);
-  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true);
+  static final _water = UiText.paint(34, FighterGame.splashBlue, title: true, display: true);
+  static final _lava = UiText.paint(34, FighterGame.lavaBubble, title: true, display: true);
 
   @override
   void update(double dt) {
