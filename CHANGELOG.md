@@ -6,6 +6,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 ## Unreleased (on QA, coming in the next release)
 - The game has a new name: Folded Fighters (it was Reflex Fighters).
 - The arenas come in a new random order each time you open the game, and none repeats until all 100 have been played.
+- The game has its own logo in the browser tab and on a phone's home screen.
 
 ## 0.24.0 (25 Dec 2026)
 - New menus. The main menu is a column of folded paper strips: 1 PLAYER, 2 PLAYERS, PARTY 2-4, HOW TO PLAY, HIGH SCORES, SETTINGS. Next to it a small stage shows the chosen mode: fighters acting out a punch, a block or a jump; a podium with the top three Survival runs (or "Be the first!"); a gear for SETTINGS. A line under it says what the mode is. The title just says PRESS ANY KEY, and any key, click, tap or controller button opens the menu.
