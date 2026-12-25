@@ -9,6 +9,11 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - The game has its own logo in the browser tab and on a phone's home screen.
 - Tree trunks no longer block fighters or shots. You can still stand on the branches and the top.
 - The menus have a new background: a night lake with flying cranes, a paper boat, a plane, flowers and small animals, all folded from paper.
+- The big words (the logo, page titles and fight messages) have a new graffiti font.
+- How to Play has two new pages about the stations: how to get in, when you are pushed out, how to break one, and what the missile, the quadcopter and the air strike do.
+- After a chainsaw knockout, both halves always fall and lie flat on the ground.
+- The arena's name shows without a number, with only the flag next to it, and looks the same in a fight and on the title page.
+- The fighters on the main menu are all the same size, and the "Tab controls" text is gone from the bottom of the fights.
 
 ## 0.24.0 (25 Dec 2026)
 - New menus. The main menu is a column of folded paper strips: 1 PLAYER, 2 PLAYERS, PARTY 2-4, HOW TO PLAY, HIGH SCORES, SETTINGS. Next to it a small stage shows the chosen mode: fighters acting out a punch, a block or a jump; a podium with the top three Survival runs (or "Be the first!"); a gear for SETTINGS. A line under it says what the mode is. The title just says PRESS ANY KEY, and any key, click, tap or controller button opens the menu.

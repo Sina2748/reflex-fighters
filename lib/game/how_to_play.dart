@@ -175,7 +175,7 @@ class HowToPlay {
   }
 
   // --- Drawing ---
-  static final Paint _panel = Paint()..color = const Color(0xB30A1422);
+  static final Paint _panel = Paint()..color = const Color(0xF50A1422); // (almost solid: the menus' scene barely shows through)
   static final Paint _panelEdge = Paint()
     ..color = const Color(0x55B0BEC5)
     ..style = PaintingStyle.stroke
