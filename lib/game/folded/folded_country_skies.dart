@@ -13,6 +13,16 @@ part 'folded_country_skies_7.dart';
 part 'folded_country_skies_8.dart';
 part 'folded_country_skies_9.dart';
 part 'folded_country_skies_10.dart';
+part 'folded_country_skies_11.dart';
+part 'folded_country_skies_12.dart';
+part 'folded_country_skies_13.dart';
+part 'folded_country_skies_14.dart';
+part 'folded_country_skies_15.dart';
+part 'folded_country_skies_16.dart';
+part 'folded_country_skies_17.dart';
+part 'folded_country_skies_18.dart';
+part 'folded_country_skies_19.dart';
+part 'folded_country_skies_20.dart';
 
 // Task 11.0: the five country skies (Japan, Egypt, Brazil, the UK, Romania), each a famous landmark in flat folded
 // facets (a lit half in the far colour, a shaded half in the darker far colour, a few creases), recorded once into
@@ -28,7 +38,7 @@ const Color skyCream = Color(0xFFE9DDBE);
 
 /// The country themes these skies are for.
 /// Task 12.0: every country backdrop: the themes' own, and the second landmarks (an arena's backdrop id).
-const countryBackdrops = {...countryThemes, ...backdrops12a, ...backdrops12b, ...backdrops12c, ...backdrops12d};
+const countryBackdrops = {...countryThemes, ...backdrops12a, ...backdrops12b, ...backdrops12c, ...backdrops12d, ...backdrops13a, ...backdrops13b, ...backdrops13c, ...backdrops13d, ...backdrops13e, ...backdrops13f, ...backdrops13g, ...backdrops13h, ...backdrops13i, ...backdrops13j};
 
 const countryThemes = {'japan', 'egypt', 'brazil', 'uk', 'romania', 'china', 'india', 'france', 'italy', 'us', 'australia', 'greece', 'mexico', 'peru', 'russia', 'turkey', 'germany', 'spain', 'netherlands', 'jordan', 'cambodia', 'thailand', 'korea', 'iran', 'canada', 'chile', 'portugal', 'norway', 'morocco', 'southafrica'};
 

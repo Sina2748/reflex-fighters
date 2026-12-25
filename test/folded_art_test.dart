@@ -507,7 +507,7 @@ void main() {
 
   group('after the round', () {
     for (final stick in [false, true]) {
-      test('a knockout ${stick ? 'stick swing' : 'punch'}: 0.5 s later the winner is back in its guard (stretch 1, no lunge, the stick at rest)', () {
+      test('a knockout ${stick ? 'stick swing' : 'punch'}: the winner settles, dances, and 0.3 s after the dance is back in its guard (stretch 1, no lunge, the stick at rest)', () {
         Fighter fighter(double x, bool right) => Fighter(
             color: const Color(0xFF3FA9F5),
             art: FoldedSwitchArt(),
@@ -543,6 +543,14 @@ void main() {
         for (var t = 0.0; t < 0.5; t += dt) {
           frame();
         }
+        expect(m.p1.dancing, isTrue); // (the winner's dance)
+        for (var i = 0; i < 200 && m.p1.dancing; i++) {
+          frame();
+        }
+        for (var t = 0.0; t < 0.3; t += dt) {
+          frame();
+        }
+        expect(m.phase, MatchPhase.roundOver); // (all still before the next round)
         final art = (m.p1.art as FoldedSwitchArt).folded, p = art.pose;
         expect(p.ext, closeTo(1, 0.02));
         expect(art.lunge, 0);
@@ -554,7 +562,7 @@ void main() {
       });
     }
 
-    test('an air punch out when the round ends: the arm is back within 0.3 s, and 0.3 s after landing the winner is in its guard', () {
+    test('an air punch out when the round ends: the arm is back within 0.3 s, and 0.3 s after landing (and any dance) the winner is in its guard', () {
       final m = MatchController(make(), make(right: false)..position.x = 900, random: Random(1))..start(GameMode.twoPlayer);
       void frame() {
         m.update(dt);
@@ -591,6 +599,9 @@ void main() {
         frame();
       }
       expect(m.p1.isAirborne, isFalse);
+      for (var t = 0.0; t < 0.3 || m.p1.dancing; t += dt) {
+        frame();
+      }
       for (var t = 0.0; t < 0.3; t += dt) {
         frame();
       }

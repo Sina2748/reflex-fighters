@@ -548,6 +548,9 @@ abstract class FighterArt {
   /// poses use it, to ease back to their guard (drawing only).
   bool roundOver = false;
 
+  /// The classic look's winner dance: just a bounce, this high (feet units).
+  static const double danceBounce = 18;
+
   // --- For other art styles (lib/game/folded/): the shared timers and the held items, drawn as here ---
 
   /// Seconds the art has been running.
@@ -615,6 +618,8 @@ abstract class FighterArt {
     if (!f.facingRight) canvas.scale(-1, 1); // mirror, so "forward" is always +x
     canvas.scale(fighterScale); // the drawing is at the first version's size: shrink it around the feet
     _drawShadow(canvas, f, 1 - defeat);
+    final dance = f.dance;
+    if (dance != null && !f.isAirborne) canvas.translate(0, -danceBounce * sin(pi * (f.danceT * 4 / dance.length % 1)).abs()); // the winner bounces (four little bounces)
 
     // Dash afterimages, behind the fighter.
     for (final a in _afterimages) {

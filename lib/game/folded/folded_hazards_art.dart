@@ -428,26 +428,251 @@ void foldedVerticalFan(Canvas canvas, {required Offset mount, required Offset he
 
 // --- Trees and moving platforms ---
 
-/// A faceted trunk, branches in the block style, clusters of green triangle leaves.
-void foldedTree(Canvas canvas, Tree tree, double floor) => _cached(canvas, ('tree', tree.x, tree.flipped, floor), (c) {
-      final t = tree.trunk.rect(floor);
-      _facet(c, [t.topLeft, Offset(t.center.dx, t.top), Offset(t.center.dx + 3, t.bottom), t.bottomLeft], _barkLight, crease: false);
-      _facet(c, [Offset(t.center.dx, t.top), t.topRight, t.bottomRight, Offset(t.center.dx + 3, t.bottom)], _barkDark, crease: false);
-      c.drawLine(Offset(t.center.dx, t.top), Offset(t.center.dx + 3, t.bottom), _crease);
-      for (final b in tree.branches) {
-        _block(c, Rect.fromLTWH(b.left, b.top(floor), b.width, 19), _barkLight, _barkMid, _barkDark);
-        _leaves(c, Offset(b.centreX < tree.x ? b.left + 14 : b.right - 14, b.top(floor) - 4), 0.8);
-      }
-      _leaves(c, Offset(tree.x, t.top - 6), 1.4);
-    });
+/// A tree in the folded style: the trunk and its branches from a cached Picture (drawn once), then its leaves, drawn
+/// each frame by [leaves] (they sway, fall and bounce; null: still, as in the builder's and Test Lab's previews),
+/// their greens nudged towards [tint] (the arena's accent, so trees differ a little from country to country).
+/// Drawing only: the tree's boxes (Tree.base, trunk, branches, top) are exactly as before.
+void foldedTree(Canvas canvas, Tree tree, double floor, {TreeLeaves? leaves, Color? tint}) {
+  _cached(canvas, ('tree', tree.x, tree.flipped, floor), (c) => _treeWood(c, tree, floor));
+  (leaves ?? TreeLeaves.still).draw(canvas, tree, floor, tint);
+}
 
-void _leaves(Canvas canvas, Offset at, double k) {
-  const spots = [(-18.0, -4.0), (0.0, -14.0), (18.0, -4.0), (-9.0, -26.0), (9.0, -26.0), (0.0, -36.0)];
-  for (var i = 0; i < spots.length; i++) {
-    final c = at + Offset(spots[i].$1, spots[i].$2) * k, r = 13.0 * k;
-    _facet(canvas, [c + Offset(0, -r), c + Offset(-r * 0.8, r * 0.6), c + Offset(0, r * 0.3)], _leafLight, crease: false);
-    _facet(canvas, [c + Offset(0, -r), c + Offset(0, r * 0.3), c + Offset(r * 0.8, r * 0.6)], i.isEven ? _leafMid : _leafDark);
+/// The trunk (tapered, flared roots, bark creases and a knot or two, light half and dark half) and the branches
+/// (limbs tapering out to the tip with a slight upward curve, a twig or two, under a flat light strip: the top where
+/// fighters stand, exactly the branch's width at its height).
+void _treeWood(Canvas c, Tree tree, double floor) {
+  final t = tree.trunk.rect(floor);
+  final cx = t.center.dx, top = t.top, base = t.bottom, halfTop = t.width / 2 - 2, halfBase = t.width / 2 + 9;
+  // Roots: flared paper triangles on the floor, both sides, one more on the side away from the low branch.
+  final side = tree.flipped ? 1.0 : -1.0;
+  for (final (dx, w, h) in [(-1.0, 34.0, 34.0), (1.0, 30.0, 30.0), (side * 0.4, 20.0, 18.0)]) {
+    final x0 = cx + dx * halfBase;
+    _facet(c, [Offset(x0 - dx.sign * 4, base - h), Offset(x0 + dx * w, base), Offset(x0 - dx.sign * 6, base)], dx <= 0 ? _barkLight : _barkDark, crease: false);
   }
+  // The trunk: wider at the base, the light half and the dark half meeting along a slightly crooked fold.
+  final midTop = Offset(cx, top), midBase = Offset(cx + 3, base);
+  _facet(c, [Offset(cx - halfTop, top), midTop, midBase, Offset(cx - halfBase, base)], _barkLight, crease: false);
+  _facet(c, [midTop, Offset(cx + halfTop, top), Offset(cx + halfBase, base), midBase], _barkDark, crease: false);
+  c.drawLine(midTop, midBase, _crease);
+  // Bark creases (short slanted folds) and two knots.
+  for (final (y, dx, len) in [(0.18, -10.0, 26.0), (0.36, 9.0, 30.0), (0.55, -8.0, 22.0), (0.72, 11.0, 28.0), (0.86, -12.0, 20.0)]) {
+    final yy = top + (base - top) * y;
+    c.drawLine(Offset(cx + dx, yy), Offset(cx + dx + dx.sign * 3, yy + len), _crease);
+  }
+  for (final (y, dx, r) in [(0.46, -9.0, 4.5), (0.78, 10.0, 3.5)]) {
+    final k = Offset(cx + dx, top + (base - top) * y);
+    c.drawOval(Rect.fromCenter(center: k, width: r * 2, height: r * 2.6), newPaint()..color = _barkDark.withValues(alpha: 0.9));
+    c.drawOval(Rect.fromCenter(center: k + const Offset(0.8, 0.6), width: r, height: r * 1.4), newPaint()..color = _barkMid);
+  }
+  // The branches.
+  for (final b in tree.branches) {
+    final y = b.top(floor), out = b.centreX < cx ? -1.0 : 1.0;
+    final inner = out < 0 ? b.right : b.left, outer = out < 0 ? b.left : b.right;
+    const strip = 5.0, thick = 19.0, tip = 7.0;
+    // The limb: thick at the trunk, thin at the tip, its underside curving up towards the tip.
+    final limb = Path()
+      ..moveTo(inner, y + strip)
+      ..lineTo(outer, y + strip)
+      ..lineTo(outer, y + strip + tip - 4)
+      ..quadraticBezierTo((inner + outer) / 2, y + thick + 2, inner, y + thick + 6)
+      ..close();
+    c.drawPath(limb, newPaint()..color = _barkMid);
+    final under = Path()
+      ..moveTo(outer, y + strip + tip - 4)
+      ..quadraticBezierTo((inner + outer) / 2, y + thick + 2, inner, y + thick + 6)
+      ..lineTo(inner, y + thick + 1)
+      ..quadraticBezierTo((inner + outer) / 2, y + thick - 3, outer, y + strip + tip - 6)
+      ..close();
+    c.drawPath(under, newPaint()..color = _barkDark);
+    // A twig or two off the limb.
+    for (final (k, len, up) in [(0.55, 16.0, 11.0), (0.82, 11.0, 8.0)]) {
+      final x = inner + (outer - inner) * k, at = Offset(x, y + strip + 3);
+      _facet(c, [at, at + Offset(out * len, -up), at + Offset(out * 4, 2)], _barkMid, crease: false);
+    }
+    // The top where fighters stand: a flat light strip, the branch's full width (as before), with its fold line.
+    c.drawRect(Rect.fromLTWH(b.left, y, b.width, strip), newPaint()..color = _barkLight);
+    c.drawLine(Offset(b.left, y + strip), Offset(b.right, y + strip), _crease);
+  }
+}
+
+/// A tree's leaves (drawing only): the canopy on the trunk and the clusters at each branch's tip sway gently, each a
+/// little out of step; now and then a leaf falls, flutters down and fades on the floor (at most [maxFalling]); a
+/// fighter landing on a branch makes its leaves bounce and drops a leaf or two. Still when the game is paused (no
+/// time passes) or SCREEN SHAKE is OFF ([update]'s live). Drawn each frame into reused Paths and Paints.
+class TreeLeaves {
+  TreeLeaves({Random? random}) : _random = random ?? Random();
+
+  /// The leaves at rest (previews: nothing moves).
+  static final TreeLeaves still = TreeLeaves(random: Random(1));
+
+  static const double swayPx = 2.5; // how far each cluster wobbles...
+  static const double swayPeriod = 2.6; // ...over this many seconds
+  static const double fallEveryMin = 4, fallEveryMax = 8; // a leaf falls every 4-8 s
+  static const int maxFalling = 3;
+  static const double fallSpeed = 55; // px/s down, fluttering side to side
+  static const double fadeTime = 0.8; // a fallen leaf fades on the floor over this long
+  static const double bounceTime = 0.3; // a branch's leaves bounce this long when a fighter lands on it
+  static const double bouncePx = 5;
+
+  final Random _random;
+  double _clock = 0;
+  bool _live = false;
+  double _nextFall = 5;
+  final List<_FallingLeaf> _falling = [];
+
+  /// Leaves falling or fading on the floor now (never more than [maxFalling]).
+  int get fallingCount => _falling.length;
+
+  /// Where each falling leaf is now (the tests).
+  List<Offset> get fallingAt => [for (final f in _falling) Offset(f.x, f.y)];
+  final List<double> _bounce = [0, 0, 0]; // per branch, lowest first
+
+  /// The sway's clock (it only moves while live and not paused) and whether the leaves are live (the tests).
+  double get clock => _clock;
+  bool get live => _live;
+
+  /// The leaf shapes drawn last frame (the clusters' leaves and the falling ones; the tests).
+  int shapesLastFrame = 0;
+
+  /// [dt] on ([dt] 0: paused, nothing moves); [live] false (SCREEN SHAKE OFF): no sway and no falling leaves.
+  void update(double dt, Tree tree, double floor, {required bool live}) {
+    _live = live;
+    if (!live) {
+      _falling.clear();
+      for (var i = 0; i < _bounce.length; i++) {
+        _bounce[i] = 0;
+      }
+      return;
+    }
+    if (dt <= 0) return;
+    _clock += dt;
+    for (var i = 0; i < _bounce.length; i++) {
+      _bounce[i] = max(0, _bounce[i] - dt);
+    }
+    _nextFall -= dt;
+    if (_nextFall <= 0) {
+      _nextFall = fallEveryMin + _random.nextDouble() * (fallEveryMax - fallEveryMin);
+      _drop(tree, floor, _random.nextInt(_clusters.length));
+    }
+    for (final f in _falling) {
+      if (f.y < floor - 3) {
+        f.age += dt;
+        f.y = min(floor - 3, f.y + fallSpeed * dt);
+        f.x = f.x0 + sin(f.age * 3.2 + f.phase) * 12;
+        f.turn = sin(f.age * 4 + f.phase) * 0.9;
+      } else {
+        f.faded += dt;
+      }
+    }
+    _falling.removeWhere((f) => f.faded >= fadeTime);
+  }
+
+  /// A fighter landed on branch [i] (lowest first): its leaves bounce and a leaf or two drop (if live).
+  void branchLanded(int i, Tree tree, double floor) {
+    if (!_live || i < 0 || i >= _bounce.length) return;
+    _bounce[i] = bounceTime;
+    final n = 1 + _random.nextInt(2);
+    for (var k = 0; k < n; k++) {
+      _drop(tree, floor, _branchClusterStart + i * _perBranch + _random.nextInt(_perBranch));
+    }
+  }
+
+  void _drop(Tree tree, double floor, int cluster) {
+    if (_falling.length >= maxFalling) return;
+    final at = _clusterCentre(tree, floor, cluster);
+    _falling.add(_FallingLeaf(at.dx, at.dy, _random.nextDouble() * 6));
+  }
+
+  // The clusters: 4 on the trunk's top, then 2 at each branch's tip (offsets from the tip; x away from the trunk).
+  static const List<(double, double)> _canopy = [(-30, -12), (30, -16), (-12, -40), (16, -58)];
+  static const List<(double, double)> _tips = [(-10, -10), (-34, -18)];
+  static const int _branchClusterStart = 4, _perBranch = 2;
+  static List<int> get _clusters => List.generate(_branchClusterStart + 3 * _perBranch, (i) => i);
+
+  Offset _clusterCentre(Tree tree, double floor, int i) {
+    if (i < _branchClusterStart) {
+      final (dx, dy) = _canopy[i];
+      return Offset(tree.x + dx, floor - Tree.trunkHeight + dy);
+    }
+    final b = tree.branches[(i - _branchClusterStart) ~/ _perBranch], out = b.centreX < tree.x ? -1.0 : 1.0;
+    final (dx, dy) = _tips[(i - _branchClusterStart) % _perBranch];
+    final tip = out < 0 ? b.left : b.right;
+    return Offset(tip - out * 14 + out * dx + out * 12, b.top(floor) + dy);
+  }
+
+  // Each cluster's leaves (offset, size, colour: 0 dark, 1 mid, 2 light, 3 tip): the canopy's bigger, 4 each.
+  static const List<(double, double, double, int)> _bigCluster = [(-14, 6, 22, 0), (14, 4, 22, 1), (0, -10, 23, 2), (7, -24, 15, 3)];
+  static const List<(double, double, double, int)> _smallCluster = [(-10, 3, 17, 0), (10, 1, 17, 1), (1, -11, 16, 2)];
+
+  static final List<Path> _paths = [Path(), Path(), Path(), Path()]; // the dark, mid, light and tip leaves, then the darker halves
+  static final List<Path> _halves = [Path(), Path(), Path(), Path()];
+  static final List<Paint> _paints = [for (var i = 0; i < 4; i++) newPaint()];
+  static final List<Paint> _halfPaints = [for (var i = 0; i < 4; i++) newPaint()];
+  static final Paint _fallPaint = newPaint();
+  static final Path _fallPath = Path();
+  static final Map<Color?, List<(Color, Color)>> _tints = {};
+
+  /// The four greens (each a lit half and a shaded half), nudged 18% towards [tint].
+  static List<(Color, Color)> _greens(Color? tint) => _tints.putIfAbsent(tint, () {
+        Color t(Color c) => tint == null ? c : Color.lerp(c, tint, 0.18)!;
+        return [
+          (t(_leafMid), t(_leafDark)),
+          (t(_leafLight), t(_leafMid)),
+          (t(const Color(0xFFA3D688)), t(_leafLight)),
+          (t(const Color(0xFFC4E6A2)), t(const Color(0xFF9CCF80))), // the lighter tips
+        ];
+      });
+
+  void draw(Canvas canvas, Tree tree, double floor, Color? tint) {
+    final fallPaint = _fallPaint; // (made with the others on the first draw, never later in the middle of a game)
+    for (final p in _paths) {
+      p.reset();
+    }
+    for (final p in _halves) {
+      p.reset();
+    }
+    var shapes = 0;
+    final n = _branchClusterStart + 3 * _perBranch;
+    for (var i = 0; i < n; i++) {
+      var c = _clusterCentre(tree, floor, i);
+      if (_live) {
+        final ph = i * 1.7;
+        c += Offset(sin(_clock * 2 * pi / swayPeriod + ph) * swayPx, cos(_clock * 2 * pi / (swayPeriod * 1.3) + ph) * swayPx * 0.4);
+        if (i >= _branchClusterStart) {
+          final left = _bounce[(i - _branchClusterStart) ~/ _perBranch];
+          if (left > 0) c += Offset(0, -sin(pi * (1 - left / bounceTime) * 2) * bouncePx * left / bounceTime);
+        }
+      }
+      for (final (dx, dy, r, col) in i < _branchClusterStart ? _bigCluster : _smallCluster) {
+        final m = c + Offset(dx, dy);
+        // A folded leaf: a diamond, its left half lit, its right half shaded.
+        _paths[col].addPolygon([m + Offset(0, -r), m + Offset(-r * 0.62, 0), m + Offset(0, r * 0.7)], true);
+        _halves[col].addPolygon([m + Offset(0, -r), m + Offset(0, r * 0.7), m + Offset(r * 0.62, 0)], true);
+        shapes++;
+      }
+    }
+    final greens = _greens(tint);
+    for (var k = 0; k < 4; k++) {
+      canvas.drawPath(_halves[k], _halfPaints[k]..color = greens[k].$2);
+      canvas.drawPath(_paths[k], _paints[k]..color = greens[k].$1);
+    }
+    for (final f in _falling) {
+      final alpha = 1 - (f.faded / fadeTime).clamp(0.0, 1.0);
+      final r = 7.0, m = Offset(f.x, f.y), dx = r * 0.62 * (0.4 + 0.6 * f.turn.abs());
+      _fallPath
+        ..reset()
+        ..addPolygon([m + Offset(0, -r), m + Offset(-dx, 0), m + Offset(0, r * 0.7), m + Offset(dx, 0)], true);
+      canvas.drawPath(_fallPath, fallPaint..color = greens[1].$1.withValues(alpha: alpha));
+      shapes++;
+    }
+    shapesLastFrame = shapes;
+  }
+}
+
+class _FallingLeaf {
+  _FallingLeaf(this.x0, this.y, this.phase) : x = x0;
+  final double x0, phase;
+  double x, y, age = 0, faded = 0, turn = 0;
 }
 
 /// A block: a light top (where you stand), a mid front, a dark underside.

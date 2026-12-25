@@ -7,6 +7,8 @@
 //
 // The arena's "id" must be different from every other arena's.
 
+import 'arena_data_2.dart';
+
 const deskJson = r'''
 {
   "id": "desk",
@@ -435,8 +437,8 @@ const heronKeepJson = r'''
   "p2": {"x":1500,"height":0},
   "itemWeights": {"stick":1.4,"darts":1.4},
   "pieces": [
-    {"kind":"wall","x":200,"base":0,"material":"paper"},
-    {"kind":"wall","x":2100,"base":0,"material":"paper"},
+    {"kind":"wall","x":70,"base":0,"material":"paper"},
+    {"kind":"wall","x":2130,"base":0,"material":"paper"},
     {"kind":"pit","x":1100,"width":130},
     {"kind":"spring","x":420,"width":60,"base":0},
     {"kind":"liftV","x":1840,"from":290,"to":600,"width":200,"speed":140},
@@ -537,7 +539,7 @@ const chimesJson = r'''
     {"kind":"sea","from":2150,"to":2400},
     {"kind":"pit","x":980,"width":130},
     {"kind":"wall","x":800,"base":0,"material":"brick"},
-    {"kind":"wall","x":2090,"base":0,"material":"brick"},
+    {"kind":"wall","x":2330,"base":0,"material":"brick"},
     {"kind":"quadcopter","x":1600,"height":450},
     {"kind":"liftV","x":150,"from":150,"to":600,"width":200,"speed":200},
     {"kind":"ledge","x":420,"height":150,"width":260},
@@ -547,7 +549,8 @@ const chimesJson = r'''
     {"kind":"ledge","x":1600,"height":150,"width":300},
     {"kind":"ledge","x":1330,"height":300,"width":240},
     {"kind":"ledge","x":1870,"height":300,"width":240},
-    {"kind":"ledge","x":1600,"height":450,"width":260}
+    {"kind":"ledge","x":1600,"height":450,"width":260},
+    {"kind":"ledge","x":900,"height":450,"width":360}
   ]
 }
 ''';
@@ -569,7 +572,6 @@ const draculaJson = r'''
     {"kind":"floor","x":1610,"height":150,"material":"cement"},
     {"kind":"spikes","x":1320,"base":440},
     {"kind":"fan","x":420,"height":0,"direction":"up","alwaysOn":false,"length":380},
-    {"kind":"wall","x":2250,"base":0,"material":"brick"},
     {"kind":"wall","x":2360,"base":0,"material":"brick"},
     {"kind":"ledge","x":130,"height":150,"width":260},
     {"kind":"ledge","x":650,"height":160,"width":180},
@@ -658,11 +660,10 @@ const ironlaceJson = r'''
   "wind": 1,
   "p1": {"x":600,"height":0},
   "p2": {"x":1600,"height":0},
-  "itemWeights": {"stick":1.4},
+  "itemWeights": {"stick":0.7},
   "pieces": [
-    {"kind":"wall","x":120,"base":0,"material":"paper"},
-    {"kind":"wall","x":2080,"base":0,"material":"paper"},
-    {"kind":"spring","x":1100,"width":60,"base":0},
+    {"kind":"wall","x":70,"base":0,"material":"paper"},
+    {"kind":"wall","x":2130,"base":0,"material":"paper"},
     {"kind":"liftH","from":800,"to":1400,"height":300,"width":200,"speed":190},
     {"kind":"liftH","from":900,"to":1300,"height":600,"width":200,"speed":180},
     {"kind":"ledge","x":450,"height":150,"width":300},
@@ -692,8 +693,8 @@ const gladiatorJson = r'''
   "p2": {"x":1950,"height":0},
   "itemWeights": {"saw":1.4,"stick":1.4},
   "pieces": [
-    {"kind":"wall","x":100,"base":0,"material":"brick"},
-    {"kind":"wall","x":2500,"base":0,"material":"brick"},
+    {"kind":"wall","x":70,"base":0,"material":"brick"},
+    {"kind":"wall","x":2530,"base":0,"material":"brick"},
     {"kind":"pit","x":1000,"width":130},
     {"kind":"pit","x":1600,"width":130},
     {"kind":"barrier","x":1300,"width":24,"height":70},
@@ -723,7 +724,7 @@ const libertyJson = r'''
   "pieces": [
     {"kind":"sea","from":700,"to":1050},
     {"kind":"sea","from":1550,"to":1900},
-    {"kind":"wall","x":100,"base":0,"material":"brick"},
+    {"kind":"wall","x":70,"base":0,"material":"brick"},
     {"kind":"wall","x":2070,"base":0,"material":"brick"},
     {"kind":"liftH","from":1660,"to":1790,"height":66,"width":220,"speed":120},
     {"kind":"ledge","x":875,"height":150,"width":480},
@@ -732,7 +733,8 @@ const libertyJson = r'''
     {"kind":"ledge","x":2350,"height":150,"width":220},
     {"kind":"ledge","x":2480,"height":300,"width":240},
     {"kind":"ledge","x":1300,"height":300,"width":300},
-    {"kind":"ledge","x":1300,"height":450,"width":240}
+    {"kind":"ledge","x":1300,"height":450,"width":240},
+    {"kind":"ledge","x":2160,"height":450,"width":240}
   ]
 }
 ''';
@@ -777,10 +779,8 @@ const heroeshillJson = r'''
   "wind": 1,
   "p1": {"x":650,"height":0},
   "p2": {"x":1800,"height":0},
-  "itemWeights": {"stick":1.4},
+  "itemWeights": {"stick":0.7},
   "pieces": [
-    {"kind":"wall","x":2250,"base":0,"material":"cement"},
-    {"kind":"wall","x":2380,"base":0,"material":"cement"},
     {"kind":"floor","x":960,"height":150,"material":"cement"},
     {"kind":"floor","x":1200,"height":150,"material":"cement"},
     {"kind":"floor","x":1440,"height":150,"material":"cement"},
@@ -876,10 +876,10 @@ const candydomesJson = r'''
   "wind": 1,
   "p1": {"x":800,"height":0},
   "p2": {"x":1600,"height":0},
-  "itemWeights": {"bomb":1.4},
+  "itemWeights": {"bomb":1.4,"darts":0.7},
   "pieces": [
-    {"kind":"wall","x":150,"base":0,"material":"paper"},
-    {"kind":"wall","x":2250,"base":0,"material":"paper"},
+    {"kind":"wall","x":70,"base":0,"material":"paper"},
+    {"kind":"wall","x":2330,"base":0,"material":"paper"},
     {"kind":"spring","x":1200,"width":60,"base":0},
     {"kind":"ledge","x":500,"height":150,"width":320},
     {"kind":"ledge","x":500,"height":300,"width":220},
@@ -944,14 +944,20 @@ const thundergateJson = r'''
     {"kind":"barrier","x":1080,"width":30,"height":90},
     {"kind":"barrier","x":1320,"width":30,"height":90},
     {"kind":"barrier","x":1480,"width":30,"height":90},
-    {"kind":"fan","x":40,"height":0,"direction":"right","alwaysOn":false,"length":380},
-    {"kind":"fan","x":2360,"height":0,"direction":"left","alwaysOn":false,"length":380},
+    {"kind":"fan","x":40,"height":0,"direction":"right","alwaysOn":false,"length":200},
+    {"kind":"fan","x":2360,"height":0,"direction":"left","alwaysOn":false,"length":200},
     {"kind":"ledge","x":730,"height":150,"width":240},
     {"kind":"ledge","x":1670,"height":150,"width":240},
     {"kind":"ledge","x":1200,"height":300,"width":760},
     {"kind":"ledge","x":760,"height":450,"width":200},
     {"kind":"ledge","x":1640,"height":450,"width":200},
-    {"kind":"ledge","x":1200,"height":450,"width":300}
+    {"kind":"ledge","x":1200,"height":450,"width":300},
+    {"kind":"ledge","x":345,"height":150,"width":180},
+    {"kind":"ledge","x":300,"height":300,"width":200},
+    {"kind":"ledge","x":430,"height":450,"width":180},
+    {"kind":"ledge","x":2055,"height":150,"width":180},
+    {"kind":"ledge","x":2100,"height":300,"width":200},
+    {"kind":"ledge","x":1970,"height":450,"width":180}
   ]
 }
 ''';
@@ -964,9 +970,9 @@ const echoesJson = r'''
   "width": 2600,
   "height": 1450,
   "wind": 1,
-  "p1": {"x":850,"height":0},
-  "p2": {"x":1700,"height":0},
-  "itemWeights": {"stick":1.4},
+  "p1": {"x":950,"height":0},
+  "p2": {"x":1600,"height":0},
+  "itemWeights": {"stick":1.4,"darts":1.3,"saw":1.3},
   "pieces": [
     {"kind":"sea","from":1150,"to":1350},
     {"kind":"ledge","x":1750,"height":150,"width":1420},
@@ -1062,8 +1068,8 @@ const rootsofstoneJson = r'''
   "itemWeights": {"darts":1.4},
   "pieces": [
     {"kind":"sea","from":1100,"to":1300},
-    {"kind":"wall","x":140,"base":0,"material":"brick"},
-    {"kind":"wall","x":2260,"base":0,"material":"brick"},
+    {"kind":"wall","x":70,"base":0,"material":"brick"},
+    {"kind":"wall","x":2330,"base":0,"material":"brick"},
     {"kind":"tree","x":500,"flip":false},
     {"kind":"tree","x":1900,"flip":true},
     {"kind":"ledge","x":1200,"height":150,"width":400},
@@ -1123,7 +1129,8 @@ const lanternpalaceJson = r'''
     {"kind":"ledge","x":525,"height":270,"width":390},
     {"kind":"ledge","x":525,"height":420,"width":300},
     {"kind":"ledge","x":1875,"height":270,"width":390},
-    {"kind":"ledge","x":1875,"height":420,"width":300}
+    {"kind":"ledge","x":1875,"height":420,"width":300},
+    {"kind":"ledge","x":2115,"height":120,"width":200}
   ]
 }
 ''';
@@ -1192,6 +1199,8 @@ const stonegiantsJson = r'''
   "wind": 1,
   "p1": {"x":700,"height":0},
   "p2": {"x":1900,"height":0},
+  "p3": {"x":1000,"height":300},
+  "p4": {"x":1600,"height":300},
   "itemWeights": {"bomb":1.4},
   "pieces": [
     {"kind":"sea","from":0,"to":350},
@@ -1219,7 +1228,7 @@ const explorerJson = r'''
   "wind": 1,
   "p1": {"x":450,"height":0},
   "p2": {"x":1950,"height":0},
-  "itemWeights": {"darts":1.4},
+  "itemWeights": {"darts":1.4,"saw":1.4},
   "pieces": [
     {"kind":"sea","from":700,"to":900},
     {"kind":"sea","from":1500,"to":1700},
@@ -1932,4 +1941,5 @@ const arenaData = [
   howlingtowersJson,
   trollstongueJson,
   nightmarketJson,
+  ...arenaData2, // (Tasks 13.1-13.10, in arena_data_2.dart)
 ];

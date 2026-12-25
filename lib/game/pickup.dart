@@ -169,6 +169,9 @@ abstract class FloorPickup {
     return best;
   }
 
+  /// One random spot a new one could appear at (the tests: [_spawnSpot] tries several).
+  (double, Ledge?)? pickSpot(List<double> fighterXs, List<double> others, ArenaLayout arena) => _randomSpot(fighterXs, others, arena);
+
   (double, Ledge?)? _randomSpot(List<double> fighterXs, List<double> others, ArenaLayout arena) {
     final ledges = [for (final l in arena.ledges) if (l is! SolidLedge) l]; // (not on a floor block: it might break under it)
     if (ledges.isNotEmpty && _random.nextDouble() < ledgeSpawnChance) {
@@ -192,8 +195,23 @@ abstract class FloorPickup {
         pits: [
           ...arena.pits,
           for (final w in arena.sea) Pit(centreX: (w.fromX + w.toX) / 2, width: w.width + 40), // never on (or right at) the water
+          ..._slivers(arena), // nor behind a wall too close to the world's edge for a fighter to get there
         ]);
     return x == null ? null : (x, null);
+  }
+
+  /// The strips of floor between the world's edge and a wall standing too close to it for a fighter to fit (an item
+  /// there could never be picked up), as pits to keep items off.
+  static List<Pit> _slivers(ArenaLayout arena) {
+    const body = Fighter.bodyWidth;
+    final edgeLo = arena.minX - body / 2, edgeHi = arena.maxX + body / 2; // (the faces a fighter's body stops at)
+    return [
+      for (final w in arena.walls)
+        if (w.reachesDownTo(0)) ...[
+          if (w.centreX - w.width / 2 - edgeLo < body) Pit(centreX: (edgeLo + w.centreX) / 2, width: w.centreX - edgeLo),
+          if (edgeHi - (w.centreX + w.width / 2) < body) Pit(centreX: (w.centreX + edgeHi) / 2, width: edgeHi - w.centreX),
+        ],
+    ];
   }
 
   /// A random spot between [from] and [to] (the arena edges if not given)

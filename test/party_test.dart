@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reflex_fighters/game/starts.dart';
 import 'package:reflex_fighters/game/arena.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/controls.dart';
@@ -190,7 +191,7 @@ void main() {
         var last = m.phase;
         while (rounds < 60) {
           frames++;
-          expect(frames, lessThan(60 * 12 * 60 + 60000), reason: 'stuck');
+          expect(frames, lessThan(60 * 70 * 60), reason: 'stuck'); // (room for 60 rounds of a full minute each: the scripted keys rarely end one sooner)
           if (m.phase == MatchPhase.fighting && last == MatchPhase.countdown) m.roundTimeLeft = min(m.roundTimeLeft, 10);
           for (final f in m.fighters) {
             final i = f.input;
@@ -309,7 +310,10 @@ void main() {
       expect([for (final f in g.match.fighters) g.match.playerOf(f)], [1, 2, 3]);
       tick(g, MatchController.countdownTime + 0.1);
       final moss = g.match.fighters[2], x = moss.position.x;
-      final right = x < g.arena.width / 2; // (away from the nearer wall: D, or else A)
+      final spot = startsFor(g.arena, 3)[2]; // (Moss's start: walk to its open side, D or else A, never into a wall beside it)
+      expect(spot.x, x);
+      expect(spot.height, closeTo(g.arena.floorY - moss.position.y, 1e-6));
+      final right = startRoom(g.arena, spot, right: true) >= startRoom(g.arena, spot, right: false);
       final (logical, physical) = right ? (LogicalKeyboardKey.keyD, PhysicalKeyboardKey.keyD) : (LogicalKeyboardKey.keyA, PhysicalKeyboardKey.keyA);
       g.onKeyEvent(KeyDownEvent(physicalKey: physical, logicalKey: logical, timeStamp: Duration.zero), {logical});
       tick(g, 0.3);

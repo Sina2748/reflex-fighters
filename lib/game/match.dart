@@ -31,6 +31,7 @@ class MatchController {
       : all = List.unmodifiable([p1, p2, ...more]),
         wins = List.filled(2 + more.length, 0),
         _rng = random ?? Random(),
+        _danceRng = Random(random == null ? null : 17), // (its own dice: the fight's draws stay as they were)
         cpu = cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         p1Cpu = p1Cpu ?? CpuBrain(CpuLevel.forOpponent(1)),
         stick = StickPickup(random: random),
@@ -67,8 +68,15 @@ class MatchController {
   int get winsNeeded => mode == GameMode.party ? partyRoundsToWin : roundsToWin;
   static const double countdownTime = 2.0;
   static const double roundTime = 60.0; // seconds per round (both modes and the demo)
-  static const double roundOverTime = 1.6;
-  static const double waterRoundOverTime = 2.4; // after a KO in the sea or lava, so the float (or the burn) can be seen (Task 8.11)
+  static const double roundOverTime = 2.4; // (1.6 until the winner's dance: room for it and a moment of guard after)
+  static const double waterRoundOverTime = 3.0; // after a KO in the sea or lava, so the float (or the burn) can be seen (Task 8.11; 2.4 before the dance)
+
+  // The winner's dance (drawing only, see Fighter.dance): after a knockout that ends the round (not a time-out or a
+  // draw), the round's winner dances once it stands on something, from [danceDelay] into the round's end (past the
+  // hit-stop, and the deciding knockout's slow motion, about 0.27 s of game time), if the whole dance still fits
+  // before the next round ([danceSpare] to spare); a different dance from that fighter's last one.
+  static const double danceDelay = 0.3;
+  static const double danceSpare = 0.1;
 
   /// The paper hand fan is parked for now: it never drops, and the Test Lab
   /// doesn't offer it. Its rules, drawing and tests stay, ready to switch back on.
@@ -181,6 +189,11 @@ class MatchController {
 
   /// The dice for where the 2 PLAYERS loop, the first Survival run and the demo start.
   final Random _rng;
+  final Random _danceRng;
+
+  /// Seconds since the round ended (the winner's dance waits [danceDelay]), and whether the winner has danced yet.
+  double roundOverAge = 0;
+  bool _danced = false;
 
   /// Where the demo is in [arenas]: the first demo match after loading the
   /// page is in a random arena, then each demo match in the next one
@@ -247,18 +260,41 @@ class MatchController {
     return _twoPlayerArena < 0 ? null : all[(_twoPlayerArena + 1) % all.length];
   }
 
-  /// How long the arena's name shows at the start of a round (under "ROUND n" / "FIGHT!").
-  static const double arenaNameTime = 1.5;
+  /// The arena's name (and its country's flag) shows all through a round's countdown, under "ROUND n" / "FIGHT!",
+  /// then stays, smaller and higher, for this long into the fight...
+  static const double arenaNameTime = 2.0;
+
+  /// ...and fades out over this long (about 4.5 s in all; the countdown itself is still [countdownTime]).
+  static const double arenaNameFadeTime = 0.5;
+
+  /// The title demo: its name shows only in the first this-long of the countdown, as before (its corner says the rest).
+  static const double demoArenaNameTime = 1.5;
+
+  /// Seconds of fighting so far this round (0 before the fight starts).
+  double get fightAge => phase == MatchPhase.fighting ? roundTime - roundTimeLeft : 0;
+
+  /// How visible the arena's name is now, 0 to 1: 1 through the countdown and the first [arenaNameTime] of the fight,
+  /// then fading to 0 over [arenaNameFadeTime].
+  double get arenaLineOpacity {
+    if (arena == null) return 0;
+    if (demo) return phase == MatchPhase.countdown && countdownTime - phaseTimer < demoArenaNameTime ? 1 : 0;
+    if (phase == MatchPhase.countdown) return 1;
+    if (phase != MatchPhase.fighting) return 0;
+    return (1 - (fightAge - arenaNameTime) / arenaNameFadeTime).clamp(0.0, 1.0);
+  }
+
+  /// The arena's name has moved up out of the banner's way (the fight is on: smaller, higher, see the game).
+  bool get arenaLineInFight => phase == MatchPhase.fighting;
 
   /// Survival: the current opponent's arena's place in the run, 1 to the
   /// number of arenas (1 is where the run started; after the last it is 1 again).
   int get survivalPlace => (run.opponent - 1) % arenas.length + 1;
 
-  /// The arena's name for the start of each round ('' otherwise): "Arena 3:
+  /// The arena's name for the start of each round, while it shows ([arenaLineOpacity]; '' otherwise): "Arena 3:
   /// Paper Temple" in Survival (its place in the run), just the name otherwise.
   String get arenaLine {
     final a = arena;
-    if (a == null || phase != MatchPhase.countdown || countdownTime - phaseTimer >= arenaNameTime) return '';
+    if (a == null || arenaLineOpacity <= 0) return '';
     return mode == GameMode.survival && !demo && arenasRotate && pinnedArena == null ? 'Arena $survivalPlace: ${a.name}' : a.name;
   }
 
@@ -506,12 +542,9 @@ class MatchController {
   /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
   bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
 
-  /// Survival's run-over line: "Beaten 4 · reached Paper Ship" (how far the
-  /// run got) when the arenas rotate, otherwise "YOU BEAT 4 OPPONENTS".
-  String get runOverText {
-    final a = arena;
-    return arenasRotate && a != null ? 'Beaten ${run.beaten} · reached ${a.name}' : run.resultText;
-  }
+  /// Survival's run-over line: "Beaten 4" when the arenas rotate (no arena name: just how many were beaten),
+  /// otherwise "YOU BEAT 4 OPPONENTS".
+  String get runOverText => arenasRotate && arena != null ? 'Beaten ${run.beaten}' : run.resultText;
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first, then each in order).
   String get score => [for (final f in fighters) wins[playerOf(f) - 1]].join(' - ');
@@ -561,6 +594,8 @@ class MatchController {
         for (final f in fighters) {
           f.fall(dt);
         }
+        roundOverAge += dt;
+        _stepDance(dt);
         for (final t in trails) {
           t.update(dt); // fire keeps burning on screen until the next round (it can't hurt anyone now)
         }
@@ -1090,6 +1125,17 @@ class MatchController {
   /// The strip just over [f]'s head (a punch from under a floor block reaches it).
   static Rect _overHead(Fighter f) => Rect.fromLTRB(f.body.left + 5, f.body.top - punchUpReach, f.body.right - 5, f.body.top);
 
+  /// [f]'s chainsaw is cutting something right now: running up to speed, its blade on a standing wall, a whole floor
+  /// block, a booth, someone else's drone or another fighter still up (the rumble: Rumble.sawCut).
+  bool sawCuttingSomething(Fighter f) {
+    if (f.isOut || !f.sawCutting || f.state == FighterState.defeated) return false;
+    final box = f.sawBox;
+    if (<Solid>[...hazards.standingWalls, ...hazards.intactBlocks].any((part) => box.overlaps(part.rect(f.floorY)))) return true;
+    if (stations.all.any((s) => !s.broken && box.overlaps(s.station.rect(f.floorY)))) return true;
+    if (stations.droneTouching(box, except: f) != null) return true;
+    return fighters.any((o) => !identical(o, f) && !o.isOut && o.state != FighterState.defeated && o.inStation == null && box.overlaps(o.body));
+  }
+
   /// A wall or block no running chainsaw touches any more: its next touch hits at once again.
   void _sawLetGo() {
     for (final part in <Solid>[...hazards.standingWalls, ...hazards.intactBlocks]) {
@@ -1226,11 +1272,37 @@ class MatchController {
     }
     phase = MatchPhase.roundOver;
     phaseTimer = fighters.any((f) => f.fellInSea) ? waterRoundOverTime : roundOverTime;
+    roundOverAge = 0;
+    _danced = false;
     if (winner == 0) {
       if (roundTimeLeft <= 0) onTimeUp?.call();
     } else if (mode != GameMode.survival) {
       onRoundWon?.call(winner); // (Survival: beating an opponent is silent)
     }
+  }
+
+  /// The round's winner, when a knockout ended it (null: a time-out or a draw, or the round isn't over).
+  Fighter? get danceWinner {
+    if (phase != MatchPhase.roundOver || lastRoundWinner <= 0 || lastRoundWinner > all.length) return null;
+    final w = all[lastRoundWinner - 1];
+    if (!fighters.contains(w) || w.state == FighterState.defeated) return null;
+    return fighters.any((f) => f.state == FighterState.defeated) ? w : null;
+  }
+
+  /// The winner's dance (drawing only): started once they stand on something, [danceDelay] in, if it fits; its clock.
+  void _stepDance(double dt) {
+    final w = danceWinner;
+    if (w == null) return;
+    if (w.dancing) {
+      w.stepDance(dt);
+      return;
+    }
+    if (_danced || w.isAirborne || roundOverAge < danceDelay) return;
+    final moves = [for (final m in DanceMove.values) if (m != w.lastDance) m];
+    final move = moves[_danceRng.nextInt(moves.length)];
+    if (phaseTimer < move.length + danceSpare) return; // (landed too late: no room left for it; just the guard)
+    _danced = true;
+    w.startDance(move);
   }
 
   /// 2 PLAYERS: a fighter has won enough rounds to take the match (the round just won decided it).
@@ -1329,6 +1401,14 @@ class MatchController {
     phase = MatchPhase.countdown;
     phaseTimer = countdownTime;
     onCountdownStart?.call();
+  }
+
+  /// The page was hidden for [seconds] (the game didn't run): on the winner screen its idle wait counts that time too,
+  /// and if it ran out, back to the title as it would have been.
+  void idleFor(double seconds) {
+    if (phase != MatchPhase.matchOver || demo) return;
+    phaseTimer -= seconds;
+    if (phaseTimer <= 0) _backToTitle();
   }
 
   /// Call on any key press. On the winner screen it restarts the 8 second

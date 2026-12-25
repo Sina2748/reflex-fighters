@@ -7,6 +7,7 @@ import '../art_style.dart';
 import '../fighter.dart';
 import '../fighter_art.dart';
 import '../scale.dart';
+import 'folded_dance.dart';
 import 'folded_items.dart';
 import 'folded_ko.dart';
 import 'folded_parts.dart';
@@ -55,15 +56,43 @@ abstract final class FoldedArt {
   /// Not [FreezePose.off]: Prism holds this pose whatever it is doing (walk animates on the spot).
   static FreezePose freezePose = FreezePose.off;
 
-  // The particle budget is shared by both fighters (Task 7.2): scraps, confetti, dust, smoke, sparks and stars
-  // together stay under FoldedPrismArt.maxParticles.
-  static final Set<FoldedPrismArt> _busy = {};
+  /// The budget an art uses until it is given its own group's ([useParticleBudget]): the match's fighters, How to
+  /// Play's demos, the JOIN cards and the spotlight each have their own in the game.
+  static final ParticleBudget sharedBudget = ParticleBudget();
 
-  /// Particles alive now, both fighters together.
-  static int get particlesNow => _busy.fold(0, (n, a) => n + a.particleCount);
+  /// Particles alive now in [sharedBudget].
+  static int get particlesNow => sharedBudget.now;
 
-  /// Forget every art's particles (the tests, between fighters).
-  static void resetParticles() => _busy.clear();
+  /// Forget every art's particles in [sharedBudget] (the tests, between fighters).
+  static void resetParticles() => sharedBudget.clear();
+}
+
+/// One group's particle budget (Task 7.2: the fighters drawn together share one): scraps, confetti, dust, smoke,
+/// sparks and stars of every art in it stay under FoldedPrismArt.maxParticles together. Each art notes its own count
+/// every frame it is updated; an art no longer updated (its screen closed) is forgotten by [clear], which its owner
+/// calls when the screen closes or a round starts (an art still running notes itself again on its next frame).
+class ParticleBudget {
+  final Set<FoldedPrismArt> _busy = {};
+
+  /// Particles alive now, the whole group together.
+  int get now => _busy.fold(0, (n, a) => n + a.particleCount);
+
+  /// The arts in it with particles alive (the tests).
+  int get arts => _busy.length;
+
+  /// Everyone else's particles (not [art]'s).
+  int othersOf(FoldedPrismArt art) => _busy.fold(0, (n, a) => identical(a, art) ? n : n + a.particleCount);
+
+  void _note(FoldedPrismArt art) => art.particleCount > 0 ? _busy.add(art) : _busy.remove(art);
+
+  /// Forget every art's particles (they note themselves again on their next frame, if still running).
+  void clear() => _busy.clear();
+}
+
+/// Give [art] (a fighter's art: the switch, or the folded art itself) the particle budget [budget].
+void useParticleBudget(FighterArt art, ParticleBudget budget) {
+  if (art is FoldedSwitchArt) art.folded.budget = budget;
+  if (art is FoldedPrismArt) art.budget = budget;
 }
 
 /// Prism's art with the live switch: the folded art or the classic one
@@ -288,6 +317,10 @@ class FoldedPrismArt extends FighterArt {
   bool _dizzy = false; // stunned by a blocked punch: the little stars circle the head
   _ThrowKind _throwKind = _ThrowKind.grenade;
   double _airLean = 0; // the lean from steering in the air (degrees, forward positive)
+  // The winner's dance (see folded_dance.dart): this frame's moment of it, and its lift, sway and turn of the whole figure.
+  final DanceFrame _dance = DanceFrame();
+  double _danceRise = 0, _danceSway = 0, _danceTurn = 0;
+  bool _danceRising = false, _danceStepping = false;
 
   // Made once and reused every frame (no Paints, shaders or matrices made per frame).
   final List<_Placed?> _placed = List<_Placed?>.filled(32, null);
@@ -343,6 +376,9 @@ class FoldedPrismArt extends FighterArt {
   /// How far the body lunges forward at a strike now (skeleton units).
   double get lunge => _lunge;
 
+  /// The dance's lift, sway and turn of the whole figure this frame (all 0 when not dancing; for the tests).
+  (double rise, double sway, double turn) get danceShift => (_danceRise, _danceSway, _danceTurn);
+
   /// Dust puffs and impact stars alive now (never more than [maxParticles]).
   int get particleCount => _dust.length + _stars.length + _scraps.length + _confetti.length + _bubbles.length;
 
@@ -358,7 +394,10 @@ class FoldedPrismArt extends FighterArt {
   /// Test Lab: play [effect] in place (the fighter isn't knocked out), and rebuild it after [previewTime].
   void previewKo(KoEffect effect) => _pendingPreview = effect;
 
-  int get _othersParticles => FoldedArt._busy.fold(0, (n, a) => identical(a, this) ? n : n + a.particleCount);
+  int get _othersParticles => budget.othersOf(this);
+
+  /// The group this art's particles count against (see [ParticleBudget]).
+  ParticleBudget budget = FoldedArt.sharedBudget;
   bool get _full => particleCount + _othersParticles >= maxParticles;
 
   @override
@@ -464,6 +503,8 @@ class FoldedPrismArt extends FighterArt {
 
     _watchMoves(dt, f, inAir, forward, newRound);
 
+    _danceRise = _danceSway = _danceTurn = 0;
+    _danceRising = _danceStepping = false;
     final front = f.size.x / 2 / fighterScale;
     double? reach; // the punch's stretch is set so the fist reaches here (feet space)
     final freeze = FoldedArt.freezePose;
@@ -521,8 +562,8 @@ class FoldedPrismArt extends FighterArt {
     _holdItem(dt, f, settling);
     flap.step(dt,
         leanSpeed: spring.leanSpeed,
-        walking: freeze == FreezePose.walk || (freeze == FreezePose.off && f.state == FighterState.walking),
-        rising: f.isAirborne && f.verticalSpeed < 0);
+        walking: freeze == FreezePose.walk || (freeze == FreezePose.off && f.state == FighterState.walking) || _danceStepping,
+        rising: (f.isAirborne && f.verticalSpeed < 0) || _danceRising);
 
     // The pale smear from the shoulder to the fist while a punch strikes.
     for (final m in _smears) {
@@ -570,7 +611,7 @@ class FoldedPrismArt extends FighterArt {
       _sinceGhost = FighterArt.afterimageEvery;
     }
     _updateKo(dt, f);
-    particleCount > 0 ? FoldedArt._busy.add(this) : FoldedArt._busy.remove(this);
+    budget._note(this);
   }
 
   /// The round is over and this fighter is still up: the match no longer steps it, so its state is stuck where
@@ -580,6 +621,24 @@ class FoldedPrismArt extends FighterArt {
   /// Back to the breathing guard (or the jump's pose while still falling), on a firm spring: settled in about 0.2 s.
   (FoldedPose, Springiness) _settlePose(Fighter f, bool inAir) {
     _dizzy = false;
+    final move = f.dance;
+    if (move != null && !inAir) {
+      // The round's winner dances (the held item stays in its hand, carried; the free hand dances).
+      danceAt(move, f.danceT, _dance);
+      _danceRise = _dance.rise;
+      _danceSway = _dance.sway;
+      _danceTurn = _dance.turn;
+      _danceRising = _dance.rising;
+      _danceStepping = _dance.stepping;
+      final carried = _withCarry(_dance.pose, f);
+      final g = gripFor(heldItemOf(f), f);
+      if (g != null && g.front && !identical(carried, _dance.pose)) {
+        // The front hand holds the item: the free back hand does the front hand's move (the fist pumps, the pose).
+        carried.v[FoldedPose.iUaB] = _dance.pose.uaF;
+        carried.v[FoldedPose.iFaB] = _dance.pose.faF;
+      }
+      return (carried, danceSpring);
+    }
     if (!inAir) return (idlePose(clock + breathOffset), settleSpring);
     final v = (f.verticalSpeed / Fighter.jumpSpeed).clamp(-1.0, 1.0);
     lerpPose(_target, jumpPose, v < 0 ? jumpRisePose : jumpFallPose, v.abs());
@@ -1089,6 +1148,11 @@ class FoldedPrismArt extends FighterArt {
     canvas.scale(fighterScale);
     drawGroundShadow(canvas, f, 1 - defeat);
     if (dust) _drawDust(canvas, f, side);
+    if (_danceRise != 0 || _danceSway != 0 || _danceTurn != 0) {
+      // The winner's dance: the whole figure (and what it holds) hops, sways or spins; its shadow stays on the floor.
+      canvas.translate(_danceSway, -_danceRise);
+      canvas.scale(cos(2 * pi * _danceTurn), 1); // (a paper figure turning round: edge on half way, then its back)
+    }
     final fading = defeat > 0;
     if (fading) canvas.saveLayer(null, _fade..color = Color.fromRGBO(0, 0, 0, 1 - defeat)); // the knockout fade
 

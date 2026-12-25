@@ -94,7 +94,7 @@ void main() {
 
   group('2 PLAYERS', () {
     test('the first round after loading is in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
+      final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..start(GameMode.twoPlayer)).arena};
       expect(firsts, Arenas.playable.toSet());
     });
 
@@ -129,15 +129,16 @@ void main() {
       expect(rounds, [for (var i = 0; i < 15; i++) sevenArenas[(first + i) % 7]]);
     });
 
-    test('the arena\'s name shows for 1.5 s at the start of each round', () {
+    test('the arena\'s name shows through the countdown and the first 2 s of the fight, fading out by 2.5 s, at the start of each round', () {
       final m = rotating()..start(GameMode.twoPlayer);
       final name = m.arena!.name;
       expect(m.arenaLine, name);
-      for (var t = 0.0; t < MatchController.arenaNameTime - 0.05; t += dt) {
+      for (var t = 0.0; t < MatchController.countdownTime + MatchController.arenaNameTime - 0.05; t += dt) {
         m.update(dt);
+        expect(m.arenaLine, name);
       }
-      expect(m.arenaLine, name);
-      for (var t = 0.0; t < 0.1; t += dt) {
+      expect(m.phase, MatchPhase.fighting);
+      for (var t = 0.0; t < MatchController.arenaNameFadeTime + 0.1; t += dt) {
         m.update(dt);
       }
       expect(m.arenaLine, '');
@@ -172,7 +173,7 @@ void main() {
     }
 
     test('the first run after loading starts in a random arena (each one can come first)', () {
-      final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
+      final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..start(GameMode.survival)).arena};
       expect(firsts, Arenas.playable.toSet());
     });
 
@@ -226,7 +227,7 @@ void main() {
         }
       }
       expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep',
-        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes', 'Bosphorus Watch', 'Thunder Gate', 'Palace of Echoes', 'Windmill Row', 'Rose Canyon', 'Roots of Stone', 'River of Dawn', 'Lantern Palace', 'Hall of Kings', 'Frozen Tower', 'Stone Giants', "Explorer's Tower", 'Longship Hall', 'Sandcastle Citadel', 'Tabletop Storm', 'Floating Gate', 'Clay Army', 'Palace of Winds', 'Colossus Court', 'Abbey Island', 'Off Balance', 'Solstice Stones', 'Canyon Edge', "Devil's Throat", 'Twelve Stacks', 'White Caldera', 'Balloon Valley', 'Twin Spires', 'Aqueduct Run', 'Rooftop Canal', 'Needle Rock', 'Thirty-Three Arches', 'Howling Towers', "Troll's Tongue", 'Night Market']);
+        'White Heron Keep', "Sphinx's Shadow", 'Carnival Peak', 'Midnight Chimes', "Dracula's Doorstep", 'Dragon Wall', 'Marble Moon', 'Iron Lace', "Gladiator's Ring", 'Liberty Harbour', 'Coathanger Bay', 'Hilltop of Heroes', 'Serpent Steps', 'Cloud City', 'Candy Domes', 'Bosphorus Watch', 'Thunder Gate', 'Palace of Echoes', 'Windmill Row', 'Rose Canyon', 'Roots of Stone', 'River of Dawn', 'Lantern Palace', 'Hall of Kings', 'Frozen Tower', 'Stone Giants', "Explorer's Tower", 'Longship Hall', 'Sandcastle Citadel', 'Tabletop Storm', 'Floating Gate', 'Clay Army', 'Palace of Winds', 'Colossus Court', 'Abbey Island', 'Off Balance', 'Solstice Stones', 'Canyon Edge', "Devil's Throat", 'Twelve Stacks', 'White Caldera', 'Balloon Valley', 'Twin Spires', 'Aqueduct Run', 'Rooftop Canal', 'Needle Rock', 'Thirty-Three Arches', 'Howling Towers', "Troll's Tongue", 'Night Market', "Fuji's Mirror", 'Pillar Forest', 'Endless Steps', 'Forest of Columns', 'Drawbridge', 'Fog Gate', 'Double Walls', 'Rialto Steps', 'Thousand Pools', 'Three Sisters', 'Pillars of the Sky', 'The Labyrinth', 'Cotton Terraces', 'Lost Library', 'Fairytale Crag', 'The Deep Gorge', 'Skinny Bridge', 'Floating Market', 'Wind Catchers', 'Painted Hill', 'Crooked Wharf', 'Dye Vats', "Raven's Bridge", 'Salt Cathedral', 'The Sinkhole', 'Buried Belfry', 'Desert Drawings', 'Reed Islands', 'Wooden Domes', 'Grand Cascade', 'Valley of the Moon', 'Oval Plaza', 'Stilt Village', 'Seven Steps', 'Sunrise Crater', 'Moonlit Rampart', 'Copper Roofs', 'Thunder Falls', 'Double Deck', 'Cave of Light', 'Cape of Storms', 'Round Houses', 'Thatched Valley', 'Forbidden Court', 'Harbour Gate', 'Lost Lighthouse', "Giant's Stairs", 'Geyser Field', 'Twelve Roads', 'Under the Volcano']);
     });
 
     test('with 7 arenas a run goes through all 7 from its random start, then round again', () {
@@ -236,14 +237,15 @@ void main() {
       expect(seen[7].$2, startsWith('Arena 1: ')); // back to where it started
     });
 
-    test('the run-over line says how far it got', () {
+    test('the run-over line says how many were beaten (no arena name)', () {
       final m = rotating();
       final seen = runArenas(m, 4); // opponents 1-3 beaten, now opponent 4
       m.p1.takeHit(); // knocked out by opponent 4
       for (var t = 0.0; t < 3 && m.phase != MatchPhase.matchOver; t += dt) {
         m.update(dt);
       }
-      expect(m.runOverText, 'Beaten 3 · reached ${seen.last.$1!.name}');
+      expect(seen, hasLength(4));
+      expect(m.runOverText, 'Beaten 3');
     });
   });
 
@@ -270,7 +272,7 @@ void main() {
   }
 
   test('the first demo round after loading is in a random arena (each one can come first)', () {
-    final firsts = {for (var seed = 0; seed < 400; seed++) (rotating(seed: seed)..startDemo()).arena};
+    final firsts = {for (var seed = 0; seed < 1500; seed++) (rotating(seed: seed)..startDemo()).arena};
     expect(firsts, Arenas.playable.toSet());
   });
 

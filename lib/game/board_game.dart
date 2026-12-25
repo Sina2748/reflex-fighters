@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
@@ -6,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'board.dart';
+import 'frame_time.dart';
 import 'board_art.dart';
 import 'browser_store.dart';
 import 'leaderboard.dart';
@@ -34,6 +37,7 @@ class BoardGame extends FlameGame with KeyboardEvents {
 
   @override
   void update(double dt) {
+    dt = min(dt, maxFrameTime); // (a hidden tab's long gap counts as one short frame, as in the game)
     super.update(dt);
     clock += dt;
     view.update(dt, DateTime.now());

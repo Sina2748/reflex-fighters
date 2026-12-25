@@ -20,8 +20,8 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/pickup.dart';
 
 // Sea on the ground floor: falling in is a KO (walking, landing, shoved,
-// blown), things that land in it float and sink, mines aren't set down over
-// it, the CPU keeps out of it, and the arena checks keep it fair.
+// blown), things that land in it float and sink, mines aren't set down on the
+// floor over it (on a ledge above it they are), the CPU keeps out of it, and the arena checks keep it fair.
 
 const dt = 1 / 60;
 const floor = 600.0;
@@ -236,22 +236,28 @@ void main() {
   });
 
   group('mines', () {
-    test('over the sea (on a ledge above it) one can\'t be set down: refused, with a little shake', () {
+    test('on the floor over the sea one can\'t be set down: refused, with a little shake; on a ledge above it, it goes down', () {
       const bridge = Ledge(centreX: 700, width: 520, height: 140);
       const layout = ArenaLayout(sea: [sea], ledges: [bridge]);
       final h = Hazards(layout);
-      final f = make(700, layout: layout, hazards: h)..position.y = floor - bridge.height;
+      final f = make(700, layout: layout, hazards: h); // (on the floor, in the water: the moment before falling in)
       var refused = 0;
       f
         ..onMineRefused = (() => refused++)
         ..pickUpMine()
         ..input.attackPressed = true;
+      expect(f.canSetMineHere, isFalse);
       run(f, h, dt);
-      expect((f.minesLeft, f.placedMine, refused), (Fighter.minesPerPack, false, 1)); // the pack keeps all its mines
+      expect((f.placedMine, refused), (false, 1)); // (then it falls in: the KO empties the pack)
       expect(f.mineRefusedLeft, greaterThan(0));
-      run(f, h, Fighter.mineRefusedTime + dt);
-      expect(f.mineRefusedLeft, 0);
-      // Over solid floor it goes down as usual.
+      // On the ledge above the water it goes down as usual...
+      final e = make(700, layout: layout, hazards: h)..position.y = floor - bridge.height;
+      e
+        ..pickUpMine()
+        ..input.attackPressed = true;
+      run(e, h, dt);
+      expect((e.minesLeft, e.placedMine), (Fighter.minesPerPack - 1, true));
+      // ...and over solid floor.
       final g = make(200, layout: layout, hazards: h)
         ..pickUpMine()
         ..input.attackPressed = true;
@@ -385,7 +391,7 @@ void main() {
 
   group('the arenas', () {
     test('Ship: sea but for a deck (both starts on it) and a crate island at each wall; Temple: one side; both Volcanoes: lava both sides', () {
-      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2', 'carnival', 'chimes', 'marblemoon', 'liberty', 'coathanger', 'bosphorus', 'echoes', 'windmills', 'rootsofstone', 'riverofdawn', 'stonegiants', 'explorer', 'longship', 'tabletop', 'floatinggate', 'abbeyisland', 'devilsthroat', 'twelvestacks', 'rooftopcanal', 'needlerock', 'thirtythreearches', 'trollstongue']);
+      expect([for (final a in seaArenas) a.id], ['temple', 'ship', 'volcano', 'volcano2', 'carnival', 'chimes', 'marblemoon', 'liberty', 'coathanger', 'bosphorus', 'echoes', 'windmills', 'rootsofstone', 'riverofdawn', 'stonegiants', 'explorer', 'longship', 'tabletop', 'floatinggate', 'abbeyisland', 'devilsthroat', 'twelvestacks', 'rooftopcanal', 'needlerock', 'thirtythreearches', 'trollstongue', 'fujimirror', 'endlesssteps', 'drawbridge', 'rialtosteps', 'thousandpools', 'deepgorge', 'skinnybridge', 'floatingmarket', 'dyevats', 'saltcathedral', 'sinkhole', 'buriedbelfry', 'reedislands', 'thunderfalls', 'doubledeck', 'capeofstorms', 'harbourgate', 'lostlighthouse', 'giantsstairs', 'underthevolcano']);
       for (final a in seaArenas) {
         final solid = a.layout.solidFloor;
         switch (a.id) {

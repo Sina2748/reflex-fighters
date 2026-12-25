@@ -25,6 +25,19 @@ enum FighterState { idle, walking, blocking, attacking, dashing, stunned, defeat
 enum AttackPhase { windup, active, recovery }
 
 /// What knocked a fighter out (for the stats: how rounds end).
+/// The winner's dances after a round's deciding knockout (drawing only, see [Fighter.dance]): a hop-hop with fists
+/// pumping up, a side shuffle with the arms swinging (a little paper jig), and a spin on one foot ending in a pose.
+enum DanceMove {
+  hop(1.3),
+  shuffle(1.5),
+  spin(1.4);
+
+  const DanceMove(this.length);
+
+  /// How long it lasts (seconds); then back to the guard.
+  final double length;
+}
+
 enum KoCause { punch, stick, dart, bomb, mine, pit, fire, sea, saw, spikes, missile, drone, booth, airStrike }
 
 /// One fighter: its rules (moving, attacking, blocking, getting hit).
@@ -84,7 +97,7 @@ class Fighter extends PositionComponent with HasVisibility {
   static const double airBlockSteer = 0.5; // blocking in the air, you steer at half the air speed
 
   // --- The rolled-paper stick (see pickup.dart) ---
-  static const int stickUsesPerPickup = 3; // swings before it crumples
+  static const int stickUsesPerPickup = 2; // swings before it crumples (3 until the stick balance pass: it decided half the rounds on some arenas)
   static const double stickReach = 160 * fighterScale; // instead of attackReach (120; it was 130 x fighterScale = 97.5 before Task 5.10)
   static const double stickWindupTime = 0.14; // a bit slower than a punch...
   static const double stickActiveTime = 0.10;
@@ -277,11 +290,11 @@ class Fighter extends PositionComponent with HasVisibility {
   /// at most MatchController.maxMinesInArena, the oldest fizzling out.)
   List<Offset> ownMines = const [];
 
-  /// Can a mine be set down right here? Not over the sea (it would only
-  /// sink), and not within [mineSpacing] of one of your own.
+  /// Can a mine be set down right here? Not on the floor over the sea or lava (it would only sink; on a ledge, lift,
+  /// ferry, wall or block top above the water it lies there as anywhere), and not within [mineSpacing] of one of your own.
   bool get canSetMineHere {
     final x = mineSpotX; // (where it would really go, not the feet: they can be past a ledge's end)
-    if (hazards?.seaUnder(x) != null) return false;
+    if (standingLedge == null && hazards?.seaUnder(x) != null) return false;
     final here = Offset(x, position.y);
     return !ownMines.any((m) => (m - here).distance < mineSpacing);
   }
@@ -665,7 +678,35 @@ class Fighter extends PositionComponent with HasVisibility {
   }
 
   /// Put the fighter back at the start of a round.
+  // --- The winner's dance (drawing only: it never moves the fighter or its hit box; MatchController starts it) ---
+
+  /// The dance being danced now (null: none), and how far into it ([danceT], seconds).
+  DanceMove? dance;
+  double danceT = 0;
+
+  /// The last dance this fighter danced: the next is always another one.
+  DanceMove? lastDance;
+
+  /// Dancing right now.
+  bool get dancing => dance != null;
+
+  /// Start [move] (the match picks it).
+  void startDance(DanceMove move) {
+    dance = move;
+    danceT = 0;
+    lastDance = move;
+  }
+
+  /// The dance's clock: [dt] on; at its end, back to the guard.
+  void stepDance(double dt) {
+    final d = dance;
+    if (d == null) return;
+    danceT += dt;
+    if (danceT >= d.length) dance = null;
+  }
+
   void reset() {
+    dance = null; // (a dance never carries into the next round)
     koBy = null;
     isOut = false;
     position.setValues(_start.x, _start.y - _startHeight); // (starting up on a ledge, it stands on it; with no ledge there it drops)

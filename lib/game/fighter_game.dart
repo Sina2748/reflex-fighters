@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
 import 'arena_themes.dart';
+import 'frame_time.dart' as frame;
 import 'arena_builder.dart';
 import 'arenas.dart';
 import 'board_art.dart';
@@ -47,7 +48,9 @@ import 'party.dart';
 import 'starts.dart';
 import 'ui_text.dart';
 import 'art_style.dart';
+import 'flags.dart';
 import 'folded/folded_hazards_art.dart';
+import 'folded/folded_prism_art.dart' show ParticleBudget, useParticleBudget;
 import 'folded/folded_items_art.dart';
 import 'folded/folded_arena_art.dart';
 import 'folded/weather.dart';
@@ -85,6 +88,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
   static const double demoBannerY = 290; // ...and lower in the demo, clear of the title
   static const double arenaLabelGap = 58; // the arena's name sits this far under the banner
+  // Once the fight starts, the arena's name moves up under the timer and its score pips, smaller and a bit see-through.
+  static const double arenaNameFightY = 152;
+  static const double arenaNameFightScale = 0.7;
+  static const double arenaNameFightOpacity = 0.7;
+  static const double arenaNameMoveTime = 0.3; // (it glides up over this long)
   static const double titleBandTop = 20; // a soft dark band behind the title text...
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
@@ -330,8 +338,46 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final Fighter p1;
   late final Fighter p2;
 
+  // Each group of fighters drawn together has its own particle budget (see ParticleBudget): the match's fighters,
+  // the JOIN cards and the winner spotlight (How to Play has its own, HowToPlay.particles). The match's is emptied
+  // at every round start; the others whenever their screen isn't showing.
+  final ParticleBudget matchParticles = ParticleBudget(), joinParticles = ParticleBudget(), podiumParticles = ParticleBudget();
+  int _particlesRound = -1; // the round the match's budget was last emptied for
+
+  // The trees' leaves (drawing only: they sway, fall and bounce; see TreeLeaves), one per tree of the arena shown.
+  final Map<Tree, TreeLeaves> _treeLeaves = {};
+  ArenaLayout? _treeLayout;
+
+  /// [tree]'s leaves (made the first time; forgotten when the arena changes).
+  TreeLeaves treeLeavesFor(Tree tree) => _treeLeaves.putIfAbsent(tree, TreeLeaves.new);
+
+  /// Move every tree's leaves on: [dt] 0 when paused (they hold still); SCREEN SHAKE OFF: no sway or falling leaves.
+  void _updateTrees(double dt) {
+    final layout = _arena.layout;
+    if (!identical(layout, _treeLayout)) {
+      _treeLayout = layout;
+      _treeLeaves.clear();
+    }
+    for (final t in layout.trees) {
+      treeLeavesFor(t).update(dt, t, floorY, live: fx.level != ShakeLevel.off);
+    }
+  }
+
+  /// [f] just landed: on a tree's branch, that branch's leaves bounce and drop a leaf or two.
+  void _landedOnTree(Fighter f) {
+    final on = f.standingLedge;
+    if (on == null) return;
+    for (final t in _arena.layout.trees) {
+      final branches = t.branches;
+      for (var i = 0; i < branches.length; i++) {
+        final b = branches[i];
+        if ((b.centreX - on.centreX).abs() < 0.5 && (b.height - on.height).abs() < 0.5) treeLeavesFor(t).branchLanded(i, t, floorY);
+      }
+    }
+  }
+
   /// The JOIN screen's four fighters standing in guard on their cards (Task 10.1: only drawn there).
-  late final List<Fighter> joinFighters = [
+  late final List<Fighter> joinFighters = _budgeted(joinParticles, [
     for (var i = 0; i < roster.length; i++)
       Fighter(
           color: roster[i].colour,
@@ -340,7 +386,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
           facingRight: true,
           startPosition: Vector2(_Screens.joinCardX(i), _Screens.joinFeetY),
           arena: ArenaLayout.empty),
-  ];
+  ]);
+
+  /// [fighters], each art using [budget].
+  static List<Fighter> _budgeted(ParticleBudget budget, List<Fighter> fighters) {
+    for (final f in fighters) {
+      useParticleBudget(f.art, budget);
+    }
+    return fighters;
+  }
 
   /// The fighters playing, in player order (the match's: Prism and Ember, or 4 PLAYERS' joined slots).
   List<Fighter> get fighters => match.fighters;
@@ -367,7 +421,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TestLab lab;
 
   late final TextComponent _banner;
-  late final TextComponent _arenaLabel; // the arena's name under the banner at the start of a round
+  late final _ArenaName _arenaLabel; // the arena's name (and flag) under the banner at the start of a round, then up by the timer
   late final TextComponent _timer;
   late final TextComponent _beaten; // "BEATEN: N" under the timer in Survival
   late final List<TextComponent> _corners;
@@ -399,10 +453,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       flow.screen == Screen.results && match.mode != GameMode.survival && !match.demo && match.matchWinner > 0;
 
   /// The spotlight's fighters, one per player (only drawn there): the winner in guard, the others slumped.
-  late final List<Fighter> podiumFighters = [
+  late final List<Fighter> podiumFighters = _budgeted(podiumParticles, [
     for (var i = 0; i < roster.length; i++)
       Fighter(color: roster[i].colour, art: roster[i].makeArt(), input: PlayerInput(), facingRight: true, startPosition: Vector2.zero(), arena: ArenaLayout.empty),
-  ];
+  ]);
 
   /// The winner spotlight's confetti, in the winner's colours.
   final confetti = WinnerConfetti();
@@ -455,6 +509,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
   late final TextComponent _prompt;
 
+  /// The blinking prompt's fade, in this many steps from 25% to 100% (one paint each, made once).
+  static const int promptFadeSteps = 16;
+
+  /// The prompt's paints, faintest first (see [promptFadeSteps]).
+  static final List<TextPaint> promptPaints = [
+    for (var i = 0; i < promptFadeSteps; i++) UiText.paint(30, grey.withValues(alpha: 0.25 + 0.75 * i / (promptFadeSteps - 1))),
+  ];
+  int _promptStep = -1; // the step showing now
+
+  /// What draws the prompt now (tests).
+  Object get promptRenderer => _prompt.textRenderer;
+
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
@@ -490,6 +556,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// How long the title demo's backdrop crossfades when it moves to the next arena.
   static const double demoBackdropFade = 0.4;
+
+  /// The arena's name line at the start of a round and its flag, as drawn now (the tests).
+  (String text, String? flag, double opacity, double size, Offset at) get arenaNameShown =>
+      (_arenaLabel.text, _arenaLabel.showsFlag ? _arenaLabel.flag : null, _arenaLabel.opacity, _arenaLabel.size, _arenaLabel.at);
+
+  /// The flag in front of the title demo's arena line (null: no line, or no flag).
+  String? get demoArenaFlag => demoArenaLine.isEmpty ? null : Flags.themeFor(match.arena);
 
   /// The title demo's arena, small under DEMO: "Iron Lace · France" ('' when the demo isn't running).
   String get demoArenaLine {
@@ -656,6 +729,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     ];
     p1 = made[0];
     p2 = made[1];
+    _budgeted(matchParticles, made); // (the match's fighters share one budget, never How to Play's or a screen's)
     for (final f in made) {
       f.onDash = () => _play(Sfx.dash);
       f.onShove = (shoved) {
@@ -677,11 +751,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
       f.onLand = () {
         _play(Sfx.land);
         if (f.lastFallDrop > CameraFx.highFall) fx.event(CameraEvent.highLanding);
+        _landedOnTree(f); // (a branch's leaves bounce: drawing only)
       };
       f.onKo = (cause) {
         _play(_koSound(f, cause)); // (layered on the hit's own sound)
         // (No zoom punch: every knockout ends the round, and the slow motion's gentler zoom does it, see [_updateFx].)
         rumble.play(_padsOf(f), Rumble.ko);
+        final by = f.koBy;
+        if (cause == KoCause.saw && by != null) rumble.play(_padsOf(by), Rumble.sawCut); // (the cut that ends it: the holder feels it too)
       };
       f.onStickBreak = f.onFanBreak = () {
         _play(Sfx.stickBreak);
@@ -692,7 +769,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
         world.add(_DroppedPack(f)); // it falls off and fades
       };
       f.onGasCanEmpty = () => world.add(_DroppedPack(f, draw: drawGasCan, fromHand: true)); // the empty can fades away
-      f.onSawStart = () => _play(Sfx.sawStart);
+      f.onSawStart = () {
+        _play(Sfx.sawStart);
+        rumble.sawStarted(_padsOf(f)); // the kick (only the holder's pad; not in the demo; SCREEN SHAKE scales it)
+      };
       f.onSawEmpty = () {
         _play(Sfx.sputter);
         world.add(_BinnedItem(f, ItemKind.saw)); // out of fuel: it sputters and is gone
@@ -822,7 +902,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_Screens(this));
 
     _banner = _text(Vector2(arenaWidth / 2, bannerY), 56, anchor: Anchor.center, title: true, fullSize: true);
-    _arenaLabel = _text(Vector2(arenaWidth / 2, bannerY + arenaLabelGap), 30, anchor: Anchor.center, color: grey);
+    camera.viewport.add(_arenaLabel = _ArenaName());
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
     camera.viewport.add(_ItemArrows(this));
@@ -917,6 +997,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
+    // A small flag in front of the title demo's arena line.
+    camera.viewport.add(_FlagBeside(_demoArena, () => demoArenaFlag, height: 12, gap: 7));
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
@@ -1061,7 +1143,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final playing = flow.screen == Screen.playing && !frozen && !match.demo;
     for (final f in fighters) {
       if (fighting && f.sawCutting && (_clock - _sawCutAt < 0.15 || match.hazards.sawing)) fx.holdTrauma(CameraFx.sawRumble);
-      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f));
+      if (playing && fighting && f.sawRunning) rumble.sawRunning(_padsOf(f), cutting: match.sawCuttingSomething(f));
     }
     // A round's deciding knockout (not a time-out): slow motion towards it, the flash and the dark edge.
     if (_phaseSeen == MatchPhase.fighting && match.phase == MatchPhase.roundOver) {
@@ -1164,8 +1246,33 @@ class FighterGame extends FlameGame with KeyboardEvents {
     return t;
   }
 
+  /// The longest frame the game counts: a longer one (the browser paused the page: a hidden tab, a sleeping laptop, a
+  /// modal, a slow frame) counts as this much, so the game just runs slower for that frame instead of jumping ahead.
+  /// At 20 frames a second or faster nothing changes. Everything takes its time from here: the match, its timers, the
+  /// CPU, the physics, the camera, the effects, the music fades and How to Play's demos.
+  static const double maxFrameTime = frame.maxFrameTime;
+
+  DateTime? _hiddenAt; // when the page was hidden (null: shown)
+
+  /// The page was hidden ([visible] false) or shown again (document visibilitychange, see page_visibility.dart; [now]
+  /// for tests). Hidden: the looping sounds stop (nothing keeps sawing in a background tab). Shown: [ScreenFlow] hears
+  /// how long it was away: the idle timers count that time, and a real match is paused (the demo just goes on).
+  void pageVisibilityChanged(bool visible, {DateTime? now}) {
+    final t = now ?? DateTime.now();
+    if (!visible) {
+      _hiddenAt ??= t;
+      sounds.stopLoops();
+      return;
+    }
+    final at = _hiddenAt;
+    _hiddenAt = null;
+    if (at == null) return;
+    flow.pageShownAfter(t.difference(at).inMicroseconds / Duration.microsecondsPerSecond);
+  }
+
   @override
   void update(double dt) {
+    dt = min(dt, maxFrameTime); // (see [maxFrameTime])
     // Test Lab: the game stands still while its panel is open, and runs at a quarter speed in slow motion.
     if (!isProd) lab.noteFrame(dt);
     // (Task 9.1: a round's deciding knockout runs in slow motion for a moment, see CameraFx.timeScale.)
@@ -1190,10 +1297,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
       for (final f in joinFighters) {
         f.update(gameDt); // (their guard: breathing, as in a match)
       }
+    } else {
+      joinParticles.clear(); // (nothing of the JOIN cards counts once they're gone)
+    }
+    if (match.roundsStarted != _particlesRound) {
+      _particlesRound = match.roundsStarted;
+      matchParticles.clear(); // a new round (or match): nothing stale left in the fighters' budget
     }
     final spotlight = winnerSpotlight;
     if (spotlight && !_spotlightOn) confetti.start(rosterFor(match.matchWinner).colour); // the winner spotlight appears
     _spotlightOn = spotlight;
+    if (!spotlight) podiumParticles.clear();
     if (spotlight) {
       for (final f in podiumFighters) {
         f.update(gameDt); // (the winner's guard breathes)
@@ -1206,6 +1320,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       howTo.close(); // left the screen: nothing of the demos is kept
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
+    _updateTrees(frozen ? 0 : gameDt);
     _updateLoops(frozen || gameDt == 0);
     if (match.matchesBegun != _musicMatch) {
       _musicMatch = match.matchesBegun;
@@ -1248,8 +1363,18 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // The winner screen and the initials have their own big text; the demo shows the match's.
     _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
     _banner.position.y = demo ? demoBannerY : bannerY;
-    _arenaLabel.text = _banner.text.isEmpty ? '' : match.arenaLine; // the arena's name, small, under "ROUND n" / "FIGHT!"
-    _arenaLabel.position.y = _banner.position.y + arenaLabelGap;
+    // The arena's name and flag: under "ROUND n" / "FIGHT!" through the countdown, then smaller and higher (under the
+    // timer, out of the fight's way) for the first seconds of the fight, fading out (see MatchController.arenaLineOpacity).
+    final nameShown = demo || !(flow.onMenus || onWinner || onEntry);
+    final inFight = match.arenaLineInFight;
+    final k = inFight ? (match.fightAge / arenaNameMoveTime).clamp(0.0, 1.0) : 0.0, lift = k * (2 - k); // (eased out)
+    double mix(double a, double b) => a + (b - a) * lift;
+    _arenaLabel
+      ..text = nameShown ? match.arenaLine : ''
+      ..flag = Flags.themeFor(match.arena)
+      ..at = Offset(arenaWidth / 2, mix(_banner.position.y + arenaLabelGap, arenaNameFightY))
+      ..size = mix(1, arenaNameFightScale)
+      ..opacity = match.arenaLineOpacity * mix(1, arenaNameFightOpacity);
     // Only the match itself shows the timer and the corner labels.
     final inPlay = !flow.onMenus && !onWinner && !onEntry;
     _timer.text = inPlay ? match.roundTimeLeft.ceil().toString() : '';
@@ -1310,9 +1435,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _prompt.text = onTitle ? 'Press SPACE or ENTER to play' : ''; // the results have their own choices
     if (_prompt.text.isNotEmpty) {
-      // Gentle blink: fade between 25% and 100% about once a second.
-      final alpha = 0.25 + 0.75 * (0.5 + 0.5 * cos(_clock * 2 * pi));
-      _prompt.textRenderer = UiText.paint(30, grey.withValues(alpha: alpha));
+      // Gentle blink: fade between 25% and 100% about once a second, in [promptFadeSteps] steps made once (the title
+      // runs for hours at the booth: no new paint each frame, and the text is laid out again only when the step changes).
+      final step = ((0.5 + 0.5 * cos(_clock * 2 * pi)) * (promptFadeSteps - 1)).round();
+      if (step != _promptStep) {
+        _promptStep = step;
+        _prompt.textRenderer = promptPaints[step];
+      }
     }
   }
 
@@ -1394,7 +1523,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
-    for (final t in [_banner, _arenaLabel, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
+    _arenaLabel.text = '';
+    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -2068,8 +2198,10 @@ class _LabPanel extends PositionComponent {
     y += 50;
     for (final (i, line) in lab.visibleLines) {
       final chosen = i == lab.highlighted;
-      style(22, chosen ? FighterGame.white : FighterGame.grey)
-          .render(canvas, '${chosen ? '>  ' : '    '}${line.text}', Vector2(left, y));
+      final text = '${chosen ? '>  ' : '    '}${line.text}', paint = style(22, chosen ? FighterGame.white : FighterGame.grey);
+      paint.render(canvas, text, Vector2(left, y));
+      final flag = line.flag; // (the arena list: the arena's country flag after it)
+      if (flag != null) Flags.draw(canvas, flag, Offset(left + paint.getLineMetrics(text).width + 10, y + 3), 18);
       y += lineHeight;
     }
     if (lab.moreBelow) more.render(canvas, '\u25BC more', Vector2(right, y - 6), anchor: Anchor.bottomRight);
@@ -2261,8 +2393,9 @@ extension on _ArenaPieces {
     if (faded) canvas.saveLayer(null, _ArenaPieces._fade);
     final floor = game.floorY, layout = game.arena.layout;
     FoldedPlay.drawPieces(canvas, layout, game.arenaLook, floor, topThickness: FighterGame.ledgeTopThickness, faceHeight: FighterGame.ledgeFaceHeight);
+    final tint = pusherAccent(game.arena.themeId);
     for (final tree in layout.trees) {
-      foldedTree(canvas, tree, floor);
+      foldedTree(canvas, tree, floor, leaves: game.treeLeavesFor(tree), tint: tint);
     }
     _foldedPlatforms(canvas, floor);
     final h = game.match.hazards;
@@ -4230,4 +4363,63 @@ class WinnerConfetti {
 class ConfettiBit {
   double x = 0, y = 0, fall = 0, phase = 0, turn = 0, spin = 0, w = 0, h = 0;
   Color colour = const Color(0xFFFFFFFF);
+}
+
+
+/// The arena's name at the start of a round, with its country's flag (if it has one) in front of it, both centred on
+/// [at]: [size] times its normal size, [opacity] 0 to 1. (Its text is laid out only when it changes; one fade Paint.)
+class _ArenaName extends Component {
+  _ArenaName() : super(priority: 5);
+
+  static const double fontSize = 30, flagHeight = 24, flagGap = 10;
+  static final TextPaint _style = UiText.paint(fontSize, FighterGame.grey);
+
+  String text = '';
+  String? flag;
+  Offset at = Offset.zero;
+  double size = 1, opacity = 1;
+  final Paint _fade = Paint();
+  String _laidOut = '';
+  double _width = 0;
+
+  /// A flag is drawn with the name now.
+  bool get showsFlag => text.isNotEmpty && opacity > 0 && flag != null;
+
+  @override
+  void render(Canvas canvas) {
+    if (text.isEmpty || opacity <= 0) return;
+    if (_laidOut != text) {
+      _laidOut = text;
+      _width = _style.getLineMetrics(text).width;
+    }
+    final f = flag, flagW = f == null ? 0.0 : Flags.widthFor(flagHeight) + flagGap, left = -(flagW + _width) / 2;
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.scale(size);
+    if (opacity < 1) canvas.saveLayer(null, _fade..color = Color.fromRGBO(0, 0, 0, opacity));
+    if (f != null) Flags.draw(canvas, f, Offset(left, -flagHeight / 2), flagHeight);
+    _style.render(canvas, text, Vector2(left + flagW, 0), anchor: Anchor.centerLeft);
+    if (opacity < 1) canvas.restore();
+    canvas.restore();
+  }
+}
+
+/// A small country flag in front of a line of text ([height] tall, [gap] before its left end); [flag] says which
+/// (null: none). Nothing is drawn while the text is empty.
+class _FlagBeside extends Component {
+  _FlagBeside(this.text, this.flag, {required this.height, this.gap = 8}) : super(priority: 5);
+
+  final TextComponent text;
+  final String? Function() flag;
+  final double height, gap;
+
+  @override
+  void render(Canvas canvas) {
+    final f = flag();
+    if (f == null || text.text.isEmpty) return;
+    final box = text.toRect(); // (where the text is on screen, whatever its anchor)
+    final w = Flags.widthFor(height);
+    final x = box.left - gap - w;
+    Flags.draw(canvas, f, Offset(x, box.center.dy - height / 2), height);
+  }
 }

@@ -1232,7 +1232,7 @@ void main() {
 
     test('on every arena with one: the crosshair glides wall to wall and floor to top with no jumps (never over 20 px a frame), and stops only at the arena\'s edges', () {
       final withStrike = Arenas.all.where((a) => a.layout.stations.any((s) => s.kind == StationKind.airStrike)).toList();
-      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera']);
+      expect(withStrike.map((a) => a.id), ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera', 'foggate', 'cottonterraces', 'paintedhill', 'desertdrawings', 'sunrisecrater', 'caveoflight', 'forbiddencourt']);
       for (final arena in withStrike) {
         final st = Stations(arena.layout);
         final f = Fighter(color: const Color(0xFF000000), input: PlayerInput(), facingRight: true, startPosition: Vector2(0, arena.floorY), arena: arena.layout);
@@ -1347,6 +1347,23 @@ void main() {
           'balloonvalley' => [StationKind.quadcopter],
           'rooftopcanal' => [StationKind.missile],
           'needlerock' => [StationKind.quadcopter],
+          'forestofcolumns' => [StationKind.missile],
+          'foggate' => [StationKind.airStrike],
+          'doublewalls' => [StationKind.missile],
+          'threesisters' => [StationKind.quadcopter],
+          'pillarsofthesky' => [StationKind.quadcopter],
+          'cottonterraces' => [StationKind.airStrike],
+          'paintedhill' => [StationKind.airStrike],
+          'ravensbridge' => [StationKind.quadcopter],
+          'desertdrawings' => [StationKind.airStrike],
+          'valleyofthemoon' => [StationKind.quadcopter],
+          'ovalplaza' => [StationKind.missile],
+          'sunrisecrater' => [StationKind.airStrike],
+          'caveoflight' => [StationKind.airStrike],
+          'roundhouses' => [StationKind.quadcopter],
+          'thatchedvalley' => [StationKind.missile],
+          'forbiddencourt' => [StationKind.airStrike],
+          'twelveroads' => [StationKind.missile],
           _ => isEmpty,
         }, reason: game.id);
       }
@@ -1378,7 +1395,7 @@ void main() {
         expect([for (final s in before.layout.stations) (s.kind, s.x, s.height)], [for (final s in game.layout.stations) (s.kind, s.x, s.height)], reason: game.id);
         expect(before.toJsonText(), now, reason: game.id);
       }
-      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera']);
+      expect([for (final g in Arenas.all) if (g.layout.stations.any((s) => s.kind == StationKind.airStrike)) g.id], ['treehouse', 'jadesteps', 'sphinx', 'stonegiants', 'tabletop', 'solsticestones', 'canyonedge', 'whitecaldera', 'foggate', 'cottonterraces', 'paintedhill', 'desertdrawings', 'sunrisecrater', 'caveoflight', 'forbiddencourt']);
       expect([for (final g in Arenas.all) g.layout.stations.length].every((n) => n <= 1), isTrue); // (one station per arena, Task 10.5)
     });
 
@@ -1621,17 +1638,16 @@ void main() {
     test('it punches a quadcopter that comes close and low', () {
       final l = layoutOf([station(Pieces.quadcopter, 600)]);
       const keen = CpuLevel(reactionTime: 0.05, blockChance: 0, attackRange: 100, aggression: 0);
-      final m = cpuMatch(l, 600, 1000, level: keen);
+      final m = cpuMatch(l, 600, 1600, level: keen); // (far enough that the quadcopter is down at its fists' height when they meet)
       final s = getIn(m);
       run(m, dt); // (S / Down from getting in let go)
       run(m, 0.15, each: () => m.p1.input.right = true); // (off its own booth's roof)
-      run(m, 0.15, each: () => m.p1.input
-        ..down = true
-        ..right = true); // down to the CPU's chest, flying at it (it is on its way to the booth)
+      run(m, 0.1, each: () => m.p1.input.down = true); // down to the CPU's chest (it is on its way to the booth)...
       m.p1.input.down = false;
-      run(m, 2, each: () => m.p1.input.right = true);
+      run(m, 2, each: () => m.p1.input.right = true); // ...and flying at it
       expect(s.drone, isNull);
       expect(m.p2.state, isNot(FighterState.defeated));
+      expect((m.phase, m.roundsStarted), (MatchPhase.fighting, 1)); // (still the same round: the quadcopter never reached it)
     });
   });
 }

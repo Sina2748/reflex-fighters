@@ -19,7 +19,7 @@ bool _paintSky10(Canvas c, ArenaLook look, String id, Size size, Paint crease) {
     case 'nightmarket':
       _nightMarket(c, look, size, crease);
     default:
-      return false;
+      return _paintSky11(c, look, id, size, crease); // (Task 13.1)
   }
   return true;
 }
@@ -243,5 +243,7 @@ void _paintLife10(Canvas c, ArenaLook look, String id, Size size, double t) {
         _life.color = skyCream.withValues(alpha: 0.4);
         c.drawCircle(lamp, 9, _life);
       }
+    default:
+      _paintLife11(c, look, id, size, t); // (Task 13.1)
   }
 }
