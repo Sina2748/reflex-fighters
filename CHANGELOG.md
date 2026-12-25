@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.25.0 (25 Dec 2026)
 - The game has a new name: Folded Fighters (it was Reflex Fighters).
 - The arenas come in a new random order each time you open the game, and none repeats until all 100 have been played.
 - The game has its own logo in the browser tab and on a phone's home screen.
