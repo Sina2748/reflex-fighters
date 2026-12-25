@@ -8,6 +8,7 @@ import 'leaderboard.dart';
 import 'menu.dart';
 import 'menu_art.dart';
 import 'menu_pointer.dart';
+import 'origami_backdrop.dart';
 import 'party.dart';
 import 'roster.dart';
 import 'screens.dart';
@@ -22,7 +23,7 @@ import 'settings.dart';
 /// The movement state of the menus (drawing only): when each strip got chosen, how far each has slid, and the paper
 /// sweep between screens.
 class MenuMotion {
-  /// Seconds since the menus started (the backdrop's drift, the gear, the prompt's float).
+  /// Seconds since the menus started (the backdrop's scene, the gear, the prompt's float).
   double time = 0;
 
   /// Seconds since the highlight last moved (the glint, the stage's slide-in).
@@ -248,8 +249,9 @@ class MenuScreens {
     if (sweep != null) MenuArt.sweep(canvas, sweep / MenuTiming.sweep);
   }
 
-  /// The menus' paper background (the mountains and planes).
-  void backdrop(Canvas canvas) => MenuArt.backdrop(canvas, motion.time, calm: calm);
+  /// The menus' background: a moving night scene of classic origami (still when [calm]: SCREEN SHAKE OFF). [bank]: its
+  /// near bank with the flowers and animals too (the main menu puts those on its stage instead).
+  void backdrop(Canvas canvas, {bool bank = true}) => OrigamiBackdrop.draw(canvas, motion.time, calm: calm, bank: bank);
 
   void _title(Canvas canvas) {
     MenuArt.logo(canvas, MenuLayout.titleLogo, MenuLayout.titleLogoSize, centred: true, open: calm ? 99 : flow.screenAge);
@@ -262,8 +264,9 @@ class MenuScreens {
   }
 
   void _mainMenu(Canvas canvas) {
-    backdrop(canvas);
+    backdrop(canvas, bank: false);
     MenuArt.stageFloor(canvas);
+    OrigamiBackdrop.stageLife(canvas, motion.time, MenuLayout.stageLeft, MenuLayout.stageFloorY, calm: calm); // (behind the fighters)
     _stage(canvas, flow.menuChoice);
     MenuArt.logo(canvas, MenuLayout.menuLogo, MenuLayout.menuLogoSize, open: calm ? 99 : flow.screenAge);
     for (final item in MenuItem.values) {

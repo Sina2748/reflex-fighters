@@ -5,7 +5,7 @@ import 'package:flutter/painting.dart' show TextPainter, TextSpan, TextAlign, Te
 
 import 'ui_text.dart';
 
-// The menus' look (Task "new menus"): folded paper strips, cards, chips, the drifting paper mountains and planes,
+// The menus' look (Task "new menus"): folded paper strips, cards, chips (the background is in origami_backdrop.dart),
 // the logo, the gear, the podium and the crown, and every number for where things are (the drawing and the click
 // areas both read [MenuLayout], so they never drift apart) and how they move (MenuTiming). Every Paint, Path, shader
 // and text layout is made once and reused: [made] counts the ones made, so the tests can check none is made per frame.
@@ -102,8 +102,6 @@ abstract final class MenuTiming {
   static const double rowStagger = 0.03; // high score rows unfold one after another
   static const double joinUnfold = 0.25; // a joined fighter's silhouette unfolds into colour
   static const double pauseOpen = 0.22; // the pause card folds open from its middle
-  static const double mountainDrift = 18; // the menus' paper mountains drift this far, slowly
-  static const double planeAlpha = 0.35;
   static const double promptFloat = 2; // PRESS ANY KEY floats up and down this much
 }
 
@@ -252,31 +250,6 @@ abstract final class MenuArt {
     const y = MenuLayout.stageFloorY, l = MenuLayout.stageLeft;
     _poly(canvas, const [Offset(l, y), Offset(1280, y), Offset(1280, 720), Offset(l - 40, 720)], _fill..color = const Color(0xFF0F1B29));
     _poly(canvas, const [Offset(l, y), Offset(1280, y), Offset(1280, y + 10), Offset(l - 3, y + 10)], _fill..color = MenuColours.paperLight);
-  }
-
-  /// The menus' background: three folded paper mountains, drifting a little sideways ([time]; still when [calm]), and
-  /// three small dim paper planes gliding across.
-  static void backdrop(Canvas canvas, double time, {bool calm = false}) {
-    canvas.drawRect(const Rect.fromLTWH(0, 0, 1280, 720), _fill..color = MenuColours.background);
-    final s = calm ? 0.0 : sin(time * 0.12) * MenuTiming.mountainDrift;
-    void mountain(double x, double top, double l, double r, Color a, Color b) {
-      _poly(canvas, [Offset(x - l, 720), Offset(x, top), Offset(x + r * .32, 720)], _fill..color = a);
-      _poly(canvas, [Offset(x, top), Offset(x + r, 720), Offset(x + r * .32, 720)], _fill..color = b);
-    }
-
-    mountain(1010 + s * .5, 250, 420, 470, const Color(0xFF111E2D), const Color(0xFF14233A));
-    mountain(125 + s, 300, 330, 400, const Color(0xFF152230), const Color(0xFF1A2A45));
-    mountain(700 + s * .8, 380, 300, 360, const Color(0xFF152230), const Color(0xFF1A2A45));
-    if (calm) return;
-    for (var i = 0; i < 3; i++) {
-      final u = (time * (.018 + i * .006) + i * .37) % 1, x = -60 + u * 1400, y = 90 + i * 70 + sin(time * .8 + i * 2) * 16;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(cos(time * .8 + i * 2) * .12);
-      _poly(canvas, const [Offset(-22, -8), Offset(24, 0), Offset(-14, 3)], _fill..color = MenuColours.cream.withValues(alpha: MenuTiming.planeAlpha));
-      _poly(canvas, const [Offset(-14, 3), Offset(24, 0), Offset(-18, 13)], _fill..color = const Color(0xFF8D8468).withValues(alpha: MenuTiming.planeAlpha));
-      canvas.restore();
-    }
   }
 
   /// "FOLDED FIGHTERS", [size] high, its left end (or centre, [centred]) at [at]. [open] (0..): how far the letters
