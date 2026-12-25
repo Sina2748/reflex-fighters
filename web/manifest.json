@@ -1,12 +1,12 @@
 {
-    "name": "reflex_fighters",
-    "short_name": "reflex_fighters",
+    "name": "Reflex Fighters",
+    "short_name": "Reflex Fighters",
     "start_url": ".",
-    "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "display": "fullscreen",
+    "background_color": "#0C1420",
+    "theme_color": "#0C1420",
+    "description": "A folded-paper fighting game. One clean hit wins.",
+    "orientation": "landscape",
     "prefer_related_applications": false,
     "icons": [
         {

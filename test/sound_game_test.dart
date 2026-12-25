@@ -9,6 +9,9 @@ import 'package:reflex_fighters/game/gas.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
+import 'package:reflex_fighters/game/settings.dart';
+
+import 'support/menu_pick.dart';
 
 // Task 7.7: the sounds in the real game: loops stop when they must, the demo sounds like a match, the new hooks sound.
 
@@ -91,7 +94,7 @@ void run(FighterGame game, double seconds) {
 Future<void> fight(FighterGame game) async {
   game.flow.handleKey(FlowKey.choose); // the title -> the main menu
   run(game, 0.5);
-  game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
+  pickMenu(game.flow, MenuItem.twoPlayer);
   run(game, MatchController.countdownTime + 0.1);
   expect(game.match.phase, MatchPhase.fighting);
 }
@@ -146,9 +149,8 @@ void main() {
     await pumpEventQueue();
     expect(looping, isNotEmpty);
     game.flow.handleKey(FlowKey.back); // pause...
-    game.flow.handleKey(FlowKey.down);
-    game.flow.handleKey(FlowKey.down);
-    game.flow.handleKey(FlowKey.choose); // ...MAIN MENU
+    game.flow.handleKey(FlowKey.up);
+    game.flow.handleKey(FlowKey.choose); // ...QUIT TO MENU (the last line)
     game.update(dt);
     expect(game.flow.screen, Screen.mainMenu);
     expect(looping, isEmpty);
@@ -276,7 +278,7 @@ void main() {
     expect(played.where((f) => f == 'round_win.mp3').length, 1);
   });
 
-  testWithGame<FighterGame>('menus click: move, choose, back; the SOUND line steps the level; "Sound off" shows in a match while muted', newGame, (game) async {
+  testWithGame<FighterGame>('menus click: move, choose, back; SETTINGS steps SOUND EFFECTS; "Sound off" shows in a match while muted', newGame, (game) async {
     await ready(game);
     game.flow.handleKey(FlowKey.choose); // the title -> the main menu
     run(game, 0.5);
@@ -284,16 +286,19 @@ void main() {
     game.flow.handleKey(FlowKey.down);
     expect(played.last, 'ui_move.mp3');
     game.flow.handleKey(FlowKey.up);
-    game.flow.handleKey(FlowKey.up); // (the SCREEN SHAKE line)
-    game.flow.handleKey(FlowKey.up); // (the MUSIC line)
-    game.flow.handleKey(FlowKey.up); // the SOUND line
-    expect(game.flow.menuLabel(MenuItem.sound), 'SOUND: HIGH');
+    pickMenu(game.flow, MenuItem.settings);
+    run(game, 0.5);
+    expect((game.flow.screen, game.flow.settingsChoice), (Screen.settings, SettingsLine.sound));
+    expect(game.flow.settingLabel(SettingItem.sound), 'HIGH');
     game.flow.handleKey(FlowKey.left);
-    expect(game.flow.menuLabel(MenuItem.sound), 'SOUND: MEDIUM');
+    expect(game.flow.settingLabel(SettingItem.sound), 'MEDIUM');
+    expect(game.sounds.level, SoundLevel.medium); // (the real setting)
     game.flow.handleKey(FlowKey.choose);
-    expect(game.flow.menuLabel(MenuItem.sound), 'SOUND: HIGH');
-    game.flow.handleKey(FlowKey.back);
-    expect(played.last, 'ui_back.mp3');
+    expect(game.flow.settingLabel(SettingItem.sound), 'HIGH');
+    game.flow.handleKey(FlowKey.back); // back to the main menu...
+    expect((game.flow.screen, played.last), (Screen.mainMenu, 'ui_back.mp3'));
+    run(game, 0.5);
+    game.flow.handleKey(FlowKey.back); // ...and the title
     run(game, 0.5); // (the title ignores keys for a moment)
     await fight(game);
     game.sounds.toggleMute();
@@ -337,10 +342,7 @@ void main() {
     await pumpEventQueue();
     expect(musicOn.keys, ['music_menu.mp3']);
     final menu = musicOn['music_menu.mp3'];
-    game.flow.handleKey(FlowKey.down);
-    game.flow.handleKey(FlowKey.down);
-    game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
-    game.flow.handleKey(FlowKey.choose); // HOW TO PLAY
+    pickMenu(game.flow, MenuItem.howToPlay);
     run(game, 0.5);
     expect(game.flow.screen, Screen.howToPlay);
     await pumpEventQueue();
@@ -348,10 +350,7 @@ void main() {
     expect(musicStarted.length, 1);
     game.flow.handleKey(FlowKey.back);
     run(game, 0.5);
-    game.flow.handleKey(FlowKey.up);
-    game.flow.handleKey(FlowKey.up);
-    game.flow.handleKey(FlowKey.up); // (past SURVIVAL and 4 PLAYERS)
-    game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
+    pickMenu(game.flow, MenuItem.twoPlayer);
     run(game, Music.fadeTime + 0.1);
     await pumpEventQueue();
     expect(game.flow.screen, Screen.playing);

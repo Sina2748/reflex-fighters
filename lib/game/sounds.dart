@@ -135,7 +135,10 @@ class Sounds {
 
   // --- The SOUND setting ---
 
-  SoundLevel _level = SoundLevel.high;
+  /// A first visit's SOUND EFFECTS level.
+  static const SoundLevel defaultLevel = SoundLevel.high;
+
+  SoundLevel _level = defaultLevel;
   SoundLevel _lastOn = SoundLevel.high; // what M un-mutes back to
   ScoreStore? _store;
 

@@ -157,7 +157,7 @@ void main() {
     expect(heard(), isNull);
   });
 
-  testWithGame<FighterGame>('M on the title mutes everything, as everywhere (the demo carries on); Triangle does nothing there', newGame, (game) async {
+  testWithGame<FighterGame>('M on the title mutes everything, as everywhere (the demo carries on, M doesn\'t open the menu); any controller button, Triangle too, opens the menu', newGame, (game) async {
     await game.ready();
     await game.sounds.preload();
     game.sounds.unlock();
@@ -175,9 +175,9 @@ void main() {
     await run(game, 0.1);
     pad.release(PadButton.triangle);
     await run(game, 0.5);
-    expect((game.flow.screen, game.match.demo), (Screen.title, true));
+    expect(game.flow.screen, Screen.mainMenu); // (any controller button opens the menu now)
     expect(game.sounds.muted, isFalse);
-    expect(heard(), isNull);
+    expect(heard(), startsWith('music_menu')); // (the menu's music, as after any key)
   });
 
   testWithGame<FighterGame>('idle in the menus: back to the title, and the menu music fades out to silence', newGame, (game) async {

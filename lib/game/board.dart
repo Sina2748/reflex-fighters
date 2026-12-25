@@ -1,5 +1,6 @@
 import 'leaderboard.dart';
 import 'camera_fx.dart' show ShakeLevel, shakeSettingKey;
+import 'rumble.dart' show Rumble;
 import 'music.dart' show MusicLevel, musicSettingKey;
 import 'sound_list.dart' show soundSettingKey;
 
@@ -76,6 +77,7 @@ class BoardView {
     store.write(soundSettingKey, 'high'); // the game's SOUND setting back to HIGH too (it reads it on its next title)
     store.write(musicSettingKey, MusicLevel.low.name); // ...and MUSIC back to LOW
     store.write(shakeSettingKey, ShakeLevel.full.name); // ...and SCREEN SHAKE back to FULL
+    store.write(Rumble.settingKey, 'on'); // ...and CONTROLLER RUMBLE back to ON
     _known.clear();
     _flashUntil.clear();
     return true;

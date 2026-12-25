@@ -5,21 +5,46 @@ import 'leaderboard.dart';
 import 'match.dart';
 import 'menu.dart';
 import 'party.dart';
+import 'settings.dart';
 import 'sound_list.dart';
 
 /// Which screen is showing. A match is going on in [playing], [paused],
 /// [controls] (the keys, over the frozen match), [stillThere], [initials]
 /// and [results]; on the others the match waits on its title phase.
-enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls, stillThere, initials, results, join }
+enum Screen { title, mainMenu, howToPlay, leaderboard, playing, paused, controls, stillThere, initials, results, join, settings }
 
 /// What a key means for moving between screens (see [ScreenFlow.keyFor]).
 enum FlowKey { up, down, left, right, choose, back, controls, other }
 
-/// The main menu's choices, top to bottom.
-enum MenuItem { twoPlayer, party, survival, howToPlay, leaderboard, sound, music, shake }
+/// The main menu's choices, top to bottom: what each says, and the help line under the stage for it. (The code
+/// names stay as they were: survival is "1 PLAYER", party "PARTY 2-4", leaderboard "HIGH SCORES".)
+enum MenuItem {
+  survival('1 PLAYER', 'Survival: beat as many fighters as you can.'),
+  twoPlayer('2 PLAYERS', 'One against one. First to win 2 rounds.'),
+  party('PARTY 2-4', 'Everyone against everyone, last one standing.'),
+  howToPlay('HOW TO PLAY', 'Moves, items and arenas.'),
+  leaderboard('HIGH SCORES', 'The best Survival runs on this computer.'),
+  settings('SETTINGS', 'Sound, music, screen shake and rumble.');
+
+  const MenuItem(this.label, this.help);
+  final String label, help;
+}
 
 /// The pause box's choices.
-enum PauseItem { resume, restart, mainMenu }
+enum PauseItem { resume, restart, settings, mainMenu }
+
+/// The SETTINGS screen's lines: its four rows, then RESET SETTINGS and BACK side by side under them.
+enum SettingsLine {
+  sound,
+  music,
+  shake,
+  rumble,
+  reset,
+  back;
+
+  /// The setting this row changes (null: RESET SETTINGS or BACK).
+  SettingItem? get item => index < SettingItem.values.length ? SettingItem.values[index] : null;
+}
 
 /// The results screen's choices (under the winner or run-over text).
 enum ResultsItem { playAgain, mainMenu }
@@ -28,20 +53,8 @@ enum ResultsItem { playAgain, mainMenu }
 /// the match, pause, the idle "Still there?" pause and the results. Only
 /// rules here (which screen, what is highlighted, the idle timers); the game draws it.
 class ScreenFlow {
-  ScreenFlow(this.match,
-      {required this.soundLabel,
-      required this.changeSound,
-      String Function()? musicLabel,
-      void Function(int step)? changeMusic,
-      String Function()? shakeLabel,
-      void Function(int step)? changeShake,
-      this.onSound,
-      Leaderboard? leaderboard,
-      DateTime Function()? clock})
-      : musicLabel = musicLabel ?? (() => 'OFF'),
-        changeMusic = changeMusic ?? ((_) {}),
-        shakeLabel = shakeLabel ?? (() => 'FULL'),
-        changeShake = changeShake ?? ((_) {}),
+  ScreenFlow(this.match, {GameSettings? settings, this.onSound, Leaderboard? leaderboard, DateTime Function()? clock})
+      : settings = settings ?? MemorySettings(),
         leaderboard = leaderboard ?? Leaderboard(MemoryScoreStore()),
         clock = clock ?? DateTime.now;
 
@@ -56,23 +69,11 @@ class ScreenFlow {
 
   final MatchController match;
 
-  /// The SOUND setting now (for the menu's "SOUND: OFF|LOW|MEDIUM|HIGH").
-  final String Function() soundLabel;
+  /// The SETTINGS screen's settings: sound effects, music, screen shake, controller rumble.
+  final GameSettings settings;
 
-  /// Step the SOUND setting: 1 the next one (OFF -> LOW -> MEDIUM -> HIGH -> OFF), -1 back.
-  final void Function(int step) changeSound;
-
-  /// The MUSIC setting now (for the menu's "MUSIC: OFF|LOW|MEDIUM|HIGH", Task 7.8).
-  final String Function() musicLabel;
-
-  /// Step the MUSIC setting: 1 the next one, -1 back.
-  final void Function(int step) changeMusic;
-
-  /// The SCREEN SHAKE setting now (for the menu's "SCREEN SHAKE: OFF|LOW|FULL", Task 9.1).
-  final String Function() shakeLabel;
-
-  /// Step the SCREEN SHAKE setting: 1 the next one (OFF -> LOW -> FULL -> OFF), -1 back.
-  final void Function(int step) changeShake;
+  /// The value of [item] in words ("HIGH", "ON"...).
+  String settingLabel(SettingItem item) => item.choices[settings.valueOf(item)];
 
   /// Plays a menu sound (move, choose, back, pause; a new leaderboard entry).
   final void Function(Sfx sound)? onSound;
@@ -120,10 +121,17 @@ class ScreenFlow {
   /// The winner of a 2 PLAYERS or 4 PLAYERS match is showing (the spotlight): keys wait [winnerGuardTime].
   bool get _winnerShowing => screen == Screen.results && match.mode != GameMode.survival;
 
-  /// The highlighted choice on the main menu, the pause box and the results screen.
-  MenuItem menuChoice = MenuItem.twoPlayer;
+  /// The highlighted choice on the main menu, the pause box, the results screen and SETTINGS.
+  MenuItem menuChoice = MenuItem.survival;
   PauseItem pauseChoice = PauseItem.resume;
   ResultsItem resultsChoice = ResultsItem.playAgain;
+  SettingsLine settingsChoice = SettingsLine.sound;
+
+  /// Where SETTINGS was opened from: the main menu or the pause box (then the fight waits, frozen, behind it).
+  Screen settingsFrom = Screen.mainMenu;
+
+  /// SETTINGS is showing over a paused match.
+  bool get settingsOverMatch => screen == Screen.settings && settingsFrom == Screen.paused;
 
   /// Seconds since the last key (on a menu screen, or during a match).
   double idle = 0;
@@ -151,22 +159,18 @@ class ScreenFlow {
   }
 
   /// What each main menu line says.
-  String menuLabel(MenuItem item) => switch (item) {
-        MenuItem.twoPlayer => '2 PLAYERS',
-        MenuItem.party => '4 PLAYERS',
-        MenuItem.survival => 'SURVIVAL',
-        MenuItem.howToPlay => 'HOW TO PLAY',
-        MenuItem.leaderboard => 'LEADERBOARD',
-        MenuItem.sound => 'SOUND: ${soundLabel()}',
-        MenuItem.music => 'MUSIC: ${musicLabel()}',
-        MenuItem.shake => 'SCREEN SHAKE: ${shakeLabel()}',
-      };
+  String menuLabel(MenuItem item) => item.label;
 
-  static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'RESTART', PauseItem.mainMenu: 'MAIN MENU'};
+  static const pauseLabels = {PauseItem.resume: 'RESUME', PauseItem.restart: 'START AGAIN', PauseItem.settings: 'SETTINGS', PauseItem.mainMenu: 'QUIT TO MENU'};
+
+  /// What RESET SETTINGS and BACK say, and the help line under the settings for each line.
+  static const settingsButtonLabels = {SettingsLine.reset: 'RESET SETTINGS', SettingsLine.back: 'BACK'};
+  static String settingsHelp(SettingsLine line) =>
+      line.item?.help ?? (line == SettingsLine.reset ? 'Put everything back to how it was at the start.' : 'Your settings are saved.');
   static const resultsLabels = {ResultsItem.playAgain: 'PLAY AGAIN', ResultsItem.mainMenu: 'MAIN MENU'};
 
   /// The match stands still (nothing moves, no timer runs).
-  bool get frozen => screen == Screen.paused || screen == Screen.controls || screen == Screen.stillThere;
+  bool get frozen => screen == Screen.paused || screen == Screen.controls || screen == Screen.stillThere || settingsOverMatch;
 
   /// The title screen's demo is playing behind the title text.
   bool get demoRunning => screen == Screen.title && match.demo;
@@ -183,7 +187,12 @@ class ScreenFlow {
   /// The title and the menu screens (no match of the players' going on;
   /// the title may show the demo).
   bool get onMenus =>
-      screen == Screen.title || screen == Screen.mainMenu || screen == Screen.howToPlay || screen == Screen.leaderboard || screen == Screen.join;
+      screen == Screen.title ||
+      screen == Screen.mainMenu ||
+      screen == Screen.howToPlay ||
+      screen == Screen.leaderboard ||
+      screen == Screen.join ||
+      (screen == Screen.settings && settingsFrom != Screen.paused);
 
   /// 4 PLAYERS' JOIN screen (Task 10.1): who has joined which slot, who is ready.
   final party = PartyJoin();
@@ -245,6 +254,12 @@ class ScreenFlow {
       case Screen.leaderboard:
         idle += dt;
         if (idle >= menuIdleTime) _toTitle();
+      case Screen.settings:
+        idle += dt;
+        if (idle >= menuIdleTime) {
+          if (settingsOverMatch) match.leave(); // (opened from the pause box: the match ends first, as from there)
+          _toTitle();
+        }
       case Screen.join:
         idle += dt;
         if (idle >= menuIdleTime) {
@@ -327,6 +342,12 @@ class ScreenFlow {
           match.leave();
           _toTitle();
         }
+      case Screen.settings:
+        idle += hidden;
+        if (idle >= menuIdleTime) {
+          if (settingsOverMatch) match.leave();
+          _toTitle();
+        }
       case Screen.mainMenu:
       case Screen.howToPlay:
       case Screen.leaderboard:
@@ -377,7 +398,9 @@ class ScreenFlow {
     idle = 0; // any key, from either player
     switch (screen) {
       case Screen.title:
-        if (key == FlowKey.choose) {
+        if (key != FlowKey.controls && key != FlowKey.other) {
+          // Any key opens the menu: the game sends the other keys that count as choose (it leaves out M, Tab, modifier
+          // keys alone and the Test Lab's keys, see FighterGame.opensMenuFromTitle).
           match.stopDemo(); // clears the arena, so the players' match starts clean
           _toMenu();
           _sound(Sfx.uiChoose);
@@ -391,15 +414,6 @@ class ScreenFlow {
           case FlowKey.down:
             menuChoice = MenuItem.values[(menuChoice.index + 1) % MenuItem.values.length];
             _sound(Sfx.uiMove);
-          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.sound:
-            changeSound(key == FlowKey.left ? -1 : 1); // (the click after, so it is heard at the new level)
-            _sound(Sfx.uiMove);
-          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.music:
-            changeMusic(key == FlowKey.left ? -1 : 1);
-            _sound(Sfx.uiMove);
-          case FlowKey.left || FlowKey.right when menuChoice == MenuItem.shake:
-            changeShake(key == FlowKey.left ? -1 : 1);
-            _sound(Sfx.uiMove);
           case FlowKey.back:
             _toTitle();
             _sound(Sfx.uiBack);
@@ -409,6 +423,9 @@ class ScreenFlow {
           default:
             break; // other keys do nothing here (the game picks the arenas by itself)
         }
+        return true;
+      case Screen.settings:
+        _settingsKey(key);
         return true;
       case Screen.join:
         // (The joins and leaves come straight from the keys and controllers: see [joinPress], [joinLeave].)
@@ -520,6 +537,8 @@ class ScreenFlow {
         switch (key) {
           case FlowKey.up:
           case FlowKey.down:
+          case FlowKey.left:
+          case FlowKey.right:
             resultsChoice = resultsChoice == ResultsItem.playAgain ? ResultsItem.mainMenu : ResultsItem.playAgain;
             _sound(Sfx.uiMove);
           case FlowKey.back:
@@ -534,10 +553,134 @@ class ScreenFlow {
               _leaveToMenu();
             }
           default:
-            break; // Left/Right and other keys do nothing here
+            break; // other keys do nothing here
         }
         return true;
     }
+  }
+
+  /// SETTINGS: Up / Down move through the rows and the two buttons; Left / Right change a row's value (stopping at
+  /// the ends) or, in the bottom row, move between RESET SETTINGS and BACK; Enter steps a row on (round and round),
+  /// or does what the button says; Esc goes back.
+  void _settingsKey(FlowKey key) {
+    final line = settingsChoice, item = line.item;
+    switch (key) {
+      case FlowKey.up:
+        settingsChoice = line == SettingsLine.back ? SettingsLine.rumble : SettingsLine.values[(line.index - 1) % SettingsLine.values.length];
+        _sound(Sfx.uiMove);
+      case FlowKey.down:
+        settingsChoice = line == SettingsLine.reset ? SettingsLine.sound : SettingsLine.values[(line.index + 1) % SettingsLine.values.length];
+        if (line == SettingsLine.rumble) settingsChoice = SettingsLine.reset;
+        _sound(Sfx.uiMove);
+      case FlowKey.left || FlowKey.right when item != null:
+        stepSetting(item, key == FlowKey.left ? -1 : 1);
+      case FlowKey.left || FlowKey.right:
+        settingsChoice = line == SettingsLine.reset ? SettingsLine.back : SettingsLine.reset;
+        _sound(Sfx.uiMove);
+      case FlowKey.choose when item != null:
+        stepSetting(item, 1, wrap: true);
+      case FlowKey.choose when line == SettingsLine.reset:
+        settings.reset();
+        _sound(Sfx.uiChoose);
+      case FlowKey.choose:
+      case FlowKey.back:
+        leaveSettings();
+      default:
+        break;
+    }
+  }
+
+  /// Change [item] by [step]: stopping at the ends, or round and round when [wrap]. A change plays the move click
+  /// after it (so a new SOUND level is heard at once).
+  void stepSetting(SettingItem item, int step, {bool wrap = false}) {
+    final n = item.choices.length, now = settings.valueOf(item);
+    final next = wrap ? (now + step) % n : (now + step).clamp(0, n - 1);
+    if (next == now) return;
+    settings.setValue(item, next);
+    _sound(Sfx.uiMove);
+  }
+
+  // --- The mouse and touch (see menu_pointer.dart): the same rules and sounds as the keys ---
+
+  /// A mouse or finger highlights [choice] (a MenuItem, PauseItem, ResultsItem or SettingsLine on the screen
+  /// showing): the move click once if it changed. Returns true if it changed.
+  bool pointAt(Object choice) {
+    idle = 0;
+    final changed = switch (choice) {
+      MenuItem c when screen == Screen.mainMenu && c != menuChoice => (menuChoice = c) == c,
+      PauseItem c when screen == Screen.paused && c != pauseChoice => (pauseChoice = c) == c,
+      ResultsItem c when screen == Screen.results && c != resultsChoice => (resultsChoice = c) == c,
+      SettingsLine c when screen == Screen.settings && c != settingsChoice => (settingsChoice = c) == c,
+      _ => false,
+    };
+    if (changed) _sound(Sfx.uiMove);
+    return changed;
+  }
+
+  /// A click or tap chose [choice]: highlighted, then chosen as Enter would (the same guard after a screen appears).
+  void pointChoose(Object choice) {
+    if (ignoringKeys) return;
+    pointAt(choice);
+    handleKey(FlowKey.choose);
+  }
+
+  /// SETTINGS: a click or tap on row [item]'s arrow ([step] -1 or 1), or on the row itself (the next value, round).
+  void pointSetting(SettingItem item, int step, {bool wrap = false}) {
+    if (ignoringKeys) return;
+    pointAt(SettingsLine.values[item.index]);
+    stepSetting(item, step, wrap: wrap);
+  }
+
+  /// Initials: a click or tap on letter [i] ([step] 0), or on its up (1) or down (-1) arrow.
+  void pointInitial(int i, int step) {
+    final e = entry;
+    if (e == null || screen != Screen.initials) return;
+    idle = 0;
+    e.select(i);
+    if (step != 0) {
+      e.change(step);
+      _sound(Sfx.uiMove);
+    }
+  }
+
+  /// Initials: the OK button: saved as they are.
+  void pointInitialsOk() {
+    final e = entry;
+    if (e == null || screen != Screen.initials) return;
+    e.finish();
+    if (e.done) {
+      _sound(Sfx.uiChoose);
+      _finishEntry();
+    }
+  }
+
+  /// Party: the START strip (it works like Enter, for whoever has joined).
+  bool pointPartyStart() {
+    for (final slot in party.slots) {
+      final src = slot.source;
+      if (src != null && joinStart(src)) return true;
+    }
+    return false;
+  }
+
+  /// SETTINGS from the main menu or the pause box ([from]); its first row highlighted.
+  void openSettings({Screen from = Screen.mainMenu}) {
+    settingsFrom = from;
+    settingsChoice = SettingsLine.sound;
+    screen = Screen.settings;
+    idle = 0;
+  }
+
+  /// BACK or Esc on SETTINGS: back where it came from (the pause box with SETTINGS highlighted, or the main menu).
+  void leaveSettings() {
+    _sound(Sfx.uiBack);
+    if (settingsFrom == Screen.paused) {
+      screen = Screen.paused;
+      pauseChoice = PauseItem.settings;
+    } else {
+      screen = Screen.mainMenu;
+    }
+    idle = 0;
   }
 
   /// The match is over: a Survival run that makes the board asks for
@@ -590,12 +733,8 @@ class ScreenFlow {
       case MenuItem.leaderboard:
         leaderboard.reload();
         screen = Screen.leaderboard;
-      case MenuItem.sound:
-        changeSound(1); // the next level, in place (OFF -> LOW -> MEDIUM -> HIGH -> OFF)
-      case MenuItem.music:
-        changeMusic(1); // the same, for the music
-      case MenuItem.shake:
-        changeShake(1); // the same, for the screen shake
+      case MenuItem.settings:
+        openSettings();
     }
   }
 
@@ -606,6 +745,8 @@ class ScreenFlow {
       case PauseItem.restart:
         match.restart(); // the same mode from the beginning (Survival: opponent 1 again)
         _toPlaying();
+      case PauseItem.settings:
+        openSettings(from: Screen.paused); // (the fight stays frozen behind it)
       case PauseItem.mainMenu:
         _leaveToMenu();
     }
@@ -633,7 +774,7 @@ class ScreenFlow {
   /// Back to the title, which starts the demo again.
   void _toTitle() {
     screen = Screen.title;
-    menuChoice = MenuItem.twoPlayer;
+    menuChoice = MenuItem.survival;
     idle = 0;
     leaderboard.reload(); // for the "King of the Booth" line
     match.startDemo();

@@ -14,6 +14,8 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
 
+import 'support/menu_pick.dart';
+
 const dt = 1 / 60;
 
 Fighter make(double x, {bool facingRight = true}) => Fighter(
@@ -35,13 +37,7 @@ ScreenFlow setup() {
   m.hazards
     ..fansOn = false // (hazards are tested in hazards_test.dart; here an idle fighter must stay put)
     ..pitsOn = false;
-  var level = 3, music = 1;
-  const labels = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
-  return ScreenFlow(m,
-      soundLabel: () => labels[level],
-      changeSound: (step) => level = (level + step) % 4,
-      musicLabel: () => labels[music],
-      changeMusic: (step) => music = (music + step) % 4);
+  return ScreenFlow(m); // (its settings in memory: SOUND HIGH, MUSIC LOW, SCREEN SHAKE FULL, RUMBLE ON)
 }
 
 void run(ScreenFlow flow, double seconds) {
@@ -64,7 +60,7 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 /// From the title, through the menu, into a match of [mode] that is past its countdown.
 ScreenFlow fighting(GameMode mode) {
   final flow = setup();
-  press(flow, [FlowKey.choose, if (mode == GameMode.survival) ...[FlowKey.down, FlowKey.down], FlowKey.choose]); // (past 4 PLAYERS)
+  press(flow, [FlowKey.choose, if (mode == GameMode.twoPlayer) FlowKey.down, FlowKey.choose]); // (1 PLAYER is first, then 2 PLAYERS)
   run(flow, MatchController.countdownTime + dt);
   expect(flow.match.phase, MatchPhase.fighting);
   return flow;
@@ -75,7 +71,7 @@ void main() {
     expect(ScreenFlow.keyFor(LogicalKeyboardKey.keyS), FlowKey.down);
     final flow = setup();
     press(flow, [FlowKey.choose]); // the main menu
-    expect(flow.menuChoice, MenuItem.twoPlayer);
+    expect(flow.menuChoice, MenuItem.survival);
     press(flow, [FlowKey.down]);
     expect(flow.menuChoice, MenuItem.values[1]);
     final playing = fighting(GameMode.twoPlayer);
@@ -106,14 +102,14 @@ void main() {
       final flow = setup();
       press(flow, [FlowKey.choose]);
       expect(flow.screen, Screen.mainMenu);
-      flow.handleKey(FlowKey.choose); // straight away: ignored (it would start a 2 PLAYERS match)
+      flow.handleKey(FlowKey.choose); // straight away: ignored (it would start a 1 PLAYER match)
       flow.handleKey(FlowKey.down);
       run(flow, ScreenFlow.keyGuardTime - 0.05);
       flow.handleKey(FlowKey.choose); // still too soon
-      expect((flow.screen, flow.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
+      expect((flow.screen, flow.menuChoice), (Screen.mainMenu, MenuItem.survival));
       run(flow, 0.05 + dt);
       flow.handleKey(FlowKey.down);
-      expect(flow.menuChoice, MenuItem.party); // now keys work
+      expect(flow.menuChoice, MenuItem.twoPlayer); // now keys work
 
       flow.handleKey(FlowKey.back); // back on the title...
       flow.handleKey(FlowKey.choose); // ...mashing doesn't reopen the menu at once
@@ -146,54 +142,59 @@ void main() {
   });
 
   group('title and menus', () {
-    test('a choose key on the title opens the main menu; nothing else does', () {
+    test('on the title any key opens the main menu (but Tab, and the keys the game leaves out); 1 PLAYER is highlighted first', () {
       final flow = setup();
-      press(flow, [FlowKey.up, FlowKey.down, FlowKey.back, FlowKey.other]);
+      press(flow, [FlowKey.controls, FlowKey.other]); // (Tab; and M or a modifier key alone: the game sends those as other)
       expect(flow.screen, Screen.title);
-      press(flow, [FlowKey.choose]);
-      expect(flow.screen, Screen.mainMenu);
+      for (final key in [FlowKey.up, FlowKey.back, FlowKey.choose]) {
+        final f = setup();
+        press(f, [key]);
+        expect((f.screen, f.menuChoice), (Screen.mainMenu, MenuItem.survival), reason: '$key');
+      }
+    });
+
+    test('the main menu: 1 PLAYER, 2 PLAYERS, PARTY 2-4, HOW TO PLAY, HIGH SCORES, SETTINGS, each with its help line; it wraps round', () {
+      final flow = setup()..handleKey(FlowKey.choose);
+      expect([for (final i in MenuItem.values) flow.menuLabel(i)], ['1 PLAYER', '2 PLAYERS', 'PARTY 2-4', 'HOW TO PLAY', 'HIGH SCORES', 'SETTINGS']);
+      expect([for (final i in MenuItem.values) i.help], [
+        'Survival: beat as many fighters as you can.',
+        'One against one. First to win 2 rounds.',
+        'Everyone against everyone, last one standing.',
+        'Moves, items and arenas.',
+        'The best Survival runs on this computer.',
+        'Sound, music, screen shake and rumble.',
+      ]);
+      press(flow, [FlowKey.up]);
+      expect(flow.menuChoice, MenuItem.settings);
+      press(flow, [FlowKey.down, FlowKey.down]);
       expect(flow.menuChoice, MenuItem.twoPlayer);
     });
 
-    test('the main menu lists 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and wraps round', () {
-      final flow = setup()..handleKey(FlowKey.choose);
-      expect([for (final i in MenuItem.values) flow.menuLabel(i)],
-          ['2 PLAYERS', '4 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: LOW', 'SCREEN SHAKE: FULL']);
-      press(flow, [FlowKey.up]);
-      expect(flow.menuChoice, MenuItem.shake);
-      press(flow, [FlowKey.down, FlowKey.down]);
-      expect(flow.menuChoice, MenuItem.party);
-    });
-
-
-    test('each item: the two modes start a match; How to Play and Leaderboard open and go back; Sound flips in place',
-        () {
-      for (final (downs, mode) in [(0, GameMode.twoPlayer), (2, GameMode.survival)]) {
+    test('each item opens the right thing: the two modes start their match, PARTY 2-4 its JOIN screen, the others their screen and back', () {
+      for (final (item, mode) in [(MenuItem.survival, GameMode.survival), (MenuItem.twoPlayer, GameMode.twoPlayer)]) {
         final flow = setup()..handleKey(FlowKey.choose);
-        press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
+        run(flow, ScreenFlow.keyGuardTime + dt);
+        pickMenu(flow, item);
         expect(flow.screen, Screen.playing);
         expect((flow.match.mode, flow.match.phase), (mode, MatchPhase.countdown));
       }
-      for (final (downs, screen) in [(3, Screen.howToPlay), (4, Screen.leaderboard)]) {
+      final party = setup()..handleKey(FlowKey.choose);
+      run(party, ScreenFlow.keyGuardTime + dt);
+      pickMenu(party, MenuItem.party);
+      expect(party.screen, Screen.join);
+      for (final (item, screen) in [(MenuItem.howToPlay, Screen.howToPlay), (MenuItem.leaderboard, Screen.leaderboard), (MenuItem.settings, Screen.settings)]) {
         for (final backKey in [FlowKey.back, FlowKey.choose]) {
           final flow = setup()..handleKey(FlowKey.choose);
-          press(flow, [for (var i = 0; i < downs; i++) FlowKey.down, FlowKey.choose]);
+          run(flow, ScreenFlow.keyGuardTime + dt);
+          pickMenu(flow, item);
           expect(flow.screen, screen);
           expect(flow.onMenus, isTrue); // no fighters or arena behind it
           if (screen == Screen.howToPlay && backKey == FlowKey.choose) flow.howToPage = ScreenFlow.howToPages - 1; // (Enter leaves from the last page)
+          if (screen == Screen.settings && backKey == FlowKey.choose) flow.settingsChoice = SettingsLine.back; // (Enter on BACK)
           press(flow, [backKey]);
-          expect(flow.screen, Screen.mainMenu);
+          expect((flow.screen, flow.menuChoice), (Screen.mainMenu, item), reason: '$item $backKey');
         }
       }
-      final flow = setup()..handleKey(FlowKey.choose);
-      press(flow, [FlowKey.up, FlowKey.up, FlowKey.up, FlowKey.choose]);
-      expect(flow.menuLabel(MenuItem.sound), 'SOUND: OFF');
-      expect(flow.screen, Screen.mainMenu);
-      press(flow, [FlowKey.down, FlowKey.choose]); // MUSIC: the next level, in place
-      expect(flow.menuLabel(MenuItem.music), 'MUSIC: MEDIUM');
-      press(flow, [FlowKey.left, FlowKey.left]);
-      expect(flow.menuLabel(MenuItem.music), 'MUSIC: OFF');
-      expect(flow.screen, Screen.mainMenu);
     });
 
     test('Esc on the main menu goes back to the title', () {
@@ -202,18 +203,18 @@ void main() {
       expect(flow.screen, Screen.title);
     });
 
-    test('60 s with no key on a menu screen goes back to the title with 2 PLAYERS highlighted', () {
+    test('60 s with no key on a menu screen goes back to the title with 1 PLAYER highlighted', () {
       expect(ScreenFlow.menuIdleTime, 60);
       for (final into in [<FlowKey>[], [FlowKey.down, FlowKey.down, FlowKey.choose]]) {
         final flow = setup()..handleKey(FlowKey.choose);
-        press(flow, [FlowKey.down, ...into]); // on the menu with SURVIVAL highlighted, or in How to Play
+        press(flow, [FlowKey.down, ...into]); // on the menu with 2 PLAYERS highlighted, or in How to Play
         run(flow, ScreenFlow.menuIdleTime - 1);
         press(flow, [FlowKey.other]); // a key at 59 s starts the 60 s again
         run(flow, ScreenFlow.menuIdleTime - 1);
         expect(flow.screen, isNot(Screen.title));
         run(flow, 1 + dt);
         expect(flow.screen, Screen.title);
-        expect(flow.menuChoice, MenuItem.twoPlayer);
+        expect(flow.menuChoice, MenuItem.survival);
       }
     });
 
@@ -390,7 +391,7 @@ void main() {
       expect(flow.screen, Screen.results);
       run(flow, 0.5 + dt);
       expect(flow.screen, Screen.title);
-      expect(flow.menuChoice, MenuItem.twoPlayer);
+      expect(flow.menuChoice, MenuItem.survival);
     });
   });
 
@@ -464,12 +465,12 @@ void main() {
   });
 
   group('Esc always goes back one step', () {
-    test('title: nothing', () {
+    test('title: Esc is a key like any other there, so it opens the menu (nothing to go back to)', () {
       final flow = setup();
       run(flow, 1);
       press(flow, [FlowKey.back]);
       run(flow, dt);
-      expect((flow.screen, flow.match.demo), (Screen.title, true)); // the demo plays on
+      expect((flow.screen, flow.match.demo), (Screen.mainMenu, false));
     });
 
     test('main menu: back to the title', () {
@@ -560,7 +561,7 @@ void main() {
       expect(flow.screen, Screen.controls);
       final menu = setup();
       press(menu, [FlowKey.choose, FlowKey.controls]);
-      expect((menu.screen, menu.menuChoice), (Screen.mainMenu, MenuItem.twoPlayer));
+      expect((menu.screen, menu.menuChoice), (Screen.mainMenu, MenuItem.survival));
     });
   });
 

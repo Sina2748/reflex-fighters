@@ -61,8 +61,8 @@ class HowToPlay {
   static const double arrowInset = 34; // the "<" ">" this far in from the screen's edges
   static const double startStagger = 0.27; // each card's demo starts this much later than the one before
 
-  static const String hintLine = 'One clean hit wins the round.   2 PLAYERS: best of 3.   SURVIVAL: beat as many as you can.';
-  static const String partyLine = '4 PLAYERS: everyone vs everyone, last one standing wins.'; // (Task 10.1)
+  static const String hintLine = 'One clean hit wins the round.   2 Players: best of 3.   1 Player (Survival): beat as many as you can.';
+  static const String partyLine = 'Party: everyone vs everyone, last one standing wins.'; // (Task 10.1)
 
   /// Every card, page by page (the same cards and order as before, at most [maxCards] a page).
   static final List<List<HowToCard>> pages = [
@@ -178,25 +178,27 @@ class HowToPlay {
 
   /// The chips for [moves]: each player's keys, or the controller's buttons when [pad] (one is connected).
   /// Two moves together ("In the air too": jump + attack) show just the first key of each: W + F, Up + ,.
-  static List<KeyGroup> buttonLabels(List<Move> moves, {required bool pad}) {
+  /// [touch] (the last input was a finger): the phone's touch controls instead ("Stick", "Attack"...).
+  static List<KeyGroup> buttonLabels(List<Move> moves, {required bool pad, bool touch = false}) {
     List<KeyPart> parts(List<String> Function(Move) keys) => [
           for (var i = 0; i < moves.length; i++) ...[
             if (i > 0) const KeyPart.text('+'),
             ...KeyChips.chips(moves.length > 1 ? [keys(moves[i]).first] : keys(moves[i])),
           ],
         ];
+    if (touch) return [(parts((m) => [if (m.touch.isNotEmpty) m.touch else m.label]), FighterGame.white)];
     return pad
         ? [(parts((m) => [m.pad]), FighterGame.white)]
         : [(parts((m) => m.p1), FighterGame.blue), (parts((m) => m.p2), FighterGame.orange)];
   }
 
   /// The line under the moves grid: pause and controls, with their key or button chips.
-  static List<KeyGroup> movesHint({required bool pad}) => [
-        for (final m in [Move.pause, Move.controls])
-          ([KeyPart.text(m.label), KeyPart(pad ? m.pad : m.p1.first)], FighterGame.grey),
+  static List<KeyGroup> movesHint({required bool pad, bool touch = false}) => [
+        for (final m in [Move.pause, if (!touch) Move.controls])
+          ([KeyPart.text(m.label), KeyPart(touch ? m.touch : (pad ? m.pad : m.p1.first))], FighterGame.grey),
       ];
 
-  void render(Canvas canvas, int page, {required bool pad}) {
+  void render(Canvas canvas, int page, {required bool pad, bool touch = false}) {
     const cx = FighterGame.arenaWidth / 2;
     _text(canvas, 'HOW TO PLAY', cx, titleY, titleSize, FighterGame.white);
     _text(canvas, '${pageNames[page]}  ${page + 1}/${pages.length}', cx, pageTitleY, 26, FighterGame.grey);
@@ -216,7 +218,7 @@ class HowToPlay {
       y += 24;
       if (withButtons) {
         y += 3;
-        KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad), r.center.dx, y, buttonSize);
+        KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad, touch: touch), r.center.dx, y, buttonSize);
         y += buttonRow - 3;
       }
       for (final line in card.lines) {
@@ -224,16 +226,15 @@ class HowToPlay {
         y += lineGap;
       }
     }
-    if (page == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad), cx, bottomLineY, 17);
+    if (page == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad, touch: touch), cx, bottomLineY, 17);
     if (page == hintLinePage) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
     if (page == partyLinePage) _text(canvas, partyLine, cx, bottomLineY, 18, FighterGame.grey);
-    // The page dots and the arrows at the edges.
+    // The page dots.
     for (var i = 0; i < pages.length; i++) {
       final x = cx + (i - (pages.length - 1) / 2) * 26;
       canvas.drawCircle(Offset(x, dotsY), 6, i == page ? (Paint()..color = FighterGame.white) : _dotOff);
     }
-    _text(canvas, '<', arrowInset, (gridTop + gridBottom) / 2, 40, FighterGame.grey, bold: true);
-    _text(canvas, '>', FighterGame.arenaWidth - arrowInset, (gridTop + gridBottom) / 2, 40, FighterGame.grey, bold: true);
+    // (The page arrows are the menus' paper ones, which can be clicked: see MenuScreens.)
   }
 
   static final Paint _dotOff = Paint()
