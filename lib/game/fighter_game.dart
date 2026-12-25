@@ -1167,6 +1167,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
         settings: LinkedSettings(get: _settingNow, set: _setSetting, defaults: _settingDefault),
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
+    match.arenas = Arenas.shuffled(Random()); // a new order each time the page opens (no two of a country in a row)
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
     lab = TestLab(match, flow: flow, componentCount: () => componentCount, setArena: setArena, store: store, openBuilder: openBuilder, sounds: sounds,
         cameraFx: _labCameraFx, trauma: () => fx.trauma);

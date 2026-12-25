@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:ui';
 
 import 'arena.dart';
@@ -267,8 +268,28 @@ class Arenas {
   /// stay in [all] for the tests, the arena builder and the Test Lab's "Arena" line (marked "(retired)").
   static const Set<String> retired = {'desk', 'dungeon', 'temple', 'ship', 'volcano', 'volcano2', 'test001', 'treehouse', 'mall', 'harbour', 'jadesteps', 'keep'};
 
-  /// The arenas the game plays, in loop order: all but the [retired] ones.
+  /// The arenas the game plays: all but the [retired] ones, in their fixed order (the Test Lab, the arena builder and
+  /// the tests; the game itself plays them [shuffled]).
   static List<Arena> get playable => [for (final a in all) if (!retired.contains(a.id)) a];
+
+  /// [playable] in a random order from [random] (the game makes one each time the page opens), with no two arenas of
+  /// the same country ([Arena.themeId]: the same song) next to each other, the last and the first included (the loop
+  /// goes round). It shuffles again until that holds, up to 1000 tries.
+  static List<Arena> shuffled(Random random) {
+    final order = playable;
+    bool clashes() {
+      for (var i = 0; i < order.length; i++) {
+        if (order.length > 1 && order[i].themeId == order[(i + 1) % order.length].themeId) return true;
+      }
+      return false;
+    }
+
+    for (var tries = 0; tries < 1000; tries++) {
+      order.shuffle(random);
+      if (!clashes()) break;
+    }
+    return order;
+  }
 
   /// [a]'s name, with "(retired)" after it for a [retired] one (the Test Lab and the arena builder list them all).
   static String listName(Arena a) => retired.contains(a.id) ? '${a.name} (retired)' : a.name;

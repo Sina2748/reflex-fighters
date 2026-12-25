@@ -341,7 +341,8 @@ void main() {
         game.update(dt);
       }
       game.update(dt);
-      final next = Arenas.playable[(Arenas.playable.indexOf(first) + 1) % Arenas.playable.length];
+      final order = game.match.arenas; // (the page's shuffled order)
+      final next = order[(order.indexOf(first) + 1) % order.length];
       expect(game.arena, next);
       expect((game.followCamera.worldWidth, game.followCamera.worldHeight), (next.width, next.height));
       expect(game.floorY, next.floorY);

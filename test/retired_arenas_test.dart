@@ -146,7 +146,7 @@ void main() {
 
   testWithGame<FighterGame>('in the game: the loop is the playable arenas, and no round of a 2 PLAYERS match is in a retired one', () => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {})), (game) async {
     await game.ready();
-    expect(game.match.arenas, Arenas.playable);
+    expect(game.match.arenas, unorderedEquals(Arenas.playable)); // (shuffled each time the page opens)
     game.match.labStartMatch(GameMode.twoPlayer);
     for (var i = 0; i < 10; i++) {
       game.update(dt);
@@ -154,5 +154,25 @@ void main() {
       nextRound(game.match);
       if (game.match.phase == MatchPhase.matchOver) game.match.restart();
     }
+  });
+
+  test('Arenas.shuffled: for 1000 seeds, every playable arena once, no retired one, and no two of a country side by side (last and first too)', () {
+    final playable = Arenas.playable;
+    final orders = <String>{};
+    for (var seed = 0; seed < 1000; seed++) {
+      final order = Arenas.shuffled(Random(seed));
+      expect(order, unorderedEquals(playable), reason: 'seed $seed');
+      expect(order.length, playable.length);
+      expect(order.map((a) => a.id).where(retiredIds.contains), isEmpty, reason: 'seed $seed');
+      for (var i = 0; i < order.length; i++) {
+        final a = order[i], b = order[(i + 1) % order.length];
+        expect(a.themeId, isNot(b.themeId), reason: 'seed $seed: ${a.id} then ${b.id}');
+      }
+      orders.add(order.map((a) => a.id).join(','));
+    }
+    expect(Arenas.shuffled(Random(1)).map((a) => a.id), isNot(orderedEquals(Arenas.shuffled(Random(2)).map((a) => a.id)))); // two seeds, two orders
+    expect(orders.length, greaterThan(990)); // (practically every seed its own order)
+    expect(playable.length, 100);
+    expect(Arenas.playable.map((a) => a.id), playable.map((a) => a.id)); // (the fixed order is untouched)
   });
 }

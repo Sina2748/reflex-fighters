@@ -168,7 +168,9 @@ class MatchController {
   /// Off in most tests, which keep the layout their fighters were made with.
   bool arenasRotate = false;
 
-  /// The arenas the game loops through, in order: [Arenas.playable], never a retired one (tests may use another list).
+  /// The arenas the game loops through, one by one and round again: the game gives it [Arenas.shuffled], a new random
+  /// order of the playable ones each time the page opens, kept until it is reloaded (so none repeats until all have
+  /// been played). Never a retired one. Unset (tests): [Arenas.playable] in its fixed order; tests may use another list.
   List<Arena> arenas = Arenas.playable;
 
   /// Where 2 PLAYERS is in [arenas]: each round is in the next one, wrapping
@@ -224,7 +226,7 @@ class MatchController {
 
   /// The arena for the round about to start (null: stay where it is):
   /// pinned, or by mode when the arenas rotate. Every mode goes through all
-  /// of [arenas] in order and round again, however many there are:
+  /// of [arenas] in their order (the page's shuffle) and round again, however many there are:
   /// 2 PLAYERS: the first round in a random arena, then each round in the next
   /// one (carrying on across matches).
   /// Survival: opponent 1 in the run's first arena (see [_survivalStart]), then each opponent in the next one
