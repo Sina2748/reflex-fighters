@@ -344,6 +344,38 @@ class FighterGame extends FlameGame with KeyboardEvents {
   final ParticleBudget matchParticles = ParticleBudget(), joinParticles = ParticleBudget(), podiumParticles = ParticleBudget();
   int _particlesRound = -1; // the round the match's budget was last emptied for
 
+  // The trees' leaves (drawing only: they sway, fall and bounce; see TreeLeaves), one per tree of the arena shown.
+  final Map<Tree, TreeLeaves> _treeLeaves = {};
+  ArenaLayout? _treeLayout;
+
+  /// [tree]'s leaves (made the first time; forgotten when the arena changes).
+  TreeLeaves treeLeavesFor(Tree tree) => _treeLeaves.putIfAbsent(tree, TreeLeaves.new);
+
+  /// Move every tree's leaves on: [dt] 0 when paused (they hold still); SCREEN SHAKE OFF: no sway or falling leaves.
+  void _updateTrees(double dt) {
+    final layout = _arena.layout;
+    if (!identical(layout, _treeLayout)) {
+      _treeLayout = layout;
+      _treeLeaves.clear();
+    }
+    for (final t in layout.trees) {
+      treeLeavesFor(t).update(dt, t, floorY, live: fx.level != ShakeLevel.off);
+    }
+  }
+
+  /// [f] just landed: on a tree's branch, that branch's leaves bounce and drop a leaf or two.
+  void _landedOnTree(Fighter f) {
+    final on = f.standingLedge;
+    if (on == null) return;
+    for (final t in _arena.layout.trees) {
+      final branches = t.branches;
+      for (var i = 0; i < branches.length; i++) {
+        final b = branches[i];
+        if ((b.centreX - on.centreX).abs() < 0.5 && (b.height - on.height).abs() < 0.5) treeLeavesFor(t).branchLanded(i, t, floorY);
+      }
+    }
+  }
+
   /// The JOIN screen's four fighters standing in guard on their cards (Task 10.1: only drawn there).
   late final List<Fighter> joinFighters = _budgeted(joinParticles, [
     for (var i = 0; i < roster.length; i++)
@@ -719,6 +751,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       f.onLand = () {
         _play(Sfx.land);
         if (f.lastFallDrop > CameraFx.highFall) fx.event(CameraEvent.highLanding);
+        _landedOnTree(f); // (a branch's leaves bounce: drawing only)
       };
       f.onKo = (cause) {
         _play(_koSound(f, cause)); // (layered on the hit's own sound)
@@ -1287,6 +1320,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       howTo.close(); // left the screen: nothing of the demos is kept
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
+    _updateTrees(frozen ? 0 : gameDt);
     _updateLoops(frozen || gameDt == 0);
     if (match.matchesBegun != _musicMatch) {
       _musicMatch = match.matchesBegun;
@@ -2359,8 +2393,9 @@ extension on _ArenaPieces {
     if (faded) canvas.saveLayer(null, _ArenaPieces._fade);
     final floor = game.floorY, layout = game.arena.layout;
     FoldedPlay.drawPieces(canvas, layout, game.arenaLook, floor, topThickness: FighterGame.ledgeTopThickness, faceHeight: FighterGame.ledgeFaceHeight);
+    final tint = pusherAccent(game.arena.themeId);
     for (final tree in layout.trees) {
-      foldedTree(canvas, tree, floor);
+      foldedTree(canvas, tree, floor, leaves: game.treeLeavesFor(tree), tint: tint);
     }
     _foldedPlatforms(canvas, floor);
     final h = game.match.hazards;
