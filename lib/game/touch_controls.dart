@@ -21,12 +21,12 @@ class TouchLayout {
   TouchLayout(this.screen, this.safe, {Offset? pauseUnder}) {
     final left = safe.left, right = screen.width - safe.right, bottom = screen.height - safe.bottom;
     stickRest = Offset(left + edge + stickBase / 2, bottom - edge - stickBase / 2);
-    attack = Offset(right - buttonEdge - attackSize / 2, bottom - buttonEdge - attackSize / 2);
-    jump = attack + const Offset(0, -(attackSize / 2 + gap + jumpSize / 2)); // straight above ATTACK, 10 apart
-    block = attack + const Offset(-(attackSize / 2 + gap + 2 + buttonSize / 2), 0);
-    dash = attack + const Offset(-dashIn, -dashIn);
-    action = stickRest + const Offset(0, -(stickBase / 2 + gap + 10 + actionSize / 2));
-    final p = pauseUnder ?? Offset(left + 40, safe.top + 60);
+    jump = Offset(right - buttonEdge - jumpSize / 2, bottom - buttonEdge - jumpSize / 2); // JUMP in the corner...
+    attack = jump + const Offset(0, -(jumpSize / 2 + gap + attackSize / 2)); // ...ATTACK straight above it, 10 apart
+    block = jump + const Offset(-(jumpSize / 2 + gap + 2 + buttonSize / 2), 0);
+    dash = jump + const Offset(-dashIn, -dashIn);
+    action = stickRest + const Offset(0, -(stickBase / 2 + gap + actionSize / 2)); // 10 above the stick
+    final p = pauseUnder ?? pauseSpot(screen);
     pause = Offset(max(left + pauseSize / 2 + 8, p.dx), max(safe.top + pauseSize / 2 + 8, p.dy));
   }
 
@@ -39,11 +39,11 @@ class TouchLayout {
   }
 
   // --- Tuning numbers (logical pixels) ---
-  static const double stickBase = 120, stickKnob = 52, edge = 24; // the stick: its base, knob, and from the safe edges
-  static const double attackSize = 78, jumpSize = attackSize, buttonSize = 64, dashSize = 56; // the right-hand buttons (JUMP as big as ATTACK)
-  static const double buttonEdge = 20, gap = 10, dashIn = 82; // from the safe edges; between buttons; DASH further in
-  static const double actionSize = 64, pillHeight = 56, pillWidth = 132; // DROP (round) or GET IN (a pill)
-  static const double pauseSize = 44;
+  static const double stickBase = 136, stickKnob = 60, edge = 14; // the stick: its base, knob, and from the safe edges
+  static const double attackSize = 90, jumpSize = attackSize, buttonSize = 74, dashSize = 64; // the right-hand buttons (JUMP as big as ATTACK)
+  static const double buttonEdge = 16, gap = 10, dashIn = 87; // from the safe edges; between buttons; DASH further in (from JUMP)
+  static const double actionSize = 70, pillHeight = 64, pillWidth = 150; // DROP (round) or GET IN (a pill)
+  static const double pauseSize = 50;
   static const double hitMargin = 8; // each button's touch area is this much bigger than its drawing
   static const double stickZoneWidth = 0.4, stickZoneTop = 0.25, backSwipeEdge = 20; // where a finger starts the stick
   static const double deadZone = 0.25; // the stick must be pushed past this much of its reach

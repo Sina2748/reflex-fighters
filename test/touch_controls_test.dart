@@ -25,7 +25,7 @@ import 'support/menu_pick.dart';
 
 const dt = 1 / 60;
 const phone = Size(844, 390);
-const notch = EdgeInsets.only(left: 47, right: 47);
+const notch = EdgeInsets.only(left: 47, right: 47, bottom: 21); // (the notch each side; the iPhone's home bar)
 
 FighterGame newGame() => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {}));
 
@@ -115,18 +115,19 @@ void main() {
       expect(l.buttonAt(mid), anyOf(TouchTarget.jump, TouchTarget.dash, isNull));
     });
 
-    test('JUMP is as big as ATTACK, straight above it, 10 between the circles; DASH keeps 10 from JUMP', () {
+    test('JUMP is as big as ATTACK, ATTACK straight above it, 10 between the circles; DASH keeps 10 from both', () {
       final (a, ar) = l.buttons[TouchTarget.attack]!;
       final (j, jr) = l.buttons[TouchTarget.jump]!;
       final (d, dr) = l.buttons[TouchTarget.dash]!;
       expect(jr, ar);
-      expect(j.dx, a.dx);
-      expect(a.dy - j.dy - ar - jr, closeTo(10, 1e-9));
+      expect(a.dx, j.dx);
+      expect(j.dy - a.dy - ar - jr, closeTo(10, 1e-9)); // (ATTACK above: a smaller y)
       expect((d - j).distance - dr - jr, greaterThanOrEqualTo(10));
+      expect((d - a).distance - dr - ar, greaterThanOrEqualTo(10));
     });
 
     for (final screen in const [Size(667, 375), Size(750, 342), Size(844, 390), Size(932, 430)]) {
-      test('on a ${screen.width.round()} x ${screen.height.round()} phone with 47 of notch each side: no two buttons overlap, all inside the safe area', () {
+      test('on a ${screen.width.round()} x ${screen.height.round()} phone with 47 of notch each side and a 21 home bar: no two buttons overlap, all inside the safe area', () {
         final layout = TouchLayout(screen, notch);
         for (final action in TouchAction.values) {
           final rects = layout.drawnRects(action);

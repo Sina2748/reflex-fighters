@@ -86,7 +86,7 @@ class _TouchPainter extends CustomPainter {
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2;
   static final TextPainter _getIn = TextPainter(
-      text: const TextSpan(text: 'GET IN', style: TextStyle(fontFamily: 'Fredoka', fontSize: 22, fontWeight: FontWeight.w600, color: Color(0xFFFFFFFF))),
+      text: const TextSpan(text: 'GET IN', style: TextStyle(fontFamily: 'Fredoka', fontSize: 25, fontWeight: FontWeight.w600, color: Color(0xFFFFFFFF))),
       textDirection: TextDirection.ltr)
     ..layout();
 
@@ -107,10 +107,10 @@ class _TouchPainter extends CustomPainter {
       icon.draw(canvas, c, iconWidth);
     }
 
-    button(TouchTarget.attack, l.attack, TouchLayout.attackSize / 2, TouchIcon.attack, 62);
-    button(TouchTarget.jump, l.jump, TouchLayout.jumpSize / 2, TouchIcon.jump, 62); // (as big as ATTACK, its icon too)
-    button(TouchTarget.block, l.block, TouchLayout.buttonSize / 2, TouchIcon.block, 44);
-    button(TouchTarget.dash, l.dash, TouchLayout.dashSize / 2, TouchIcon.dash, 42);
+    button(TouchTarget.attack, l.attack, TouchLayout.attackSize / 2, TouchIcon.attack, 72);
+    button(TouchTarget.jump, l.jump, TouchLayout.jumpSize / 2, TouchIcon.jump, 72); // (as big as ATTACK, its icon too)
+    button(TouchTarget.block, l.block, TouchLayout.buttonSize / 2, TouchIcon.block, 51);
+    button(TouchTarget.dash, l.dash, TouchLayout.dashSize / 2, TouchIcon.dash, 48);
     // GET IN (a pill) or DROP (round), above the stick, while it applies.
     switch (t.action) {
       case TouchAction.getIn:
@@ -119,11 +119,11 @@ class _TouchPainter extends CustomPainter {
         canvas.drawRRect(r, _rim);
         _getIn.paint(canvas, l.action - Offset(_getIn.width / 2, _getIn.height / 2));
       case TouchAction.drop:
-        button(TouchTarget.action, l.action, TouchLayout.actionSize / 2, TouchIcon.drop, 54);
+        button(TouchTarget.action, l.action, TouchLayout.actionSize / 2, TouchIcon.drop, 59);
       case TouchAction.none:
         break;
     }
-    button(TouchTarget.pause, l.pause, TouchLayout.pauseSize / 2, TouchIcon.pause, 26);
+    button(TouchTarget.pause, l.pause, TouchLayout.pauseSize / 2, TouchIcon.pause, 30);
   }
 
   @override
