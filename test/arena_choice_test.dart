@@ -215,17 +215,17 @@ void main() {
         ..labGoToTitle()
         ..start(GameMode.survival);
       expect(m.arena, after(lostIn));
-      expect(m.arenaLine, 'Arena 1: ${after(lostIn).name}');
+      expect(m.arenaLine, after(lostIn).name);
     });
 
-    test('then each opponent is in the next arena, through every arena and round again; the start of each says its place in the run', () {
+    test('then each opponent is in the next arena, through every arena and round again; the start of each shows just the arena\'s name', () {
       final n = Arenas.playable.length;
       for (final seed in [1, 2, 3]) {
         final seen = runArenas(rotating(seed: seed), 2 * n + 2);
         final first = Arenas.playable.indexOf(seen.first.$1!);
         for (var i = 0; i < seen.length; i++) {
           final arena = Arenas.playable[(first + i) % n];
-          expect(seen[i], (arena, 'Arena ${i % n + 1}: ${arena.name}'), reason: 'seed $seed, opponent ${i + 1}');
+          expect(seen[i], (arena, arena.name), reason: 'seed $seed, opponent ${i + 1}');
         }
       }
       expect(Arenas.all.map((a) => a.name), ['The Desk', 'Paper Dungeon', 'Paper Temple', 'Paper Ship', 'Paper Volcano', 'Paper Volcano II', 'test 001', 'Tree House', 'Mall of Origmi', 'Paper Harbour', 'Jade Steps', 'Paper Keep',
@@ -236,7 +236,7 @@ void main() {
       final seen = runArenas(rotating(arenas: sevenArenas), 15);
       final first = sevenArenas.indexOf(seen.first.$1!);
       expect([for (final (a, _) in seen) a], [for (var i = 0; i < 15; i++) sevenArenas[(first + i) % 7]]);
-      expect(seen[7].$2, startsWith('Arena 1: ')); // back to where it started
+      expect(seen[7], (seen[0].$1, seen[0].$1!.name)); // back to where it started, just its name
     });
 
     test('the run-over line says how many were beaten (no arena name)', () {

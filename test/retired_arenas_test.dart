@@ -85,7 +85,7 @@ void main() {
       final m = gameMatch(seed: seed)..start(GameMode.survival);
       for (var opponent = 1; opponent <= 60; opponent++) {
         expect(retiredIds, isNot(contains(m.arena!.id)), reason: 'seed $seed, opponent $opponent');
-        expect(m.arenaLine, startsWith('Arena ${(opponent - 1) % playableCount + 1}: '));
+        expect(m.arenaLine, m.arena!.name); // (just the name: no place in the run)
         nextRound(m);
       }
     }

@@ -290,12 +290,12 @@ class MatchController {
   /// number of arenas (1 is where the run started; after the last it is 1 again).
   int get survivalPlace => (run.opponent - 1) % arenas.length + 1;
 
-  /// The arena's name for the start of each round, while it shows ([arenaLineOpacity]; '' otherwise): "Arena 3:
-  /// Paper Temple" in Survival (its place in the run), just the name otherwise.
+  /// The arena's name for the start of each round, while it shows ([arenaLineOpacity]; '' otherwise): just its name,
+  /// "Paper Temple", in every mode (no number: the flag and the name, as on the title).
   String get arenaLine {
     final a = arena;
     if (a == null || arenaLineOpacity <= 0) return '';
-    return mode == GameMode.survival && !demo && arenasRotate && pinnedArena == null ? 'Arena $survivalPlace: ${a.name}' : a.name;
+    return a.name;
   }
 
   /// Move everything to [a]: the fighters to its starts (and its floor), the

@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import 'arena.dart';
-import 'arena_themes.dart';
 import 'frame_time.dart' as frame;
 import 'arena_builder.dart';
 import 'arenas.dart';
@@ -100,6 +99,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double arenaNameFightScale = 0.7;
   static const double arenaNameFightOpacity = 0.7;
   static const double arenaNameMoveTime = 0.3; // (it glides up over this long)
+  static const double demoArenaY = 54; // the title demo's arena line (the middle of it), under DEMO, in the fight's look
+  static const double demoPinnedNoteY = 72; // QA's "Arena pinned (Test Lab)" (its top), under that line
   static const double titleBandTop = 20; // a soft dark band behind the title text...
   static const double titleBandBottom = 245;
   static const Color titleBandColour = Color(0x99000000); // ...this dark in its middle
@@ -696,7 +697,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   final List<bool> _cornerDim = [false, false, false, false]; // each fighter's name in its corner: "PRISM", "EMBER" or "EMBER (CPU)"
   late final TextComponent _controlsHint; // "Tab  controls", small and faint at the bottom during a match
   late final TextComponent _pinnedNote; // QA: "Arena pinned (Test Lab)" under the demo's arena name
-  late final TextComponent _demoArena; // the title demo's arena, "Iron Lace · France", under DEMO
+  late final _ArenaName _demoArena; // the title demo's arena under DEMO: its flag and name, drawn as in a fight
 
   /// QA and dev: under DEMO, why the demo's arena doesn't change ('' otherwise, and always in prod).
   String get demoPinnedNote => !isProd && match.demo && match.pinnedArena != null ? 'Arena pinned (Test Lab)' : '';
@@ -818,12 +819,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The flag in front of the title demo's arena line (null: no line, or no flag).
   String? get demoArenaFlag => demoArenaLine.isEmpty ? null : Flags.themeFor(match.arena);
 
-  /// The title demo's arena, small under DEMO: "Iron Lace · France" ('' when the demo isn't running).
+  /// The title demo's arena under DEMO: just its name, "Iron Lace" (its flag in front; '' when the demo isn't running).
   String get demoArenaLine {
     final a = match.arena;
     if (!flow.demoRunning || a == null) return '';
-    return '${a.name} · ${ArenaThemes.byId(a.themeId).name}';
+    return a.name;
   }
+
+  /// The title demo's arena line as drawn now: its text, flag, opacity, size and where it is in the 1280 x 720 view
+  /// (the tests).
+  (String text, String? flag, double opacity, double size, Rect box) get demoArenaShown =>
+      (_demoArena.text, _demoArena.showsFlag ? _demoArena.flag : null, _demoArena.opacity, _demoArena.size, _demoArena.rect);
 
   /// The floor line in the world.
   double get floorY => _arena.floorY;
@@ -1244,13 +1250,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
     _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey, priority: labelPriority);
-    _demoArena = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: controlsHintColour);
-    _pinnedNote = _text(Vector2(arenaWidth - 16, 60), 15, anchor: Anchor.topRight, color: grey);
+    // The demo's arena: the same look as the name during a fight (the small one under the timer), its right end here.
+    camera.viewport.add(_demoArena = _ArenaName(align: 1)
+      ..at = const Offset(arenaWidth - 16, demoArenaY)
+      ..size = arenaNameFightScale
+      ..opacity = arenaNameFightOpacity);
+    _pinnedNote = _text(Vector2(arenaWidth - 16, demoPinnedNoteY), 15, anchor: Anchor.topRight, color: grey);
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
-    // A small flag in front of the title demo's arena line.
-    camera.viewport.add(_FlagBeside(_demoArena, () => demoArenaFlag, height: 12, gap: 7));
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
 
@@ -1704,7 +1712,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
     _title.text = ''; // (the logo is drawn by the menu art now, folding open: see MenuArt.logo)
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
-    _demoArena.text = demoArenaLine;
+    _demoArena
+      ..text = demoArenaLine
+      ..flag = demoArenaFlag;
     _pinnedNote.text = demoPinnedNote;
 
     // Winner screen ("PRISM WINS!", score, streak) or Survival's run-over screen
@@ -1813,7 +1823,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
     _arenaLabel.text = '';
-    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine]) {
+    _demoArena.text = '';
+    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _pinnedNote, _winner, _finalScore, _streakLine]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -4527,33 +4538,51 @@ class ConfettiBit {
 }
 
 
-/// The arena's name at the start of a round, with its country's flag (if it has one) in front of it, both centred on
-/// [at]: [size] times its normal size, [opacity] 0 to 1. (Its text is laid out only when it changes; one fade Paint.)
+/// The arena's name with its country's flag (if it has one) in front of it, placed on [at] by [align]: [size] times
+/// its normal size, [opacity] 0 to 1. Used at the start of a round (centred) and on the title under DEMO (in the
+/// fight's small look), so the two look the same. (Its text is laid out only when it changes; one fade Paint.)
 class _ArenaName extends Component {
-  _ArenaName() : super(priority: 5);
+  _ArenaName({this.align = 0.5}) : super(priority: 5);
 
   static const double fontSize = 30, flagHeight = 24, flagGap = 10;
   static final TextPaint _style = UiText.paint(fontSize, FighterGame.grey);
 
+  /// Where [at] is along the line: 0.5 its middle (the fight's name), 1 its right end (the title's, under DEMO).
+  final double align;
   String text = '';
   String? flag;
   Offset at = Offset.zero;
   double size = 1, opacity = 1;
   final Paint _fade = Paint();
   String _laidOut = '';
-  double _width = 0;
+  double _width = 0, _height = 0;
 
   /// A flag is drawn with the name now.
   bool get showsFlag => text.isNotEmpty && opacity > 0 && flag != null;
 
+  void _layOut() {
+    if (_laidOut == text) return;
+    _laidOut = text;
+    final m = _style.getLineMetrics(text);
+    _width = m.width;
+    _height = m.height;
+  }
+
+  double get _flagW => flag == null ? 0.0 : Flags.widthFor(flagHeight) + flagGap;
+
+  /// Where the flag and the name are drawn, on screen (empty when nothing is).
+  Rect get rect {
+    if (text.isEmpty) return Rect.zero;
+    _layOut();
+    final w = _flagW + _width, h = max(_height, flag == null ? 0.0 : flagHeight);
+    return Rect.fromLTWH(at.dx - w * align * size, at.dy - h / 2 * size, w * size, h * size);
+  }
+
   @override
   void render(Canvas canvas) {
     if (text.isEmpty || opacity <= 0) return;
-    if (_laidOut != text) {
-      _laidOut = text;
-      _width = _style.getLineMetrics(text).width;
-    }
-    final f = flag, flagW = f == null ? 0.0 : Flags.widthFor(flagHeight) + flagGap, left = -(flagW + _width) / 2;
+    _layOut();
+    final f = flag, flagW = _flagW, left = -(flagW + _width) * align;
     canvas.save();
     canvas.translate(at.dx, at.dy);
     canvas.scale(size);
@@ -4562,25 +4591,5 @@ class _ArenaName extends Component {
     _style.render(canvas, text, Vector2(left + flagW, 0), anchor: Anchor.centerLeft);
     if (opacity < 1) canvas.restore();
     canvas.restore();
-  }
-}
-
-/// A small country flag in front of a line of text ([height] tall, [gap] before its left end); [flag] says which
-/// (null: none). Nothing is drawn while the text is empty.
-class _FlagBeside extends Component {
-  _FlagBeside(this.text, this.flag, {required this.height, this.gap = 8}) : super(priority: 5);
-
-  final TextComponent text;
-  final String? Function() flag;
-  final double height, gap;
-
-  @override
-  void render(Canvas canvas) {
-    final f = flag();
-    if (f == null || text.text.isEmpty) return;
-    final box = text.toRect(); // (where the text is on screen, whatever its anchor)
-    final w = Flags.widthFor(height);
-    final x = box.left - gap - w;
-    Flags.draw(canvas, f, Offset(x, box.center.dy - height / 2), height);
   }
 }

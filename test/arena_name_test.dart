@@ -1,13 +1,19 @@
+import 'dart:ui';
+
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
+import 'package:reflex_fighters/game/flags.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
+import 'package:reflex_fighters/game/menu_art.dart';
+import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 // The arena's name at the start of a round: all through the countdown (under "ROUND n" / "FIGHT!"), then smaller
-// and higher for the first 2 s of the fight, fading out over 0.5 s. The countdown itself is unchanged.
+// and higher for the first 2 s of the fight, fading out over 0.5 s. The countdown itself is unchanged. The title's
+// demo shows its arena under DEMO in the same look as the fight's small one: the flag, then the name, nothing else.
 
 const dt = 1 / 60;
 
@@ -62,4 +68,75 @@ void main() {
       expect(game.arenaNameShown.$1, '');
     });
   }
+
+  testWithGame<FighterGame>('both lines are exactly the arena\'s name (no number, no country), and the title\'s looks like the fight\'s small one', newGame, (game) async {
+    await game.ready();
+    final ironLace = Arenas.byId('ironlace');
+    // In a fight, every mode: just the name.
+    for (final mode in [GameMode.twoPlayer, GameMode.survival, GameMode.party]) {
+      game.match
+        ..arenasRotate = true
+        ..pinnedArena = null;
+      if (mode == GameMode.party) {
+        game.flow.labPartyTest();
+      } else {
+        game.match.labStartMatch(mode);
+        game.flow.labFollowMatch();
+      }
+      game.update(dt);
+      final a = game.match.arena!;
+      expect(game.match.arenaLine, a.name, reason: mode.name);
+      expect(game.arenaNameShown.$1, a.name, reason: mode.name);
+      game.match.labGoToTitle();
+    }
+    // On the title: just the name too, its flag in front, in the fight's small look.
+    game.match.pinnedArena = ironLace;
+    game.flow.labShow(Screen.title);
+    for (var t = 0.0; t < 120 && !game.flow.demoRunning; t += dt) {
+      game.update(dt);
+    }
+    expect(game.flow.demoRunning, isTrue);
+    game.update(dt);
+    final (text, flag, opacity, size, box) = game.demoArenaShown;
+    expect(text, 'Iron Lace');
+    expect(game.demoArenaLine, 'Iron Lace');
+    expect(flag, 'france');
+    expect(opacity, FighterGame.arenaNameFightOpacity);
+    expect(size, FighterGame.arenaNameFightScale);
+    expect(box.right, closeTo(FighterGame.arenaWidth - 16, 0.01)); // (top right, under DEMO)
+    // An arena with no flag: only its name.
+    final noFlag = Arenas.all.firstWhere((a) => Flags.themeFor(a) == null);
+    game.match.arena = noFlag;
+    game.update(dt);
+    expect(game.demoArenaShown.$1, noFlag.name);
+    expect(game.demoArenaShown.$2, isNull);
+  });
+
+  testWithGame<FighterGame>('the longest arena name on the title stays on screen, clear of the logo, DEMO and the "Arena pinned" note', newGame, (game) async {
+    await game.ready();
+    game.match.pinnedArena = Arenas.byId('ironlace');
+    game.flow.labShow(Screen.title);
+    for (var t = 0.0; t < 120 && !game.flow.demoRunning; t += dt) {
+      game.update(dt);
+    }
+    expect(game.flow.demoRunning, isTrue);
+    // The logo as the title draws it: "REFLEX FIGHTERS", 104 high, centred at x 640, its top at y 132.
+    final logo = MenuText.layout('REFLEX FIGHTERS', 104, const Color(0xFFFFFFFF), bold: true);
+    final logoBox = Rect.fromLTWH(640 - logo.width / 2, 132, logo.width, logo.height);
+    var widest = Rect.zero;
+    var widestName = '';
+    for (final a in Arenas.all) {
+      game.match.arena = a;
+      game.update(dt);
+      final box = game.demoArenaShown.$5;
+      expect(box.left, greaterThanOrEqualTo(0), reason: a.name);
+      expect(box.right, lessThanOrEqualTo(FighterGame.arenaWidth), reason: a.name);
+      expect(box.top, greaterThan(16 + 18), reason: '${a.name}: under DEMO');
+      expect(box.bottom, lessThan(FighterGame.demoPinnedNoteY), reason: '${a.name}: over the "Arena pinned" note');
+      expect(box.overlaps(logoBox), isFalse, reason: a.name);
+      if (box.width > widest.width) (widest, widestName) = (box, a.name);
+    }
+    expect(widestName, isNotEmpty);
+    expect(widest.bottom, lessThan(logoBox.top), reason: widestName);
+  });
 }
