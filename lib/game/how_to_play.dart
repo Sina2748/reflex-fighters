@@ -9,7 +9,7 @@ import 'controls.dart';
 import 'dart.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
-import 'fighter_game.dart' show FighterGame;
+import 'fighter_game.dart' show FighterGame, drawDroneAmmo, drawMissileAim, drawStrikeBand, drawStrikeCrosshair, drawStrikeMissile;
 import 'folded/folded_arena_art.dart' show block, menuLook;
 import 'folded/folded_hazards_art.dart';
 import 'folded/folded_prism_art.dart' show FoldedSwitchArt, ParticleBudget, useParticleBudget;
@@ -19,11 +19,11 @@ import 'key_chips.dart';
 import 'items.dart';
 import 'pickup.dart' show StickPickup;
 import 'scale.dart';
-import 'stations.dart' show Stations;
+import 'stations.dart' show Drone, Missile, Stations, StrikeMissile;
 import 'station_art.dart';
 import 'ui_text.dart';
 
-// Task 8.1: How to Play as pages of cards (Task 8.9: six pages of at most 4, two each of MOVES, ITEMS and ARENA,
+// Task 8.1: How to Play as pages of cards (Task 8.9: pages of at most 4, two each of MOVES, ITEMS, ARENA and STATIONS,
 // in a 2 x 2 grid: 6-7 demos running at once stuttered in the browser). Each card has a small looping
 // demo at the top, drawn with the real game drawings: real Fighter objects (in the current art style) pressing
 // scripted buttons, with the real items and hazards (grenades, darts, mines, gasoline, springs, fans, walls...).
@@ -32,25 +32,28 @@ import 'ui_text.dart';
 
 /// What one card shows: its demo, its name, its short line(s) and, on the moves page, its buttons.
 class HowToCard {
-  const HowToCard(this.name, this.lines, this.demo, {this.buttons = const []});
+  const HowToCard(this.name, this.lines, this.demo, {this.buttons = const [], this.buttonsBeside = false});
   final String name;
   final List<String> lines;
   final CardDemo Function() demo;
 
-  /// The moves whose keys (or controller buttons) show under the name.
+  /// The moves whose keys (or controller buttons) show under the name...
   final List<Move> buttons;
+
+  /// ...or beside it, on the name's row (page 8: its demos are drawn closer and need the height).
+  final bool buttonsBeside;
 }
 
-/// The six pages and everything on them.
+/// The eight pages and everything on them.
 class HowToPlay {
-  static const pageNames = ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA'];
+  static const pageNames = ['MOVES', 'MOVES', 'ITEMS', 'ITEMS', 'ARENA', 'ARENA', 'STATIONS', 'STATIONS'];
   static const int maxCards = 4; // never more cards on a page (Task 8.9: more demos at once stuttered in the browser)
   static const int movesHintPage = 1, hintLinePage = 5, partyLinePage = 4; // the pages with the pause / controls line, the rules line, and 4 PLAYERS' line
 
   // --- Layout (the 1280 x 720 screen) ---
   static const double titleY = 44; // "HOW TO PLAY"...
   static const double titleSize = 46;
-  static const double pageTitleY = 88; // ..."MOVES  1/6" under it
+  static const double pageTitleY = 88; // ..."MOVES  1/8" under it
   static const double gridTop = 112, gridBottom = 614; // the cards fill this band (2 x 2)...
   static const double gridLeft = 84, gridRight = FighterGame.arenaWidth - 84; // ...between the page arrows
   static const double gap = 18; // between cards
@@ -96,7 +99,19 @@ class HowToPlay {
     [
       HowToCard('Walls', ['Paper 1 hit, brick 3, cement never.'], WallsDemo.new),
       HowToCard('Lifts and ferries', ['Ride them across.'], LiftsDemo.new),
-      HowToCard('Stations', ['Hold Down to get in, ${Stations.useTime.round()} s; hold Down again to get out.', 'Missile: steer with the arrows, it never stops. One missile per visit. Quadcopter: ${Stations.quadDarts} darts, bursts of ${Stations.quadBurst}. Crashes explode!', 'Air strike: aim the crosshair, call it: missiles fly in at an angle, ${Stations.airStrikeImpact} s. Hide under a ledge on their side!', 'Break a booth: KO inside.'], StationDemo.new),
+    ],
+    // How every station works (each number from Stations)...
+    [
+      HowToCard('Get in', ['Hold it in front of the booth.'], GetInDemo.new, buttons: [Move.getIn]),
+      HowToCard('Pushed out', ['After ${Stations.useTime.round()} s, or when your missile or drone blows up.', 'To leave early, hold the same button again.'], PushedOutDemo.new),
+      HowToCard('Recharging', ['Then nobody can get in for ${Stations.rechargeTime.round()} s.'], RechargeDemo.new),
+      HowToCard('Break it!', ['${Stations.strikesToBreak} hits break a booth. A blast counts as ${Stations.blastStrikes}.', 'Whoever is inside is knocked out.'], BreakBoothDemo.new),
+    ],
+    // ...and the three kinds (drawn closer: the missile and the drone are small).
+    [
+      HowToCard('Missile', ['Launch one, then steer it. It never stops.', 'When it blows up, you are pushed out.'], MissileDemo.new, buttons: [Move.attack], buttonsBeside: true),
+      HowToCard('Quadcopter', ['Fly it. ${Stations.quadDarts} darts, ${Stations.quadBurst} at a time.', 'Touch anything and it explodes: you are pushed out.'], QuadcopterDemo.new, buttons: [Move.attack], buttonsBeside: true),
+      HowToCard('Air strike', ['Aim the crosshair, then call ${Stations.airStrikeMissiles} missiles.', 'You are pushed out at once. Hide under a ledge!'], AirStrikeDemo.new, buttons: [Move.attack], buttonsBeside: true),
     ],
   ];
 
@@ -169,10 +184,17 @@ class HowToPlay {
 
   /// The text under each card's demo: name, buttons (moves page), line(s).
   static const double nameSize = 22, buttonSize = 16, lineSize = 16, lineGap = 20, buttonRow = 30;
+  static const double besideGap = 14; // buttons beside the name: this far after it
 
-  /// The demo's part of a card (the rest is its text).
-  static Rect demoRect(Rect card, {required bool withButtons, int lines = 1}) {
-    final text = 34 + (withButtons ? buttonRow : 0) + lines * lineGap;
+  /// A card's name and, beside it, its buttons: how wide the two are together (the tests: it must fit).
+  static double nameRowWidth(HowToCard card, {required bool pad, bool touch = false}) =>
+      UiText.paint(nameSize, FighterGame.white, title: true).getLineMetrics(card.name).width +
+      besideGap +
+      KeyChips.width(buttonLabels(card.buttons, pad: pad, touch: touch), buttonSize);
+
+  /// The demo's part of a card (the rest is its text; [buttonsBeside]: its buttons share the name's row).
+  static Rect demoRect(Rect card, {required bool withButtons, int lines = 1, bool buttonsBeside = false}) {
+    final text = 34 + (withButtons && !buttonsBeside ? buttonRow : 0) + lines * lineGap;
     return Rect.fromLTRB(card.left + 8, card.top + 8, card.right - 8, card.bottom - text);
   }
 
@@ -209,14 +231,23 @@ class HowToPlay {
       final rr = RRect.fromRectAndRadius(r, const Radius.circular(14));
       canvas.drawRRect(rr, _panel);
       canvas.drawRRect(rr, _panelEdge);
-      final withButtons = card.buttons.isNotEmpty;
-      final demo = demoRect(r, withButtons: withButtons, lines: card.lines.length);
+      final withButtons = card.buttons.isNotEmpty, beside = withButtons && card.buttonsBeside;
+      final demo = demoRect(r, withButtons: withButtons, lines: card.lines.length, buttonsBeside: card.buttonsBeside);
       canvas.drawRRect(RRect.fromRectAndRadius(demo, const Radius.circular(9)), _demoBack);
       if (i < demos.length) demos[i].render(canvas, demo);
       var y = demo.bottom + 18;
-      _text(canvas, card.name, r.center.dx, y, nameSize, FighterGame.white, bold: true);
+      if (beside) {
+        // The name and its buttons on one row, centred together.
+        final labels = buttonLabels(card.buttons, pad: pad, touch: touch);
+        final nameW = UiText.paint(nameSize, FighterGame.white, title: true).getLineMetrics(card.name).width;
+        final left = r.center.dx - nameRowWidth(card, pad: pad, touch: touch) / 2;
+        _text(canvas, card.name, left + nameW / 2, y, nameSize, FighterGame.white, bold: true);
+        KeyChips.draw(canvas, labels, left + nameW + besideGap, y + 1, buttonSize, centred: false);
+      } else {
+        _text(canvas, card.name, r.center.dx, y, nameSize, FighterGame.white, bold: true);
+      }
       y += 24;
-      if (withButtons) {
+      if (withButtons && !beside) {
         y += 3;
         KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad, touch: touch), r.center.dx, y, buttonSize);
         y += buttonRow - 3;
@@ -1116,52 +1147,496 @@ class LiftsDemo extends CardDemo {
   void script(double dt) {}
 }
 
-class StationDemo extends CardDemo {
-  late Fighter p;
-  static const station = Station(kind: StationKind.missile, x: 600);
-  bool _inside = false;
-  double _missileAge = -1;
+// --- Pages 7 and 8: stations ---
+
+/// A station card's scene: one booth on the floor, drawn with the game's own pictures as in a fight (the faded booth
+/// and its countdown ring while it recharges, the charge bar while someone is inside or holds Down in front of it,
+/// cracks, the crumpled heap), with the booth's state played by the script. Popping out is the fighter's own
+/// [Fighter.leaveStation], as in a fight.
+abstract class BoothDemo extends CardDemo {
+  StationKind get kind;
+  double get boothX => 640;
+  late final Station station = Station(kind: kind, x: boothX);
+  Rect get booth => station.rect(CardDemo.floor);
+
+  /// The seconds the use bar and the recharge ring stand for (the real ones), and how long they take here (a demo is
+  /// short: the ring runs down sooner, but its number counts the real seconds).
+  double useShown = Stations.useTime, useTakes = Stations.useTime;
+  double rechargeTakes = 1.5;
+
+  // The booth now.
+  Fighter? inside;
+  double usedFor = 0, rechargeLeft = 0, enterHeld = 0;
+  int strikes = 0;
+  double? brokenAge;
+
+  /// Draw the clock over the booth while someone is inside (the "Pushed out" card).
+  bool get showsClock => false;
+
   @override
-  Rect get view => const Rect.fromLTRB(400, 380, 960, 640);
-  @override
-  double get length => 2.8;
-  @override
-  void setUp() => p = prism(440);
+  Rect get view => Rect.fromLTRB(boothX - 240, CardDemo.floor - 180, boothX + 240, CardDemo.floor + 28);
 
   @override
   void begin() {
-    _inside = false;
-    _missileAge = -1;
+    inside = null;
+    usedFor = rechargeLeft = enterHeld = 0;
+    strikes = 0;
+    brokenAge = null;
   }
 
   @override
   void script(double dt) {
-    if (!_inside && p.position.x < station.x) p.input.right = during(0.1, 0.9);
-    if (during(0.55, 0.85)) p.input.down = true; // hold Down in front of it...
-    if (at(0.85)) _inside = true; // ...in
-    if (at(1.2)) _missileAge = 0; // a missile flies out
-    if (_missileAge >= 0) _missileAge += dt;
+    if (brokenAge != null) brokenAge = brokenAge! + dt;
+    if (rechargeLeft > 0) rechargeLeft = max(0, rechargeLeft - dt / rechargeTakes);
+    if (inside != null) usedFor += dt;
+    act(dt);
   }
+
+  /// The scene's own script, every frame of the action.
+  void act(double dt);
+
+  /// [f] holds the get-in button in front of the booth: its bar fills over [Stations.enterHoldTime], then it is in;
+  /// while the booth recharges (or is broken, or taken) nothing happens.
+  void holdToGetIn(Fighter f, double dt) {
+    f.input.down = true;
+    if (inside != null || brokenAge != null || rechargeLeft > 0) {
+      enterHeld = 0;
+      return;
+    }
+    enterHeld += dt;
+    if (enterHeld >= Stations.enterHoldTime) getIn(f);
+  }
+
+  void getIn(Fighter f) {
+    f.enterStation(station);
+    inside = f;
+    usedFor = enterHeld = 0;
+  }
+
+  /// Whoever is inside pops out, as in a fight; [recharge]: the booth recharges then.
+  void popOut({bool recharge = true}) {
+    inside?.leaveStation();
+    inside = null;
+    if (recharge) rechargeLeft = 1;
+  }
+
+  /// [n] strikes on the booth: at [Stations.strikesToBreak] it breaks and whoever is inside is knocked out.
+  void strike(int n) {
+    strikes += n;
+    if (strikes < Stations.strikesToBreak) return;
+    brokenAge = 0;
+    final f = inside;
+    inside = null;
+    f?.leaveStation();
+    f?.takeHit(cause: KoCause.booth);
+  }
+
+  static final _number = UiText.paint(15, FighterGame.white, title: true);
+  static final Paint _clockFace = Paint()
+    ..color = FighterGame.white
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.6
+    ..strokeCap = StrokeCap.round;
 
   @override
   void drawBehind(Canvas canvas) {
     drawFloor(canvas);
-    final r = station.rect(CardDemo.floor);
-    drawBoothBack(canvas, r, station.kind, boothTrim(menuLook.mid), counter: !_inside);
-    if (!_inside && p.input.down) drawChargeBar(canvas, r, (t - 0.55) / 0.3);
+    drawScenery(canvas);
+    final r = booth, trim = boothTrim(menuLook.mid);
+    if (brokenAge != null) {
+      drawBrokenBooth(canvas, r, trim, brokenAge!);
+      return;
+    }
+    final c = Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove); // (as in a fight: over the head of someone in front)
+    final recharging = rechargeLeft > 0;
+    if (recharging) canvas.saveLayer(r.inflate(12), Paint()..color = FighterGame.white.withValues(alpha: FighterGame.rechargeFade));
+    drawBoothBack(canvas, r, kind, trim, counter: inside == null, strikes: strikes);
+    if (recharging) {
+      canvas.restore();
+      drawRechargeRing(canvas, c, rechargeLeft);
+      _number.render(canvas, '${(rechargeLeft * Stations.rechargeTime).ceil()}', Vector2(c.dx, c.dy), anchor: Anchor.center);
+    }
+    if (inside != null) {
+      final left = max(0.0, 1 - usedFor / useTakes);
+      drawChargeBar(canvas, r, left);
+      if (showsClock) {
+        // The time left: the ring running down round a little clock face.
+        drawRechargeRing(canvas, c, left);
+        canvas.drawCircle(c, 7, _clockFace);
+        final hand = -pi / 2 + 2 * pi * (1 - left);
+        canvas.drawLine(c, c + Offset(cos(hand), sin(hand)) * 5.5, _clockFace);
+        canvas.drawLine(c, c + const Offset(0, -4), _clockFace);
+      }
+    }
+    if (enterHeld > 0) drawChargeBar(canvas, r, enterHeld / Stations.enterHoldTime);
   }
+
+  /// Anything else behind the fighters (a wall).
+  void drawScenery(Canvas canvas) {}
 
   @override
   void drawInFront(Canvas canvas) {
-    final r = station.rect(CardDemo.floor);
-    if (_inside) drawBoothFront(canvas, r, station.kind); // in it: the counter in front of them
-    if (_missileAge >= 0) {
-      final k = _missileAge;
-      final at = Offset(r.center.dx + 40 + 330 * k, r.top - 20 - 150 * k + 120 * k * k); // up out of the booth, over to the right
+    if (inside != null && brokenAge == null) drawBoothFront(canvas, booth, kind, strikes: strikes); // (they stand in it)
+    drawShots(canvas);
+  }
+
+  /// What the station sends out, over everything.
+  void drawShots(Canvas canvas) {}
+}
+
+class GetInDemo extends BoothDemo {
+  late Fighter p;
+  @override
+  StationKind get kind => StationKind.missile;
+  @override
+  double get length => 2.2;
+  @override
+  void setUp() => p = prism(470);
+
+  @override
+  void act(double dt) {
+    if (inside != null) return;
+    if (p.position.x < boothX - 6) {
+      p.input.right = true; // walk up to it...
+    } else if (t > 0.3) {
+      holdToGetIn(p, dt); // ...hold the button: the bar fills, in
+    }
+  }
+}
+
+class PushedOutDemo extends BoothDemo {
+  late Fighter p;
+  @override
+  StationKind get kind => StationKind.missile;
+  @override
+  bool get showsClock => true;
+  @override
+  double get length => 3.2;
+  @override
+  void setUp() {
+    p = prism(640);
+    useTakes = 2; // (the 20 s run down in about 2)
+  }
+
+  @override
+  void begin() {
+    super.begin();
+    getIn(p);
+  }
+
+  @override
+  void act(double dt) {
+    if (inside != null && usedFor >= useTakes) popOut(); // time up: out it pops, and the booth recharges
+  }
+}
+
+class RechargeDemo extends BoothDemo {
+  late Fighter e;
+  @override
+  StationKind get kind => StationKind.quadcopter;
+  @override
+  double get length => 2.6;
+  @override
+  void setUp() {
+    e = ember(800);
+    rechargeTakes = 1.6;
+  }
+
+  @override
+  void begin() {
+    super.begin();
+    rechargeLeft = 1; // (just left: it recharges)
+  }
+
+  @override
+  void act(double dt) {
+    if (inside != null) return;
+    if (e.position.x > boothX + 6) {
+      e.input.left = true; // Ember walks up...
+    } else {
+      holdToGetIn(e, dt); // ...and holds the button: nothing, until the ring is done
+    }
+  }
+}
+
+class BreakBoothDemo extends BoothDemo {
+  late Fighter p, e;
+  @override
+  StationKind get kind => StationKind.missile;
+  @override
+  double get length => 2.7;
+  @override
+  void setUp() {
+    p = prism(640);
+    e = ember(700);
+  }
+
+  @override
+  void begin() {
+    super.begin();
+    getIn(p);
+    strikes = Stations.strikesToBreak - 2; // (already cracked: two punches are enough)
+  }
+
+  @override
+  void act(double dt) {
+    if (at(0.35) || at(0.95)) e.input.attackPressed = true;
+    if (e.isAttackActive && !e.attackResolved && brokenAge == null && e.attackBox.overlaps(booth)) {
+      e.attackResolved = true;
+      e.art.impact();
+      strike(1);
+    }
+  }
+}
+
+/// Page 8: the three kinds, drawn closer (about 1.5 times the other cards: the missile and the drone are small), the
+/// booth and its sign at the left at the start; the scene slides along if what it sends out flies too far right.
+abstract class StationKindDemo extends BoothDemo {
+  late Fighter p;
+  @override
+  double get boothX => 560;
+  static const double viewWidth = 560, viewTop = 158, viewBelow = 6; // (the world shown: 164 high: a fighter popping out stays in it)
+
+  /// How far the scene has slid along (eased).
+  double slide = 0;
+
+  /// Where what it sends out is now (null: nothing out): the scene slides to keep it in view.
+  double? get shotX;
+
+  @override
+  Rect get view {
+    final left = boothX - 90 + slide;
+    return Rect.fromLTRB(left, CardDemo.floor - viewTop, left + viewWidth, CardDemo.floor + viewBelow);
+  }
+
+  @override
+  void setUp() => p = prism(boothX);
+
+  @override
+  void begin() {
+    super.begin();
+    slide = 0;
+    getIn(p);
+  }
+
+  @override
+  void script(double dt) {
+    super.script(dt);
+    final x = shotX, want = x == null ? 0.0 : max(0.0, x - (boothX - 90 + viewWidth - 110));
+    slide += (want - slide) * min(1.0, dt * 6);
+  }
+
+  /// A blast's folded circle, as the grenade card draws it ([age] seconds after, [radius] at full size).
+  static void drawBlast(Canvas canvas, Offset at, double radius, double age) {
+    if (age < 0.45) foldedBlastCircle(canvas, at, radius * (0.5 + age / 0.9), 1 - age / 0.45);
+  }
+}
+
+class MissileDemo extends StationKindDemo {
+  Missile? missile;
+  double? _blastAge;
+  Offset _blastAt = Offset.zero;
+  @override
+  StationKind get kind => StationKind.missile;
+  @override
+  double get length => 2.7;
+  @override
+  double? get shotX => missile?.x;
+
+  @override
+  void begin() {
+    super.begin();
+    missile = null;
+    _blastAge = null;
+  }
+
+  @override
+  void act(double dt) {
+    if (at(0.35)) missile = Missile(p, boothX, booth.top - Stations.missileStartAbove, 0); // launch...
+    final m = missile;
+    if (m != null) {
+      // ...straight on, then steered down onto the floor ahead (it never stops).
+      final steer = m.age < 0.7 ? null : 0.75;
+      m.fly(dt, towards: steer);
+      if (m.y >= CardDemo.floor - Missile.radius) {
+        missile = null; // it blows up: Prism is pushed out
+        _blastAge = 0;
+        _blastAt = m.centre;
+        popOut(recharge: false);
+      }
+    }
+    if (_blastAge != null) _blastAge = _blastAge! + dt;
+  }
+
+  @override
+  void drawShots(Canvas canvas) {
+    final m = missile;
+    if (m != null) {
+      drawMissileAim(canvas, m.centre, m.angle, FighterGame.blue);
       canvas.save();
-      canvas.translate(at.dx, at.dy);
-      drawMissile(canvas, atan2(-150 + 240 * k, 330), flame: 0.6 + 0.4 * sin(clock * 40));
+      canvas.translate(m.x, m.y);
+      drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
       canvas.restore();
+    }
+    if (_blastAge != null) StationKindDemo.drawBlast(canvas, _blastAt, Missile.blastRadius, _blastAge!);
+  }
+}
+
+class QuadcopterDemo extends StationKindDemo {
+  Drone? drone;
+  final List<Dart> darts = [];
+  double? _blastAge;
+  Offset _blastAt = Offset.zero;
+  static const wall = Barrier(centreX: 975, width: 30, height: 130, material: WallMaterial.cement);
+  @override
+  StationKind get kind => StationKind.quadcopter;
+  @override
+  double get length => 2.4;
+  @override
+  double? get shotX => drone?.x;
+
+  @override
+  void begin() {
+    super.begin();
+    drone = Drone(p, boothX + Stations.droneLaunchSide, booth.top, facingRight: true); // (takes off beside the booth)
+    darts.clear();
+    _blastAge = null;
+  }
+
+  @override
+  void act(double dt) {
+    final r = drone, w = wall.rect(CardDemo.floor);
+    if (r != null) {
+      r.age += dt;
+      if (t > 0.3) r.vx = min(Drone.flySpeed, r.vx + Drone.accel * dt); // it flies off...
+      r.x += r.vx * dt;
+      if (t > 0.45 && r.burstFired < Stations.quadBurst && r.shootCooldown <= 0) {
+        // ...firing a burst...
+        darts.add(Dart.shotBy(p, r, r.x + Drone.width / 2 + Dart.width / 2, r.y - Drone.height / 2, right: true));
+        r
+          ..shootCooldown = Drone.shootEvery
+          ..dartsLeft -= 1
+          ..burstFired += 1;
+        if (r.burstFired == Stations.quadBurst) r.reloadLeft = Stations.quadReload;
+      }
+      r.shootCooldown -= dt;
+      if (r.reloadLeft > 0) r.reloadLeft = max(0, r.reloadLeft - dt);
+      if (r.body.overlaps(w)) {
+        drone = null; // ...and bumps into the wall: it explodes, Prism is pushed out
+        _blastAge = 0;
+        _blastAt = r.body.center;
+        popOut(recharge: false);
+      }
+    }
+    for (final d in darts) {
+      d.update(dt);
+      if (d.dangerous && d.box.overlaps(w)) d.bounce();
+    }
+    darts.removeWhere((d) => d.done);
+    if (_blastAge != null) _blastAge = _blastAge! + dt;
+  }
+
+  @override
+  void drawScenery(Canvas canvas) => foldedWall(canvas, wall.rect(CardDemo.floor), wall.material, 0);
+
+  @override
+  void drawShots(Canvas canvas) {
+    final r = drone;
+    if (r != null) {
+      canvas.save();
+      canvas.translate(r.x, r.y);
+      drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(menuLook.mid));
+      canvas.restore();
+      drawDroneAmmo(canvas, Offset(r.x, r.y - Drone.height - 10), r);
+    }
+    for (final d in darts) {
+      canvas.save();
+      canvas.translate(d.x, d.y);
+      canvas.rotate(d.angle);
+      canvas.scale(fighterScale);
+      canvas.rotate(d.x * 0.08);
+      drawPaperDart(canvas, alpha: d.landed ? (1 - d.landedAge / (Dart.landedTime + Dart.fadeTime)).clamp(0.0, 1.0) : 1);
+      canvas.restore();
+    }
+    if (_blastAge != null) StationKindDemo.drawBlast(canvas, _blastAt, Stations.quadBlastRadius, _blastAge!);
+  }
+}
+
+class AirStrikeDemo extends StationKindDemo {
+  @override
+  StationKind get kind => StationKind.airStrike;
+  @override
+  double get length => 3.4;
+  @override
+  double? get shotX => null;
+
+  static const double callAt = 0.9, warning = 1.0, stagger = 0.12; // (shorter than a fight's 2.5 s and 0.28 s)
+  static const double spread = 80; // (narrower than a fight's: the whole strike fits in the card)
+  static const bool fromLeft = false; // (from the right, away from the booth)
+  static const Offset aimFrom = Offset(650, CardDemo.floor - 45), aimTo = Offset(870, CardDemo.floor - 45);
+  static final List<double> offsets = [for (final k in const [0.1, -0.7, 0.55, -0.2, 0.9, -0.95, 0.35, -0.45]) k * spread];
+
+  Offset aim = aimFrom;
+
+  /// Seconds since the strike was called (null: not yet).
+  double? called;
+
+  @override
+  void begin() {
+    super.begin();
+    aim = aimFrom;
+    called = null;
+  }
+
+  @override
+  void act(double dt) {
+    if (called == null) {
+      // The crosshair glides over to where it should land (eased), then the call: Prism pops out at once.
+      final k = ((t - 0.15) / 0.6).clamp(0.0, 1.0), e = k * k * (3 - 2 * k);
+      aim = Offset.lerp(aimFrom, aimTo, e)!;
+      if (at(callAt)) {
+        called = 0;
+        popOut(recharge: false);
+      }
+    } else {
+      called = called! + dt;
+    }
+  }
+
+  static Offset get direction => Stations.strikeDirection(fromLeft);
+
+  /// Missile [i]'s line: where it hits the floor, and when (seconds after the call).
+  Offset hitOf(int i) {
+    final through = aimTo + Stations.strikeAcross(fromLeft) * offsets[i];
+    return through + direction * ((CardDemo.floor - through.dy) / direction.dy);
+  }
+
+  double landsAt(int i) => warning + i * stagger;
+
+  @override
+  void drawShots(Canvas canvas) {
+    final c = called;
+    if (c != null) {
+      // The warning band (stronger as they come, full until the last lands, then fading), as in a fight.
+      final last = landsAt(offsets.length - 1);
+      final strength = c < warning ? c / warning : (c < last ? 1.0 : max(0.0, 1 - (c - last) / Stations.strikeBandFade));
+      final across = Stations.strikeAcross(fromLeft), top = CardDemo.floor - 600;
+      Offset start(Offset through) => through - direction * ((through.dy - top) / direction.dy);
+      Offset hit(Offset through) => through + direction * ((CardDemo.floor - through.dy) / direction.dy);
+      drawStrikeBand(canvas, [start(aimTo - across * spread), start(aimTo + across * spread), hit(aimTo + across * spread), hit(aimTo - across * spread)], FighterGame.blue,
+          strength: strength);
+      // The missiles flying in along their lines, and their blasts.
+      for (var i = 0; i < offsets.length; i++) {
+        final left = landsAt(i) - c;
+        if (left > 0 && left < 0.6) drawStrikeMissile(canvas, hitOf(i) - direction * (StrikeMissile.speed * left), direction, c);
+        if (left <= 0) StationKindDemo.drawBlast(canvas, hitOf(i), Bomb.blastRadius, -left);
+      }
+    }
+    // The crosshair on top: pulsing gently while aimed; once called, locked, faster, its ring shrinking to the first hit.
+    if (c == null) {
+      drawStrikeCrosshair(canvas, aim, 1, pulse: 1 + FighterGame.crosshairAimPulse * sin(clock * FighterGame.crosshairAimSpeed));
+    } else if (c < landsAt(offsets.length - 1)) {
+      drawStrikeCrosshair(canvas, aimTo, 1, pulse: 1 + FighterGame.crosshairLockPulse * sin(c * FighterGame.crosshairLockSpeed), countdown: max(0, 1 - c / warning));
     }
   }
 }

@@ -4062,11 +4062,7 @@ class _StationShots extends PositionComponent with FightOnly {
     for (final s in stations.all) {
       final m = s.missile;
       if (m != null) {
-        // A faint dotted line ahead of it, the way it flies (Task 8.5: you can see where it's heading).
-        final aim = Paint()..color = _colour(m.sender).withValues(alpha: 0.4);
-        for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
-          canvas.drawCircle(m.centre + Offset(cos(m.angle), sin(m.angle)) * d, FighterGame.aimDotSize, aim);
-        }
+        drawMissileAim(canvas, m.centre, m.angle, _colour(m.sender));
         canvas.save();
         canvas.translate(m.x, m.y);
         drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
@@ -4099,39 +4095,58 @@ class _StationShots extends PositionComponent with FightOnly {
     }
     // The missiles: folded paper rockets flying in nose first along their lines, a short white speed streak behind each.
     for (final m in stations.strikeMissiles) {
-      final back = -m.strike.direction;
-      final tail = m.nose + back * StrikeMissile.length;
-      _streak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
-      canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _streak);
-      canvas.save();
-      final mid = m.nose + back * (StrikeMissile.length / 2);
-      canvas.translate(mid.dx, mid.dy);
-      drawMissile(canvas, m.angle, flame: 0.5 + 0.5 * sin(m.age * 40));
-      canvas.restore();
+      drawStrikeMissile(canvas, m.nose, m.strike.direction, m.age);
     }
   }
-
-  static final Paint _fill = Paint();
-  static final Paint _streak = Paint()
-    ..strokeWidth = 3
-    ..strokeCap = StrokeCap.round;
-  static final Path _area = Path();
 
   /// The band an air strike's missiles fly along (see [Stations.strikeBand]): see-through danger yellow in the folded
   /// look (as a grenade's area), the caller's colour in the classic one; stronger by [strength].
-  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) {
-    final band = stations.strikeBand(a);
-    _area
-      ..reset()
-      ..moveTo(band.first.dx, band.first.dy);
-    for (final p in band.skip(1)) {
-      _area.lineTo(p.dx, p.dy);
-    }
-    _area.close();
-    final colour = ArtStyle.folded ? FighterGame.grenadeZoneColour : _colour(a.caller);
-    canvas.drawPath(_area, _fill..color = colour.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+  void _strikeBand(Canvas canvas, Stations stations, AirStrike a, {required double strength}) =>
+      drawStrikeBand(canvas, stations.strikeBand(a), _colour(a.caller), strength: strength);
+}
+
+/// A station's missile's faint dotted line ahead of it ([centre], nose at [angle]), the way it flies (Task 8.5: you can
+/// see where it's heading), in its sender's [colour]. (How to Play draws it too.)
+void drawMissileAim(Canvas canvas, Offset centre, double angle, Color colour) {
+  final aim = Paint()..color = colour.withValues(alpha: 0.4);
+  for (var d = Missile.length / 2 + FighterGame.missileAimGap; d <= FighterGame.missileAimLine; d += FighterGame.missileAimGap) {
+    canvas.drawCircle(centre + Offset(cos(angle), sin(angle)) * d, FighterGame.aimDotSize, aim);
   }
 }
+
+/// An air strike's warning [band] (see [Stations.strikeBand]): see-through danger yellow in the folded look (as a
+/// grenade's area), the caller's [colour] in the classic one; stronger by [strength]. (How to Play draws it too.)
+void drawStrikeBand(Canvas canvas, List<Offset> band, Color colour, {required double strength}) {
+  _strikeArea
+    ..reset()
+    ..moveTo(band.first.dx, band.first.dy);
+  for (final p in band.skip(1)) {
+    _strikeArea.lineTo(p.dx, p.dy);
+  }
+  _strikeArea.close();
+  final c = ArtStyle.folded ? FighterGame.grenadeZoneColour : colour;
+  canvas.drawPath(_strikeArea, _strikeFill..color = c.withValues(alpha: FighterGame.strikeAreaAlpha + 0.15 * strength));
+}
+
+/// One air strike missile, its [nose] there, flying along [direction] (length 1), [age] seconds old: a folded paper
+/// rocket nose first, a short white speed streak behind it. (How to Play draws it too.)
+void drawStrikeMissile(Canvas canvas, Offset nose, Offset direction, double age) {
+  final back = -direction;
+  final tail = nose + back * StrikeMissile.length;
+  _strikeStreak.color = const Color(0xFFFFFFFF).withValues(alpha: 0.55);
+  canvas.drawLine(tail, tail + back * FighterGame.strikeStreak, _strikeStreak);
+  canvas.save();
+  final mid = nose + back * (StrikeMissile.length / 2);
+  canvas.translate(mid.dx, mid.dy);
+  drawMissile(canvas, atan2(direction.dy, direction.dx), flame: 0.5 + 0.5 * sin(age * 40));
+  canvas.restore();
+}
+
+final Paint _strikeFill = Paint();
+final Paint _strikeStreak = Paint()
+  ..strokeWidth = 3
+  ..strokeCap = StrokeCap.round;
+final Path _strikeArea = Path();
 
 /// Task 10.7: a quadcopter's darts left, centred on [c]: four segments of [Stations.quadBurst], each emptying as its
 /// darts go, and under them a thin line filling up through a reload. (Its paints are made once.)
@@ -4164,11 +4179,6 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
   final FighterGame game;
   double _clock = 0;
 
-  static final Paint _line = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round;
-  static final Paint _dot = Paint();
-
   @override
   void update(double dt) => _clock += dt;
 
@@ -4178,36 +4188,41 @@ class _StrikeCrosshairs extends PositionComponent with FightOnly {
     final z = game.camera.viewfinder.zoom;
     for (final s in stations.all) {
       if (s.user == null || s.station.kind != StationKind.airStrike) continue;
-      drawCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
+      drawStrikeCrosshair(canvas, Offset(s.targetX, s.targetY), 1 / z, pulse: 1 + FighterGame.crosshairAimPulse * sin(_clock * FighterGame.crosshairAimSpeed));
     }
     for (final a in stations.airStrikes) {
       if (a.landed) continue; // (over: only its band fades out)
-      drawCrosshair(canvas, a.target, 1 / z,
+      drawStrikeCrosshair(canvas, a.target, 1 / z,
           pulse: 1 + FighterGame.crosshairLockPulse * sin(a.age * FighterGame.crosshairLockSpeed),
           countdown: a.warningLeft / Stations.airStrikeImpact);
     }
   }
+}
 
-  /// One crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the call, 0 at
-  /// the first hit): the shrinking ring round it.
-  static void drawCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
-    final r = FighterGame.crosshairSize / 2 * k * pulse;
-    _line
-      ..color = FighterGame.crosshairRed
-      ..strokeWidth = 3 * k;
-    _dot.color = FighterGame.crosshairRed;
-    canvas.drawCircle(c, r, _line);
-    canvas.drawCircle(c, r * 0.55, _line);
-    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
-      canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _line); // (across both rings, a gap in the middle)
-    }
-    canvas.drawCircle(c, r * 0.12, _dot);
-    if (countdown != null && countdown > 0) {
-      _line.strokeWidth = 2.5 * k;
-      canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _line);
-    }
+/// One air strike crosshair at [c], [k] world pixels per screen pixel, [pulse] times its size; [countdown] (1 at the
+/// call, 0 at the first hit): the shrinking ring round it. (How to Play draws it too.)
+void drawStrikeCrosshair(Canvas canvas, Offset c, double k, {double pulse = 1, double? countdown}) {
+  final r = FighterGame.crosshairSize / 2 * k * pulse;
+  _crossLine
+    ..color = FighterGame.crosshairRed
+    ..strokeWidth = 3 * k;
+  _crossDot.color = FighterGame.crosshairRed;
+  canvas.drawCircle(c, r, _crossLine);
+  canvas.drawCircle(c, r * 0.55, _crossLine);
+  for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+    canvas.drawLine(c + d * (r * 0.3), c + d * (r * 1.3), _crossLine); // (across both rings, a gap in the middle)
+  }
+  canvas.drawCircle(c, r * 0.12, _crossDot);
+  if (countdown != null && countdown > 0) {
+    _crossLine.strokeWidth = 2.5 * k;
+    canvas.drawCircle(c, r * (1.45 + FighterGame.crosshairRingGrow * countdown), _crossLine);
   }
 }
+
+final Paint _crossLine = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeCap = StrokeCap.round;
+final Paint _crossDot = Paint();
 
 /// Test Lab "Hazard gallery" (Task 7.3): a still screen with every item, hazard, wall (at every damage stage) and
 /// station side by side, in the current art style, for checking.
