@@ -30,6 +30,14 @@ class TouchLayout {
     pause = Offset(max(left + pauseSize / 2 + 8, p.dx), max(safe.top + pauseSize / 2 + 8, p.dy));
   }
 
+  /// Where PAUSE goes: under the PRISM label, the view point (70, 118) on a [screen] of this size (the 1280 x 720 view
+  /// fitted in it and centred, as the game's camera does). Worked out from the size itself, not from the camera: when
+  /// the phone turns, the layer is built before the game hears of its new size.
+  static Offset pauseSpot(Size screen) {
+    final scale = min(screen.width / 1280, screen.height / 720);
+    return Offset(screen.width / 2 + (70 - 640) * scale, screen.height / 2 + (118 - 360) * scale);
+  }
+
   // --- Tuning numbers (logical pixels) ---
   static const double stickBase = 120, stickKnob = 52, edge = 24; // the stick: its base, knob, and from the safe edges
   static const double attackSize = 78, jumpSize = attackSize, buttonSize = 64, dashSize = 56; // the right-hand buttons (JUMP as big as ATTACK)

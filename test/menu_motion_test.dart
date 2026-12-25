@@ -183,6 +183,33 @@ void main() {
     expect(g.menuMotion.scraps.flying, 0);
   });
 
+  testWithGame<FighterGame>('PARTY 2-4: 20 joins and leaves, drawn every frame, make nothing new after the first', newGame, (g) async {
+    await g.ready();
+    g.flow.labShow(Screen.join);
+    run(g, 0.5);
+    // Each join at a slightly different frame length (as on a real screen), so the unfold passes through new in-between
+    // shades every time.
+    void joinAndLeave(double frame) {
+      g.flow.joinPress(const InputSource.keysA());
+      for (var t = 0.0; t < MenuTiming.joinUnfold + 0.1; t += frame) {
+        g.update(frame);
+        draw(g);
+      }
+      g.flow.joinLeave(const InputSource.keysA());
+      for (var t = 0.0; t < MenuTiming.joinUnfold + 0.1; t += frame) {
+        g.update(frame);
+        draw(g);
+      }
+    }
+
+    joinAndLeave(dt); // (the first lays out what it needs)
+    final made = menuArtMade;
+    for (var i = 1; i <= 20; i++) {
+      joinAndLeave(dt + i * 0.0007);
+    }
+    expect(menuArtMade, made);
+  });
+
   testWithGame<FighterGame>('after 200 visits to the menu the component and particle counts are where they started', newGame, (g) async {
     await g.ready();
     g.flow.handleKey(FlowKey.choose);

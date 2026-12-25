@@ -433,7 +433,9 @@ class MenuScreens {
       final slot = party.slots[i], r = roster[i], card = MenuLayout.partyCard(i), k = motion.joined[i];
       final dark = Color.lerp(const Color(0xFF132031), Color.lerp(r.palette.dark, MenuColours.background, 0.62), k)!;
       MenuArt.card(canvas, card, dark, Color.lerp(MenuColours.paper, r.palette.dark, k)!, foldSize: 30);
-      MenuText.draw(canvas, r.name, Offset(card.center.dx, card.top + 42), 34, Color.lerp(Color.lerp(r.colour, MenuColours.background, 0.45), r.colour, k)!, align: 0.5);
+      // The name in one of two colours (empty, joined), switching half way through the unfold: every colour's text is
+      // laid out once and kept, so a colour changing every frame would keep adding more.
+      MenuText.draw(canvas, r.name, Offset(card.center.dx, card.top + 42), 34, k >= 0.5 ? r.colour : Color.lerp(r.colour, MenuColours.background, 0.45)!, align: 0.5);
       final f = game.joinFighters[i], feet = Offset(card.center.dx, card.top + 330);
       if (k < 1) _fighter(canvas, f, feet, 1.4, right: i < 2, dark: const Color(0xFF1C2D42));
       if (k > 0) {

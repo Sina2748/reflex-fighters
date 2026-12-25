@@ -65,7 +65,7 @@ class _TouchLayerState extends State<TouchLayer> with SingleTickerProviderStateM
     final upright = _isUpright();
     if (upright && !_upright) game.phoneUpright(); // (a match being played pauses)
     _upright = upright;
-    game.touchLayout = TouchLayout(size, safe, pauseUnder: game.isLoaded ? game.windowPoint(const Offset(70, 118)) : null);
+    game.touchLayout = TouchLayout(size, safe, pauseUnder: TouchLayout.pauseSpot(size)); // (from this size: not the camera, which may not know it yet)
     return IgnorePointer(
       child: upright
           ? ColoredBox(color: const Color(0xFF0C1420), child: CustomPaint(painter: _UprightPainter(_repaint), size: size))

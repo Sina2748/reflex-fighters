@@ -1,9 +1,11 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show MediaQuery, MediaQueryData, SizedBox, Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flame/components.dart' show Vector2;
 import 'package:reflex_fighters/game/arenas.dart';
@@ -15,6 +17,7 @@ import 'package:reflex_fighters/game/menu_pointer.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 import 'package:reflex_fighters/game/touch_controls.dart';
+import 'package:reflex_fighters/game/touch_layer.dart';
 
 import 'support/menu_pick.dart';
 
@@ -146,6 +149,48 @@ void main() {
         }
       });
     }
+  });
+
+  group('PAUSE after turning the phone', () {
+    /// PAUSE sits where the PRISM label is (the view's (70, 118) on this screen) and clear of every other control.
+    void pauseRight(TouchLayout l) {
+      final spot = TouchLayout.pauseSpot(l.screen);
+      // (Where the spot under PRISM falls inside a notch, PAUSE is nudged just inside the safe area: same height.)
+      expect(l.pause, Offset(max(spot.dx, l.safe.left + TouchLayout.pauseSize / 2 + 8), spot.dy));
+      final p = Rect.fromCircle(center: l.pause, radius: TouchLayout.pauseSize / 2);
+      for (final action in TouchAction.values) {
+        for (final MapEntry(key: name, value: r) in l.drawnRects(action).entries) {
+          if (name == 'pause') continue;
+          final clear = name == 'action' && action == TouchAction.getIn
+              ? !p.overlaps(r)
+              : (p.center - r.center).distance > p.width / 2 + r.width / 2;
+          expect(clear, isTrue, reason: 'PAUSE and $name ($action) on ${l.screen}');
+        }
+      }
+    }
+
+    Widget sized(FighterGame g, Size size, EdgeInsets pad) => MediaQuery(
+        data: MediaQueryData(size: size, viewPadding: pad, padding: pad),
+        child: TouchLayer(game: g));
+
+    testWidgets('upright (390 x 844), then turned sideways (844 x 390): PAUSE under PRISM, on no other button', (tester) async {
+      final g = newGame();
+      await tester.runAsync(() => g.onLoad());
+      await tester.pumpWidget(sized(g, const Size(390, 844), EdgeInsets.zero));
+      await tester.pumpWidget(sized(g, const Size(844, 390), notch)); // (the game itself hasn't heard of the new size)
+      pauseRight(g.touchLayout!);
+      await tester.pumpWidget(const SizedBox()); // (stops the layer's ticker)
+    });
+
+    testWidgets('opened sideways from the start: the same', (tester) async {
+      final g = newGame();
+      await tester.runAsync(() => g.onLoad());
+      for (final size in const [Size(667, 375), Size(750, 342), Size(844, 390), Size(932, 430)]) {
+        await tester.pumpWidget(sized(g, size, notch));
+        pauseRight(g.touchLayout!);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 
   group('in the game', () {

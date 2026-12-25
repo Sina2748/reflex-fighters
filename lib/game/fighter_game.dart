@@ -5,7 +5,7 @@ import 'dart:ui' as ui show Gradient;
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart' as g show PointerEvent, PointerDownEvent, PointerUpEvent, PointerCancelEvent, PointerMoveEvent, PointerHoverEvent, PointerDeviceKind;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
@@ -355,7 +355,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// What the player used last (every key press, controller press, mouse press and touch sets it; a mouse just moving
   /// doesn't).
-  InputKind lastInput = InputKind.keys;
+  InputKind lastInput = startsWithTouch ? InputKind.touch : InputKind.keys;
+
+  /// A phone or tablet (in its browser): the title says TAP TO PLAY from the start. A key or controller press changes
+  /// it as usual. (Web only: the tests run on a computer, where Flutter calls the platform Android.)
+  static bool get startsWithTouch => kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
 
   /// The menus' pointer rules, their movement, and their drawing and buttons.
   final menuPointer = MenuPointer();
