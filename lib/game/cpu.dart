@@ -1389,6 +1389,7 @@ class CpuBrain {
       if (!me.isAirborne && !input.attack) _jumpBarrierOnTheWay(me, aim);
       return;
     }
+    if (_jumpFor != null && me.standingLedge == _jumpFor) _jumpsHere = 0; // (that jump got there: it isn't failing)
     if (!_stuckToSet || _stuckTo != target) {
       _stuckTo = target; // (somewhere new to go: start afresh)
       _stuckToSet = true;
@@ -1462,7 +1463,7 @@ class CpuBrain {
       // Up onto the next ledge: from just outside its nearer end (as close as its own ledge allows).
       final step = move.to!;
       final aim = step == to ? targetX : step.centreX;
-      final sides = graph.takeOffSides(mine, step); // (a floor block over one end, or the trunk at it: from the other)
+      final sides = graph.takeOffSides(mine, step); // (a floor block over one end, or a wall at it: from the other)
       var nearerLeft = (x - step.left).abs() <= (x - step.right).abs();
       if (sides.length == 2 && ((x - step.left).abs() - (x - step.right).abs()).abs() < routeTie) {
         nearerLeft = _sidePick[step] ??= _random.nextBool(); // two about as good: either (picked once for this ledge)
@@ -1992,7 +1993,7 @@ class CpuBrain {
     final y = me.floorY - dartHeight;
     return !me.projectileSolids.any((b) {
       final r = b.rect(me.floorY);
-      return b.right > lo && b.left < hi && r.top < y && r.bottom > y; // (walls, trunks and floor blocks too)
+      return b.right > lo && b.left < hi && r.top < y && r.bottom > y; // (walls and floor blocks too)
     });
   }
 
@@ -2008,7 +2009,7 @@ class CpuBrain {
   void _jumpBarrierOnTheWay(Fighter me, double goalX) {
     if (me.isAirborne || !me.canAct) return;
     final x = me.position.x, half = me.size.x / 2;
-    for (final b in [...me.arena.barriers, for (final t in me.arena.trees) t.base]) {
+    for (final b in me.arena.barriers) { // (not a tree's trunk: it walks through that)
       if (me.heightAboveFloor >= b.topHeight - 0.5) continue; // (up on a ledge over it: nothing to jump, Task 8.8)
       final gap = goalX > x
           ? (b.left >= x && b.left < goalX ? b.left - (x + half) : null)

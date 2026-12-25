@@ -382,13 +382,23 @@ void main() {
       expect(l.ledges.where((e) => e.width == 40 && e.height == 400), hasLength(1));
     });
 
-    test('the trunk blocks walking; its top is standable; a branch is a ledge you jump up through', () {
+    test('a fighter walks through the trunk from both sides without stopping; its top is standable; a branch is a ledge you jump up through', () {
       final l = layoutOf([tree(1200)]);
       final h = Hazards(l);
-      final f = make(l, 1400, hazards: h);
-      f.input.left = true;
-      step(f, 1, hazards: h);
-      expect(f.body.left, closeTo(1200 + 20, 0.5)); // stopped by the trunk
+      expect(h.solids, isEmpty); // (the trunk is background)
+      for (final (from, left) in [(1400.0, true), (1000.0, false)]) {
+        final f = make(l, from, hazards: h);
+        var last = f.position.x, slowest = double.infinity;
+        for (var t = 0.0; t < 1; t += dt) {
+          f.input.left = left;
+          f.input.right = !left;
+          step(f, dt, hazards: h);
+          if (t > 0.2) slowest = min(slowest, (f.position.x - last).abs() / dt); // (once up to speed)
+          last = f.position.x;
+        }
+        expect(left ? f.body.right : f.body.left, left ? lessThan(1200 - 20) : greaterThan(1200 + 20), reason: 'from $from: right through it');
+        expect(slowest, closeTo(Fighter.walkSpeed, 1), reason: 'from $from: never slowed down');
+      }
       final g = make(l, 1200, height: 600, hazards: h);
       step(g, 1, hazards: h);
       expect(g.standingLedge?.height, 400); // on the top
@@ -399,20 +409,22 @@ void main() {
       expect(j.standingLedge, low); // jumped up through it
     });
 
-    test('darts stop at the trunk (all the way up), grenades bounce off it, and it never breaks', () {
+    test('a dart and a grenade pass through the trunk, and it never breaks', () {
       final l = layoutOf([tree(1200)]);
       final h = Hazards(l);
-      final thrower = make(l, 1000, height: 260, hazards: h); // level with the second branch, left of the trunk
+      final thrower = make(l, 1000, hazards: h); // on the floor, left of the trunk (under the first branch's height)
       final d = Dart.thrownBy(thrower);
+      var dartX = d.x;
       for (var t = 0.0; t < 1 && !d.landed; t += dt) {
         d.update(dt);
+        dartX = max(dartX, d.x);
       }
-      expect(d.x, lessThanOrEqualTo(1200 - 20));
+      expect(dartX, greaterThan(1200 + 20 + 50)); // well past the trunk
       final m = fight(l, 900, 2100);
       m.bomb = Bomb.thrownBy(m.p1, hold: Bomb.holdFor(384));
       var maxX = m.bomb!.x;
       run(m, 1.5, each: () => maxX = max(maxX, m.bomb?.x ?? maxX));
-      expect(maxX, lessThanOrEqualTo(1200 - 20 + 1));
+      expect(maxX, greaterThan(1200 + 20 + 30)); // through it, landing beyond
       expect(l.trees.single.trunk.material.hitsToBreak, isNull);
       expect(l.walls, isEmpty);
     });

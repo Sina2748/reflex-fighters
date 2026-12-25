@@ -31,7 +31,7 @@ enum WallMaterial {
 }
 
 /// Something solid fighters can't walk through and darts and grenades
-/// don't fly through: a barrier, a wall, a spike wall, a tree trunk, a floor block.
+/// don't fly through: a barrier, a wall, a spike wall, a floor block.
 abstract interface class Solid {
   double get centreX;
   double get left;
@@ -148,9 +148,9 @@ class SolidLedge extends Ledge implements Solid {
 
 /// A folded-paper tree: a trunk with three branches to stand on (like
 /// ledges, at [branchHeights], alternating sides, starting on the left or,
-/// [flipped], the right) and its top to stand on too. The bottom of the trunk
-/// (up to the lowest branch) is solid for fighters; darts and grenades stop
-/// at the whole trunk. It never breaks. Its branches and top are also in the
+/// [flipped], the right) and its top to stand on too. The trunk itself is
+/// background: fighters and every shot (darts, grenades, missiles, quadcopters)
+/// pass through it. It never breaks. Its branches and top are also in the
 /// layout's ledges (the tree piece puts them there, see arena_pieces.dart).
 class Tree {
   const Tree({required this.x, this.flipped = false});
@@ -175,10 +175,7 @@ class Tree {
   /// The top of the trunk, to stand on.
   Ledge get top => Ledge(centreX: x, width: trunkWidth, height: trunkHeight);
 
-  /// The part of the trunk fighters bump into: from the floor to the lowest branch.
-  Barrier get base => Barrier(centreX: x, width: trunkWidth, height: branchHeights.first, material: WallMaterial.cement);
-
-  /// The whole trunk (what stops darts and grenades).
+  /// The whole trunk, as a box (the drawing, where items drop and the arena checks; nothing bumps into it).
   Barrier get trunk => Barrier(centreX: x, width: trunkWidth, height: trunkHeight, material: WallMaterial.cement);
 }
 
@@ -642,11 +639,12 @@ class ArenaLayout {
   /// The floor blocks (the solid ledges).
   List<SolidLedge> get blocks => [for (final l in ledges) if (l is SolidLedge) l];
 
-  /// What fighters can't walk through, besides the walls (which can break): the barriers, the trees' bases and the spike walls.
-  List<Solid> get fixedSolids => [...barriers, for (final t in trees) t.base, ...spikeWalls];
+  /// What fighters can't walk through, besides the walls (which can break): the barriers and the spike walls (a tree's
+  /// trunk is background).
+  List<Solid> get fixedSolids => [...barriers, ...spikeWalls];
 
-  /// What stops darts and grenades, besides the walls and blocks: the barriers, the whole trunks and the spike walls.
-  List<Solid> get fixedProjectileSolids => [...barriers, for (final t in trees) t.trunk, ...spikeWalls];
+  /// What stops darts and grenades, besides the walls and blocks: the barriers and the spike walls (not tree trunks).
+  List<Solid> get fixedProjectileSolids => [...barriers, ...spikeWalls];
 
   /// The world's width: walls at x 0 and here.
   final double width;

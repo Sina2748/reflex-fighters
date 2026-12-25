@@ -769,7 +769,7 @@ class Stations {
   }
 
   /// What a strike missile's nose can hit, as boxes: ledges, lifts and wall tops (as thin as [ledgeThickness]), walls,
-  /// blocks, trunks and spike walls, and whole booths (the solid ones a missile's radius bigger).
+  /// blocks and spike walls, and whole booths (the solid ones a missile's radius bigger).
   List<Rect> _strikeObstacles(double floorY) {
     final h = hazards, gone = h?.goneLedges ?? const {};
     return [
@@ -1046,7 +1046,7 @@ class Stations {
     return Offset(st.x + first * droneLaunchSide, y - Station.boothHeight); // (nowhere: over it)
   }
 
-  /// What a quadcopter blows up on touching (besides fighters): walls, blocks, trunks and spike walls standing now,
+  /// What a quadcopter blows up on touching (besides fighters): walls, blocks and spike walls standing now,
   /// ledges, branches, wall tops and lifts (as thin as [ledgeThickness]), and the booths.
   List<Rect> droneObstacles(double floorY) {
     final h = hazards, gone = h?.goneLedges ?? const {};

@@ -640,7 +640,7 @@ class Fighter extends PositionComponent with HasVisibility {
   /// What stops a body, a dart or a bomb: the barriers, and the walls still standing.
   List<Solid> get solidBarriers => hazards?.solids ?? [...arena.fixedSolids, ...arena.blocks];
 
-  /// What stops a dart or a grenade: the barriers, walls still standing, whole tree trunks, spike walls and floor blocks.
+  /// What stops a dart or a grenade: the barriers, walls still standing, spike walls and floor blocks (not tree trunks).
   List<Solid> get projectileSolids => hazards?.projectileSolids ?? [...arena.fixedProjectileSolids, ...arena.blocks];
 
   /// Body rectangle in world coordinates.

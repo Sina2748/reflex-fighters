@@ -94,10 +94,10 @@ class Hazards {
   List<SolidLedge> get intactBlocks => [for (final b in arena.blocks) if (!_brokenBlocks.contains(b)) b];
 
   /// Everything solid right now that fighters can't walk through.
-  List<Solid> get solids => [...arena.barriers, for (final t in arena.trees) t.base, ...standingSpikeWalls, ...standingWalls, ...intactBlocks];
+  List<Solid> get solids => [...arena.barriers, ...standingSpikeWalls, ...standingWalls, ...intactBlocks]; // (not tree trunks: background)
 
   /// Everything solid right now that stops darts and grenades.
-  List<Solid> get projectileSolids => [...arena.barriers, for (final t in arena.trees) t.trunk, ...standingSpikeWalls, ...standingWalls, ...intactBlocks];
+  List<Solid> get projectileSolids => [...arena.barriers, ...standingSpikeWalls, ...standingWalls, ...intactBlocks]; // (not tree trunks)
 
   /// Seconds since [part] broke, while its scraps are still fading (null otherwise).
   double? crumbleAge(Object part) {

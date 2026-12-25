@@ -25,7 +25,6 @@ void main() {
     expect([for (final b in tree.branches) (b.centreX, b.width, b.height)], [(890.0, 180.0, 130.0), (1110.0, 180.0, 260.0), (890.0, 180.0, 390.0)]);
     expect([for (final b in flipped.branches) b.centreX], [1110.0, 890.0, 1110.0]);
     expect((tree.top.centreX, tree.top.width, tree.top.height), (1000.0, 40.0, 400.0));
-    expect(tree.base.rect(floor), const Rect.fromLTWH(980, floor - 130, 40, 130));
     expect(tree.trunk.rect(floor), const Rect.fromLTWH(980, floor - 400, 40, 400));
   });
 

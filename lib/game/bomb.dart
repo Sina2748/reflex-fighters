@@ -287,7 +287,7 @@ class Bomb {
       y = top;
       if (_speedY < 0) _speedY = -_speedY * ceilingBounce;
     }
-    // Barriers, walls, trunks, spike walls and floor blocks: their sides bounce it back, their top is ground,
+    // Barriers, walls, spike walls and floor blocks: their sides bounce it back, their top is ground,
     // and the underside of a floor block bounces it back down.
     for (final b in thrower.projectileSolids) {
       final r = b.rect(floorY);
