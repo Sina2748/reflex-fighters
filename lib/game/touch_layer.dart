@@ -108,7 +108,7 @@ class _TouchPainter extends CustomPainter {
     }
 
     button(TouchTarget.attack, l.attack, TouchLayout.attackSize / 2, TouchIcon.attack, 62);
-    button(TouchTarget.jump, l.jump, TouchLayout.buttonSize / 2, TouchIcon.jump, 48);
+    button(TouchTarget.jump, l.jump, TouchLayout.jumpSize / 2, TouchIcon.jump, 62); // (as big as ATTACK, its icon too)
     button(TouchTarget.block, l.block, TouchLayout.buttonSize / 2, TouchIcon.block, 44);
     button(TouchTarget.dash, l.dash, TouchLayout.dashSize / 2, TouchIcon.dash, 42);
     // GET IN (a pill) or DROP (round), above the stick, while it applies.
