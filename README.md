@@ -1,4 +1,6 @@
-# Reflex Fighters
+# Folded Fighters
+
+Folded Fighters was called Reflex Fighters until 25 December 2026, so the repo and the web address still use the old name.
 
 A quick two-player fighting minigame for event booths, built with Flutter and
 [Flame](https://flame-engine.org) for the Cloud9 × JetBrains "Sky's the Limit"

@@ -1,6 +1,7 @@
-import 'dart:ui';
+import 'dart:io';
 
 import 'package:flame_test/flame_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reflex_fighters/game/arenas.dart';
 import 'package:reflex_fighters/game/fighter_game.dart';
@@ -9,6 +10,7 @@ import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/menu_art.dart';
 import 'package:reflex_fighters/game/screens.dart';
+import 'package:reflex_fighters/game/ui_text.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 // The arena's name at the start of a round: all through the countdown (under "ROUND n" / "FIGHT!"), then smaller
@@ -20,6 +22,13 @@ const dt = 1 / 60;
 FighterGame newGame() => FighterGame(sounds: Sounds(player: (_, _) async {}, loader: (_) async {}));
 
 void main() {
+  // The real fonts (the test font draws every letter as a full square): the title's line and the logo as they are drawn.
+  setUpAll(() async {
+    for (final (family, file) in [(UiText.fontFamily, 'assets/fonts/Fredoka-Variable.ttf'), (UiText.displayFamily, 'assets/fonts/SedgwickAveDisplay-Regular.ttf')]) {
+      await (FontLoader(family)..addFont(File(file).readAsBytes().then(ByteData.sublistView))).load();
+    }
+  });
+
   test('the timings: the countdown is still 2.0 s; the name stays 2 s into the fight and fades over 0.5 s', () {
     expect(MatchController.countdownTime, 2.0);
     expect(MatchController.arenaNameTime, 2.0);
@@ -120,9 +129,9 @@ void main() {
       game.update(dt);
     }
     expect(game.flow.demoRunning, isTrue);
-    // The logo as the title draws it: "REFLEX FIGHTERS", 104 high, centred at x 640, its top at y 132.
-    final logo = MenuText.layout('REFLEX FIGHTERS', 104, const Color(0xFFFFFFFF), bold: true);
-    final logoBox = Rect.fromLTWH(640 - logo.width / 2, 132, logo.width, logo.height);
+    // The logo as the title draws it: "FOLDED FIGHTERS" in the graffiti font, centred on MenuLayout.titleLogo.
+    final logo = MenuText.layout('FOLDED FIGHTERS', MenuLayout.titleLogoSize, const Color(0xFFFFFFFF), bold: true, display: true);
+    final logoBox = Rect.fromCenter(center: MenuLayout.titleLogo, width: logo.width, height: logo.height);
     var widest = Rect.zero;
     var widestName = '';
     for (final a in Arenas.all) {

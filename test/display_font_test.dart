@@ -103,7 +103,7 @@ void main() {
       g.flow.labFollowMatch();
     });
     final laid = MenuText.laidOut.toSet();
-    for (final letter in ['R', 'X', 'G']) {
+    for (final letter in ['O', 'D', 'G']) {
       expect(laid, contains((letter, true)), reason: 'the logo\'s $letter'); // (a key chip's F is Fredoka: single letters can be both)
     }
     for (final title in ['SETTINGS', 'HIGH SCORES', 'PARTY 2-4', 'PAUSED', 'STILL THERE?', 'NEW HIGH SCORE!']) {
@@ -113,7 +113,7 @@ void main() {
       expect(laid, contains((strip, false)), reason: strip);
       expect(laid, isNot(contains((strip, true))), reason: '$strip: a strip, in Fredoka');
     }
-    expect(laid.where((t) => t.$2).map((t) => t.$1).toSet().difference({'REFLEX FIGHTERS', ...'REFLEX FIGHTERS'.split(''), 'WORD', 'SETTINGS', 'HIGH SCORES', 'PARTY 2-4', 'PAUSED', 'STILL THERE?', 'NEW HIGH SCORE!'}),
+    expect(laid.where((t) => t.$2).map((t) => t.$1).toSet().difference({'FOLDED FIGHTERS', ...'FOLDED FIGHTERS'.split(''), 'WORD', 'SETTINGS', 'HIGH SCORES', 'PARTY 2-4', 'PAUSED', 'STILL THERE?', 'NEW HIGH SCORE!'}),
         isEmpty); // (nothing else in it)
     // How to Play's title, the board's title.
     expect(HowToPlay.textPaint(HowToPlay.titleSize, FighterGame.white).style.fontFamily, UiText.displayFamily);

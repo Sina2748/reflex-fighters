@@ -36,6 +36,8 @@ abstract final class MenuLayout {
   static const Rect titlePrompt = Rect.fromLTWH(535, 673, 210, 38);
 
   // Main menu: the logo, six strips, the stage and its help line.
+  static const Offset titleLogo = Offset(640, 146); // the title's logo, centred here (clear of the demo's arena line in the corner)
+  static const double titleLogoSize = 104;
   static const Offset menuLogo = Offset(86, 96);
   static const double menuLogoSize = 66;
   static Rect menuStrip(int i) => Rect.fromLTWH(80, 176 + i * 80.0, 410, 70);
@@ -277,10 +279,10 @@ abstract final class MenuArt {
     }
   }
 
-  /// "REFLEX FIGHTERS", [size] high, its left end (or centre, [centred]) at [at]. [open] (0..): how far the letters
+  /// "FOLDED FIGHTERS", [size] high, its left end (or centre, [centred]) at [at]. [open] (0..): how far the letters
   /// have folded open (each letter [MenuTiming.logoLetter] long, [MenuTiming.logoStagger] after the one before); a
   /// large value: all open.
-  static const String _logo = 'REFLEX FIGHTERS';
+  static const String _logo = 'FOLDED FIGHTERS';
   static void logo(Canvas canvas, Offset at, double size, {bool centred = false, double open = 99}) {
     final full = MenuText.width(_logo, size, bold: true, display: true);
     var x = centred ? at.dx - full / 2 : at.dx;

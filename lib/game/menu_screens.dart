@@ -252,7 +252,7 @@ class MenuScreens {
   void backdrop(Canvas canvas) => MenuArt.backdrop(canvas, motion.time, calm: calm);
 
   void _title(Canvas canvas) {
-    MenuArt.logo(canvas, const Offset(640, 132), 104, centred: true, open: calm ? 99 : flow.screenAge);
+    MenuArt.logo(canvas, MenuLayout.titleLogo, MenuLayout.titleLogoSize, centred: true, open: calm ? 99 : flow.screenAge);
     final float = calm ? 0.0 : sin(motion.time * 3) * MenuTiming.promptFloat;
     final r = MenuLayout.titlePrompt.shift(Offset(0, float));
     MenuArt.strip(canvas, r, chosen: true, open: calm ? 1 : MenuArt.overshoot((flow.screenAge - 0.4) / 0.25));

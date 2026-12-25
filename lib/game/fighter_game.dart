@@ -88,7 +88,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double resultsChoicesY = 632; // PLAY AGAIN / MAIN MENU, under the winner or run-over text
 
   // --- The title screen over the demo ---
-  static const double titleY = 130; // "REFLEX FIGHTERS" (also over the main menu)
+  static const double titleY = 130; // "FOLDED FIGHTERS" (also over the main menu)
   static const double titleLineY = 218; // the changing line under it
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
   static const int labelPriority = 160; // the small corner labels (QA / DEV, the version, DEMO / Sound off): over the menus
