@@ -24,6 +24,8 @@ import 'package:reflex_fighters/game/pickup.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
+import 'support/menu_pick.dart';
+
 const dt = 1 / 60;
 final world = ArenaLayout.standard;
 const floor = worldFloorY;
@@ -421,7 +423,7 @@ void main() {
         for (var t = 0.0; game.flow.ignoringKeys && t < 1; t += dt) {
           game.update(dt); // (waiting out the short key guard after a screen appears)
         }
-        game.flow.handleKey(FlowKey.choose); // ...2 PLAYERS
+        pickMenu(game.flow, MenuItem.twoPlayer); // ...2 PLAYERS
         game.update(dt);
         expect((game.flow.screen, game.arena), (Screen.playing, Arena.desk));
         final start = (game.followCamera.centre, game.followCamera.zoom);

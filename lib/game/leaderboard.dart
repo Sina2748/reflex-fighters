@@ -189,6 +189,16 @@ class InitialsEntry {
     }
   }
 
+  /// A click or tap on letter [i]: it becomes the one being changed.
+  void select(int i) {
+    if (_key()) position = i.clamp(0, length - 1);
+  }
+
+  /// The OK button: done with the letters as they are.
+  void finish() {
+    if (_key()) done = true;
+  }
+
   /// Confirm this letter and go on to the next; after the last one, done.
   void confirm() {
     if (!_key()) return;

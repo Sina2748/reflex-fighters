@@ -566,7 +566,7 @@ class MatchController {
         if (lastRoundWinner == 0) return roundTimeLeft <= 0 ? 'TIME! DRAW' : 'DOUBLE KO! DRAW'; // (both down at once: a mine, two pits...)
         return '${fighterNames[lastRoundWinner]} WINS THE ROUND';
       case MatchPhase.matchOver:
-        return survival ? 'RUN OVER' : '${fighterNames[matchWinner]} WINS!';
+        return survival ? 'GAME OVER' : '${fighterNames[matchWinner]} WINS!';
     }
   }
 

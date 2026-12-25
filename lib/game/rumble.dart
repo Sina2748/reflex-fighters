@@ -1,4 +1,3 @@
-import 'camera_fx.dart' show ShakeLevel;
 import 'gamepad_stub.dart' if (dart.library.js_interop) 'gamepad_web.dart' show pageHasFocus, playRumble, stopRumble;
 
 // Task 9.1: controller rumble on big moments, only on the pad of the fighter it happens to. All the rules live here in
@@ -41,8 +40,15 @@ class Rumble {
   final RumbleStopper _stopper;
   final bool Function() _hasFocus;
 
-  /// The SCREEN SHAKE setting: OFF no rumble, LOW half strength.
-  ShakeLevel level = ShakeLevel.full;
+  /// The CONTROLLER RUMBLE setting (saved as [settingKey], ON at first): OFF, no rumble at all; ON, full strength.
+  /// (It used to follow SCREEN SHAKE; it is its own setting now.)
+  bool enabled = true;
+
+  /// Where the CONTROLLER RUMBLE setting is kept in the browser ('on' or 'off').
+  static const String settingKey = 'rf_rumble';
+
+  /// A short buzz to feel the setting just turned ON (on the menu, where rumble is otherwise never allowed).
+  static const sample = RumbleKind(0.5, 0.6, 0.18);
 
   /// Rumbling is allowed now (a round being fought by people; not paused, a menu, the round's end or the demo).
   /// Turning it off stops every pad at once.
@@ -78,8 +84,8 @@ class Rumble {
 
   /// [kind] on each of [pads] (the fighter's pads; none for a keyboard player), at [share] of its strength.
   void play(List<int> pads, RumbleKind kind, {double share = 1}) {
-    if (!_allowed || pads.isEmpty || level == ShakeLevel.off || !_focused) return;
-    final k = share.clamp(0.0, 1.0) * level.factor;
+    if (!_allowed || pads.isEmpty || !enabled || !_focused) return;
+    final k = share.clamp(0.0, 1.0);
     final strong = kind.strong * k, weak = kind.weak * k;
     if (strong <= 0 && weak <= 0) return;
     final power = strong + weak;
@@ -113,6 +119,15 @@ class Rumble {
 
   /// A chainsaw starting up in the hands of the fighter on [pads]: a short kick.
   void sawStarted(List<int> pads) => play(pads, sawStart);
+
+  /// The setting was just turned ON on the menu by the controller in slot [pad]: a short buzz there, even though
+  /// rumble is otherwise only allowed in a fight.
+  void playSample(int pad) {
+    if (!enabled || !_focused) return;
+    try {
+      _player(pad, sample.strong, sample.weak, (sample.seconds * 1000).round());
+    } catch (_) {}
+  }
 
   /// Every pad still rumbling stops.
   void stopAll() {

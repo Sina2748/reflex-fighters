@@ -147,7 +147,7 @@ void main() {
       expect(m.banner, 'EMBER WINS THE ROUND'); // the run ends: the normal banner
       run(m, MatchController.roundOverTime + MatchController.hitStopTime + dt);
       expect(m.phase, MatchPhase.matchOver);
-      expect(m.banner, 'RUN OVER');
+      expect(m.banner, 'GAME OVER');
       expect(m.run.beaten, 1);
       expect(m.run.best, 1);
       expect(m.run.isNewBest, isTrue);

@@ -8,6 +8,8 @@ import 'package:reflex_fighters/game/sounds.dart';
 
 import 'package:reflex_fighters/game/gamepad.dart';
 
+import 'support/menu_pick.dart';
+
 import 'gamepad_test.dart' show newGame;
 import 'winner_screen_test.dart' show dt, endParty, run, startParty, startTwoPlayers;
 
@@ -90,7 +92,7 @@ void main() {
     run(g, 0.5);
     g.flow.handleKey(FlowKey.choose);
     run(g, 0.5);
-    g.flow.handleKey(FlowKey.choose);
+    pickMenu(g.flow, MenuItem.twoPlayer);
     run(g, MatchController.countdownTime + 0.5);
     g.flow.handleKey(FlowKey.back);
     expect(g.flow.screen, Screen.paused);

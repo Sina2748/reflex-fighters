@@ -35,11 +35,7 @@ ScreenFlow setup({ScoreStore? store}) {
       random: Random(1),
       cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(2)),
       p1Cpu: CpuBrain(CpuLevel.forOpponent(1), random: Random(3)));
-  var level = 3;
-  const labels = ['OFF', 'LOW', 'MEDIUM', 'HIGH'];
   return ScreenFlow(m,
-      soundLabel: () => labels[level],
-      changeSound: (step) => level = (level + step) % 4,
       leaderboard: Leaderboard(store ?? MemoryScoreStore()));
 }
 
@@ -180,7 +176,7 @@ void main() {
       expect((m.bomb, m.p1.holdsItem), (null, false));
       expect((m.p1.position.x, m.p2.position.x), (Arena.desk.p1StartX, Arena.desk.p2StartX));
 
-      press(flow, [FlowKey.choose]); // 2 PLAYERS
+      press(flow, [FlowKey.down, FlowKey.choose]); // 2 PLAYERS (1 PLAYER is first)
       expect((flow.screen, m.phase, m.mode, m.score), (Screen.playing, MatchPhase.countdown, GameMode.twoPlayer, '0 - 0'));
       expect((m.p1IsCpu, m.p2IsCpu), (false, false)); // people play now
       expect((m.p1.position.x, m.p2.position.x), (Arena.desk.p1StartX, Arena.desk.p2StartX));
@@ -199,13 +195,19 @@ void main() {
       expect(flow.screen, Screen.mainMenu);
     });
 
-    test('other keys on the title leave the demo playing', () {
+    test('Tab, and the keys the game leaves out (M, modifier keys alone: sent as other), leave the demo playing; any other key opens the menu', () {
       final flow = setup();
       flow.update(dt);
-      for (final key in [FlowKey.up, FlowKey.down, FlowKey.left, FlowKey.right, FlowKey.back, FlowKey.other]) {
+      for (final key in [FlowKey.controls, FlowKey.other]) {
         flow.handleKey(key);
       }
       expect(flow.demoRunning, isTrue);
+      for (final key in [FlowKey.up, FlowKey.down, FlowKey.left, FlowKey.right, FlowKey.back]) {
+        final f = setup();
+        f.update(dt);
+        f.handleKey(key);
+        expect(f.screen, Screen.mainMenu, reason: '$key');
+      }
     });
   });
 
@@ -219,7 +221,7 @@ void main() {
 
     ScreenFlow playing() {
       final flow = onMenu();
-      press(flow, [FlowKey.choose]);
+      press(flow, [FlowKey.down, FlowKey.choose]); // 2 PLAYERS (1 PLAYER is first)
       run(flow, MatchController.countdownTime + dt);
       expect(flow.match.phase, MatchPhase.fighting);
       return flow;
@@ -256,7 +258,7 @@ void main() {
 
     test('MAIN MENU from pause goes to the menu, and from there back to the title', () {
       final flow = playing();
-      press(flow, [FlowKey.back, FlowKey.down, FlowKey.down, FlowKey.choose]);
+      press(flow, [FlowKey.back, FlowKey.up, FlowKey.choose]); // (QUIT TO MENU: the last in the pause box)
       expect((flow.screen, flow.match.demo), (Screen.mainMenu, false));
       press(flow, [FlowKey.back]);
       expectDemo(flow);

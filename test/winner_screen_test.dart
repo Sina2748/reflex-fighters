@@ -11,6 +11,8 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/party.dart';
 import 'package:reflex_fighters/game/screens.dart';
 
+import 'support/menu_pick.dart';
+
 import 'gamepad_test.dart' show FakePad, keyDown, newGame, plugged;
 
 // The winner spotlight at the end of a 2 PLAYERS or 4 PLAYERS match: the camera in on the winner, the rest dimmed, the
@@ -38,8 +40,7 @@ void startTwoPlayers(FighterGame g) {
   g.sounds.unlock();
   g.flow.handleKey(FlowKey.choose);
   run(g, 0.5);
-  expect(g.flow.menuChoice, MenuItem.twoPlayer);
-  g.flow.handleKey(FlowKey.choose);
+  pickMenu(g.flow, MenuItem.twoPlayer);
   run(g, 0.1);
   expect((g.flow.screen, g.match.mode), (Screen.playing, GameMode.twoPlayer));
 }
@@ -49,8 +50,7 @@ void startParty(FighterGame g, List<InputSource> sources) {
   g.sounds.unlock();
   g.flow.handleKey(FlowKey.choose);
   run(g, 0.5);
-  g.flow.handleKey(FlowKey.down);
-  g.flow.handleKey(FlowKey.choose);
+  pickMenu(g.flow, MenuItem.party);
   run(g, 0.5);
   expect(g.flow.screen, Screen.join);
   for (final s in sources) {

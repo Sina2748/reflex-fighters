@@ -565,6 +565,13 @@ class Fighter extends PositionComponent with HasVisibility {
   /// In the air (from take-off until the feet touch the floor again).
   bool get isAirborne => _airborne;
 
+  /// The main menu's stage only (a picture, never a match): shown in the air rising or falling at [verticalSpeed]
+  /// (negative: going up), or back on the floor. Nothing else changes.
+  void stageAir(bool inAir, {double verticalSpeed = 0}) {
+    _airborne = inAir;
+    _verticalSpeed = inAir ? verticalSpeed : 0;
+  }
+
   /// Up/down speed in pixels per second (negative = going up).
   double get verticalSpeed => _verticalSpeed;
 

@@ -6,6 +6,8 @@ import 'package:reflex_fighters/game/gamepad.dart';
 import 'package:reflex_fighters/game/match.dart';
 import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/screens.dart';
+
+import 'support/menu_pick.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
 // Task 8.0: game controllers, with made-up controllers (no browser in the tests).
@@ -59,11 +61,7 @@ List<FakePad> plugIn(FighterGame game, int count) {
 void fight(FighterGame game, {GameMode mode = GameMode.twoPlayer}) {
   game.flow.handleKey(FlowKey.choose); // the title -> the main menu
   run(game, 0.5);
-  if (mode == GameMode.survival) {
-    game.flow.handleKey(FlowKey.down);
-    game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
-  }
-  game.flow.handleKey(FlowKey.choose);
+  pickMenu(game.flow, mode == GameMode.survival ? MenuItem.survival : MenuItem.twoPlayer);
   run(game, MatchController.countdownTime + 0.1);
   expect(game.match.phase, MatchPhase.fighting);
   expect(game.match.mode, mode);
@@ -321,14 +319,14 @@ void main() {
       expect(game.flow.screen, Screen.mainMenu);
       pad.release(PadButton.cross);
       run(game, 0.5); // (the menu ignores keys for a moment)
-      expect(game.flow.menuChoice, MenuItem.twoPlayer);
+      expect(game.flow.menuChoice, MenuItem.survival); // (1 PLAYER first)
       pad.press(PadButton.dpadDown);
       game.update(dt);
-      expect(game.flow.menuChoice, MenuItem.party);
+      expect(game.flow.menuChoice, MenuItem.twoPlayer);
       run(game, 0.3);
-      expect(game.flow.menuChoice, MenuItem.party); // not yet
+      expect(game.flow.menuChoice, MenuItem.twoPlayer); // not yet
       run(game, 0.15); // 0.4 s held: one repeat
-      expect(game.flow.menuChoice, MenuItem.survival);
+      expect(game.flow.menuChoice, MenuItem.party);
       run(game, 0.12);
       expect(game.flow.menuChoice, MenuItem.howToPlay); // then every 0.12 s
       pad.release(PadButton.dpadDown);
@@ -473,19 +471,19 @@ void main() {
       expect(game.builderOpen, isTrue);
     });
 
-    testWithGame<FighterGame>('on the title with the demo, only Cross starts (other buttons do nothing)', newGame, (game) async {
+    testWithGame<FighterGame>('on the title with the demo, any button opens the menu (Triangle, Circle or Cross alike)', newGame, (game) async {
       await game.ready();
       final pad = plugIn(game, 1).single;
-      run(game, 1);
-      expect(game.flow.demoRunning, isTrue);
-      pad.press(PadButton.triangle);
-      game.update(dt);
-      pad.press(PadButton.circle);
-      game.update(dt);
-      expect(game.flow.screen, Screen.title);
-      pad.press(PadButton.cross);
-      game.update(dt);
-      expect(game.flow.screen, Screen.mainMenu);
+      for (final button in [PadButton.triangle, PadButton.circle, PadButton.cross]) {
+        run(game, 1);
+        expect(game.flow.demoRunning, isTrue);
+        pad.press(button);
+        game.update(dt);
+        expect(game.flow.screen, Screen.mainMenu, reason: '$button');
+        pad.release(button);
+        game.update(dt);
+        game.flow.labShow(Screen.title);
+      }
     });
   });
 }

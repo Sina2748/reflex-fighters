@@ -215,16 +215,20 @@ KeyMap? keysFor(GameMode mode, int player) => switch (mode) {
 /// Every move with its keys for each player and its controller button: the one list the Tab / Share
 /// controls box, How to Play's cards and the hints all read, so they can't drift apart.
 enum Move {
-  move('Move', ['A', 'D'], ['Arrows'], 'stick', 'move'),
-  jump('Jump', ['W'], ['Up'], 'Cross', 'jump'),
-  attack('Attack', ['F'], [',', '1'], 'Square', 'attack'),
-  block('Block', ['G'], ['.', '2'], 'R1', 'block'),
-  dash('Dash: shove!', ['H'], ['/', '3'], 'Circle', 'dash', padAlso: 'L1'),
-  throwAway('Throw item away', ['S'], ['Down'], 'Down', 'throw away'),
-  pause('Pause', ['Esc'], ['Esc'], 'Options', 'pause'),
-  controls('Controls', ['Tab'], ['Tab'], 'Share', 'controls');
+  move('Move', ['A', 'D'], ['Arrows'], 'stick', 'move', touch: 'Stick'),
+  jump('Jump', ['W'], ['Up'], 'Cross', 'jump', touch: 'Jump'),
+  attack('Attack', ['F'], [',', '1'], 'Square', 'attack', touch: 'Attack'),
+  block('Block', ['G'], ['.', '2'], 'R1', 'block', touch: 'Block'),
+  dash('Dash: shove!', ['H'], ['/', '3'], 'Circle', 'dash', padAlso: 'L1', touch: 'Dash'),
+  throwAway('Throw item away', ['S'], ['Down'], 'Down', 'throw away', touch: 'Drop'),
+  pause('Pause', ['Esc'], ['Esc'], 'Options', 'pause', touch: 'Pause'),
+  controls('Controls', ['Tab'], ['Tab'], 'Share', 'controls', touch: ''),
+  getIn('Get in a station', ['S'], ['Down'], 'Down', 'get in', touch: 'Get in');
 
-  const Move(this.label, this.p1, this.p2, this.pad, this.short, {this.padAlso});
+  const Move(this.label, this.p1, this.p2, this.pad, this.short, {this.padAlso, required this.touch});
+
+  /// The phone's touch control that does it ("Stick", "Attack"...; '' for none), shown after a touch (Part C).
+  final String touch;
 
   /// "Dash: shove!" (the moves table's first column).
   final String label;

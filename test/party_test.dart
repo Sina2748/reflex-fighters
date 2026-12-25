@@ -22,6 +22,8 @@ import 'package:reflex_fighters/game/roster.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
+import 'support/menu_pick.dart';
+
 // Task 10.1: 4 PLAYERS: the JOIN screen, free-for-all rules, Moss and Violet.
 
 const dt = 1 / 60;
@@ -260,8 +262,7 @@ void main() {
     void toJoin(FighterGame g) {
       g.flow.handleKey(FlowKey.choose);
       tick(g, 0.5);
-      g.flow.handleKey(FlowKey.down);
-      g.flow.handleKey(FlowKey.choose);
+      pickMenu(g.flow, MenuItem.party);
       tick(g, 0.5);
       expect(g.flow.screen, Screen.join);
     }
@@ -353,7 +354,7 @@ void main() {
       await g.ready();
       g.flow.handleKey(FlowKey.choose);
       tick(g, 0.5);
-      g.flow.handleKey(FlowKey.choose);
+      pickMenu(g.flow, MenuItem.twoPlayer);
       tick(g, 0.1);
       expect(g.match.mode, GameMode.twoPlayer);
       expect(g.match.fighters, [g.p1, g.p2]);

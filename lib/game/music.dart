@@ -93,7 +93,10 @@ class Music {
 
   // --- The MUSIC setting ---
 
-  MusicLevel _level = MusicLevel.low;
+  /// A first visit's MUSIC level.
+  static const MusicLevel defaultLevel = MusicLevel.low;
+
+  MusicLevel _level = defaultLevel;
   MusicLevel _lastOn = MusicLevel.low; // what M un-mutes back to
   ScoreStore? _store;
 

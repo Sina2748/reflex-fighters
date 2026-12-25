@@ -22,6 +22,8 @@ import 'package:reflex_fighters/game/items.dart';
 import 'package:reflex_fighters/game/stations.dart';
 import 'package:reflex_fighters/game/test_lab.dart';
 
+import 'support/menu_pick.dart';
+
 // Task 9.1: the dramatic camera: trauma shake, kick, zoom punches, KO slow motion, flash and dark edge, the final 10
 // seconds, the match point intro, SCREEN SHAKE, and controller rumble.
 
@@ -63,7 +65,7 @@ Future<void> fight(FighterGame game) async {
   game.sounds.unlock();
   game.flow.handleKey(FlowKey.choose); // the title -> the main menu
   run(game, 0.5);
-  game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
+  pickMenu(game.flow, MenuItem.twoPlayer);
   run(game, MatchController.countdownTime + 0.1);
   expect(game.match.phase, MatchPhase.fighting);
   for (final item in game.match.items) {
@@ -275,7 +277,7 @@ void main() {
       game.fx.demo = false;
     });
 
-    testWithGame<FighterGame>('Task 10.3: SCREEN SHAKE OFF: a blast gives no shake, kick, zoom, flash, rumble or hit stop (the shockwave ring stays); LOW: half, no hit stop', newGame, (game) async {
+    testWithGame<FighterGame>('Task 10.3: SCREEN SHAKE OFF: a blast gives no shake, kick, zoom, flash or hit stop (the shockwave ring stays; the rumble has its own setting now); LOW: half, no hit stop', newGame, (game) async {
       await fight(game);
       game.shakeLevel = ShakeLevel.off;
       rumbles.clear();
@@ -283,7 +285,7 @@ void main() {
       final rings = game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave').length;
       game.match.onBurst!(Bomb.thrownAt(game.p1, 300)..x = game.p2.body.center.dx..y = game.p2.body.center.dy, [game.p2]);
       expect((game.fx.shake, game.fx.shakeOffset, game.fx.kickOffset, game.fx.punchNow, game.fx.flashAlpha, game.match.hitStopLeft), (0, Offset.zero, Offset.zero, 0, 0, 0));
-      expect(rumbles, isEmpty);
+      expect(rumbles, isNotEmpty); // (CONTROLLER RUMBLE is its own setting: SCREEN SHAKE OFF doesn't stop it)
       game.update(dt);
       expect(game.world.children.where((c) => c.runtimeType.toString() == '_Shockwave').length, rings + 1);
       game.shakeLevel = ShakeLevel.low;
@@ -443,7 +445,7 @@ void main() {
       expect((CameraFx.timerYellowFor(4.9), CameraFx.timerYellowFor(4.2), CameraFx.timerYellowFor(12)), (true, false, false));
     });
 
-    testWithGame<FighterGame>('rumble: the right pad gets each effect; none with SCREEN SHAKE OFF, none in the demo; a pause stops it all', newGame, (game) async {
+    testWithGame<FighterGame>('rumble: the right pad gets each effect; none with CONTROLLER RUMBLE OFF, full strength with it ON whatever SCREEN SHAKE says; a pause stops it all', newGame, (game) async {
       await fight(game);
       game.update(dt);
       rumbles.clear();
@@ -457,19 +459,21 @@ void main() {
       expect(game.flow.screen, Screen.paused);
       expect(stopped, containsAll([0, 1]));
       expect(game.rumble.rumbling, isEmpty);
-      // SCREEN SHAKE OFF: nothing.
+      // CONTROLLER RUMBLE OFF: nothing.
       game.flow.handleKey(FlowKey.back);
       game.update(dt);
       rumbles.clear();
-      game.rumble.level = ShakeLevel.off;
-      game.rumble.play([0], Rumble.ko);
-      expect(rumbles, isEmpty);
-      // LOW: half strength.
-      game.rumble.level = ShakeLevel.low;
+      game.rumbleOn = false;
       game.rumble.allowed = true;
       game.rumble.play([0], Rumble.ko);
-      expect(rumbles.single.$2, closeTo(Rumble.ko.strong / 2, 1e-9));
-      game.rumble.level = ShakeLevel.full;
+      expect(rumbles, isEmpty);
+      // ON: full strength, even with SCREEN SHAKE LOW (it no longer follows it).
+      game.rumbleOn = true;
+      game.shakeLevel = ShakeLevel.low;
+      game.rumble.allowed = true;
+      game.rumble.play([0], Rumble.ko);
+      expect(rumbles.single.$2, closeTo(Rumble.ko.strong, 1e-9));
+      game.shakeLevel = ShakeLevel.full;
     });
 
     testWithGame<FighterGame>('the demo never rumbles', newGame, (game) async {

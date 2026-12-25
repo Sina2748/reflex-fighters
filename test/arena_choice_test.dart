@@ -17,6 +17,8 @@ import 'package:reflex_fighters/game/menu.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
+import 'support/menu_pick.dart';
+
 const dt = 1 / 60;
 
 /// A match whose arenas loop, as in the game: the playable ones ([arenas]: a list to use instead).
@@ -70,7 +72,7 @@ void nextRound(MatchController m) {
   }
 }
 
-ScreenFlow flowFor(MatchController m) => ScreenFlow(m, soundLabel: () => 'HIGH', changeSound: (_) {});
+ScreenFlow flowFor(MatchController m) => ScreenFlow(m);
 
 /// Press [keys] like a person would (waiting out the short guard after a screen appears).
 void press(ScreenFlow flow, List<FlowKey> keys) {
@@ -83,13 +85,13 @@ void press(ScreenFlow flow, List<FlowKey> keys) {
 }
 
 void main() {
-  test('the main menu has no ARENA line: 2 PLAYERS, SURVIVAL, HOW TO PLAY, LEADERBOARD, SOUND, MUSIC, SCREEN SHAKE, and Left/Right do nothing (except on the settings lines)', () {
+  test('the main menu has no ARENA line: 1 PLAYER, 2 PLAYERS, PARTY 2-4, HOW TO PLAY, HIGH SCORES, SETTINGS, and Left/Right do nothing', () {
     final m = rotating(), flow = flowFor(m);
     press(flow, [FlowKey.choose]); // the main menu
-    expect(MenuItem.values, [MenuItem.twoPlayer, MenuItem.party, MenuItem.survival, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.sound, MenuItem.music, MenuItem.shake]);
-    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['2 PLAYERS', '4 PLAYERS', 'SURVIVAL', 'HOW TO PLAY', 'LEADERBOARD', 'SOUND: HIGH', 'MUSIC: OFF', 'SCREEN SHAKE: FULL']);
+    expect(MenuItem.values, [MenuItem.survival, MenuItem.twoPlayer, MenuItem.party, MenuItem.howToPlay, MenuItem.leaderboard, MenuItem.settings]);
+    expect([for (final item in MenuItem.values) flow.menuLabel(item)], ['1 PLAYER', '2 PLAYERS', 'PARTY 2-4', 'HOW TO PLAY', 'HIGH SCORES', 'SETTINGS']);
     press(flow, [FlowKey.left, FlowKey.right, FlowKey.right]);
-    expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.twoPlayer, null));
+    expect((flow.screen, flow.menuChoice, m.pinnedArena), (Screen.mainMenu, MenuItem.survival, null));
   });
 
   group('2 PLAYERS', () {
@@ -330,9 +332,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         game.update(dt);
       }
-      game.flow.handleKey(FlowKey.down);
-      game.flow.handleKey(FlowKey.down); // (past 4 PLAYERS)
-      game.flow.handleKey(FlowKey.choose); // SURVIVAL: opponent 1 in a random arena
+      pickMenu(game.flow, MenuItem.survival); // 1 PLAYER: opponent 1 in a random arena
       game.update(dt);
       final first = game.arena;
       expect(first, game.match.arena);

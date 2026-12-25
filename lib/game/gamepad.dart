@@ -200,6 +200,9 @@ class Gamepads {
   final Map<int, String> _ids = {};
   int? _lastPressed; // the pad that pressed something most recently
 
+  /// The browser slot of the controller that pressed something most recently (null: none yet).
+  int? get lastPressed => _lastPressed;
+
   /// The labels to show: those of the pad that pressed a button most recently (or the first one connected).
   PadStyle get style {
     final id = _ids[_lastPressed] ?? (_ids.isEmpty ? null : _ids[_ids.keys.reduce(min)]);

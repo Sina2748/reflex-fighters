@@ -17,6 +17,8 @@ import 'package:reflex_fighters/game/rumble.dart';
 import 'package:reflex_fighters/game/screens.dart';
 import 'package:reflex_fighters/game/sounds.dart';
 
+import 'support/menu_pick.dart';
+
 // The chainsaw's rumble: a short kick as it starts, a light steady buzz while it runs, stronger while it cuts
 // something; only on the holder's pad, each pad on its own clock; SCREEN SHAKE OFF none, LOW half, never in the demo.
 
@@ -45,7 +47,7 @@ Future<void> fight(FighterGame game, {Arena? arena}) async {
   game.match.pinnedArena = arena ?? Arena.desk;
   game.flow.handleKey(FlowKey.choose); // the title -> the main menu
   run(game, 0.5);
-  game.flow.handleKey(FlowKey.choose); // 2 PLAYERS
+  pickMenu(game.flow, MenuItem.twoPlayer);
   run(game, MatchController.countdownTime + 0.1);
   expect(game.match.phase, MatchPhase.fighting);
   for (final item in game.match.items) {
@@ -128,18 +130,20 @@ void main() {
       expect(rumbles.where((r) => r.$1 == 1 && (r.$2, r.$3) == saw).length, greaterThanOrEqualTo(3));
     });
 
-    testWithGame<FighterGame>('SCREEN SHAKE OFF: no rumble at all; LOW: half', newGame, (game) async {
+    testWithGame<FighterGame>('CONTROLLER RUMBLE OFF: no rumble at all; ON: full strength, whatever SCREEN SHAKE says', newGame, (game) async {
       await fight(game);
-      game.rumble.level = ShakeLevel.off;
+      game.rumbleOn = false;
       game.p1.pickUpSaw();
       rumbles.clear();
       runSaw(game, game.p1, 0.5);
       expect(game.p1.sawRunning, isTrue);
       expect(rumbles, isEmpty);
-      game.rumble.level = ShakeLevel.low;
+      game.rumbleOn = true;
+      game.shakeLevel = ShakeLevel.off;
       runSaw(game, game.p1, 0.3);
       expect(rumbles, isNotEmpty);
-      expect(rumbles.every((r) => (r.$2, r.$3) == (Rumble.saw.strong / 2, Rumble.saw.weak / 2)), isTrue);
+      expect(rumbles.every((r) => (r.$2, r.$3) == (Rumble.saw.strong, Rumble.saw.weak)), isTrue);
+      game.shakeLevel = ShakeLevel.full;
     });
   });
 

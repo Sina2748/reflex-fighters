@@ -5,7 +5,8 @@ import 'dart:ui' as ui show Gradient;
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
 import 'package:flame/game.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/gestures.dart' as g show PointerEvent, PointerDownEvent, PointerUpEvent, PointerCancelEvent, PointerMoveEvent, PointerHoverEvent, PointerDeviceKind;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
@@ -15,7 +16,6 @@ import 'arena_themes.dart';
 import 'frame_time.dart' as frame;
 import 'arena_builder.dart';
 import 'arenas.dart';
-import 'board_art.dart';
 import 'bomb.dart';
 import 'browser_store.dart';
 import 'controls.dart';
@@ -43,6 +43,11 @@ import 'stations.dart';
 import 'test_lab.dart';
 import 'camera_fx.dart';
 import 'rumble.dart';
+import 'menu_pointer.dart';
+import 'menu_screens.dart';
+import 'settings.dart';
+import 'touch_controls.dart';
+import 'fullscreen.dart';
 import 'roster.dart';
 import 'party.dart';
 import 'starts.dart';
@@ -60,8 +65,9 @@ import 'folded/weather.dart';
 /// bigger than the screen; everything fixed on screen (HUD, title, menus,
 /// Test Lab) is drawn in the camera's viewport instead of the world.
 class FighterGame extends FlameGame with KeyboardEvents {
-  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads, Rumble? rumble})
-      : sounds = sounds ?? Sounds(),
+  FighterGame({Sounds? sounds, Arena? arena, Gamepads? gamepads, Rumble? rumble, ScoreStore? store})
+      : _givenStore = store,
+        sounds = sounds ?? Sounds(),
         rumble = rumble ?? Rumble(),
         pads = gamepads ?? Gamepads(),
         _arena = arena ?? Arena.desk,
@@ -84,8 +90,9 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   // --- The title screen over the demo ---
   static const double titleY = 130; // "REFLEX FIGHTERS" (also over the main menu)
-  static const double titleLineY = 205; // the changing line under it
+  static const double titleLineY = 218; // the changing line under it
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
+  static const int labelPriority = 160; // the small corner labels (QA / DEV, the version, DEMO / Sound off): over the menus
   static const double demoBannerY = 290; // ...and lower in the demo, clear of the title
   static const double arenaLabelGap = 58; // the arena's name sits this far under the banner
   // Once the fight starts, the arena's name moves up under the timer and its score pips, smaller and a bit see-through.
@@ -344,6 +351,239 @@ class FighterGame extends FlameGame with KeyboardEvents {
   final ParticleBudget matchParticles = ParticleBudget(), joinParticles = ParticleBudget(), podiumParticles = ParticleBudget();
   int _particlesRound = -1; // the round the match's budget was last emptied for
 
+  // --- The menus with the keyboard, a controller, the mouse and touch (see menu_pointer.dart, menu_screens.dart) ---
+
+  /// What the player used last (every key press, controller press, mouse press and touch sets it; a mouse just moving
+  /// doesn't).
+  InputKind lastInput = startsWithTouch ? InputKind.touch : InputKind.keys;
+
+  /// A phone or tablet (in its browser): the title says TAP TO PLAY from the start. A key or controller press changes
+  /// it as usual. (Web only: the tests run on a computer, where Flutter calls the platform Android.)
+  static bool get startsWithTouch => kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+
+  /// The menus' pointer rules, their movement, and their drawing and buttons.
+  final menuPointer = MenuPointer();
+  final menuMotion = MenuMotion();
+  late final menuScreens = MenuScreens(this);
+
+  /// The browser asks for reduced motion (MediaQuery.disableAnimations; main.dart sets it).
+  bool reducedMotion = false;
+
+  /// The menus hold still: SCREEN SHAKE OFF, or the browser asks for reduced motion.
+  bool get menuCalm => fx.level == ShakeLevel.off || reducedMotion;
+
+  /// The mouse arrow: a hand over a button, hidden in a fight or after [mouseHideTime] without moving (Flame's
+  /// [mouseCursor], which the GameWidget follows).
+  static const double mouseHideTime = 3;
+  double _mouseStill = 0;
+  double _menuDt = 0; // (the last frame's real time, for the menus' movements)
+  bool _stageShown = false;
+
+  /// The menu's buttons on the screen showing (none in a fight, or while the Test Lab panel or the builder is open).
+  List<MenuHit> get menuHits => flow.fightersListen || builderOpen || (!isProd && lab.open) ? const [] : menuScreens.hits();
+
+  /// Every pointer event from main.dart's Listener (down, move, hover, up, cancel): a press lets the browser play
+  /// sound; the position is turned into the 1280 x 720 view (through the camera's viewport, so it is right in any
+  /// window size and with black bars) and passed to the menus.
+  void pointerEvent(g.PointerEvent event) {
+    final phase = switch (event) {
+      g.PointerDownEvent() => PointerPhase.down,
+      g.PointerUpEvent() => PointerPhase.up,
+      g.PointerCancelEvent() => PointerPhase.cancel,
+      g.PointerMoveEvent() || g.PointerHoverEvent() => PointerPhase.move,
+      _ => null,
+    };
+    if (phase == null) return;
+    final kind = event.kind == g.PointerDeviceKind.touch || event.kind == g.PointerDeviceKind.stylus ? InputKind.touch : InputKind.mouse;
+    if (phase == PointerPhase.down) {
+      sounds.unlock(); // (a click or tap lets the browser play sound too, like a key)
+      lastInput = kind;
+      if (!builderOpen) refocus?.call(); // (a click mustn't take the keyboard away from the game; not in the builder's own fields)
+    }
+    if (kind == InputKind.mouse && phase == PointerPhase.move) _mouseStill = 0;
+    if (kind == InputKind.touch && touchControlsShown) return _touchEvent(phase, event.pointer, event.localPosition);
+    final at = viewPoint(event.localPosition);
+    menuPointer.handle(phase, pointer: event.pointer, kind: kind, at: at, hits: menuHits);
+    _updateCursor();
+  }
+
+  /// A window position turned into the 1280 x 720 view.
+  Offset viewPoint(Offset window) {
+    final v = camera.viewport.globalToLocal(Vector2(window.dx, window.dy));
+    return Offset(v.x, v.y);
+  }
+
+  void _updateCursor() {
+    final hidden = flow.fightersListen || _mouseStill >= mouseHideTime;
+    final want = hidden ? SystemMouseCursors.none : (menuPointer.overButton ? SystemMouseCursors.click : SystemMouseCursors.basic);
+    if (mouseCursor != want) mouseCursor = want;
+  }
+
+  /// The menu's choices made with the mouse or a finger (the same as Enter on them).
+  void chooseFromMenu(MenuItem item) {
+    if (lastInput == InputKind.touch && (item == MenuItem.twoPlayer || item == MenuItem.party) && pads.frames.isEmpty) {
+      if (!flow.ignoringKeys) {
+        flow.pointAt(item);
+        menuMessageLeft = menuMessageTime; // "Needs a keyboard or controllers" (nothing starts)
+      }
+      return;
+    }
+    if (lastInput == InputKind.touch && item == MenuItem.survival && !flow.ignoringKeys) requestFullscreenLandscape(); // (inside the tap itself)
+    flow.pointChoose(item);
+  }
+  void chooseFromPause(PauseItem item) => flow.pointChoose(item);
+  void chooseFromResults(ResultsItem item) => flow.pointChoose(item);
+
+  /// The main menu's stage fighters (only drawn there): Prism, Ember, Moss, Violet, and a second Ember (the first of
+  /// 1 PLAYER's queue, the one that gets hit).
+  late final List<Fighter> stageFighters = _budgeted(stageParticles, [
+    for (final i in [0, 1, 2, 3, 1])
+      Fighter(color: roster[i].colour, art: roster[i].makeArt(), input: PlayerInput(), facingRight: true, startPosition: Vector2.zero(), arena: ArenaLayout.empty),
+  ]);
+  final ParticleBudget stageParticles = ParticleBudget();
+
+  // --- Playing 1 PLAYER on a phone: the touch buttons (Part C; the rules in touch_controls.dart, the drawing in
+  // touch_layer.dart) ---
+
+  /// The touch buttons' state, and where they sit on the phone screen (set by the layer from its size and safe area).
+  final touch = TouchControls();
+  TouchLayout? touchLayout;
+
+  /// The touch buttons show: a 1 PLAYER match being played by a person (not the demo, not CPU vs CPU) and the last
+  /// input was a finger. A key or controller press hides them; a touch brings them back; a mouse click never does.
+  bool get touchControlsShown =>
+      flow.screen == Screen.playing && match.mode == GameMode.survival && !match.demo && !match.cpuVsCpu && lastInput == InputKind.touch;
+  HeldButtons _touchHeld = HeldButtons.none;
+  bool _touchWasShown = false, _touchLetGo = false;
+
+  /// "Needs a keyboard or controllers" (2 PLAYERS or PARTY 2-4 chosen by touch with no controller): seconds left.
+  double menuMessageLeft = 0;
+  static const double menuMessageTime = 2;
+  static const String needsKeysMessage = 'Needs a keyboard or controllers';
+
+  /// The point of the 1280 x 720 view [view] on the window (the touch layer puts PAUSE under the PRISM label).
+  Offset windowPoint(Offset view) {
+    final v = camera.viewport.localToGlobal(Vector2(view.dx, view.dy));
+    return Offset(v.x, v.y);
+  }
+
+  /// A touch in a 1 PLAYER fight: to the touch buttons (window coordinates, logical pixels). Every touch keeps
+  /// "Still there?" away.
+  void _touchEvent(PointerPhase phase, int id, Offset at) {
+    final l = touchLayout;
+    if (l == null) return;
+    flow.idle = 0;
+    switch (phase) {
+      case PointerPhase.down:
+        touch.down(id, at, l);
+      case PointerPhase.move:
+        touch.move(id, at, l);
+      case PointerPhase.up:
+      case PointerPhase.cancel:
+        touch.up(id);
+    }
+  }
+
+  /// Every frame: the touch buttons drive player 1 in 1 PLAYER (held buttons OR the keyboard's OR a controller's;
+  /// fresh presses as attackPressed, dashPressed, jumpPressed, throwAwayPressed; PAUSE as Esc). Not showing: all let go.
+  void _touchToFighters() {
+    final shown = touchControlsShown;
+    final p1 = match.p1, input = inputs[0];
+    if (!shown) {
+      if (_touchWasShown) {
+        touch.releaseAll();
+        _touchHeld = HeldButtons.none;
+        ((soloKeys.heldFrom(_keysHeld)) | Gamepads.heldOf(_padFramesOf(1))).writeTo(input); // let go: only what keys and pads still hold
+      }
+      _touchWasShown = false;
+      return;
+    }
+    _touchWasShown = true;
+    final presses = touch.takePresses();
+    if (presses.contains(TouchTarget.pause)) {
+      // PAUSE (as Esc): everything is let go first, then the pause box.
+      touch.releaseAll();
+      _touchHeld = HeldButtons.none;
+      (soloKeys.heldFrom(_keysHeld) | Gamepads.heldOf(_padFramesOf(1))).writeTo(input);
+      flow.handleKey(FlowKey.back);
+      return;
+    }
+    final station = match.stations.stateOf(p1);
+    final at = match.stations.at(p1);
+    touch.action = station == null && at != null && at.ready && p1.canEnterStation
+        ? TouchAction.getIn
+        : (station == null && p1.canThrowAway ? TouchAction.drop : TouchAction.none);
+    final held = touch.held(inStation: station != null);
+    if (held != _touchHeld || _touchLetGo) {
+      _touchLetGo = false;
+      _touchHeld = held;
+      (soloKeys.heldFrom(_keysHeld) | Gamepads.heldOf(_padFramesOf(1)) | held).writeTo(input);
+    }
+    if (station != null && touch.stationStick != Offset.zero) input.stick = touch.stationStick; // (steers any way inside)
+    if (touch.active) flow.idle = 0; // (holding a button or the stick is playing)
+    for (final t in presses) {
+      switch (t) {
+        case TouchTarget.attack:
+          input.attackPressed = true;
+        case TouchTarget.jump:
+          input.jumpPressed = true;
+        case TouchTarget.dash:
+          input.dashPressed = true;
+        case TouchTarget.action:
+          if (touch.action == TouchAction.drop) input.throwAwayPressed = true;
+        case TouchTarget.pause:
+          flow.handleKey(FlowKey.back); // (as Esc)
+        case TouchTarget.block:
+        case TouchTarget.stick:
+          break;
+      }
+    }
+  }
+
+  /// QA / dev only: the frames per second, small, next to the QA label, while the last input is a finger (to read it on
+  /// a phone). Never on prod.
+  TextComponent? _fpsLabel;
+  int _fpsFrames = 0;
+  double _fpsTime = 0;
+  int fpsNow = 0;
+
+  void _updateFps(double dt) {
+    _fpsFrames++;
+    _fpsTime += dt;
+    if (_fpsTime >= 1) {
+      fpsNow = (_fpsFrames / _fpsTime).round();
+      _fpsFrames = 0;
+      _fpsTime = 0;
+    }
+    final label = _fpsLabel;
+    if (label != null) label.text = lastInput == InputKind.touch ? '$fpsNow fps' : '';
+  }
+
+  /// The phone was turned (or the layer's size changed): nothing may stay held.
+  void touchReleaseAll() {
+    touch.releaseAll();
+    _touchHeld = HeldButtons.none;
+    _touchLetGo = true; // (the next frame writes it through: the fighter lets go too)
+  }
+
+  /// The phone is held upright (taller than wide) while playing by touch: a match being played pauses (the layer
+  /// covers the game and asks to turn it sideways).
+  void phoneUpright() {
+    touchReleaseAll();
+    if (flow.screen == Screen.playing && !match.demo) flow.handleKey(FlowKey.back);
+  }
+
+  /// The main menu's little scenes on the stage (drawing only, see StageScenes).
+  late final stageScenes = StageScenes(stageFighters);
+
+  /// HOW TO PLAY's stage: the move shown now (its name, key chip, controller button and touch name), in turn.
+  (String, String, String, String) get stageMove => switch (stageScenes.howToMove) {
+        0 => ('PUNCH', 'F', KeyChips.label('Square', pads.style), 'Attack'),
+        1 => ('BLOCK', 'G', KeyChips.label('R1', pads.style), 'Block'),
+        2 => ('JUMP', 'W', KeyChips.label('Cross', pads.style), 'Jump'),
+        _ => ('DASH', 'H', KeyChips.label('Circle', pads.style), 'Dash'),
+      };
+
   // The trees' leaves (drawing only: they sway, fall and bounce; see TreeLeaves), one per tree of the arena shown.
   final Map<Tree, TreeLeaves> _treeLeaves = {};
   ArenaLayout? _treeLayout;
@@ -361,6 +601,34 @@ class FighterGame extends FlameGame with KeyboardEvents {
     for (final t in layout.trees) {
       treeLeavesFor(t).update(dt, t, floorY, live: fx.level != ShakeLevel.off);
     }
+  }
+
+  /// The menus each frame ([dt] real time): their movements, the stage fighters breathing on the main menu (stopped
+  /// and their particles gone once it is left), the mouse arrow (hidden after a while without moving), and no press
+  /// left over once a fight starts.
+  void _updateMenus(double dt) {
+    _menuDt = dt;
+    _updateFps(dt);
+    menuMessageLeft = max(0, menuMessageLeft - dt);
+    menuMotion.update(dt, flow, calm: menuCalm);
+    if (flow.screen == Screen.mainMenu) {
+      stageScenes.update(dt, flow.menuChoice, calm: menuCalm);
+      for (final f in stageFighters) {
+        f.update(dt);
+      }
+      _stageShown = true;
+    } else if (_stageShown) {
+      _stageShown = false;
+      stageScenes.reset(); // the stage fighters stop...
+      for (final f in stageFighters) {
+        f.update(0);
+      }
+      stageParticles.clear(); // ...and their particles go
+    }
+    if (!flow.onMenus) menuMotion.reset();
+    if (flow.fightersListen) menuPointer.reset();
+    _mouseStill += dt;
+    _updateCursor();
   }
 
   /// [f] just landed: on a tree's branch, that branch's leaves bounce and drop a leaf or two.
@@ -506,21 +774,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   late final TextComponent _streakLine;
   int _winnerColorFor = 0; // which player's colour _winner and _streakLine are drawn in
 
-  /// Blinking "Press SPACE or ENTER ..." line, used by the title and winner screens.
-  late final TextComponent _prompt;
-
-  /// The blinking prompt's fade, in this many steps from 25% to 100% (one paint each, made once).
-  static const int promptFadeSteps = 16;
-
-  /// The prompt's paints, faintest first (see [promptFadeSteps]).
-  static final List<TextPaint> promptPaints = [
-    for (var i = 0; i < promptFadeSteps; i++) UiText.paint(30, grey.withValues(alpha: 0.25 + 0.75 * i / (promptFadeSteps - 1))),
-  ];
-  int _promptStep = -1; // the step showing now
-
-  /// What draws the prompt now (tests).
-  Object get promptRenderer => _prompt.textRenderer;
-
   /// Counts up while the game runs; drives the blinking prompt.
   double _clock = 0;
 
@@ -531,6 +784,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   final Rumble rumble;
 
   ScoreStore? _store; // where SCREEN SHAKE is kept (rf_shake)
+  final ScoreStore? _givenStore; // (the tests' own store; otherwise the browser's)
   MatchPhase _phaseSeen = MatchPhase.title; // (a round's deciding knockout: fighting -> roundOver)
   int _tickSeen = 0; // the last whole second of the final seconds that ticked
   bool _timerYellow = false; // (its text paint changes only when this does)
@@ -650,8 +904,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// The music each screen wants (Task 7.8): the fight's during a match (paused too), the menus' on the menu
   /// screens, and none on the title or its demo (it fades out when the demo starts, and the menu's fades in after).
-  static MusicTrack? musicFor(Screen s) => switch (s) {
+  /// ([overMatch]: SETTINGS opened from the pause box keeps the fight's music.)
+  static MusicTrack? musicFor(Screen s, {bool overMatch = false}) => switch (s) {
         Screen.playing || Screen.paused || Screen.controls || Screen.stillThere => MusicTrack.fight,
+        Screen.settings => overMatch ? MusicTrack.fight : MusicTrack.menu,
         Screen.mainMenu || Screen.howToPlay || Screen.leaderboard || Screen.initials || Screen.results || Screen.join => MusicTrack.menu,
         Screen.title => null,
       };
@@ -880,19 +1136,15 @@ class FighterGame extends FlameGame with KeyboardEvents {
         // (A Survival run ends silently.)
         if (match.mode != GameMode.survival) _play(Sfx.win);
       };
-    final store = createBrowserStore();
+    final store = _givenStore ?? createBrowserStore();
     leaderboard = Leaderboard(store);
     _live = LiveReporter(store);
     sounds.useStore(store); // the SOUND setting is remembered (rf_sound)
     _store = store;
     _readShakeSetting(); // ...and SCREEN SHAKE (rf_shake)
+    _readRumbleSetting(); // ...and CONTROLLER RUMBLE (rf_rumble)
     flow = ScreenFlow(match,
-        soundLabel: () => sounds.level.label,
-        changeSound: sounds.stepLevel,
-        musicLabel: () => sounds.music.level.label,
-        changeMusic: sounds.music.stepLevel,
-        shakeLabel: () => fx.level.label,
-        changeShake: stepShake,
+        settings: LinkedSettings(get: _settingNow, set: _setSetting, defaults: _settingDefault),
         onSound: (sfx) => sounds.play(sfx, force: true), // (a click is the player's own)
         leaderboard: leaderboard);
     match.useArenas(); // the arenas loop: 2 PLAYERS by round, Survival by opponent, the demo by match
@@ -991,7 +1243,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     // Title and main menu, top to bottom: title, (menu,) controls for the highlighted mode, bests.
     _title = _text(Vector2(arenaWidth / 2, titleY), 96, anchor: Anchor.center, title: true, fullSize: true);
     _titleLine = _text(Vector2(arenaWidth / 2, titleLineY), 30, anchor: Anchor.center);
-    _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey);
+    _demoLabel = _text(Vector2(arenaWidth - 16, 16), 18, anchor: Anchor.topRight, color: grey, priority: labelPriority);
     _demoArena = _text(Vector2(arenaWidth - 16, 40), 15, anchor: Anchor.topRight, color: controlsHintColour);
     _pinnedNote = _text(Vector2(arenaWidth - 16, 60), 15, anchor: Anchor.topRight, color: grey);
 
@@ -1001,11 +1253,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_FlagBeside(_demoArena, () => demoArenaFlag, height: 12, gap: 7));
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
-    _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
 
     if (!isProd) {
-      _text(Vector2(16, arenaHeight - 16), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B)).text =
+      _text(Vector2(16, arenaHeight - 3), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B), priority: labelPriority).text =
           appEnv.toUpperCase();
+      _fpsLabel = _text(Vector2(56, arenaHeight - 3), 18, anchor: Anchor.bottomLeft, color: const Color(0xFFFFEB3B), priority: labelPriority);
     }
 
     if (!isProd) {
@@ -1016,7 +1268,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
 
     // Version in the bottom-right corner, e.g. "v0.2.0" (prod) or "v0.2.0 · 1a2b3c4" (QA/dev).
-    _text(Vector2(arenaWidth - 16, arenaHeight - 16), 18, anchor: Anchor.bottomRight, color: grey).text =
+    _text(Vector2(arenaWidth - 16, arenaHeight - 3), 18, anchor: Anchor.bottomRight, color: grey, priority: labelPriority).text =
         versionLabel;
   }
 
@@ -1166,9 +1418,52 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!playing || !(fighting || match.phase == MatchPhase.roundOver)) rumble.stopAll();
   }
 
-  /// The SCREEN SHAKE setting: [level] for the camera and the rumble, remembered in the browser (rf_shake).
+  // --- The SETTINGS screen's settings (see settings.dart) ---
+
+  int _settingNow(SettingItem item) => switch (item) {
+        SettingItem.sound => sounds.level.index,
+        SettingItem.music => sounds.music.level.index,
+        SettingItem.shake => fx.level.index,
+        SettingItem.rumble => rumble.enabled ? 1 : 0,
+      };
+
+  void _setSetting(SettingItem item, int value) {
+    switch (item) {
+      case SettingItem.sound:
+        sounds.level = SoundLevel.values[value];
+      case SettingItem.music:
+        sounds.music.level = MusicLevel.values[value];
+      case SettingItem.shake:
+        shakeLevel = ShakeLevel.values[value];
+      case SettingItem.rumble:
+        rumbleOn = value == 1;
+    }
+  }
+
+  /// What a first visit has: the same values the sound, music, camera and rumble start with.
+  int _settingDefault(SettingItem item) => switch (item) {
+        SettingItem.sound => Sounds.defaultLevel.index,
+        SettingItem.music => Music.defaultLevel.index,
+        SettingItem.shake => ShakeLevel.full.index,
+        SettingItem.rumble => 1,
+      };
+
+  /// The CONTROLLER RUMBLE setting (rf_rumble). Turned ON, the controller that did it gives a short buzz.
+  set rumbleOn(bool on) {
+    final was = rumble.enabled;
+    rumble.enabled = on;
+    if (!on) rumble.stopAll();
+    _store?.write(Rumble.settingKey, on ? 'on' : 'off');
+    final pad = pads.lastPressed;
+    if (on && !was && pad != null && lastInput == InputKind.pad) rumble.playSample(pad);
+  }
+
+  void _readRumbleSetting() => rumble.enabled = _store?.read(Rumble.settingKey) != 'off';
+
+  /// The SCREEN SHAKE setting: [level] for the camera, remembered in the browser (rf_shake). (The rumble has its own
+  /// setting now: see [rumbleOn].)
   set shakeLevel(ShakeLevel level) {
-    fx.level = rumble.level = level;
+    fx.level = level;
     if (level == ShakeLevel.off) {
       fx.clear(); // (nothing left shaking)
       rumble.stopAll();
@@ -1187,7 +1482,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   void _readShakeSetting() {
     final saved = _store?.read(shakeSettingKey);
-    fx.level = rumble.level = ShakeLevel.values.where((l) => l.name == saved).firstOrNull ?? ShakeLevel.full;
+    fx.level = ShakeLevel.values.where((l) => l.name == saved).firstOrNull ?? ShakeLevel.full;
   }
 
   /// Test Lab "Camera FX": play [TestLab.cameraFxNames]' effect [which] now, between or on the fighters.
@@ -1235,11 +1530,12 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
   /// On-screen text at [fontSize] before [UiText.scale] ([title]: bold; [fullSize]: not made smaller).
   TextComponent _text(Vector2 pos, double fontSize,
-      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false}) {
+      {Anchor anchor = Anchor.topLeft, Color color = const Color(0xFFFFFFFF), bool title = false, bool fullSize = false, int priority = 0}) {
     final t = TextComponent(
       text: '',
       position: pos,
       anchor: anchor,
+      priority: priority,
       textRenderer: UiText.paint(fontSize, color, title: title, fullSize: fullSize),
     );
     camera.viewport.add(t); // on-screen text stays put while the camera moves
@@ -1262,6 +1558,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!visible) {
       _hiddenAt ??= t;
       sounds.stopLoops();
+      touchReleaseAll(); // (nothing held by a finger stays held)
       return;
     }
     final at = _hiddenAt;
@@ -1279,6 +1576,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     final gameDt = (isProd ? dt : lab.gameTime(dt)) * fx.timeScale;
     if (!isProd) lab.update(gameDt);
     _readPads(dt);
+    _touchToFighters();
     _repeatHeldKeys(dt);
     if (builderOpen) return _builderUpdate(dt);
     if (_builderTest && match.phase == MatchPhase.title) endBuilderTest(); // (the test match went back to the title by itself)
@@ -1291,6 +1589,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       if (_soundScreen == Screen.title) {
         sounds.readSetting(); // (the board's staff reset may have put it back to HIGH)
         _readShakeSetting(); // (...and SCREEN SHAKE back to FULL)
+        _readRumbleSetting(); // (...and CONTROLLER RUMBLE back to ON)
       }
     }
     if (flow.screen == Screen.join) {
@@ -1321,13 +1620,14 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     final frozen = flow.frozen; // paused or "Still there?": nothing moves, not even the animations
     _updateTrees(frozen ? 0 : gameDt);
+    _updateMenus(dt);
     _updateLoops(frozen || gameDt == 0);
     if (match.matchesBegun != _musicMatch) {
       _musicMatch = match.matchesBegun;
       sounds.music.newMatch(); // (the arena songs start over in a new match; within one they carry on)
     }
     sounds.music.update(dt, // (real time: the fades go on under the Test Lab panel too)
-        want: musicFor(flow.screen),
+        want: musicFor(flow.screen, overMatch: flow.settingsOverMatch),
         song: match.arena?.themeId, // Task 11.1: the arena's own song, if its theme has one
         next: match.upcomingArena?.themeId,
         dim: flow.screen == Screen.paused || flow.screen == Screen.controls || flow.screen == Screen.stillThere);
@@ -1345,7 +1645,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     final screen = flow.screen;
     final onTitle = screen == Screen.title;
-    final onMenu = screen == Screen.mainMenu;
     final onWinner = screen == Screen.results;
     final onEntry = screen == Screen.initials;
     final demo = flow.demoRunning;
@@ -1401,8 +1700,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
         _corners[i].textRenderer = UiText.paint(30, dim ? roster[i].colour.withValues(alpha: 0.4) : roster[i].colour);
       }
     }
-    _controlsHint.text = screen == Screen.playing && !match.demo ? 'Tab  controls' : '';
-    _title.text = onTitle || onMenu ? 'REFLEX FIGHTERS' : '';
+    _controlsHint.text = screen == Screen.playing && !match.demo && lastInput != InputKind.touch ? 'Tab  controls' : '';
+    _title.text = ''; // (the logo is drawn by the menu art now, folding open: see MenuArt.logo)
     _titleLine.text = onTitle ? flow.titleLine : '';
     _demoLabel.text = demo ? 'DEMO' : (inPlay && sounds.muted ? 'Sound off' : ''); // (so booth staff can see why it's quiet)
     _demoArena.text = demoArenaLine;
@@ -1424,7 +1723,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
                 .where((s) => s.isNotEmpty)
                 .join('     ')
             : match.streak.message;
-    final colourSide = survival ? 1 : match.matchWinner; // RUN OVER is in Prism blue
+    final colourSide = survival ? 1 : match.matchWinner; // GAME OVER is in Prism blue
     if (onWinner && _winnerColorFor != colourSide) {
       // Draw the big line and the streak line in the winner's colour.
       _winnerColorFor = colourSide;
@@ -1433,16 +1732,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
       _streakLine.textRenderer = UiText.paint(32, colour);
     }
 
-    _prompt.text = onTitle ? 'Press SPACE or ENTER to play' : ''; // the results have their own choices
-    if (_prompt.text.isNotEmpty) {
-      // Gentle blink: fade between 25% and 100% about once a second, in [promptFadeSteps] steps made once (the title
-      // runs for hours at the booth: no new paint each frame, and the text is laid out again only when the step changes).
-      final step = ((0.5 + 0.5 * cos(_clock * 2 * pi)) * (promptFadeSteps - 1)).round();
-      if (step != _promptStep) {
-        _promptStep = step;
-        _prompt.textRenderer = promptPaints[step];
-      }
-    }
   }
 
   /// The demo stopped (someone pressed a key): sparks, bursts and the shake
@@ -1524,7 +1813,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// The builder is showing: nothing moves but the drawing; the HUD and the fighters are hidden.
   void _builderUpdate(double dt) {
     _arenaLabel.text = '';
-    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine, _prompt]) {
+    for (final t in [_banner, _timer, _beaten, ..._corners, _controlsHint, _title, _titleLine, _demoLabel, _demoArena, _pinnedNote, _winner, _finalScore, _streakLine]) {
       t.text = '';
     }
     _fightersShown = false;
@@ -1559,7 +1848,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// controls box or "Still there?") and in the title screen's demo. On the
   /// menus, How to Play, the leaderboard, the initials and the results
   /// screen, nothing from the fight is drawn (see [FightOnly]).
-  bool get fightOnScreen => flow.demoRunning || const {Screen.playing, Screen.paused, Screen.controls, Screen.stillThere}.contains(flow.screen);
+  bool get fightOnScreen =>
+      flow.demoRunning || flow.settingsOverMatch || const {Screen.playing, Screen.paused, Screen.controls, Screen.stillThere}.contains(flow.screen);
 
   /// The short-lived effects (sparks, bursts, splashes...) in the world now (tests).
   int get effectCount => world.children.where(_isEffect).length;
@@ -1586,7 +1876,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
             }
           }
         }
-        applyKeysTo(match.mode, event, keysPressed, inputs, pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode))]);
+        applyKeysTo(match.mode, event, keysPressed, inputs,
+            pads: [for (var i = 0; i < inputs.length; i++) Gamepads.heldOf(pads.padsFor(i + 1, match.mode)) | (i == 0 ? _touchHeld : HeldButtons.none)]);
       }
     }
   }
@@ -1608,7 +1899,11 @@ class FighterGame extends FlameGame with KeyboardEvents {
     KeyChips.style = pads.style; // the controller chips show the labels of the pad that pressed last
     if (pads.frames.isNotEmpty) _padsSeen = true;
     if (!_padsSeen) return;
-    if (pads.anyPress) sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+    if (pads.anyPress) {
+      sounds.unlock(); // (the browser may not count a controller as a "user gesture": harmless)
+      lastInput = InputKind.pad;
+      if (flow.screen == Screen.title) flow.handleKey(FlowKey.choose); // any controller button opens the menu
+    }
     if (flow.screen == Screen.join) {
       // JOIN (Task 10.1): attack or jump joins, block leaves, Options / Menu / + is START (never pause here), Circle / B
       // leaves (or with nobody in, goes back to the menu).
@@ -1671,7 +1966,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
       final held = Gamepads.heldOf(mine);
       input.stick = Gamepads.stickOf(mine); // (the missile station points the missile anywhere with it)
       if (starting || held != _padHeld[player - 1]) {
-        ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held).writeTo(input);
+        ((_keysOf(player)?.heldFrom(_keysHeld) ?? HeldButtons.none) | held | (player == 1 ? _touchHeld : HeldButtons.none)).writeTo(input);
       }
       _padHeld[player - 1] = held;
       for (final fr in mine) {
@@ -1686,6 +1981,17 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
   }
 
+  /// On the title, any key opens the menu: but M (sound), Tab, and modifier keys on their own. (The Test Lab's keys
+  /// are taken before this.)
+  static bool opensMenuFromTitle(LogicalKeyboardKey k) => !{
+        LogicalKeyboardKey.keyM, LogicalKeyboardKey.tab, //
+        LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight, LogicalKeyboardKey.shift,
+        LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight, LogicalKeyboardKey.control,
+        LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight, LogicalKeyboardKey.alt,
+        LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight, LogicalKeyboardKey.meta,
+        LogicalKeyboardKey.capsLock, LogicalKeyboardKey.fn,
+      }.contains(k);
+
   @override
   KeyEventResult onKeyEvent(KeyEvent event, Set<LogicalKeyboardKey> keysPressed) {
     _keysHeld = Set.of(keysPressed);
@@ -1694,7 +2000,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
       return KeyEventResult.handled;
     }
     if (builderOpen) return KeyEventResult.ignored; // (the builder's own screen has the keys)
-    if (event is KeyDownEvent) sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
+    if (event is KeyDownEvent) {
+      sounds.unlock(); // any key press lets the browser play sound (the Test Lab's too)
+      lastInput = InputKind.keys;
+    }
     if (!isProd && lab.enabled) {
       // Test Lab keys first; while its panel is open, no key reaches the game.
       final used = event is KeyDownEvent && lab.handleKey(event.logicalKey);
@@ -1718,6 +2027,10 @@ class FighterGame extends FlameGame with KeyboardEvents {
     }
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.keyM) sounds.toggleMute(); // M works anywhere
+      if (flow.screen == Screen.title && opensMenuFromTitle(event.logicalKey)) {
+        flow.handleKey(FlowKey.choose); // any key opens the menu (but M, Tab and modifier keys alone)
+        return KeyEventResult.handled;
+      }
       if (flow.handleKey(ScreenFlow.keyFor(event.logicalKey))) {
         // A key for the screens (pause, a menu choice...). If it just resumed the match, the
         // fighters catch up with the keys held now, but it doesn't count as a press for them.
@@ -1744,43 +2057,16 @@ class _Screens extends PositionComponent {
 
   static const Color dim = Color(0x99000000); // laid over the frozen match
   static const Color boxColour = Color(0xF00E1A2B);
-  static const double initialsY = 420; // the three big letters...
-  static const double initialsGap = 120; // ...this far apart
 
   static const double titleSize = 56; // a screen's own title ("HOW TO PLAY", "PAUSED"...) is this big, in bold
-  static const double hintSize = 20; // the small "Esc  back" hint...
-  static const Offset backHintAt = Offset(16, FighterGame.arenaHeight - 50); // ...in the bottom-left corner
-  static const double padHintY = FighterGame.arenaHeight - 50; // "Controller 1 connected" on the main menu, in the middle
   static const double controlsBoxPadWidth = 760; // the Tab / Share box with its controller column
 
-  /// The controller's buttons (Task 8.0), in words: the font has no PlayStation symbols. Two lines for the Tab box.
-  /// The initials screen's controller hint, with the button chips.
-  static const padInitialsHint = <KeyPart>[
-    KeyPart.text('Controller:  Up/Down letter  ·  Left/Right move  ·'),
-    KeyPart('Cross'),
-    KeyPart.text('OK  ·'),
-    KeyPart('Circle'),
-    KeyPart.text('back'),
-  ];
 
   static TextPaint _style(double size, Color colour) => UiText.paint(size, colour, title: size >= titleSize);
 
   void _write(Canvas canvas, String text, double x, double y, double size,
       {Color colour = FighterGame.white, Anchor anchor = Anchor.center}) {
     _style(size, colour).render(canvas, text, Vector2(x, y), anchor: anchor);
-  }
-
-  /// A list of choices down the middle: the highlighted one white with a ">" in front, the others grey.
-  void _choices(Canvas canvas, List<String> labels, int selected, double topY, double gap, double size) {
-    for (var i = 0; i < labels.length; i++) {
-      final y = topY + i * gap;
-      final chosen = i == selected;
-      _write(canvas, labels[i], FighterGame.arenaWidth / 2, y, size, colour: chosen ? FighterGame.white : FighterGame.grey);
-      if (chosen) {
-        final halfWidth = _style(size, FighterGame.white).getLineMetrics(labels[i]).width / 2;
-        _write(canvas, '>', FighterGame.arenaWidth / 2 - halfWidth - 16, y, size, anchor: Anchor.centerRight);
-      }
-    }
   }
 
   /// A box in the middle of the screen, over a dimmed match.
@@ -1799,51 +2085,30 @@ class _Screens extends PositionComponent {
 
   @override
   void render(Canvas canvas) {
-    final flow = game.flow;
-    const cx = FighterGame.arenaWidth / 2;
+    final flow = game.flow, menus = game.menuScreens;
     switch (flow.screen) {
+      case Screen.howToPlay:
+        menus.backdrop(canvas);
+        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad, touch: game.lastInput == InputKind.touch); // (Task 8.1: pages of cards)
+      case Screen.leaderboard:
       case Screen.title:
+      case Screen.mainMenu:
+      case Screen.settings:
+      case Screen.join:
+      case Screen.paused:
+      case Screen.stillThere:
+      case Screen.initials:
       case Screen.playing:
         break;
-      case Screen.mainMenu:
-        _choices(canvas, [for (final item in MenuItem.values) flow.menuLabel(item)], flow.menuChoice.index,
-            FighterGame.menuTopY, FighterGame.menuGap, FighterGame.menuFontSize);
-        final padHint = game.pads.hint; // "Controller 1 connected", for a few seconds (bottom middle: clear of the corners)
-        if (padHint.isNotEmpty) _write(canvas, padHint, cx, padHintY, hintSize, colour: FighterGame.grey);
-      case Screen.howToPlay:
-        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad); // (Task 8.1: pages of cards)
-        _backHint(canvas);
-      case Screen.leaderboard:
-        drawBoard(canvas, game.leaderboard.entries, streakLine: game.match.streak.bestText);
-        _backHint(canvas);
-        if (!isProd) {
-          // (QA and dev only: the booth setup is in the README.)
-          _write(canvas, 'Second screen: open this page with ?board at the end of the address', cx, 672, 16,
-              colour: FighterGame.grey);
-        }
-      case Screen.initials:
-        _initials(canvas, flow.entry!);
-      case Screen.paused:
-        _box(canvas, 480, 320);
-        _write(canvas, 'PAUSED', cx, 250, 56);
-        _choices(canvas, ScreenFlow.pauseLabels.values.toList(), flow.pauseChoice.index, 340, 52, 34);
       case Screen.controls:
         _controlsBox(canvas);
-      case Screen.stillThere:
-        _box(canvas, 620, 340);
-        _write(canvas, 'STILL THERE?', cx, 235, 56);
-        _write(canvas, 'Press any key to keep playing', cx, 320, 28);
-        _write(canvas, '${flow.stillThereLeft.ceil()}', cx, 435, 64, colour: const Color(0xFFFFEB3B));
       case Screen.results:
         if (game.winnerSpotlight) _spotlight(canvas);
-        if (game.match.mode == GameMode.party) {
-          _write(canvas, 'Press attack for the next match   Esc  menu', cx, FighterGame.resultsChoicesY, 26, colour: FighterGame.grey);
-        } else {
-          _choices(canvas, ScreenFlow.resultsLabels.values.toList(), flow.resultsChoice.index,
-              FighterGame.resultsChoicesY, 44, 30);
-        }
-      case Screen.join:
-        _join(canvas);
+    }
+    menus.render(canvas, game._menuDt); // (the new-look screens, and the paper sweep between them on top)
+    if (flow.screen == Screen.leaderboard && !isProd) {
+      // (QA and dev only: the booth setup is in the README.)
+      _write(canvas, 'Second screen: open this page with ?board at the end of the address', FighterGame.arenaWidth / 2, 700, 16, colour: FighterGame.grey);
     }
   }
 
@@ -1914,92 +2179,12 @@ class _Screens extends PositionComponent {
   }
 
   // --- 4 PLAYERS' JOIN screen (Task 10.1) ---
-  static const double joinCardWidth = 270, joinCardGap = 30, joinCardTop = 150, joinCardBottom = 600, joinFeetY = 470;
+  static const double joinCardWidth = 270, joinCardGap = 30, joinFeetY = 470;
 
   /// The middle of slot [i]'s card.
   static double joinCardX(int i) =>
       (FighterGame.arenaWidth - (4 * joinCardWidth + 3 * joinCardGap)) / 2 + joinCardWidth / 2 + i * (joinCardWidth + joinCardGap);
 
-  static final Paint _cardFill = Paint(), _cardEdge = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 3;
-
-  void _join(Canvas canvas) {
-    final party = game.flow.party;
-    const cx = FighterGame.arenaWidth / 2;
-    _write(canvas, '4 PLAYERS', cx, 70, 56);
-    if (party.canStart) {
-      // "Press START to fight", then the chips of everything that joined: Enter (if a key set joined) and each
-      // distinct controller type's own start button (OPTIONS / Menu / +).
-      final keys = party.slots.any((s) => s.source != null && !s.source!.isPad);
-      final starts = {
-        for (final sl in party.slots)
-          if (sl.source != null && sl.source!.isPad) KeyChips.label('Options', game.pads.styleOf(sl.source!.pad)),
-      };
-      final parts = <KeyPart>[
-        const KeyPart.text('Press START to fight'),
-        if (keys) const KeyPart('Enter'),
-        for (final b in starts) KeyPart(b),
-      ];
-      final before = KeyChips.style;
-      KeyChips.style = PadStyle.playStation; // (the labels above are already each pad's own)
-      KeyChips.draw(canvas, [(parts, FighterGame.white)], cx, 118, 30);
-      KeyChips.style = before;
-    } else {
-      _write(canvas, 'Press attack to join  2-4 players', cx, 118, 26, colour: FighterGame.grey);
-    }
-    for (var i = 0; i < party.slots.length; i++) {
-      final slot = party.slots[i], r = roster[i], x = joinCardX(i);
-      final card = RRect.fromRectAndRadius(Rect.fromLTRB(x - joinCardWidth / 2, joinCardTop, x + joinCardWidth / 2, joinCardBottom), const Radius.circular(14));
-      canvas.drawRRect(card, _cardFill..color = slot.joined ? r.colour.withValues(alpha: 0.16) : const Color(0x33000000));
-      canvas.drawRRect(card, _cardEdge..color = slot.joined ? r.colour : r.colour.withValues(alpha: 0.3));
-      _write(canvas, r.name, x, joinCardTop + 36, 34, colour: slot.joined ? r.colour : r.colour.withValues(alpha: 0.45));
-      final f = game.joinFighters[i];
-      if (slot.joined) {
-        canvas.save();
-        canvas.translate(f.position.x - f.size.x / 2, f.position.y - f.size.y);
-        f.render(canvas);
-        canvas.restore();
-      } else {
-        _write(canvas, '?', x, joinFeetY - 70, 90, colour: r.colour.withValues(alpha: 0.25));
-      }
-      final src = slot.source;
-      if (src != null) {
-        if (src.isPad) {
-          // The controller's own button labels (a PlayStation, Xbox or Nintendo pad).
-          final before = KeyChips.style;
-          KeyChips.style = game.pads.styleOf(src.pad);
-          KeyChips.draw(canvas, [(KeyChips.chips(['Square', 'Cross']), r.colour)], x, joinFeetY + 50, 20);
-          KeyChips.style = before;
-          _write(canvas, 'Controller', x, joinFeetY + 82, 18, colour: FighterGame.grey);
-        } else {
-          final a = src.kind == SourceKind.keysA;
-          KeyChips.draw(canvas, [(KeyChips.chips(a ? ['W', 'A', 'S', 'D'] : ['Arrows']), r.colour), (KeyChips.chips(a ? ['F', 'G', 'H'] : [',', '.', '/']), r.colour)], x,
-              joinFeetY + 50, 20);
-          _write(canvas, a ? 'Keys A' : 'Keys B', x, joinFeetY + 82, 18, colour: FighterGame.grey);
-        }
-      }
-      if (src != null) {
-        // "Start: [its start button]  Block: leave", in this player's own button names.
-        final before = KeyChips.style;
-        if (src.isPad) KeyChips.style = game.pads.styleOf(src.pad);
-        KeyChips.draw(canvas, [
-          ([const KeyPart.text('Start:'), KeyPart(src.isPad ? 'Options' : 'Enter')], FighterGame.grey),
-          ([const KeyPart.text('Block: leave')], FighterGame.grey),
-        ], x, joinCardBottom - 22, 17);
-        KeyChips.style = before;
-      } else {
-        _write(canvas, 'Press attack to join', x, joinCardBottom - 16, 17, colour: FighterGame.grey);
-      }
-    }
-    final countdown = party.countdownText;
-    if (countdown.isNotEmpty) {
-      _write(canvas, countdown, cx, 655, 48, colour: dangerYellow);
-    } else if (party.joinedCount == 1) {
-      _write(canvas, 'Waiting for a second player...', cx, 655, 24, colour: FighterGame.grey);
-    }
-    _backHint(canvas);
-  }
 
   /// The moves table: [left] is the move names' column, rows [gap] apart from [topY] (headers above it).
   /// In Survival one player uses either set of keys, so the headers say so.
@@ -2048,8 +2233,8 @@ class _Screens extends PositionComponent {
       final style = src != null && src.isPad ? game.pads.styleOf(src.pad) : null;
       String b(String button) => KeyChips.label(button, style);
       final what = switch (src?.kind) {
-        SourceKind.keysA => 'Keys A:  A D move   W jump   F attack   G block   H dash   S drop item',
-        SourceKind.keysB => 'Keys B:  Arrows move   Up jump   , attack   . block   / dash   Down drop item',
+        SourceKind.keysA => 'Left keys:  A D move   W jump   F attack   G block   H dash   S drop item',
+        SourceKind.keysB => 'Right keys:  Arrows move   Up jump   , attack   . block   / dash   Down drop item',
         SourceKind.pad => 'Controller:  stick move   ${b('Cross')} jump   ${b('Square')} attack   ${b('R1')} block   ${b('Circle')} dash   Down drop item',
         null => '(nobody: it stands still)',
       };
@@ -2061,36 +2246,12 @@ class _Screens extends PositionComponent {
     _write(canvas, 'Tab or Esc  back to the fight', cx, 610, 20, colour: FighterGame.grey);
   }
 
-  /// "Esc  back" in the bottom-left corner (How to Play and the leaderboard).
-  void _backHint(Canvas canvas) => _write(canvas, 'Esc  back', backHintAt.dx, backHintAt.dy, hintSize,
-      colour: FighterGame.grey, anchor: Anchor.centerLeft);
 
-  /// "NEW HIGH SCORE!" and the three big letters, the current one blinking.
-  void _initials(Canvas canvas, InitialsEntry entry) {
-    const cx = FighterGame.arenaWidth / 2;
-    _write(canvas, 'NEW HIGH SCORE!', cx, 140, 64, colour: FighterGame.blue);
-    _write(canvas, 'YOU BEAT ${game.match.run.beaten}', cx, 220, 36);
-    _write(canvas, 'ENTER YOUR INITIALS', cx, 290, 28, colour: FighterGame.grey);
-    final blinkOn = sin(game._clock * 2 * pi * 2) > -0.3; // the current letter blinks about twice a second
-    for (var i = 0; i < InitialsEntry.length; i++) {
-      final x = cx + (i - 1) * initialsGap;
-      final current = i == entry.position && !entry.done;
-      if (!current || blinkOn) {
-        _write(canvas, entry.letter(i), x, initialsY, 110, colour: current ? FighterGame.white : FighterGame.grey);
-      }
-      if (current) {
-        canvas.drawRect(Rect.fromCenter(center: Offset(x, initialsY + 56), width: 60, height: 6),
-            Paint()..color = FighterGame.white); // a line under the letter being changed
-      }
-    }
-    _write(canvas, 'Up/Down letter · Left/Right move · Enter OK · Esc back', cx, 540, 22, colour: FighterGame.grey);
-    KeyChips.draw(canvas, [(padInitialsHint, FighterGame.grey)], cx, 576, 22);
-  }
 }
 
 /// Test Lab: the small yellow labels for the switches that are on (fixed on screen).
 class _LabLabels extends PositionComponent {
-  _LabLabels(this.game) : super(priority: 50); // over the HUD, under the panel
+  _LabLabels(this.game) : super(priority: 155); // over the HUD and the menus, under the panel
   final FighterGame game;
 
   static const Color labelColour = Color(0xFFFFEB3B);
