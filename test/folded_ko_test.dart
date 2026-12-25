@@ -14,9 +14,9 @@ import 'package:reflex_fighters/game/folded/folded_prism_art.dart';
 const dt = 1 / 60;
 const floor = 1230.0;
 
-Fighter make({bool ember = false, bool right = true, double x = 600, ArenaLayout layout = const ArenaLayout(width: 2400, edgeMargin: 60)}) => Fighter(
+Fighter make({bool ember = false, bool right = true, double x = 600, ArenaLayout layout = const ArenaLayout(width: 2400, edgeMargin: 60), FoldedSwitchArt? art}) => Fighter(
     color: const Color(0xFF3FA9F5),
-    art: ember ? FoldedSwitchArt.ember() : FoldedSwitchArt(),
+    art: art ?? (ember ? FoldedSwitchArt.ember() : FoldedSwitchArt()),
     input: PlayerInput(),
     facingRight: right,
     startPosition: Vector2(x, floor),
@@ -220,5 +220,96 @@ void main() {
     final r = PictureRecorder();
     ember.art.render(Canvas(r), ember);
     r.endRecording().dispose();
+  });
+
+  group('the chainsaw cut', () {
+    final fighters = <String, FoldedSwitchArt Function()>{'Prism': FoldedSwitchArt.new, 'Ember': FoldedSwitchArt.ember, 'Moss': FoldedSwitchArt.moss, 'Violet': FoldedSwitchArt.violet};
+
+    /// Cut [f] in two with a saw and run the halves' fall for [seconds].
+    FoldedPrismArt cut(Fighter f, {double seconds = 2}) {
+      knockOut(f, KoCause.saw);
+      run(f, dt * 2);
+      final art = artOf(f);
+      expect(art.koEffect, KoEffect.cut);
+      run(f, seconds - dt * 2, draw: true);
+      return art;
+    }
+
+    /// The scraps of half [g] (0 the upper, 1 the lower) still there.
+    List<Scrap> half(FoldedPrismArt art, int g) => [for (final s in art.scraps) if (s.group == g) s];
+
+    // Where the fighter stands (or hangs) when the saw gets it; the ledges are 200 wide.
+    const ledge = Ledge(centreX: 700, width: 200, height: 160), low = Ledge(centreX: 700, width: 200, height: 40);
+    final places = <String, (ArenaLayout, double, double)>{
+      'on a flat floor': (const ArenaLayout(width: 2400, edgeMargin: 60), 600, floor),
+      'in the air beside a ledge': (const ArenaLayout(width: 2400, edgeMargin: 60, ledges: [ledge]), 580, floor - 220),
+      'beside a low ledge': (const ArenaLayout(width: 2400, edgeMargin: 60, ledges: [low]), 585, floor),
+      'on a ledge with one side over its edge': (const ArenaLayout(width: 2400, edgeMargin: 60, ledges: [ledge]), 795, floor - 160),
+    };
+
+    for (final MapEntry(key: name, value: art) in fighters.entries) {
+      for (final right in [true, false]) {
+        for (final MapEntry(key: where, value: (layout, x0, y)) in places.entries) {
+          // (Facing left: the place mirrored, so the same side of the fighter is over the edge or by the ledge.)
+          final x = right ? x0 : 2 * 700 - x0;
+          test('$name facing ${right ? 'right' : 'left'}, $where: within 2 s both halves land lying flat (turned 90 degrees), resting on the ground under them', () {
+            final f = make(art: art(), right: right, x: x, layout: layout)..position.y = y; // (its floor stays the floor)
+            final a = cut(f);
+            expect(a.scraps.every((s) => s.landed), isTrue);
+            for (final g in [0, 1]) {
+              final h = half(a, g);
+              expect(h, isNotEmpty, reason: 'half $g');
+              for (final s in h) {
+                expect(s.turn.abs(), 90, reason: 'half $g');
+              }
+              final middle = h.fold(0.0, (m, s) => m + s.at.dx) / h.length, lowest = h.map((s) => s.at.dy).reduce(max);
+              final ground = layout.groundBelow(middle, lowest, floor);
+              expect(lowest, closeTo(ground - 2, 0.01), reason: 'half $g, middle at x ${middle.toStringAsFixed(1)}');
+            }
+            // The halves turned opposite ways: the top falls back, the legs topple forward.
+            expect(half(a, 0).first.turn.sign, -half(a, 1).first.turn.sign);
+          });
+        }
+
+        test('$name facing ${right ? 'right' : 'left'}: both arms and the head are in the upper half, both legs in the lower', () {
+          final f = make(art: art(), right: right);
+          final a = cut(f, seconds: 0.1);
+          final b = a.body;
+          final arms = {...b.upperArmB.values, ...b.forearmB.values, ...b.upperArmF.values, ...b.forearmF.values, b.fistB, b.fistF};
+          final legs = {...b.thighB.values, ...b.shinB.values, ...b.thighF.values, ...b.shinF.values, b.footB, b.footF};
+          final head = b.head?.head ?? b.emberHead?.head ?? b.crownHead!.head;
+          var seen = (arms: 0, legs: 0, head: 0);
+          for (final s in a.scraps) {
+            final p = a.partOf(s);
+            if (arms.contains(p)) {
+              expect(s.group, 0, reason: 'an arm');
+              seen = (arms: seen.arms + 1, legs: seen.legs, head: seen.head);
+            } else if (legs.contains(p)) {
+              expect(s.group, 1, reason: 'a leg');
+              seen = (arms: seen.arms, legs: seen.legs + 1, head: seen.head);
+            } else if (p == head) {
+              expect(s.group, 0, reason: 'the head');
+              seen = (arms: seen.arms, legs: seen.legs, head: seen.head + 1);
+            }
+          }
+          expect(seen.arms, greaterThan(0));
+          expect(seen.legs, greaterThan(0));
+          expect(seen.head, greaterThan(0));
+        });
+
+        test('$name facing ${right ? 'right' : 'left'}: over the sea, the half that comes down in it is gone', () {
+          // The sea behind the fighter: the top half falls back into it, the legs topple forward onto the floor.
+          final layout = ArenaLayout(width: 2400, edgeMargin: 60, sea: [right ? const Sea(fromX: 200, toX: 590) : const Sea(fromX: 610, toX: 1000)]);
+          final f = make(art: art(), right: right, layout: layout);
+          final a = cut(f);
+          expect(half(a, 0), isEmpty, reason: 'the top half');
+          expect(half(a, 1), isNotEmpty, reason: 'the legs');
+          expect(half(a, 1).every((s) => s.landed && s.turn.abs() == 90), isTrue);
+          // A fighter right in the middle of the sea: both halves are gone.
+          final both = make(art: art(), right: right, x: 600, layout: const ArenaLayout(width: 2400, edgeMargin: 60, sea: [Sea(fromX: 200, toX: 1000)]));
+          expect(cut(both).scraps, isEmpty);
+        });
+      }
+    }
   });
 }
