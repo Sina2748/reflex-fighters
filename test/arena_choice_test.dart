@@ -237,14 +237,15 @@ void main() {
       expect(seen[7].$2, startsWith('Arena 1: ')); // back to where it started
     });
 
-    test('the run-over line says how far it got', () {
+    test('the run-over line says how many were beaten (no arena name)', () {
       final m = rotating();
       final seen = runArenas(m, 4); // opponents 1-3 beaten, now opponent 4
       m.p1.takeHit(); // knocked out by opponent 4
       for (var t = 0.0; t < 3 && m.phase != MatchPhase.matchOver; t += dt) {
         m.update(dt);
       }
-      expect(m.runOverText, 'Beaten 3 · reached ${seen.last.$1!.name}');
+      expect(seen, hasLength(4));
+      expect(m.runOverText, 'Beaten 3');
     });
   });
 

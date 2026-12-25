@@ -525,10 +525,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// How long the title demo's backdrop crossfades when it moves to the next arena.
   static const double demoBackdropFade = 0.4;
 
-  /// The flag after Survival's run-over line "Beaten 4 · reached Paper Ship" (null: not showing, or no flag).
-  String? get runOverFlag =>
-      flow.screen == Screen.results && match.mode == GameMode.survival && match.arenasRotate && !winnerSpotlight ? Flags.themeFor(match.arena) : null;
-
   /// The arena's name line at the start of a round and its flag, as drawn now (the tests).
   (String text, String? flag, double opacity, double size, Offset at) get arenaNameShown =>
       (_arenaLabel.text, _arenaLabel.showsFlag ? _arenaLabel.flag : null, _arenaLabel.opacity, _arenaLabel.size, _arenaLabel.at);
@@ -968,9 +964,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
 
     _winner = _text(Vector2(arenaWidth / 2, 230), 88, anchor: Anchor.center, title: true);
     _finalScore = _text(Vector2(arenaWidth / 2, 330), 56, anchor: Anchor.center);
-    // Small flags beside the title demo's arena line (in front of it) and Survival's "reached <arena>" (after it).
+    // A small flag in front of the title demo's arena line.
     camera.viewport.add(_FlagBeside(_demoArena, () => demoArenaFlag, height: 12, gap: 7));
-    camera.viewport.add(_FlagBeside(_finalScore, () => runOverFlag, height: 40, gap: 14, right: true));
     _streakLine = _text(Vector2(arenaWidth / 2, 405), 32, anchor: Anchor.center);
 
     _prompt = _text(Vector2(arenaWidth / 2, 660), 30, anchor: Anchor.center, color: grey);
@@ -1388,7 +1383,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
         : survival
             ? match.runOverText
             : match.score;
-    _finalScore.position.x = arenaWidth / 2 - (runOverFlag == null ? 0 : (Flags.widthFor(40) + 14) / 2); // (the line and its flag centred together)
     _streakLine.text = !onWinner || spot
         ? ''
         : survival
@@ -4375,15 +4369,14 @@ class _ArenaName extends Component {
   }
 }
 
-/// A small country flag beside a line of text ([text]'s left or right end, [height] tall, [gap] away); [flag] says
-/// which (null: none). Nothing is drawn while the text is empty.
+/// A small country flag in front of a line of text ([height] tall, [gap] before its left end); [flag] says which
+/// (null: none). Nothing is drawn while the text is empty.
 class _FlagBeside extends Component {
-  _FlagBeside(this.text, this.flag, {required this.height, this.gap = 8, this.right = false}) : super(priority: 5);
+  _FlagBeside(this.text, this.flag, {required this.height, this.gap = 8}) : super(priority: 5);
 
   final TextComponent text;
   final String? Function() flag;
   final double height, gap;
-  final bool right;
 
   @override
   void render(Canvas canvas) {
@@ -4391,7 +4384,7 @@ class _FlagBeside extends Component {
     if (f == null || text.text.isEmpty) return;
     final box = text.toRect(); // (where the text is on screen, whatever its anchor)
     final w = Flags.widthFor(height);
-    final x = right ? box.right + gap : box.left - gap - w;
+    final x = box.left - gap - w;
     Flags.draw(canvas, f, Offset(x, box.center.dy - height / 2), height);
   }
 }

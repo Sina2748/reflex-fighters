@@ -542,12 +542,9 @@ class MatchController {
   /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
   bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
 
-  /// Survival's run-over line: "Beaten 4 · reached Paper Ship" (how far the
-  /// run got) when the arenas rotate, otherwise "YOU BEAT 4 OPPONENTS".
-  String get runOverText {
-    final a = arena;
-    return arenasRotate && a != null ? 'Beaten ${run.beaten} · reached ${a.name}' : run.resultText;
-  }
+  /// Survival's run-over line: "Beaten 4" when the arenas rotate (no arena name: just how many were beaten),
+  /// otherwise "YOU BEAT 4 OPPONENTS".
+  String get runOverText => arenasRotate && arena != null ? 'Beaten ${run.beaten}' : run.resultText;
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first, then each in order).
   String get score => [for (final f in fighters) wins[playerOf(f) - 1]].join(' - ');
