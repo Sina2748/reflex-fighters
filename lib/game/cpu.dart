@@ -225,6 +225,15 @@ class CpuBrain {
   static const double missileJumpLead = 0.3; // over one coming level it jumps only this long before it would hit
   static const double missileLevelSlope = 0.5; // a missile is "coming level" when it climbs or dives slower than this part of its speed
   static const double dodgeHold = 0.25; // ...and keeps dodging this long after the missile's path stops threatening it (a steered missile flickers)
+  static const double missileRunRange = 900; // runs from an enemy missile coming its way from this close (long before the last-moment dodge)...
+  static const double droneRunRange = 550; // ...and from an enemy quadcopter this close...
+  static const double runClearMargin = 120; // ...until it is this much further off than that
+  static const double runNoticeMin = 0.15, runNoticeMax = 0.45; // like a person, it notices one only this long after it came close
+  static const double runNoticeSlow = 0.7; // ...or, when it isn't paying attention, this long
+  static const double droneStandRange = 170; // a quadcopter this close and low enough to punch: it stands and punches it instead
+  static const double runReloadLeft = 0.8; // a quadcopter reloading for longer than this can't shoot: it doesn't run from that one
+  static const double runWallRoom = 90; // a wall or the world's edge this close ahead: cornered, no more running that way
+  static const double runStuckTime = 0.3, runRest = 1.5; // cornered or stuck this long: it gets on with the fight for this long before running again
   static const double stationThreatBonus = 0.5; // notices a station's missile or a drone's dart at its block chance plus this (they are easy to see coming)
   static const double droneDartJumpRange = 110; // a drone's dart it won't block, this close: it jumps over it
   static const double missileDeadband = 0.08; // steering: within this many radians of the aim it flies straight
@@ -493,7 +502,9 @@ class CpuBrain {
     }
     _stations = stations;
     _thoughtNow = null;
-    if (_dodgeMissiles(dt, me, stations)) {
+    if ((stations?.missiles.any((m) => !identical(m.sender, me)) ?? false) && _runFromStationThreats(dt, me)) {
+      // (running from a missile: it is faster than one, so it keeps going; the dodge below is for when it can't)
+    } else if (_dodgeMissiles(dt, me, stations)) {
       // (top priority, every frame: a missile's path; nothing else this frame)
     } else {
       _think(dt, me, opponent, items: items, ledgeItems: ledgeItems, bombs: [?bomb, ...bombs], darts: darts);
@@ -976,6 +987,71 @@ class CpuBrain {
     return best;
   }
 
+  // (See [_runFromStationThreats].)
+  final _runNotice = <dynamic, double>{}; // each missile / quadcopter that came close: seconds until it notices it
+  Object? _runningFrom;
+  double _runRestLeft = 0, _runStuckFor = 0, _runLastX = 0;
+
+  /// An enemy's missile coming its way, or an enemy's quadcopter close by: run away from it, early (both are slower
+  /// than a walking fighter). It notices most of them ([CpuLevel.noticeChance] plus [stationThreatBonus]) a moment
+  /// late, and the rest later still ([runNoticeSlow]). Cornered (a wall, the world's edge) it stops running and fights
+  /// on for [runRest] s: the last-moment dodge ([_dodgeMissiles]), blocking darts and punching the quadcopter all
+  /// still work. True if it is running.
+  bool _runFromStationThreats(double dt, Fighter me) {
+    final stations = _stations;
+    if (stations == null) return false;
+    _runRestLeft = max(0, _runRestLeft - dt);
+    final here = me.body.center;
+    final near = <(Object, Offset, double)>[];
+    for (final m in stations.missiles) {
+      if (identical(m.sender, me)) continue;
+      final to = here - m.centre;
+      final coming = to.dx * m.velocity.dx + to.dy * m.velocity.dy > 0;
+      if (coming && to.distance < missileRunRange + (identical(m, _runningFrom) ? runClearMargin : 0)) near.add((m, m.centre, to.distance));
+    }
+    for (final d in stations.drones) {
+      if (identical(d.sender, me) || d.gone) continue;
+      if (d.reloadLeft > runReloadLeft) continue; // (reloading: its chance to get to the booth, or to punch it)
+      final at = d.body.center, gap = (here - at).distance;
+      if (gap < droneRunRange + (identical(d, _runningFrom) ? runClearMargin : 0)) near.add((d, at, gap));
+    }
+    _runNotice.removeWhere((o, _) => !stations.missiles.contains(o) && !stations.drones.contains(o));
+    (Object, Offset, double)? worst;
+    for (final n in near) {
+      final left = _runNotice[n.$1] = (_runNotice[n.$1] ??
+              (_random.nextDouble() < min(1.0, level.noticeChance + stationThreatBonus)
+                  ? runNoticeMin + (runNoticeMax - runNoticeMin) * _random.nextDouble()
+                  : runNoticeSlow)) -
+          dt;
+      if (left <= 0 && (worst == null || n.$3 < worst.$3)) worst = n;
+    }
+    if (worst == null || _runRestLeft > 0 || !(me.canAct || me.isAirborne)) {
+      _runningFrom = null;
+      _runStuckFor = 0;
+      return false;
+    }
+    final (threat, at, gap) = worst;
+    if (me.isAirborne && !identical(threat, _runningFrom)) return false; // (jumping over it: finish that first)
+    if (threat is Drone && gap < droneStandRange && at.dy > me.position.y - me.size.y) {
+      _runningFrom = null;
+      return false; // (low and close: its fist is quicker)
+    }
+    final x = me.position.x, right = x == at.dx ? !me.facingRight : x > at.dx;
+    final ahead = x + (right ? 1 : -1) * (me.size.x / 2 + runWallRoom + (threat is Missile ? Missile.blastRadius : 0)); // (a missile flying into the edge must not catch it there)
+    final cornered = ahead < me.arena.minX || ahead > me.arena.maxX;
+    _runStuckFor = (identical(threat, _runningFrom) && (x - _runLastX).abs() < 30 * dt) ? _runStuckFor + dt : 0;
+    _runLastX = x;
+    _runningFrom = threat;
+    if (cornered || _runStuckFor > runStuckTime) {
+      _runRestLeft = runRest;
+      _runningFrom = null;
+      return false;
+    }
+    _flee(me, at.dx, awayIfLevel: right, catchesMe: false, landingIn: double.infinity);
+    _thoughtNow = threat is Missile ? 'run from missile' : 'run from drone';
+    return true;
+  }
+
   /// A quadcopter (not its own) close in front, low enough for its fist: punch it.
   bool _droneInReach(Fighter me) {
     final stations = _stations;
@@ -1139,6 +1215,9 @@ class CpuBrain {
       _plan = _Plan.wait;
       return;
     }
+
+    // An enemy's missile or quadcopter close by: run from it, before anything else it had in mind.
+    if (_runFromStationThreats(dt, me)) return;
 
     // The player just started a move: its next decision comes after a small random delay (never in step with them).
     final theirMove = _opponentLastState != null && opponent.state != _opponentLastState &&
