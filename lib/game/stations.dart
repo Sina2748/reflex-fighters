@@ -115,6 +115,14 @@ class Drone {
   bool resting = false;
 
   /// How far it leans (radians, + clockwise: towards the right when flying right).
+  // --- After the round (drawing only: its body stays where it is; see [Stations.afterRound]) ---
+  static const double danceBeat = 0.48; // it bobs up and down once in this long (the winner's hops are this far apart)...
+  static const double danceHeight = 26; // ...this high...
+  static const double danceTilt = 0.22; // ...rocking from side to side this much (radians), one side each bob
+
+  /// Dancing with its pilot, the round's winner: how high it is lifted now, and how far it rocks.
+  double danceLift = 0, danceRock = 0;
+
   double get tilt => (vx / flySpeed).clamp(-1.0, 1.0) * maxTilt;
 
   Rect get body => Rect.fromLTWH(x - width / 2, y - height, width, height);
@@ -442,12 +450,51 @@ class Stations {
     _downFromExit.clear();
   }
 
-  /// The round is over: everything the stations sent out is gone (an air strike still to land too).
+  /// The round is over: missiles and air strikes (still to land too) are gone. A quadcopter whose pilot is still
+  /// standing stays in the air until the next round (it can't hurt anyone now: see [afterRound]).
   void endRound() {
     for (final s in all) {
-      _clearOut(s);
+      final pilot = s.user, r = s.drone;
+      final stays = r != null && pilot != null && pilot.state != FighterState.defeated;
+      if (stays) {
+        s.missile = null;
+      } else {
+        _clearOut(s);
+      }
     }
     _clearStrikes();
+  }
+
+  /// Every frame while the round is over: a quadcopter still out drifts to a stop and hovers, its rotors turning; while
+  /// its pilot dances (the round's winner) it dances too, bobbing up and down and rocking from side to side.
+  void afterRound(double dt) {
+    for (final s in all) {
+      final r = s.drone, pilot = s.user;
+      if (r == null || pilot == null) continue;
+      r.age += dt;
+      double slow(double v) => v.abs() <= Drone.drag * dt ? 0 : v - Drone.drag * dt * v.sign;
+      r
+        ..vx = slow(r.vx)
+        ..vy = slow(r.vy);
+      final floorY = r.sender.floorY, next = r.body.shift(Offset(r.vx * dt, r.vy * dt));
+      if (next.left < 0 || next.right > layout.width || next.top < 0 || next.bottom > floorY - Drone.hoverAbove || droneObstacles(floorY).any(next.overlaps)) {
+        r.vx = r.vy = 0; // (never into anything: it just stops there)
+      } else {
+        r
+          ..x += r.vx * dt
+          ..y += r.vy * dt;
+      }
+      final move = pilot.dance;
+      if (move == null) {
+        r.danceLift = r.danceRock = 0;
+        continue;
+      }
+      final t = pilot.danceT, wave = sin(pi * t / Drone.danceBeat);
+      final ease = min(1.0, max(0.0, min(t, move.length - t) / 0.2)); // (from its hover and back to it)
+      r
+        ..danceLift = min(Drone.danceHeight * wave.abs() * ease, max(0.0, r.y - Drone.height))
+        ..danceRock = Drone.danceTilt * wave * ease;
+    }
   }
 
   void _clearStrikes() {

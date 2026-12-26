@@ -936,6 +936,38 @@ void main() {
       expect(m2.p1.inStation, isNull);
     });
 
+    test('its dart wins the round: it stays out until the next round, hovering, and bobs up and down while its pilot dances', () {
+      final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
+      final s = getIn(m);
+      final r = s.drone!
+        ..x = 1900
+        ..y = floor - 40
+        ..facingRight = true;
+      run(m, dt);
+      m.p1.input.attackPressed = true;
+      for (var t = 0.0; t < 1 && m.phase == MatchPhase.fighting; t += dt) {
+        m.update(dt);
+      }
+      expect((m.p2.koCause, m.phase), (KoCause.drone, MatchPhase.roundOver));
+      final x = r.x, y = r.y, age = r.age;
+      var highest = 0.0, danced = false, downAgain = false;
+      while (m.phase == MatchPhase.roundOver) {
+        expect(m.stations.drones, [r]);
+        expect(r.gone, isFalse);
+        expect((r.x - x).abs() + (r.y - y).abs(), lessThan(60)); // (it drifts to a stop: only its drawing dances)
+        danced |= m.p1.dancing;
+        if (!m.p1.dancing) expect((r.danceLift, r.danceRock), (0, 0));
+        highest = max(highest, r.danceLift);
+        downAgain |= highest > 20 && m.p1.dancing && r.danceLift < 5;
+        m.update(dt);
+      }
+      expect((danced, downAgain), (true, true));
+      expect(highest, inInclusiveRange(20, Drone.danceHeight));
+      expect(r.age, greaterThan(age + 1)); // (its rotors kept turning)
+      expect(m.stations.drones, isEmpty); // the next round starts with none out
+      expect((r.gone, m.p1.inStation), (true, null));
+    });
+
     test('when the 20 s are up it is gone (its darts too) and its pilot pops out', () {
       final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2100);
       final s = getIn(m);
