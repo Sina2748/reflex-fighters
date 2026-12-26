@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.26.0 (26 Dec 2026)
 - While the game loads, the page shows the logo, the name and a moving bar instead of an empty dark screen.
 - In your first match, the buttons for moving, jumping, attacking, blocking and dashing show at the bottom of the screen for the first seconds of round 1.
 - The title page is calmer: the demo fight no longer shows "ROUND 1", "FIGHT!" or the arena's name in the middle (the arena is still named in the top right corner).
