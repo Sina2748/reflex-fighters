@@ -4,6 +4,12 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+- While the game loads, the page shows the logo, the name and a moving bar instead of an empty dark screen.
+- In your first match, the buttons for moving, jumping, attacking, blocking and dashing show at the bottom of the screen for the first seconds of round 1.
+- The title page is calmer: the demo fight no longer shows "ROUND 1", "FIGHT!" or the arena's name in the middle (the arena is still named in the top right corner).
+- How to Play on a phone shows two bigger cards per page, with text about twice as big.
+- On a phone, SETTINGS no longer mentions the M key.
+- GAME OVER in 1 PLAYER now says "You beat 3 fighters" instead of "Beaten 3".
 
 ## 0.25.0 (25 Dec 2026)
 - The game has a new name: Folded Fighters (it was Reflex Fighters).

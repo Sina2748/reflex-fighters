@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 
 import 'attract.dart';
@@ -108,8 +110,25 @@ class ScreenFlow {
   /// How to Play's pages (Task 8.1): 1 MOVES, 2 ITEMS, 3 ARENA.
   static const int howToPages = 8; // (HowToPlay.pages: two each of MOVES, ITEMS, ARENA and STATIONS, Task 8.9)
 
+  /// With touch only, How to Play shows two bigger cards a page (HowToPlay.phonePages): the page each of those comes
+  /// from, in order. (The tests check it against HowToPlay.)
+  static const howToPhoneFrom = [0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7];
+
   /// The How to Play page showing (0 is the first).
   int howToPage = 0;
+
+  /// How to Play's pages are the phone's ([howToPhoneFrom]): set by the game every frame from the last input. A
+  /// change keeps the same cards in view: a phone page goes to the page it comes from, a page to its first phone page.
+  bool get howToTouch => _howToTouch;
+  bool _howToTouch = false;
+  set howToTouch(bool value) {
+    if (value == _howToTouch) return;
+    _howToTouch = value;
+    howToPage = value ? max(0, howToPhoneFrom.indexOf(howToPage)) : howToPhoneFrom[howToPage.clamp(0, howToPhoneFrom.length - 1)];
+  }
+
+  /// How many How to Play pages there are now.
+  int get howToPageCount => _howToTouch ? howToPhoneFrom.length : howToPages;
 
   /// True just after a menu or results screen appeared: keys do nothing yet,
   /// so a player still mashing attack can't choose something by accident.
@@ -165,8 +184,8 @@ class ScreenFlow {
 
   /// What RESET SETTINGS and BACK say, and the help line under the settings for each line.
   static const settingsButtonLabels = {SettingsLine.reset: 'RESET SETTINGS', SettingsLine.back: 'BACK'};
-  static String settingsHelp(SettingsLine line) =>
-      line.item?.help ?? (line == SettingsLine.reset ? 'Put everything back to how it was at the start.' : 'Your settings are saved.');
+  static String settingsHelp(SettingsLine line, {bool touch = false}) =>
+      line.item?.helpFor(touch: touch) ?? (line == SettingsLine.reset ? 'Put everything back to how it was at the start.' : 'Your settings are saved.');
   static const resultsLabels = {ResultsItem.playAgain: 'PLAY AGAIN', ResultsItem.mainMenu: 'MAIN MENU'};
 
   /// The match stands still (nothing moves, no timer runs).
@@ -441,9 +460,9 @@ class ScreenFlow {
       case Screen.howToPlay:
         // Left / Right flip the pages (round and round); Enter turns to the next one, and on the last goes back.
         if (key == FlowKey.left || key == FlowKey.right) {
-          howToPage = (howToPage + (key == FlowKey.left ? -1 : 1)) % howToPages;
+          howToPage = (howToPage + (key == FlowKey.left ? -1 : 1)) % howToPageCount;
           _sound(Sfx.uiMove);
-        } else if (key == FlowKey.choose && howToPage < howToPages - 1) {
+        } else if (key == FlowKey.choose && howToPage < howToPageCount - 1) {
           howToPage++;
           _sound(Sfx.uiMove);
         } else if (key == FlowKey.back || key == FlowKey.choose) {

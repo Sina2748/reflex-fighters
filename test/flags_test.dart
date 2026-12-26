@@ -89,7 +89,7 @@ void main() {
     expect(game.demoArenaFlag, Flags.themeFor(game.match.arena));
   });
 
-  testWithGame<FighterGame>('Survival\'s GAME OVER screen and the initials screen: just "Beaten n", no arena name and no flag anywhere', newGame, (game) async {
+  testWithGame<FighterGame>('Survival\'s GAME OVER screen and the initials screen: just "You beat n fighters", no arena name and no flag anywhere', newGame, (game) async {
     await game.ready();
     for (final (beaten, best, screen) in const [(0, false, Screen.results), (6, true, Screen.initials)]) {
       game.match.labRunOver(beaten, newBest: best); // (0 beaten: straight to GAME OVER; 6, a new best: the initials first)
@@ -98,7 +98,7 @@ void main() {
         game.update(dt);
       }
       expect(game.flow.screen, screen);
-      expect(game.match.runOverText, anyOf('Beaten $beaten', beaten == 1 ? 'YOU BEAT 1 OPPONENT' : 'YOU BEAT $beaten OPPONENTS'));
+      expect(game.match.runOverText, anyOf('You beat $beaten fighters', beaten == 1 ? 'YOU BEAT 1 OPPONENT' : 'YOU BEAT $beaten OPPONENTS'));
       expect(game.match.runOverText, isNot(contains('reached')));
       expect(game.arenaNameShown.$1, ''); // (no arena name on it)
       expect(game.demoArenaFlag, isNull); // (and the only other flag, the demo's, isn't there)

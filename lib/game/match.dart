@@ -544,9 +544,9 @@ class MatchController {
   /// 2 PLAYERS; in Survival only for a new best, since the player just lost.
   bool get celebrates => mode == GameMode.twoPlayer || run.isNewBest;
 
-  /// Survival's run-over line: "Beaten 4" when the arenas rotate (no arena name: just how many were beaten),
-  /// otherwise "YOU BEAT 4 OPPONENTS".
-  String get runOverText => arenasRotate && arena != null ? 'Beaten ${run.beaten}' : run.resultText;
+  /// Survival's run-over line: "You beat 4 fighters" when the arenas rotate (no arena name: just how many were
+  /// beaten; "You beat 1 fighter" for one), otherwise "YOU BEAT 4 OPPONENTS".
+  String get runOverText => arenasRotate && arena != null ? 'You beat ${run.beaten} ${run.beaten == 1 ? 'fighter' : 'fighters'}' : run.resultText;
 
   /// Final score for the winner screen, e.g. "2 - 1" (player 1 first, then each in order).
   String get score => [for (final f in fighters) wins[playerOf(f) - 1]].join(' - ');
@@ -1429,6 +1429,7 @@ class MatchController {
     final classic = classicFighters;
     if (this.mode != GameMode.party && classic != null) useFighters(classic);
     _clearScores();
+    playerMatchesBegun++;
     _startRound();
   }
 
@@ -1440,12 +1441,14 @@ class MatchController {
     cpuVsCpu = cpuLoop = cpuPlaysP2 = false;
     useFighters(players);
     _clearScores();
+    playerMatchesBegun++;
     _startRound();
   }
 
   /// Start a fresh match, or a fresh Survival run at opponent 1 (used after the winner screen).
   void restart() {
     _clearScores();
+    if (!demo) playerMatchesBegun++; // (the demo starts its next match this way too)
     _startRound();
   }
 
@@ -1519,6 +1522,7 @@ class MatchController {
     final classic = classicFighters;
     if (classic != null) useFighters(classic);
     _clearScores();
+    playerMatchesBegun++;
     run.beaten = opponent - 1; // the opponents before it count as beaten
     _startRound();
   }
@@ -1585,6 +1589,10 @@ class MatchController {
 
   /// Counts the matches (and Survival runs) begun, the demo's too (Task 11.1: a new one starts the arena songs over).
   int matchesBegun = 0;
+
+  /// Counts the matches (and Survival runs) people began since the page opened: not the demo's, nor going back to the
+  /// title (the first one shows new players their keys, see FirstMatchKeys).
+  int playerMatchesBegun = 0;
 
   void _clearScores() {
     matchesBegun++;

@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:flame/components.dart' show Vector2;
+
 import 'fighter.dart';
 import 'fighter_game.dart';
 import 'key_chips.dart';
@@ -286,6 +288,10 @@ class MenuScreens {
 
   static final Map<int, Paint> _silhouettes = {};
 
+  /// A dark fighter's layer box, in the fighter's own coordinates (its body from (0, 0) to [size]): the body with room
+  /// around it for a punch, a swing, a jump's pose or a shove, so nothing is cut off, but far smaller than the screen.
+  static Rect layerBox(Vector2 size) => Rect.fromLTRB(-Fighter.stickReach, -size.y / 2, size.x + Fighter.stickReach, size.y + 30);
+
   /// Fighter [f] standing with its feet at [feet], [scale] times its size, facing right or not; drawn as a flat
   /// silhouette in [dark] if given.
   void _fighter(Canvas canvas, Fighter f, Offset feet, double scale, {bool right = true, Color? dark}) {
@@ -293,12 +299,13 @@ class MenuScreens {
     final i = game.stageFighters.indexOf(f);
     if (i >= 0) feet -= Offset(0, game.stageScenes.lift[i] * scale); // (a jump on the stage)
     canvas.save();
-    if (dark != null) {
-      canvas.saveLayer(null, _silhouettes.putIfAbsent(dark.toARGB32(), () => Paint()..colorFilter = ColorFilter.mode(dark, BlendMode.srcIn)));
-    }
     canvas.translate(feet.dx, feet.dy);
     canvas.scale(scale);
     canvas.translate(-f.size.x / 2, -f.size.y);
+    if (dark != null) {
+      // (A layer only as big as the fighter's box, not the whole screen: three of these every frame.)
+      canvas.saveLayer(layerBox(f.size), _silhouettes.putIfAbsent(dark.toARGB32(), () => Paint()..colorFilter = ColorFilter.mode(dark, BlendMode.srcIn)));
+    }
     f.render(canvas);
     if (dark != null) canvas.restore();
     canvas.restore();
@@ -398,7 +405,7 @@ class MenuScreens {
     }
     _strip(canvas, SettingsLine.reset, MenuLayout.settingsReset, 4, flow.settingsChoice == SettingsLine.reset, 'RESET SETTINGS', size: 28);
     _strip(canvas, SettingsLine.back, MenuLayout.settingsBack, 5, flow.settingsChoice == SettingsLine.back, 'BACK', size: 28);
-    MenuText.draw(canvas, ScreenFlow.settingsHelp(flow.settingsChoice), MenuLayout.settingsHelp, 25, MenuColours.white, align: 0.5);
+    MenuText.draw(canvas, ScreenFlow.settingsHelp(flow.settingsChoice, touch: game.lastInput == InputKind.touch), MenuLayout.settingsHelp, 25, MenuColours.white, align: 0.5);
   }
 
   // --- HIGH SCORES ---
