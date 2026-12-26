@@ -4,7 +4,7 @@
 
 /// The SETTINGS screen's rows, top to bottom (then RESET SETTINGS and BACK, see SettingsLine).
 enum SettingItem {
-  sound('SOUND EFFECTS', ['OFF', 'LOW', 'MEDIUM', 'HIGH'], 'Punches, blasts and menu clicks. M turns all sound on or off.'),
+  sound('SOUND EFFECTS', ['OFF', 'LOW', 'MEDIUM', 'HIGH'], 'Punches, blasts and menu clicks.'),
   music('MUSIC', ['OFF', 'LOW', 'MEDIUM', 'HIGH'], 'Menu music and each arena\'s own song.'),
   shake('SCREEN SHAKE', ['OFF', 'LOW', 'FULL'], 'OFF also calms the menus and the weather.'),
   rumble('CONTROLLER RUMBLE', ['OFF', 'ON'], 'Your controller buzzes on hits and blasts.');
@@ -15,6 +15,12 @@ enum SettingItem {
   final String label;
   final List<String> choices;
   final String help;
+
+  /// The tip after SOUND EFFECTS' help line with a keyboard or controller (a phone has no M key).
+  static const muteKeyTip = 'M turns all sound on or off.';
+
+  /// The help line under the rows, for a player on a phone ([touch]) or not.
+  String helpFor({required bool touch}) => this == sound && !touch ? '$help $muteKeyTip' : help;
 }
 
 /// Where the settings live: each is an index into its [SettingItem.choices].

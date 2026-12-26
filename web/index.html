@@ -48,9 +48,43 @@
     /* A phone: two fingers or quick double taps never zoom, scroll or select anything on the page. */
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0C1420; overscroll-behavior: none;
       touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+
+    /* The loading screen: the logo, the name and a moving bar while the game downloads. It never takes a tap or a key
+       (pointer-events: none), fades out on the game's first frame, and is then removed. */
+    @font-face { font-family: 'LoadingDisplay'; src: url('assets/assets/fonts/SedgwickAveDisplay-Regular.ttf') format('truetype'); font-display: swap; }
+    #loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 18px; background: #0C1420; color: #F3E9D2; pointer-events: none; transition: opacity 0.5s ease; }
+    #loading.gone { opacity: 0; }
+    #loading img { width: 120px; height: 120px; }
+    #loading .name { font-family: 'LoadingDisplay', 'Trebuchet MS', system-ui, sans-serif; font-size: 40px; letter-spacing: 1px; color: #FFFFFF; }
+    #loading .bar { position: relative; width: 160px; height: 6px; border-radius: 3px; background: #20364F; overflow: hidden; }
+    #loading .bar::after { content: ''; position: absolute; top: 0; left: -40%; width: 40%; height: 100%; border-radius: 3px; background: #64ADDD;
+      animation: loading-slide 1.2s ease-in-out infinite; }
+    #loading .slow { visibility: hidden; font-family: system-ui, sans-serif; font-size: 16px; color: #9FB0BE; text-align: center; padding: 0 16px; }
+    #loading.slow-now .slow { visibility: visible; }
+    @keyframes loading-slide { from { left: -40%; } to { left: 100%; } }
+    @media (prefers-reduced-motion: reduce) { #loading .bar::after { animation-duration: 3s; } }
   </style>
 </head>
 <body>
+  <div id="loading" aria-live="polite">
+    <img src="favicon.svg" alt="">
+    <div class="name">Folded Fighters</div>
+    <div class="bar" role="progressbar" aria-label="Loading"></div>
+    <div class="slow">Still loading. Please check your connection.</div>
+  </div>
+  <script>
+    (function () {
+      var loading = document.getElementById('loading');
+      // Not started after 30 seconds: say so (the bar keeps moving).
+      var slow = setTimeout(function () { loading.classList.add('slow-now'); }, 30000);
+      window.addEventListener('flutter-first-frame', function () {
+        clearTimeout(slow);
+        loading.classList.add('gone');
+        setTimeout(function () { loading.remove(); }, 600); // (after the fade)
+      }, { once: true });
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

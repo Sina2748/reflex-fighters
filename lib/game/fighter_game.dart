@@ -23,6 +23,7 @@ import 'env.dart';
 import 'version.dart';
 import 'fighter.dart';
 import 'fighter_art.dart';
+import 'first_match_keys.dart';
 import 'follow_camera.dart';
 import 'gamepad.dart';
 import 'gas.dart';
@@ -92,7 +93,6 @@ class FighterGame extends FlameGame with KeyboardEvents {
   static const double titleLineY = 218; // the changing line under it
   static const double bannerY = 220; // "ROUND 1", "FIGHT!"... during a match
   static const int labelPriority = 160; // the small corner labels (QA / DEV, the version, DEMO / Sound off): over the menus
-  static const double demoBannerY = 290; // ...and lower in the demo, clear of the title
   static const double arenaLabelGap = 58; // the arena's name sits this far under the banner
   // Once the fight starts, the arena's name moves up under the timer and its score pips, smaller and a bit see-through.
   static const double arenaNameFightY = 152;
@@ -806,6 +806,38 @@ class FighterGame extends FlameGame with KeyboardEvents {
   /// How long the title demo's backdrop crossfades when it moves to the next arena.
   static const double demoBackdropFade = 0.4;
 
+  /// New players' keys (see FirstMatchKeys): each human player's row of key chips, in the first round of the first
+  /// match people began since the page opened, 1 PLAYER or 2 PLAYERS, not on touch; empty otherwise.
+  List<KeyRow> get firstMatchKeys {
+    final m = match;
+    if (m.demo || m.cpuVsCpu || m.mode == GameMode.party || m.round != 1 || m.playerMatchesBegun != 1) return const [];
+    if (flow.screen != Screen.playing || lastInput == InputKind.touch) return const [];
+    return [
+      for (final f in fighters)
+        if (!m.isCpu(f))
+          () {
+            final player = m.playerOf(f);
+            if (player > 2) return null;
+            final frames = _padFramesOf(player);
+            // A controller's buttons if this player has one (1 PLAYER: and pressed it last), otherwise its keys.
+            final usesPad = frames.isNotEmpty && (m.mode != GameMode.survival || lastInput == InputKind.pad);
+            return (
+              player: player,
+              groups: FirstMatchKeys.row(roster[player - 1].colour, keys: usesPad ? null : (mv) => player == 1 ? mv.p1 : mv.p2),
+              pad: usesPad ? pads.styleOf(frames.first.index) : null,
+              x: FirstMatchKeys.xFor(player),
+            );
+          }(),
+    ].nonNulls.toList();
+  }
+
+  /// How much of [firstMatchKeys] shows now (1 through the countdown and the first seconds of the fight, then fading).
+  double get firstMatchKeysOpacity => FirstMatchKeys.opacity(
+      countdown: match.phase == MatchPhase.countdown, fighting: match.phase == MatchPhase.fighting, fightAge: match.fightAge);
+
+  /// The big line in the middle ("ROUND 1", "FIGHT!"...), as drawn now (the tests).
+  String get bannerShown => _banner.text;
+
   /// The arena's name line at the start of a round and its flag, as drawn now (the tests).
   (String text, String? flag, double opacity, double size, Offset at) get arenaNameShown =>
       (_arenaLabel.text, _arenaLabel.showsFlag ? _arenaLabel.flag : null, _arenaLabel.opacity, _arenaLabel.size, _arenaLabel.at);
@@ -1178,6 +1210,7 @@ class FighterGame extends FlameGame with KeyboardEvents {
     camera.viewport.add(_arenaLabel = _ArenaName());
     _timer = _text(Vector2(arenaWidth / 2, 40), 44, anchor: Anchor.topCenter);
     camera.viewport.add(_ScorePips(this)..position = Vector2(arenaWidth / 2, 116));
+    camera.viewport.add(_FirstMatchKeysRows(this));
     camera.viewport.add(_ItemArrows(this));
     world.add(_ArenaPieces(this));
     world.add(_HazardPieces(this));
@@ -1636,7 +1669,8 @@ class FighterGame extends FlameGame with KeyboardEvents {
       confetti.update(gameDt);
     }
     if (flow.screen == Screen.howToPlay) {
-      howTo.update(gameDt, flow.howToPage); // (cosmetic only: no sounds, nothing in the world)
+      flow.howToTouch = lastInput == InputKind.touch; // (with touch only: the phone's pages, two bigger cards each)
+      howTo.update(gameDt, flow.howToPage, touch: flow.howToTouch); // (cosmetic only: no sounds, nothing in the world)
     } else if (howTo.running) {
       howTo.close(); // left the screen: nothing of the demos is kept
     }
@@ -1681,12 +1715,13 @@ class FighterGame extends FlameGame with KeyboardEvents {
     if (!fightOnScreen && world.children.any(_isEffect)) _clearEffects(); // nothing from the fight is left on these screens
     _followArena();
     _updateCamera(frozen ? 0 : gameDt);
-    // The winner screen and the initials have their own big text; the demo shows the match's.
-    _banner.text = demo ? match.banner : (flow.onMenus || onWinner || onEntry ? '' : match.banner);
-    _banner.position.y = demo ? demoBannerY : bannerY;
+    // The winner screen and the initials have their own big text. The title demo shows no banner ("ROUND 1", "FIGHT!",
+    // "EMBER WINS THE ROUND") and no arena name in the middle: the title stays calm, its arena is in the corner.
+    _banner.text = demo || flow.onMenus || onWinner || onEntry ? '' : match.banner;
+    _banner.position.y = bannerY;
     // The arena's name and flag: under "ROUND n" / "FIGHT!" through the countdown, then smaller and higher (under the
     // timer, out of the fight's way) for the first seconds of the fight, fading out (see MatchController.arenaLineOpacity).
-    final nameShown = demo || !(flow.onMenus || onWinner || onEntry);
+    final nameShown = !demo && !(flow.onMenus || onWinner || onEntry);
     final inFight = match.arenaLineInFight;
     final k = inFight ? (match.fightAge / arenaNameMoveTime).clamp(0.0, 1.0) : 0.0, lift = k * (2 - k); // (eased out)
     double mix(double a, double b) => a + (b - a) * lift;
@@ -2113,7 +2148,7 @@ class _Screens extends PositionComponent {
     switch (flow.screen) {
       case Screen.howToPlay:
         menus.backdrop(canvas);
-        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad, touch: game.lastInput == InputKind.touch); // (Task 8.1: pages of cards)
+        game.howTo.render(canvas, flow.howToPage, pad: game.howToShowsPad, touch: flow.howToTouch); // (Task 8.1: pages of cards)
       case Screen.leaderboard:
       case Screen.title:
       case Screen.mainMenu:
@@ -3550,6 +3585,18 @@ class _TitleBand extends PositionComponent {
 }
 
 /// Round-win markers under the timer: filled circle = round won.
+/// New players' keys in the floor band (see FirstMatchKeys), fixed on screen.
+class _FirstMatchKeysRows extends PositionComponent {
+  _FirstMatchKeysRows(this.game);
+  final FighterGame game;
+
+  @override
+  void render(Canvas canvas) {
+    final rows = game.firstMatchKeys;
+    if (rows.isNotEmpty) FirstMatchKeys.draw(canvas, rows, game.firstMatchKeysOpacity);
+  }
+}
+
 class _ScorePips extends PositionComponent {
   _ScorePips(this.game);
   final FighterGame game;

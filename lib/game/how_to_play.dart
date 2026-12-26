@@ -30,6 +30,9 @@ import 'ui_text.dart';
 // The demos are cosmetic only: they live here, outside the match and the world, play no sounds and touch
 // nothing else; flipping the page or leaving the screen throws them away.
 
+/// The sizes of a card's text (see HowToPlay.cardText and HowToPlay.phoneText).
+typedef CardText = ({double name, double button, double line, double lineGap, double buttonRow, double nameY, double nameStep, double besideGap});
+
 /// What one card shows: its demo, its name, its short line(s) and, on the moves page, its buttons.
 class HowToCard {
   const HowToCard(this.name, this.lines, this.demo, {this.buttons = const [], this.buttonsBeside = false});
@@ -115,7 +118,23 @@ class HowToPlay {
     ],
   ];
 
-  int? _page; // the page whose demos are running (null: none)
+  /// With touch only (a phone, where the small text is too small to read): two bigger cards a page, side by side,
+  /// their text about twice as big. The same cards in the same order: each page above split in twos ([page]: the page
+  /// it comes from, for its name; [last]: its last part, which shows that page's own line).
+  static final List<({int page, List<HowToCard> cards, bool last})> phonePages = [
+    for (var p = 0; p < pages.length; p++)
+      for (var i = 0; i < pages[p].length; i += phoneCards)
+        (page: p, cards: pages[p].sublist(i, min(i + phoneCards, pages[p].length)), last: i + phoneCards >= pages[p].length),
+  ];
+  static const int phoneCards = 2;
+
+  /// How many pages there are, with touch ([phonePages]) or keys and controllers ([pages]).
+  static int pageCount({required bool touch}) => touch ? phonePages.length : pages.length;
+
+  /// The cards on [page].
+  static List<HowToCard> cardsOn(int page, {required bool touch}) => touch ? phonePages[page].cards : pages[page];
+
+  (int, bool)? _page; // the page whose demos are running, and whether it is a phone page (null: none)
   List<CardDemo> demos = const [];
 
   /// The demos running now (tests).
@@ -126,13 +145,14 @@ class HowToPlay {
   /// Every frame while How to Play shows [page]: a new page starts its demos afresh (staggered; the old page's are
   /// thrown away). The demos then move on in fixed [demoStep] steps (Task 8.9): a slow frame is several small
   /// steps, never one big one that would carry a fighter through a move.
-  void update(double dt, int page) {
-    if (page != _page) {
-      _page = page;
+  void update(double dt, int page, {bool touch = false}) {
+    if ((page, touch) != _page) {
+      _page = (page, touch);
       _owed = 0;
       particles.clear(); // (the old page's demos are thrown away: so are their particles)
+      final cards = cardsOn(page, touch: touch);
       demos = [
-        for (var i = 0; i < pages[page].length; i++) pages[page][i].demo()..start(delay: i * startStagger),
+        for (var i = 0; i < cards.length; i++) cards[i].demo()..start(delay: i * startStagger),
       ];
     }
     _owed += min(dt, demoCatchUp);
@@ -174,6 +194,13 @@ class HowToPlay {
     ];
   }
 
+  /// The phone's cards ([phonePages]): [count] (1 or 2) side by side, as tall as the whole band.
+  static List<Rect> phoneCardRects(int count) {
+    const w = (gridRight - gridLeft - gap) / 2;
+    final left = (gridLeft + gridRight) / 2 - (count * w + (count - 1) * gap) / 2;
+    return [for (var i = 0; i < count; i++) Rect.fromLTWH(left + i * (w + gap), gridTop, w, gridBottom - gridTop)];
+  }
+
   // --- Drawing ---
   static final Paint _panel = Paint()..color = const Color(0xF50A1422); // (almost solid: the menus' scene barely shows through)
   static final Paint _panelEdge = Paint()
@@ -186,17 +213,52 @@ class HowToPlay {
   static const double nameSize = 22, buttonSize = 16, lineSize = 16, lineGap = 20, buttonRow = 30;
   static const double besideGap = 14; // buttons beside the name: this far after it
 
+  /// The sizes of a card's text: [nameY] the name's middle under the demo, [nameStep] from it to the next row.
+  static const CardText cardText = (name: nameSize, button: buttonSize, line: lineSize, lineGap: lineGap, buttonRow: buttonRow, nameY: 18, nameStep: 24, besideGap: besideGap);
+
+  /// ...and on a phone ([phonePages]): about twice as big.
+  static const CardText phoneText = (name: 40, button: 28, line: 30, lineGap: 37, buttonRow: 52, nameY: 32, nameStep: 44, besideGap: 22);
+
+  /// A phone card's lines are wrapped to its width less this much each side.
+  static const double phoneTextInset = 18;
+
   /// A card's name and, beside it, its buttons: how wide the two are together (the tests: it must fit).
-  static double nameRowWidth(HowToCard card, {required bool pad, bool touch = false}) =>
-      UiText.paint(nameSize, FighterGame.white, title: true).getLineMetrics(card.name).width +
-      besideGap +
-      KeyChips.width(buttonLabels(card.buttons, pad: pad, touch: touch), buttonSize);
+  static double nameRowWidth(HowToCard card, {required bool pad, bool touch = false, CardText text = cardText}) =>
+      UiText.paint(text.name, FighterGame.white, title: true).getLineMetrics(card.name).width +
+      text.besideGap +
+      KeyChips.width(buttonLabels(card.buttons, pad: pad, touch: touch), text.button);
 
   /// The demo's part of a card (the rest is its text; [buttonsBeside]: its buttons share the name's row).
-  static Rect demoRect(Rect card, {required bool withButtons, int lines = 1, bool buttonsBeside = false}) {
-    final text = 34 + (withButtons && !buttonsBeside ? buttonRow : 0) + lines * lineGap;
-    return Rect.fromLTRB(card.left + 8, card.top + 8, card.right - 8, card.bottom - text);
+  static Rect demoRect(Rect card, {required bool withButtons, int lines = 1, bool buttonsBeside = false, CardText text = cardText}) {
+    final under = text.nameY + text.nameStep - 8 + (withButtons && !buttonsBeside ? text.buttonRow : 0) + lines * text.lineGap;
+    return Rect.fromLTRB(card.left + 8, card.top + 8, card.right - 8, card.bottom - under);
   }
+
+  /// A card's lines as drawn: as they are, or on a phone ([text] is [phoneText]) wrapped to fit [card]'s width.
+  static List<String> linesOf(HowToCard card, Rect r, {CardText text = cardText}) {
+    if (text == cardText) return card.lines;
+    final width = r.width - 2 * phoneTextInset;
+    return [for (final line in card.lines) ...wrap(line, text.line, width)];
+  }
+
+  static final Map<(String, double, double), List<String>> _wrapped = {};
+
+  /// [line] at text [size] broken between words into lines no wider than [width] (worked out once, then kept).
+  static List<String> wrap(String line, double size, double width) => _wrapped.putIfAbsent((line, size, width), () {
+        final paint = UiText.paint(size, FighterGame.grey);
+        final out = <String>[];
+        var now = '';
+        for (final word in line.split(' ')) {
+          final next = now.isEmpty ? word : '$now $word';
+          if (now.isNotEmpty && paint.getLineMetrics(next).width > width) {
+            out.add(now);
+            now = word;
+          } else {
+            now = next;
+          }
+        }
+        return [...out, if (now.isNotEmpty) now];
+      });
 
   /// The chips for [moves]: each player's keys, or the controller's buttons when [pad] (one is connected).
   /// Two moves together ("In the air too": jump + attack) show just the first key of each: W + F, Up + ,.
@@ -220,53 +282,65 @@ class HowToPlay {
           ([KeyPart.text(m.label), KeyPart(touch ? m.touch : (pad ? m.pad : m.p1.first))], FighterGame.grey),
       ];
 
+  /// [page]'s name and number at the top ("MOVES  1/8"; on a phone, "MOVES  1/14").
+  static String pageTitle(int page, {required bool touch}) =>
+      '${pageNames[touch ? phonePages[page].page : page]}  ${page + 1}/${pageCount(touch: touch)}';
+
+  /// [touch]: with touch only, the phone's pages ([phonePages]: two bigger cards each).
   void render(Canvas canvas, int page, {required bool pad, bool touch = false}) {
     const cx = FighterGame.arenaWidth / 2;
     _text(canvas, 'HOW TO PLAY', cx, titleY, titleSize, FighterGame.white);
-    _text(canvas, '${pageNames[page]}  ${page + 1}/${pages.length}', cx, pageTitleY, 26, FighterGame.grey);
-    final cards = pages[page];
-    final rects = cardRects(cards.length);
+    _text(canvas, pageTitle(page, touch: touch), cx, pageTitleY, 26, FighterGame.grey);
+    final cards = cardsOn(page, touch: touch);
+    final rects = touch ? phoneCardRects(cards.length) : cardRects(cards.length);
+    final st = touch ? phoneText : cardText;
     for (var i = 0; i < cards.length; i++) {
       final card = cards[i], r = rects[i];
       final rr = RRect.fromRectAndRadius(r, const Radius.circular(14));
       canvas.drawRRect(rr, _panel);
       canvas.drawRRect(rr, _panelEdge);
       final withButtons = card.buttons.isNotEmpty, beside = withButtons && card.buttonsBeside;
-      final demo = demoRect(r, withButtons: withButtons, lines: card.lines.length, buttonsBeside: card.buttonsBeside);
+      final lines = linesOf(card, r, text: st);
+      final demo = demoRect(r, withButtons: withButtons, lines: lines.length, buttonsBeside: card.buttonsBeside, text: st);
       canvas.drawRRect(RRect.fromRectAndRadius(demo, const Radius.circular(9)), _demoBack);
       if (i < demos.length) demos[i].render(canvas, demo);
-      var y = demo.bottom + 18;
+      var y = demo.bottom + st.nameY;
       if (beside) {
         // The name and its buttons on one row, centred together.
         final labels = buttonLabels(card.buttons, pad: pad, touch: touch);
-        final nameW = UiText.paint(nameSize, FighterGame.white, title: true).getLineMetrics(card.name).width;
-        final left = r.center.dx - nameRowWidth(card, pad: pad, touch: touch) / 2;
-        _text(canvas, card.name, left + nameW / 2, y, nameSize, FighterGame.white, bold: true);
-        KeyChips.draw(canvas, labels, left + nameW + besideGap, y + 1, buttonSize, centred: false);
+        final nameW = UiText.paint(st.name, FighterGame.white, title: true).getLineMetrics(card.name).width;
+        final left = r.center.dx - nameRowWidth(card, pad: pad, touch: touch, text: st) / 2;
+        _text(canvas, card.name, left + nameW / 2, y, st.name, FighterGame.white, bold: true);
+        KeyChips.draw(canvas, labels, left + nameW + st.besideGap, y + 1, st.button, centred: false);
       } else {
-        _text(canvas, card.name, r.center.dx, y, nameSize, FighterGame.white, bold: true);
+        _text(canvas, card.name, r.center.dx, y, st.name, FighterGame.white, bold: true);
       }
-      y += 24;
+      y += st.nameStep;
       if (withButtons && !beside) {
         y += 3;
-        KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad, touch: touch), r.center.dx, y, buttonSize);
-        y += buttonRow - 3;
+        KeyChips.draw(canvas, buttonLabels(card.buttons, pad: pad, touch: touch), r.center.dx, y, st.button);
+        y += st.buttonRow - 3;
       }
-      for (final line in card.lines) {
-        _text(canvas, line, r.center.dx, y, lineSize, FighterGame.grey);
-        y += lineGap;
+      for (final line in lines) {
+        _text(canvas, line, r.center.dx, y, st.line, FighterGame.grey);
+        y += st.lineGap;
       }
     }
-    if (page == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad, touch: touch), cx, bottomLineY, 17);
-    if (page == hintLinePage) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
-    if (page == partyLinePage) _text(canvas, partyLine, cx, bottomLineY, 18, FighterGame.grey);
+    // The page's own line (on a phone, under the last of its parts).
+    final from = touch ? phonePages[page].page : page, lineHere = !touch || phonePages[page].last;
+    if (lineHere && from == movesHintPage) KeyChips.draw(canvas, movesHint(pad: pad, touch: touch), cx, bottomLineY, 17);
+    if (lineHere && from == hintLinePage) _text(canvas, hintLine, cx, bottomLineY, 18, FighterGame.grey);
+    if (lineHere && from == partyLinePage) _text(canvas, partyLine, cx, bottomLineY, 18, FighterGame.grey);
     // The page dots.
-    for (var i = 0; i < pages.length; i++) {
-      final x = cx + (i - (pages.length - 1) / 2) * 26;
-      canvas.drawCircle(Offset(x, dotsY), 6, i == page ? (Paint()..color = FighterGame.white) : _dotOff);
+    final count = pageCount(touch: touch);
+    for (var i = 0; i < count; i++) {
+      canvas.drawCircle(dotAt(i, count), 6, i == page ? (Paint()..color = FighterGame.white) : _dotOff);
     }
     // (The page arrows are the menus' paper ones, which can be clicked: see MenuScreens.)
   }
+
+  /// Where page dot [i] of [count] sits.
+  static Offset dotAt(int i, int count) => Offset(FighterGame.arenaWidth / 2 + (i - (count - 1) / 2) * 26, dotsY);
 
   static final Paint _dotOff = Paint()
     ..color = FighterGame.grey

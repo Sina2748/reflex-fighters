@@ -247,7 +247,7 @@ void main() {
         m.update(dt);
       }
       expect(seen, hasLength(4));
-      expect(m.runOverText, 'Beaten 3');
+      expect(m.runOverText, 'You beat 3 fighters');
     });
   });
 
