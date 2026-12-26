@@ -316,7 +316,7 @@ class MenuScreens {
     canvas.save();
     canvas.translate((1 - a) * MenuTiming.stageSlide, 0);
     MenuArt.faded(canvas, a, () {
-      const y = MenuLayout.stageFloorY, size = MenuLayout.stageFighterSize; // (1 PLAYER, 2 PLAYERS and PARTY 2-4: one size)
+      const y = MenuLayout.stageFloorY, size = MenuLayout.stageFighterSize; // (every menu line's fighters: one size)
       final fs = game.stageFighters;
       switch (item) {
         case MenuItem.survival:
@@ -334,15 +334,15 @@ class MenuScreens {
             _fighter(canvas, fs[order[i]], Offset(665 + i * 165.0, y), size, right: i < 2);
           }
         case MenuItem.howToPlay:
-          _fighter(canvas, fs[0], const Offset(880, y), 2.05);
+          _fighter(canvas, fs[0], const Offset(800, y), size);
           final (name, keys, pad, touch) = game.stageMove;
-          final w = MenuText.draw(canvas, name, const Offset(1040, 330), 38, MenuColours.white);
+          final w = MenuText.draw(canvas, name, const Offset(980, 440), 34, MenuColours.white);
           final chip = switch (game.lastInput) {
             InputKind.touch => touch,
             InputKind.pad => pad,
             _ => keys,
           };
-          if (chip.isNotEmpty && game.lastInput != InputKind.touch) MenuArt.chip(canvas, chip, Offset(1056 + w, 330), colour: const Color(0xFF6EC1EE));
+          if (chip.isNotEmpty && game.lastInput != InputKind.touch) MenuArt.chip(canvas, chip, Offset(996 + w, 440), colour: const Color(0xFF6EC1EE));
         case MenuItem.leaderboard:
           _podium(canvas, y);
         case MenuItem.settings:
