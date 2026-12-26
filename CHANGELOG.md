@@ -7,6 +7,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 
 ## 0.28.0 (26 Dec 2026)
 - When a quadcopter wins the round it stays in the air and dances with its pilot, bobbing up and down, instead of disappearing.
+- Release PR: #28
 
 ## 0.27.0 (26 Dec 2026)
 - On the main menu, the HOW TO PLAY fighter is the same size as the others.
