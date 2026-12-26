@@ -252,7 +252,7 @@ class MenuScreens {
   }
 
   /// The menus' background: a moving night scene of classic origami (still when [calm]: SCREEN SHAKE OFF). [bank]: its
-  /// near bank with the flowers and animals too (the main menu puts those on its stage instead).
+  /// near bank too (the main menu has its stage there instead).
   void backdrop(Canvas canvas, {bool bank = true}) => OrigamiBackdrop.draw(canvas, motion.time, calm: calm, bank: bank);
 
   void _title(Canvas canvas) {
@@ -268,7 +268,6 @@ class MenuScreens {
   void _mainMenu(Canvas canvas) {
     backdrop(canvas, bank: false);
     MenuArt.stageFloor(canvas);
-    OrigamiBackdrop.stageLife(canvas, motion.time, MenuLayout.stageLeft, MenuLayout.stageFloorY, calm: calm); // (behind the fighters)
     _stage(canvas, flow.menuChoice);
     MenuArt.logo(canvas, MenuLayout.menuLogo, MenuLayout.menuLogoSize, open: calm ? 99 : flow.screenAge);
     for (final item in MenuItem.values) {
