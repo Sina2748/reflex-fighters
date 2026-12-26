@@ -10,6 +10,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - The menu background is calmer: no more flowers, frog, fox or butterfly. The cranes, the paper plane and the boat stay.
 - The CPU now runs away from missiles and quadcopters, and only dodges or fights back when it is cornered.
 - The quadcopter flies a little slower, so you can outrun it.
+- Release PR: #27
 
 ## 0.26.0 (26 Dec 2026)
 - While the game loads, the page shows the logo, the name and a moving bar instead of an empty dark screen.
