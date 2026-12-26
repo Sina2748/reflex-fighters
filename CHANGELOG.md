@@ -4,6 +4,8 @@ Every release to prod gets a version number and a short list of what changed.
 Newest first. See [version.dart](lib/game/version.dart) for how the numbers work.
 
 ## Unreleased (on QA, coming in the next release)
+
+## 0.28.0 (26 Dec 2026)
 - When a quadcopter wins the round it stays in the air and dances with its pilot, bobbing up and down, instead of disappearing.
 
 ## 0.27.0 (26 Dec 2026)
