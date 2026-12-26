@@ -12,6 +12,7 @@ Newest first. See [version.dart](lib/game/version.dart) for how the numbers work
 - How to Play on a phone shows two bigger cards per page, with text about twice as big.
 - On a phone, SETTINGS no longer mentions the M key.
 - GAME OVER in 1 PLAYER now says "You beat 3 fighters" instead of "Beaten 3".
+- Release PR: #26
 
 ## 0.25.0 (25 Dec 2026)
 - The game has a new name: Folded Fighters (it was Reflex Fighters).
