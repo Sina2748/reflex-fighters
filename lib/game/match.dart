@@ -598,6 +598,7 @@ class MatchController {
         }
         roundOverAge += dt;
         _stepDance(dt);
+        stations.afterRound(dt); // a quadcopter still out hovers on, and dances with its pilot
         for (final t in trails) {
           t.update(dt); // fire keeps burning on screen until the next round (it can't hurt anyone now)
         }
@@ -1263,7 +1264,7 @@ class MatchController {
 
   void _endRound(int winner) {
     lastRoundWinner = winner;
-    stations.endRound(); // missiles, drones and an air strike still to land go
+    stations.endRound(); // missiles and an air strike still to land go; the winner's quadcopter stays
     bomb = null; // a grenade still flying just goes away
     darts.clear(); // so do darts still in the air
     _clearMines(); // and mines set down

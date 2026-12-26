@@ -4082,7 +4082,7 @@ class _StationBooths extends PositionComponent {
       if (s.missileReady) {
         // A missile can be launched (attack): "ready" over the head of whoever is inside.
         _ready.render(canvas, 'READY', Vector2(r.center.dx, r.top - FighterGame.rechargeRingAbove), anchor: Anchor.center);
-      } else if (s.drone case final d?) {
+      } else if (s.drone case final d? when game.match.phase == MatchPhase.fighting) {
         drawDroneAmmo(canvas, Offset(r.center.dx, r.top - FighterGame.rechargeRingAbove), d); // (and over the booth)
       }
       final u = s.user, player = u == null ? 0 : game.match.playerOf(u);
@@ -4146,10 +4146,10 @@ class _StationShots extends PositionComponent with FightOnly {
               Paint()..color = const Color(0xFF000000).withValues(alpha: 0.22 * k));
         }
         canvas.save();
-        canvas.translate(r.x, r.y);
-        drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
+        canvas.translate(r.x, r.y - r.danceLift);
+        drawDrone(canvas, facingRight: r.facingRight, tilt: r.tilt + r.danceRock, spin: r.age * FighterGame.droneRotorSpin, trim: boothTrim(game.arena.floorColour));
         canvas.restore();
-        drawDroneAmmo(canvas, Offset(r.x, r.y - Drone.height - 10), r); // (darts left, over it)
+        if (game.match.phase == MatchPhase.fighting) drawDroneAmmo(canvas, Offset(r.x, r.y - Drone.height - 10), r); // (darts left, over it)
       }
     }
     // Called air strikes (Task 10.4), seen by everyone: the slanted band their missiles fly along, down to the first thing
