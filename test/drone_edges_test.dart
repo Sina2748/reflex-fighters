@@ -41,13 +41,13 @@ void main() {
   test('it reaches half its width from both walls and touches the top, and never leaves the world (pushing on)', () {
     final m = fight(layoutOf([station(Pieces.quadcopter, 600)]), 600, 2300);
     final r = getIn(m).drone!;
-    fly(m, 4.5, up: true);
+    fly(m, 5.5, up: true);
     expect(r.body.top, closeTo(floor - m.p1.arena.ceiling + Drone.edgeGap, 0.01)); // (the world's top is y 0 here)
     expect(r.body.top, closeTo(Drone.edgeGap, 0.01));
-    fly(m, 2, left: true);
+    fly(m, 3, left: true);
     expect(r.x, closeTo(reachLo, 0.01));
     expect(r.body.left, closeTo(Drone.edgeGap, 0.01));
-    fly(m, 6, right: true);
+    fly(m, 7.5, right: true);
     expect(r.x, closeTo(reachHi, 0.01));
     expect(r.body.right, closeTo(width - Drone.edgeGap, 0.01));
     for (final dir in ['left', 'right', 'up']) {

@@ -688,7 +688,7 @@ void main() {
       final hover = r.y;
       run(m, 2);
       expect(r.y, closeTo(hover, 1)); // hovers: within 1 px over 2 s
-      expect((Drone.climbSpeed, Drone.flySpeed, Drone.hoverAbove), (300, Fighter.walkSpeed, 30));
+      expect((Drone.climbSpeed, Drone.flySpeed, Drone.hoverAbove), (240, 340, 30));
       var blasts = 0;
       m.onStrikeBlast = (_, _) => blasts++;
       m.p1.input.down = false;
@@ -855,7 +855,7 @@ void main() {
       hold(m, 3, left: true);
       expect(r.body.left, closeTo(room, 0.01));
       expect(r.x, closeTo(Drone.width / 2 + Drone.edgeGap, 0.01));
-      hold(m, 7, right: true);
+      hold(m, 8, right: true);
       expect(r.body.right, closeTo(width - room, 0.01));
       expect(r.x, closeTo(width - Drone.width / 2 - Drone.edgeGap, 0.01));
     });
@@ -1644,7 +1644,7 @@ void main() {
       run(m, 0.15, each: () => m.p1.input.right = true); // (off its own booth's roof)
       run(m, 0.1, each: () => m.p1.input.down = true); // down to the CPU's chest (it is on its way to the booth)...
       m.p1.input.down = false;
-      run(m, 2, each: () => m.p1.input.right = true); // ...and flying at it
+      run(m, 5, each: () => m.p1.input.right = true); // ...and flying at it
       expect(s.drone, isNull);
       expect(m.p2.state, isNot(FighterState.defeated));
       expect((m.phase, m.roundsStarted), (MatchPhase.fighting, 1)); // (still the same round: the quadcopter never reached it)

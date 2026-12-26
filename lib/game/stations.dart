@@ -64,7 +64,7 @@ class Missile {
 
 /// A small folded-paper quadcopter from a quadcopter station (Task 8.6: it replaced the robot). It takes off beside the
 /// booth (Task 10.7: [Stations.droneLaunchSide] to the side of its pilot's nearest enemy, at roof height) and flies with
-/// the four directions: sideways at about a fighter's speed (speeding up and drifting to a stop, so it feels like
+/// the four directions: sideways a little slower than a walking fighter, so one can outrun it (speeding up and drifting to a stop, so it feels like
 /// flying), up and down, and with nothing held it hovers where it is (no gravity). Flying down it stops [hoverAbove] over
 /// whatever is under it. It bumps and stops at the ceiling and the world's edges ([Drone.edgeGap] in from them, see
 /// [Stations.droneEdgeRoom]; the camera just stops at the world's edge, as for the fighters). It explodes (a grenade's blast) on touching anything else: a fighter other than its pilot, a
@@ -77,8 +77,8 @@ class Drone {
   // --- Tuning numbers ---
   static const double width = 36; // rotor tip to rotor tip: about half a fighter wide
   static const double height = 16; // body and rotors
-  static const double flySpeed = Fighter.walkSpeed; // sideways, at full speed...
-  static const double climbSpeed = 300; // ...up and down...
+  static const double flySpeed = 340; // sideways, at full speed (slower than a walking fighter, 440: one can outrun it)...
+  static const double climbSpeed = 240; // ...up and down...
   static const double accel = 2200; // ...speeding up this fast (pixels per second, each second)...
   static const double drag = 1500; // ...and drifting to a stop this fast with nothing held
   static const double stickDeadZone = 0.2; // a controller's stick pushed less than this: nothing held

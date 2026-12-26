@@ -140,10 +140,10 @@ void main() {
     final r = s.drone!;
     // Up to the ceiling, left to the edge, right to the other edge, down to the floor (within its 20 s).
     for (final (what, seconds, up, down, left, right) in [
-      ('up', 4.0, true, false, false, false),
+      ('up', 5.0, true, false, false, false),
       ('left', 2.0, false, false, true, false),
-      ('right', 6.5, false, false, false, true),
-      ('down', 3.5, false, true, false, false),
+      ('right', 7.6, false, false, false, true),
+      ('down', 4.5, false, true, false, false),
     ]) {
       var worst = double.infinity, worstBelow = double.infinity;
       for (var t = 0.0; t < seconds; t += dt) {

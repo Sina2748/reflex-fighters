@@ -2,8 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 // The menus' background: a quiet night scene made of classic origami. A paper moon and stars, low folded hills and a
-// lake with a paper boat and a lotus; cranes and a paper plane fly over; tulips sway on the bank, a frog hops, a fox
-// walks by and a butterfly flutters. Drawing only, from one clock ([time]): nothing is stored, so it can't drift or
+// lake with a paper boat; cranes and a paper plane fly over. Drawing only, from one clock ([time]): nothing is stored, so it can't drift or
 // leak. Colours are dimmed towards the night so the text and the fighters stay the brightest things on screen.
 abstract final class OrigamiBackdrop {
   static const Color night = Color(0xFF0C1420);
@@ -28,16 +27,10 @@ abstract final class OrigamiBackdrop {
   // Three tones a sheet: light, middle, dark.
   static final _cream = [_dim(0xFBF4E4, .16), _dim(0xDCCFAE, .22), _dim(0xA8986F, .3)];
   static final _creamFar = [_dim(0xFBF4E4, .58), _dim(0xDCCFAE, .62), _dim(0xA8986F, .68)];
-  static final _pink = [_dim(0xFFC9DC, .2), _dim(0xEE8FB4, .25), _dim(0xB9587F, .32)];
-  static final _lilac = [_dim(0xE2D2FA, .22), _dim(0xB397E2, .28), _dim(0x7B5FB5, .34)];
   static final _yellow = [_dim(0xFFEBA6, .2), _dim(0xEBC558, .26), _dim(0xAE8A30, .34)];
-  static final _green = [_dim(0xBFE8A8, .24), _dim(0x79BC68, .3), _dim(0x458546, .36)];
-  static final _tan = [_dim(0xF2C48E, .24), _dim(0xCB9158, .3), _dim(0x8C5C34, .36)];
   static final _sail = [_dim(0xFFF7E6, .3), _dim(0xDDCFB4, .36), _dim(0x9C8E74, .4)];
-  static final _ink = _dim(0x0A0F18, 0);
 
-  /// The whole scene. [bank]: the near bank with its flowers and animals too (the main menu draws them on its stage
-  /// instead, see [stageLife]).
+  /// The whole scene. [bank]: the near bank too (the main menu has its stage there instead).
   static void draw(Canvas c, double time, {bool calm = false, bool bank = true}) {
     final t = calm ? stillAt : time;
     _sky(c, t);
@@ -54,33 +47,13 @@ abstract final class OrigamiBackdrop {
     if (!bank) return;
     _poly(c, const [Offset(0, bankY + 10), Offset(330, bankY), Offset(760, bankY + 12), Offset(1280, bankY - 4), Offset(1280, 720), Offset(0, 720)], const Color(0xFF0F1B28));
     _poly(c, const [Offset(0, bankY + 10), Offset(330, bankY), Offset(420, 720), Offset(0, 720)], const Color(0xFF122230));
-    for (final (i, fx) in const [236.0, 274.0, 310.0, 1168.0, 1210.0, 1250.0].indexed) {
-      _tulip(c, Offset(fx, bankY + 14), t, i, i.isOdd ? .95 : 1.15);
-    }
-    _fox(c, t, bankY + 40, -80, 1360);
-    _frog(c, t, bankY + 46, 180, 1080);
-    _butterfly(c, t, const Offset(1150, 560));
   }
 
-  /// The main menu's bank life, on the stage floor's edge ([y]) from [left]: behind the fighters.
-  static void stageLife(Canvas c, double time, double left, double y, {bool calm = false}) {
-    final t = calm ? stillAt : time;
-    c.save();
-    c.clipRect(Rect.fromLTRB(left, 0, 1280, y + 2));
-    for (final (i, fx) in const [14.0, 46.0, 80.0, 628.0, 662.0, 698.0].indexed) {
-      _tulip(c, Offset(left + fx, y + 1), t, i, i.isOdd ? .95 : 1.2);
-    }
-    _fox(c, t, y + 1, left - 80, 1360);
-    _frog(c, t, y + 1, left + 110, 1190);
-    c.restore();
-    _butterfly(c, t, Offset(left + 70, y - 110));
-  }
-
-  static void _at(Canvas c, Offset at, double scale, void Function() draw, {double turn = 0, bool left = false}) {
+  static void _at(Canvas c, Offset at, double scale, void Function() draw, {double turn = 0}) {
     c.save();
     c.translate(at.dx, at.dy);
     if (turn != 0) c.rotate(turn);
-    c.scale(left ? -scale : scale, scale);
+    c.scale(scale, scale);
     draw();
     c.restore();
   }
@@ -133,16 +106,6 @@ abstract final class OrigamiBackdrop {
       _poly(c, const [Offset(80, -20), Offset(30, 0), Offset(0, 0), Offset(0, 26), Offset(46, 26)], _sail[2]);
       _poly(c, const [Offset(-46, 26), Offset(0, 0), Offset(46, 26)], _sail[0]);
     }, turn: sin(t * 1.1) * .05);
-    // A lotus, bobbing.
-    _at(c, Offset(1190 + sin(t * .2) * 14, waterY + 54 + sin(t * 1.2) * 1.5), .8, () {
-      _poly(c, const [Offset(-46, 2), Offset(0, -6), Offset(46, 2), Offset(0, 12)], _green[2]);
-      _poly(c, const [Offset(0, 4), Offset(-36, -16), Offset(-12, -4)], _pink[2]);
-      _poly(c, const [Offset(0, 4), Offset(36, -16), Offset(12, -4)], _pink[2]);
-      _poly(c, const [Offset(0, 4), Offset(-22, -28), Offset(0, -8)], _pink[1]);
-      _poly(c, const [Offset(0, 4), Offset(22, -28), Offset(0, -8)], _pink[2]);
-      _poly(c, const [Offset(0, 4), Offset(-9, -14), Offset(0, -36)], _pink[0]);
-      _poly(c, const [Offset(0, 4), Offset(9, -14), Offset(0, -36)], _pink[1]);
-    });
   }
 
   /// A paper crane flying right, its wings at [flap] (radians); the body dips as they push down.
@@ -185,89 +148,5 @@ abstract final class OrigamiBackdrop {
       _poly(c, const [Offset(-16, 2), Offset(32, 0), Offset(-14, 13)], _yellow[2]);
       _poly(c, const [Offset(-16, 2), Offset(32, 0), Offset(-24, 7)], _yellow[1]);
     }, turn: turn);
-  }
-
-  /// A tulip with its foot at [foot], swaying; the [i]th one's colour.
-  static void _tulip(Canvas c, Offset foot, double t, int i, double scale) {
-    final p = [_pink, _yellow, _lilac][i % 3], sway = sin(t * 1.1 + i * .9) * .09;
-    _at(c, foot, scale, () {
-      _poly(c, const [Offset(-1.8, 0), Offset(1.8, 0), Offset(1.2, -34), Offset(-1.2, -34)], _green[2]);
-      _poly(c, const [Offset(0, 0), Offset(-14, -24), Offset(-3, -12)], _green[1]);
-      _poly(c, const [Offset(0, 0), Offset(13, -19), Offset(3, -10)], _green[2]);
-      c.translate(0, -32);
-      c.rotate(sway * 1.4);
-      _poly(c, const [Offset(0, 3), Offset(-12, -7), Offset(-10, -24), Offset(0, -12)], p[1]);
-      _poly(c, const [Offset(0, 3), Offset(12, -7), Offset(10, -24), Offset(0, -12)], p[2]);
-      _poly(c, const [Offset(0, 3), Offset(-7, -10), Offset(0, -26), Offset(7, -10)], p[0]);
-    }, turn: sway);
-  }
-
-  /// The frog: sits, then hops along the ground at [y] between [from] and [to], and back.
-  static void _frog(Canvas c, double t, double y, double from, double to) {
-    const beat = 1.5, hop = .5, step = 62.0; // a hop every [beat] s, in the air for [hop] s
-    final hops = ((to - from) / step).floor(), n = t ~/ beat, k = n % (2 * hops), back = k >= hops;
-    final u = (((t % beat) - (beat - hop)) / hop).clamp(0.0, 1.0); // (it sits first, then hops)
-    final x = from + (back ? 2 * hops - k - u : k + u) * step, up = sin(u * pi) * 44;
-    final crouch = u == 0 ? max(0.0, 1 - (beat - hop - t % beat) / .18) * .22 : 0.0;
-    c.save();
-    c.translate(x, y - up);
-    if (up > 0) c.rotate((back ? 1 : -1) * cos(u * pi) * .4);
-    c.scale((back ? -1.0 : 1.0) * (1 + crouch * .5), 1 - crouch);
-    final kick = up / 44 * 14;
-    _poly(c, [const Offset(-8, -4), const Offset(-22, -19), Offset(-34 - kick, kick * .6)], _green[2]);
-    _poly(c, const [Offset(-26, -4), Offset(-6, -27), Offset(6, -2)], _green[1]);
-    _poly(c, const [Offset(-6, -27), Offset(26, -20), Offset(6, -2)], _green[0]);
-    _poly(c, const [Offset(26, -20), Offset(32, -11), Offset(6, -2)], _green[1]);
-    _poly(c, const [Offset(8, -25), Offset(15, -35), Offset(21, -21)], _green[0]);
-    _poly(c, const [Offset(13, -26), Offset(15.5, -31), Offset(18, -25)], _ink);
-    _poly(c, [const Offset(6, -5), const Offset(18, -9), Offset(17 + kick * .5, 0)], _green[2]);
-    c.restore();
-  }
-
-  /// The fox: walks across at [y] from [from] to [to] now and then (then away for a while).
-  static void _fox(Canvas c, double t, double y, double from, double to) {
-    const speed = 58.0, away = 9.0;
-    final way = (to - from) / speed, k = (t + 12) % (way + away);
-    if (k > way) return;
-    final x = from + k * speed, a = t * 6.5;
-    _at(c, Offset(x, y - (sin(a * 2).abs()) * 1.5), 1, () {
-      void leg(double hipX, double phase, Color colour) {
-        final s = sin(a + phase) * 8;
-        _poly(c, [Offset(hipX - 6, -20), Offset(hipX + 6, -20), Offset(hipX + s + 1.5, 0), Offset(hipX + s - 3, 0)], colour);
-      }
-
-      leg(-20, pi, _tan[2]);
-      leg(18, 0, _tan[2]);
-      final wag = sin(a * .5) * 4;
-      _poly(c, [const Offset(-28, -32), Offset(-62, -50 + wag), const Offset(-32, -20)], _tan[1]);
-      _poly(c, [Offset(-62, -50 + wag), Offset(-78, -46 + wag), Offset(-52, -34 + wag * .6)], _cream[0]);
-      _poly(c, const [Offset(-32, -36), Offset(24, -38), Offset(-4, -14)], _tan[0]);
-      _poly(c, const [Offset(-32, -36), Offset(-4, -14), Offset(-30, -15)], _tan[1]);
-      _poly(c, const [Offset(24, -38), Offset(28, -16), Offset(-4, -14)], _tan[1]);
-      leg(-24, 0, _tan[1]);
-      leg(22, pi, _tan[1]);
-      _poly(c, const [Offset(18, -48), Offset(20, -68), Offset(32, -54)], _tan[2]);
-      _poly(c, const [Offset(28, -52), Offset(36, -69), Offset(42, -50)], _tan[1]);
-      _poly(c, const [Offset(16, -48), Offset(40, -54), Offset(62, -34), Offset(28, -34)], _tan[0]);
-      _poly(c, const [Offset(16, -48), Offset(28, -34), Offset(62, -34), Offset(26, -26)], _cream[0]);
-      _poly(c, const [Offset(36, -46), Offset(44, -43), Offset(37, -41)], _ink);
-      _poly(c, const [Offset(57, -37), Offset(64, -34), Offset(58, -32)], _ink);
-    });
-  }
-
-  /// A butterfly wandering round [home].
-  static void _butterfly(Canvas c, double t, Offset home) {
-    final at = home + Offset(sin(t * .43) * 70 + sin(t * 1.1) * 18, sin(t * .71) * 34 + sin(t * 2.3) * 7);
-    final open = .25 + .75 * sin(t * 9).abs();
-    _at(c, at, .85, () {
-      for (final side in const [-1.0, 1.0]) {
-        c.save();
-        c.scale(side * open, 1);
-        _poly(c, const [Offset(0, 0), Offset(26, -24), Offset(24, 0)], side < 0 ? _lilac[0] : _lilac[1]);
-        _poly(c, const [Offset(0, 0), Offset(24, 0), Offset(15, 18)], _lilac[2]);
-        c.restore();
-      }
-      _poly(c, const [Offset(-1.6, -9), Offset(1.6, -9), Offset(0, 12)], _ink);
-    }, turn: sin(t * .43 + 1) * .3);
   }
 }

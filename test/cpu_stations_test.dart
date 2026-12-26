@@ -106,12 +106,38 @@ void main() {
         ..down = true
         ..right = true); // (down to its chest)
       m.p1.input.down = false;
-      run(m, 2.5, each: () => m.p1.input.right = true);
+      run(m, 6, each: () => m.p1.input.right = true);
       if (punched && m.p2.koCause == null) broke++;
     }
     // ignore: avoid_print
     print('broke the quadcopter $broke of $tries times');
     expect(broke, greaterThanOrEqualTo((0.7 * tries).ceil()));
+  });
+
+  for (final kind in [Pieces.missile, Pieces.quadcopter]) {
+    test('it runs from ${kind == Pieces.missile ? 'a missile' : 'a quadcopter'} coming at it: 2 s later it is further from the booth, still in the round, in at least 80% of 20 tries', () {
+      var ran = 0;
+      for (var seed = 0; seed < tries; seed++) {
+        final (m, s) = setUp(kind, 1300, seed);
+        if (kind == Pieces.missile) {
+          m.p1.input.attackPressed = true;
+          run(m, dt);
+          s.missile!.y = m.p2.body.center.dy;
+          run(m, 2);
+        } else {
+          run(m, 2, each: () => m.p1.input.right = true); // (high over it, out of its fists' reach)
+        }
+        if (m.p2.koCause == null && m.p2.position.x > 1300) ran++;
+      }
+      // ignore: avoid_print
+      print('ran from the ${kind == Pieces.missile ? 'missile' : 'quadcopter'} $ran of $tries times');
+      expect(ran, greaterThanOrEqualTo((0.8 * tries).ceil()));
+    });
+  }
+
+  test('a walking fighter is faster than a missile and a quadcopter (so running from them works)', () {
+    expect(Fighter.walkSpeed, greaterThan(Missile.speed));
+    expect(Fighter.walkSpeed, greaterThan(Drone.flySpeed));
   });
 
   test('it notices a station\'s missile or a robot\'s dart more often than an item dart (they are easy to see coming)', () {
